@@ -63,6 +63,10 @@ class NostosApi(
 ) {
     private val base = baseUrl.trimEnd('/')
 
+    /** The normalised server origin, without a trailing slash. */
+    internal val baseUrl: String
+        get() = base
+
     private val client =
         HttpClient(engine) {
             expectSuccess = false
@@ -310,32 +314,18 @@ class NostosApi(
 
     private fun checkStatus(response: HttpResponse) {
         val status = response.status.value
-        when {
-            status in 200..299 -> {
-                Unit
-            }
-
-            status == 401 -> {
-                throw NostosError.Unauthorised
-            }
-
-            status == 403 -> {
-                throw NostosError.Forbidden
-            }
-
-            status == 429 -> {
-                val retryAfter =
-                    IsoTime.parseRetryAfterSeconds(
-                        response.headers[HttpHeaders.RetryAfter],
-                        clock.nowMillis(),
-                    )
-                throw NostosError.RateLimited(retryAfterSeconds = retryAfter)
-            }
-
-            else -> {
-                throw NostosError.ServerError(status)
-            }
+        if (status in 200..299) return
+        if (status == 401) throw NostosError.Unauthorised
+        if (status == 403) throw NostosError.Forbidden
+        if (status == 429) {
+            val retryAfter =
+                IsoTime.parseRetryAfterSeconds(
+                    response.headers[HttpHeaders.RetryAfter],
+                    clock.nowMillis(),
+                )
+            throw NostosError.RateLimited(retryAfterSeconds = retryAfter)
         }
+        throw NostosError.ServerError(status)
     }
 
     private suspend inline fun <reified T> readJson(response: HttpResponse): T =
