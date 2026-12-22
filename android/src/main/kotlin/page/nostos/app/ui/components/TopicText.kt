@@ -13,8 +13,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import page.nostos.app.ui.theme.NostosBrand
 import page.nostos.app.ui.theme.NostosPens
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.util.matchedWordRanges
@@ -33,6 +33,7 @@ fun buildTopicLinkedString(
     onOpenTopic: ((String) -> Unit)? = null,
 ): AnnotatedString =
     buildAnnotatedString {
+        val linkStyle = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
         for (part in parseTopicMentions(text)) {
             val name = part.topicName
             if (name == null) {
@@ -45,7 +46,7 @@ fun buildTopicLinkedString(
                     addLink(
                         LinkAnnotation.Clickable(
                             tag = name,
-                            styles = TextLinkStyles(style = SpanStyle(color = linkColor)),
+                            styles = TextLinkStyles(style = linkStyle),
                             linkInteractionListener =
                                 object : LinkInteractionListener {
                                     override fun onClick(link: LinkAnnotation) {
@@ -57,7 +58,7 @@ fun buildTopicLinkedString(
                         end,
                     )
                 } else {
-                    addStyle(SpanStyle(color = linkColor), start, end)
+                    addStyle(linkStyle, start, end)
                 }
             }
         }
@@ -96,7 +97,7 @@ fun TopicLinkedText(
     onOpenTopic: ((String) -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
-    val linkColor = if (colors.isLight) NostosBrand else colors.primary
+    val linkColor = colors.accent
     val annotated =
         remember(text, query, linkColor, colors.pens, onOpenTopic) {
             buildTopicLinkedString(

@@ -62,4 +62,31 @@ class PenContrastTest {
         assertTrue("dark text on pens is light", luminance(DarkNostosPens.ink) > 0.5)
         assertNotEquals("amber is no longer the loud brand yellow", Color(0xFFFFDA00), AmberPen)
     }
+
+    @Test
+    fun topicAccentMeetsAaContrastInEveryTheme() {
+        val themes =
+            listOf(
+                "light" to LightNostosColors,
+                "paper" to PaperNostosColors,
+                "dark" to DarkNostosColors,
+            )
+        for ((name, colors) in themes) {
+            val onBackground = contrast(colors.accent, colors.background)
+            val onSurface = contrast(colors.accent, colors.surface)
+            assertTrue(
+                "$name accent on background contrast $onBackground is below 4.5:1",
+                onBackground >= 4.5,
+            )
+            assertTrue(
+                "$name accent on surface contrast $onSurface is below 4.5:1",
+                onSurface >= 4.5,
+            )
+            assertNotEquals("$name accent should stay distinct from neutral text", colors.text, colors.accent)
+            assertTrue(
+                "$name accent should read as sage green",
+                colors.accent.green > colors.accent.red && colors.accent.green > colors.accent.blue,
+            )
+        }
+    }
 }

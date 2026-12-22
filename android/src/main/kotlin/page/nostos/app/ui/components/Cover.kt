@@ -82,14 +82,16 @@ fun BookCover(
                 .shadow(NostosSizes.coverElevation, shape, clip = false)
                 .clip(shape)
                 .background(colors.surfaceAlt)
-                .border(NostosSpacing.hairline, colors.border, shape)
                 .then(semanticsModifier),
     ) {
         CoverPlaceholder(
             title = title,
             author = author,
             compact = maxWidth < NostosSizes.coverCompactWidth,
-            modifier = Modifier.matchParentSize(),
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .border(NostosSpacing.hairline, colors.border, shape),
         )
         if (coverVersion != null && provider != null && coverVersion.isNotBlank()) {
             val widthPx = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtLeast(1) }
@@ -99,6 +101,12 @@ fun BookCover(
                 widthPx = widthPx,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .border(NostosSpacing.hairline, colors.coverScrim, shape),
             )
         }
     }

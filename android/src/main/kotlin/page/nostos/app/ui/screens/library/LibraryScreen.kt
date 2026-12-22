@@ -760,7 +760,7 @@ private fun LibraryGridTile(
         Text(
             text = book.title,
             modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.titleMedium,
+            style = NostosType.gridTitle,
             color = colors.text,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

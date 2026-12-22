@@ -385,6 +385,7 @@ private fun NoteRow(
                         modifier = Modifier.padding(top = NostosSpacing.small),
                         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                         verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         visibleTopics.forEach { topic -> TopicLabel(topic.name) }
                         passages.forEach { passage ->
@@ -440,7 +441,7 @@ private fun NoteRow(
                 }
             }
         }
-        LineDivider()
+        LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
     }
 }
 

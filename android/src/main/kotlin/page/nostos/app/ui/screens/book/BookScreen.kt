@@ -935,6 +935,7 @@ private fun BookAnnotationItem(
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 visibleTopicNames.forEach { name -> TopicLabel(name) }
                 annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->

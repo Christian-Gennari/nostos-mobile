@@ -93,6 +93,7 @@ import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
 import android.graphics.Color as AndroidColor
@@ -489,7 +490,7 @@ private fun NostosBottomBar(
                     label = {
                         Text(
                             text = stringResource(destination.label),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
                         )
                     },
                     colors =

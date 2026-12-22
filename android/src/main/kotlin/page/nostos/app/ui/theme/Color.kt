@@ -57,6 +57,8 @@ data class NostosColors(
     val lightText: Color,
     val border: Color,
     val primary: Color,
+    val accent: Color,
+    val coverScrim: Color,
     val pens: NostosPens,
 )
 
@@ -65,12 +67,14 @@ internal val LightNostosColors =
         isLight = true,
         background = Color(0xFFFBFBFC),
         surface = Color(0xFFFFFFFF),
-        surfaceAlt = Color(0xFFF3F3F4),
+        surfaceAlt = Color(0xFFF0F0F2),
         text = Color(0xFF121316),
         muted = Color(0xFF4A4D54),
         lightText = Color(0xFF6A6B6F),
         border = Color(0xFFE5E7EB),
         primary = Color(0xFF121316),
+        accent = Color(0xFF266B52),
+        coverScrim = Color(0x14000000),
         pens = LightNostosPens,
     )
 
@@ -86,6 +90,8 @@ internal val PaperNostosColors =
         lightText = Color(0xFF716558),
         border = Color(0xFFE6DFD3),
         primary = Color(0xFF2B2118),
+        accent = Color(0xFF266B52),
+        coverScrim = Color(0x14000000),
         pens = PaperNostosPens,
     )
 
@@ -94,11 +100,13 @@ internal val DarkNostosColors =
         isLight = false,
         background = Color(0xFF0D0E11),
         surface = Color(0xFF121318),
-        surfaceAlt = Color(0xFF181A20),
+        surfaceAlt = Color(0xFF1D2027),
         text = Color(0xFFF0F1F4),
         muted = Color(0xFFC4C7D0),
         lightText = Color(0xFF8B909F),
         border = Color(0xFF2A2D37),
         primary = Color(0xFF8FBFAE),
+        accent = Color(0xFF8FBFAE),
+        coverScrim = Color(0x14FFFFFF),
         pens = DarkNostosPens,
     )

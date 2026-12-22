@@ -44,7 +44,7 @@ object NostosSizes {
     // Covers keep the 2:3 shape from docs/design.md.
     const val COVER_ASPECT = 2f / 3f
     val coverCorner = 4.dp
-    val coverElevation = 2.dp
+    val coverElevation = 3.dp
     val coverPlaceholderPadding = 6.dp
     val coverCompactWidth = 64.dp
     val coverTitleMinFontSize = 4.sp
@@ -81,6 +81,8 @@ object NostosSizes {
     val topicLabelCorner = 8.dp
     val topicLabelPaddingHorizontal = 8.dp
     val topicLabelPaddingVertical = 2.dp
+    val highlightCorner = 2.dp
+    val highlightHorizontalBleed = 2.dp
 
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp

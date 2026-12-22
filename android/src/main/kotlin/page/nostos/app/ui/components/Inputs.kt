@@ -35,6 +35,7 @@ import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
 
 @Composable
 fun NostosTextField(
@@ -254,7 +255,7 @@ fun NostosChip(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.titleMedium,
+                style = NostosType.chipLabel,
                 color = content,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
