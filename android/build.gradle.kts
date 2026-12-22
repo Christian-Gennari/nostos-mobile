@@ -22,6 +22,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -30,11 +31,21 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("debug") {
+            // The debug activity loads the single copy of the CFI script and the
+            // fixtures that the Playwright harness also uses. Neither is in release.
+            assets.directories.add(rootProject.file("reader/cfi").path)
+            assets.directories.add(rootProject.file("tools/cfi-harness/fixtures").path)
+        }
+    }
+
     buildFeatures {
         compose = true
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -68,6 +79,18 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.core)
+
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
+
+    debugImplementation(libs.readium.shared)
+    debugImplementation(libs.readium.streamer)
+    debugImplementation(libs.readium.navigator)
+    debugImplementation(libs.androidx.fragment.ktx)
+    debugImplementation(libs.kotlinx.coroutines.android)
+
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }
 
 ktlint {
