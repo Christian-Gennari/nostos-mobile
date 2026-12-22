@@ -1,0 +1,104 @@
+# Plan
+
+Decided 2026-12-22. This replaces the Capacitor proposal in Nostos#305 and
+covers, on mobile, the offline mode described in Nostos#1104.
+
+## The product in one paragraph
+
+The phone is where people read on a train, listen on a walk and photograph a
+page of a paper book. The desk is where they write. The app covers **read,
+listen, keep and find again**. It does those offline and hands everything to
+the web app, where the writing happens.
+
+## Why not wrap the web app
+
+The Nostos PWA already installs on Android and works well on a phone. A wrapper
+would add a store listing and little else. The things the PWA cannot do well are
+the reasons to have an app:
+
+- open the library and a book with no connection
+- play an audiobook for hours with the screen off, with lock-screen, headset and car controls
+- receive a shared quote or file from another app
+- feel instant when opening a book or turning a page
+
+All four need native code at the centre, not at the edge.
+
+## Scope of 1.0
+
+| Area | In 1.0 | Not in 1.0 |
+| --- | --- | --- |
+| Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, imports, backups, server settings |
+| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages | Live read-along sentence sync |
+| PDF | Read, zoom, contents, page notes | Text highlights, unless spike 0.4 shows a good route |
+| Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips | Casting |
+| Keep | Quick note, share into Nostos, photo quote from paper books | Handwriting recognition |
+| Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
+| Write | "Continue in Nostos" opens the draft on the web | Writing Studio, Ask Nostos |
+| Account | Pair with Cloud or a self-hosted server | Sign-up, plans and payments in the app |
+
+## Milestones
+
+A milestone is done when its gate passes on a real phone, not only on an emulator.
+
+### 0. Proof
+
+Remove the risks that could change the stack. The code of a spike may be thrown away.
+
+- Project scaffold, CI, and an app that starts on the emulator
+- Mobile surface on the Nostos server
+- **Spike: one highlight, two readers.** Highlights and reading positions must move both ways between Readium and the epub.js reader on the web.
+- **Spike: PDF text selection and highlights.** Readium does not offer PDF highlighting yet.
+
+**Gate:** 50 highlights in 5 real books made on the phone appear on the right
+words on the web, and 50 made on the web appear on the right words on the
+phone. A reading position opens on the same paragraph in both directions.
+If this fails, stop and choose the reader again before milestone 1.
+
+### 1. Read
+
+Pairing, library, downloads, EPUB and PDF readers, highlights, notes, sync.
+
+**Gate:** download a book, turn on airplane mode, restart the app, read a
+chapter, highlight a passage, kill the app. Nothing is lost. Reconnect, and the
+position and the highlight are on the web with no prompt.
+
+### 2. Listen
+
+Audiobook player with background play, media controls, chapters, sleep timer,
+clips and offline tracks.
+
+**Gate:** two hours of a multi-track audiobook with the screen off, through one
+phone call and one Bluetooth disconnect. It never stops by itself or loses its
+place by more than 5 seconds.
+
+### 3. Keep and find again
+
+Notes, topics, offline search, share target, photo quote, To read list.
+
+**Gate:** from the home screen, a sentence in a paper book is a saved quote with
+book and page in under 20 seconds, with no connection.
+
+### 4. Polish and launch
+
+Design pass on every screen, accessibility, tablets and foldables, home-screen
+widget, performance budget, store listing, closed test, Google Play.
+
+**Gate:** the checklist in [design.md](design.md) passes, the closed test has
+run, and the app is live on Google Play.
+
+### 5. iOS
+
+Starts only after Android 1.0 is live. It reuses the shared core and adds a
+SwiftUI interface with the Readium Swift toolkit.
+
+## Risks
+
+| Risk | What we do |
+| --- | --- |
+| Highlights drift between two EPUB engines | Spike first. Store the CFI, the words and the text around them. The server already places Kobo highlights by finding the words in the file. |
+| PDF highlights have no ready-made library | Separate spike. Page notes are enough for 1.0. |
+| Google Play asks new personal accounts for 12 testers during 14 days | Open the account and recruit testers during milestone 1, not at the end |
+| A subscription app breaks Play payment rules | The app sells nothing and does not link to prices. See [release.md](release.md). |
+| A self-hosted server is older than the app | The app asks for the server's capabilities and says which version is needed |
+| Downloads raise Cloud hosting cost | Files download once and are kept. No background prefetch of whole libraries. |
+| Two interfaces to maintain | The app stays smaller than the web on purpose. A feature needs a mobile reason to enter. |

@@ -1,0 +1,97 @@
+# Architecture
+
+## Decisions
+
+| Question | Choice | Why |
+| --- | --- | --- |
+| UI on Android | Kotlin, Jetpack Compose | Best feel and least friction with media, widgets and system gestures |
+| Shared code | Kotlin Multiplatform module with no UI | Sync and storage are the hard parts, and iOS can reuse them |
+| UI on iOS, later | SwiftUI | The reader is native on each platform anyway, so shared UI would save little |
+| EPUB engine | Readium Kotlin toolkit (3.4.0 at the time of writing, BSD-3-Clause) | Maintained, with pagination, search, highlights and text-to-speech, and a Swift sibling for iOS |
+| PDF engine | Readium with the PDFium adapter | Same reader interface as EPUB. Highlights depend on spike 0.4 |
+| Audio | Media3 with a `MediaSessionService` | Handles background play, lock screen, headset, Bluetooth and Android Auto |
+| Local data | Room (multiplatform) with SQLite full-text search | Offline search and safe local writes |
+| Network | Ktor and kotlinx.serialization | Multiplatform |
+| Background work | WorkManager | Survives restarts and respects battery and Wi-Fi rules |
+
+Considered and rejected:
+
+- **Capacitor.** See [plan.md](plan.md#why-not-wrap-the-web-app).
+- **Flutter and React Native.** Both would wrap the same native Readium and media
+  libraries through a bridge, in the two places where the app must be best.
+- **Compose Multiplatform for iOS.** Stable, but the reader and the player would
+  still need native iOS code. Can be reconsidered at milestone 5.
+
+## Platform
+
+- Application id `page.nostos.app`
+- `minSdk` 26, `targetSdk` 36, `compileSdk` 37. Readium 3.4.0 needs at least
+  24 and compiles against 37. Google Play requires new apps to target 36.
+- No Google Play Services in the app, so that one build can go to Play, direct
+  download and F-Droid.
+
+## Modules
+
+```text
+android/        Compose app: screens, navigation, theme, widget, share target
+  reader/       Readium host, selection, decorations, typography
+  player/       Media3 service and player screen
+shared/         Kotlin Multiplatform, no UI
+  protocol/     Wire types and API client
+  store/        Room database, file store index, search
+  sync/         Outbox, cursors, merge, download queue
+ios/            Added at milestone 5
+docs/
+```
+
+Start with these modules. Split further only when build time or a real boundary
+asks for it.
+
+## Data rules
+
+1. **The screen reads only from the local database.** The network fills the
+   database. No screen waits for the server.
+2. **Every change is written locally first**, in one transaction with an outbox
+   row. Killing the app a moment later loses nothing.
+3. **Sync is safe to repeat.** Ids are made on the device (UUIDv7), and a retry
+   never creates a duplicate.
+4. **Nothing a person wrote is overwritten silently.** If a note changed in two
+   places, both texts are kept, as in Ruelle's lossless rule.
+5. **Position moves by most recent time.** If another device is ahead, the
+   reader offers a quiet "Jump to 42%". It never jumps by itself.
+6. **Order of a sync:** topics, annotations, progress, library, downloads.
+
+## Highlight anchors
+
+A highlight stores three things: the EPUB CFI range, the selected text, and
+about 64 characters before and after it.
+
+- **Phone to web:** the app builds a CFI in the reader's web view. The server
+  checks it against the book, finds the words and stores the exact range. It
+  already does this for Ruelle.
+- **Web to phone:** the app resolves the CFI in the chapter. If the words there
+  do not match, it searches for the text with its context.
+- If neither works, the note stays in the list and is marked as not placed. It
+  is never drawn on the wrong words.
+
+## Security
+
+- One token per phone, from pairing. It can be revoked in Nostos under
+  **Settings → Devices**.
+- The token is encrypted with a key in the Android Keystore and is left out of
+  system backups.
+- HTTPS by default. Plain HTTP is allowed only for private network addresses,
+  after a clear warning, because many people self-host on a home network.
+- Unpairing deletes books, notes and the token from the phone. If changes have
+  not synced, the app says so first.
+- No analytics or trackers. Crash reports are shared only if the person chooses to.
+
+## Tests
+
+- `shared`: unit tests on the JVM, including two devices editing the same data
+  and a connection lost at every step.
+- Contract tests against a real Nostos container, for the oldest supported
+  release and the latest one.
+- A small set of public-domain books as reader fixtures, with expected anchors.
+- Screenshot tests for each screen in light and dark, at 100% and 200% text size.
+- A short emulator run of the milestone gates before every release.
