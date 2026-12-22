@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build, lint and test
+    # Private repository: a self-hosted runner must never serve a public repo.
+    # When the repository becomes public, change this line to ubuntu-latest, and
+    # drop the omenhub paths in `env` and the `lg` wrapper below.
+    runs-on: [self-hosted, linux, x64, nostos-mobile]
+    timeout-minutes: 40
+    env:
+      JAVA_HOME: /home/dev/.jdks/temurin-17
+      ANDROID_HOME: /home/dev/Android/Sdk
+      # The Gradle cache persists in the runner's home. No cache action is needed.
+      GRADLE_USER_HOME: /home/dev/.gradle
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build, lint and test
+        # lg is called by absolute path because the runner service has no login shell PATH.
+        # No daemon: the machine and its Gradle home are shared, and `gradlew --stop`
+        # would also stop builds that other people and agents are running.
+        run: /home/dev/.local/bin/lg run --mem 4G -- ./gradlew --no-daemon check :android:assembleDebug
+
+      - name: Upload debug APK
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-apk
+          path: android/build/outputs/apk/debug/android-debug.apk
+          retention-days: 7
+
+      - name: Upload lint and test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reports
+          path: |
+            android/build/reports/
+            shared/build/reports/
+            shared/build/test-results/
+          retention-days: 7
