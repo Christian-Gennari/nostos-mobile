@@ -192,7 +192,7 @@ Every null and every non-exact case in these tables is explained:
    soft hyphens, non-BMP surrogate pairs and Hebrew text all matched epub.js
    exactly. The one remaining risk is a real Readium WebView injection that
    differs from the 3.4.0 source; the Android instrumented test checks the
-   script in the real navigator.
+   script in the real navigator, and it passes (see below).
 
 To reproduce the Playwright results:
 
@@ -244,8 +244,12 @@ the stored quote is the fallback.
 
 ## Android instrumented check
 
-Built with `:android:assembleDebugAndroidTest` (not run here; no emulator was
-started). The debug activity opens `02-divine-comedy.epub` (`endnotes-1.xhtml`)
+**Passed on 2026-12-22** at commit 52bc6f4: `OK (1 test)`, 4 of 4 cases with
+every flag true, on an Android 15 emulator with Android System WebView
+124.0.6367.219. This covers one chapter of one book in the real navigator; the
+wide coverage is the Playwright run above.
+
+The debug activity opens `02-divine-comedy.epub` (`endnotes-1.xhtml`)
 with `EpubNavigatorFragment`, injects the same `nostos-cfi.js` asset, resolves
 four web CFIs made by epub.js, checks their text hashes, selects each range to
 get a Readium Locator, applies a highlight decoration, and reads the text back
