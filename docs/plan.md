@@ -29,7 +29,7 @@ All four need native code at the centre, not at the edge.
 | --- | --- | --- |
 | Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, imports, backups, server settings |
 | EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages | Live read-along sentence sync |
-| PDF | Read, zoom, contents, page notes | Text highlights, unless the PDF spike (#7) shows a good route |
+| PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)) | Highlights across two pages |
 | Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books | Handwriting recognition |
 | Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
@@ -108,7 +108,7 @@ SwiftUI interface with the Readium Swift toolkit.
 | Risk | What we do |
 | --- | --- |
 | Highlights drift between two EPUB engines | Spike first. Store the CFI, the words and the text around them. The server already places Kobo highlights by finding the words in the file. |
-| PDF highlights have no ready-made library | Separate spike. Page notes are enough for 1.0. |
+| pdf.js is slower than a native PDF engine | Measure time and memory on a physical phone in #16. PDFium is the fallback. |
 | Google Play asks new personal accounts for 12 testers during 14 days | Open the account and recruit testers during milestone 1, not at the end |
 | A subscription app breaks Play payment rules | The app sells nothing and does not link to prices. See [release.md](release.md). |
 | A self-hosted server is older than the app | The app asks for the server's capabilities and says which version is needed |

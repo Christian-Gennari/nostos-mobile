@@ -6,30 +6,50 @@ Should this be in 1.0 or after?
 
 ## Answer
 
-**Yes, with route (d), pdf.js in a WebView.** pdf.js is the web reader's own
-engine, so its text layer, line boxes and web format agree with the web reader
-by construction. In Chromium, the Playwright harness compared our copy of the
-rect rules with the real `PdfAnnotationManager` for all 70 reference
-highlights: 70/70 exact. The reference highlights also round-trip through the
-same pdf.js text layer in Chromium: 70/70 found and same words both ways,
-70/70 words read back under the stored rectangles, and rect-area overlap
-(IoU) 1.0 (lowest and median). The Android WebView run is **not yet proven**;
-the instrumented test that measures it is built but was not run.
+**Yes, with route (d): pdf.js in a WebView, in 1.0, effort medium.** On the
+Android emulator it found the same words for 70 of 70 web highlights, also on
+rotated pages, across lines and at hyphenated line ends. PDFium (route c) found
+55 of 70, and none of the 13 with a hyphenated line end.
 
-Route (c), a PDFium binding with our own page view, is workable but does not
-match the web geometry out of the box. A desktop PDFium check (pypdfium2
-5.16.0, the same mapping algorithm as `PdfiumSpikeEngine`, not the Android
-binding) found the same words for 68/70 highlights, read back 60/70, and
-measured rect-area overlap lowest/median 0.497/0.625 (911 report),
-0.497/0.664 (two-column paper), and 0.660/0.754 (synthetic): PDFium's
-character boxes are glyph-tight while the web stores pdf.js line boxes, and
-PDFium reverses line order on the `/Rotate 90` page, losing 2 of 4
-rotated-across-line highlights. That work is real and not yet on device.
+Two conditions came out of the device run:
 
-**Recommendation: route (d), pdf.js in a WebView, in 1.0, effort medium**,
-conditional on the emulator run below passing. If the team keeps the native
-Readium/PDFium reader for 1.0 instead, put PDF text highlights after 1.0
-(route (c) is large to adapt; see the table).
+- Use the **legacy build** (`-es5` files, for Chrome 80 and later). The modern
+  build stops on WebView 124 with `URL.parse is not a function`.
+- **Start the worker ourselves** and pass it to `getDocument`. The fork starts
+  it through an Angular service; without that it runs on the main thread, or
+  fails completely with the legacy build.
+
+## Device results (2026-12-22)
+
+Android 15 emulator, x86_64, software rendering, Android System WebView
+124.0.6367.219. `PdfSpikeTest`: `OK (1 test)`.
+
+| Fixture | Route | Same words | Words read back under the web rects | Overlap lowest / median | Open | First page |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| 911 report, 585 pages | pdf.js | 24/24 | 19/24 | 0.765 / 0.860 | 389 ms | 975 ms |
+| | PDFium | 19/24 | 17/24 | 0.514 / 0.640 | 23 ms | 71 ms |
+| Two-column paper | pdf.js | 24/24 | 21/24 | 0.773 / 0.792 | 33 ms | 464 ms |
+| | PDFium | 18/24 | 16/24 | 0.497 / 0.669 | 11 ms | 92 ms |
+| Rotated and cropped | pdf.js | 22/22 | 22/22 | 0.843 / 0.856 | 11 ms | 63 ms |
+| | PDFium | 18/22 | 18/22 | 0.663 / 0.754 | 10 ms | 17 ms |
+
+How to read this:
+
+- The overlap is below 1.0 because the phone's text layer uses other fallback
+  fonts than desktop Chrome, so its line boxes have another height and slightly
+  other edges. The stored rects are fractions of the page, so a web highlight is
+  drawn at the same place on the page on both.
+- The 8 read-back misses have the same cause: a character at the edge of a rect
+  falls just outside it. **Always store and show the selected text from the
+  note. Never derive it again from the rects.**
+- pdf.js is slower than PDFium. About one second to the first page of a
+  585-page file on a software-rendered emulator is acceptable, but one page of
+  the paper took 1.6 s. Measure on a real phone in the PDF reader issue (#16).
+- Not measured: memory over a long reading session, WebView versions between 80
+  and 123, and physical phones.
+
+The numbers in the sections below are from desktop Chromium and desktop PDFium,
+unless they say otherwise.
 
 ## What the web format really is
 
@@ -179,7 +199,7 @@ Headless Chromium timings were 585-page open 116.2 ms / first page 190.0 ms,
   edge characters whose glyph-box centre falls just outside the pdf.js rect
   (and the two rotated misses). The box height difference is the main overlap
   loss: PDFium gives tight glyph boxes while the web stores pdf.js line boxes.
-  **These numbers are not yet proven on the Android binding.**
+  The device results above replace this indicator.
 - Local build checks (2026-12-22): `:android:assembleDebug` contains the
   PDFium `.so` files as stored (uncompressed) entries; `zipalign -c -P 16 -v 4`
   reports `Verification successful` for both the debug APK and the unsigned
@@ -189,36 +209,14 @@ Headless Chromium timings were 585-page open 116.2 ms / first page 190.0 ms,
   APK is 9,675,524 bytes in this build (the debug spike, Readium debug deps and
   PDFium/Guava account for the difference).
 - `PdfSpikeTest`: launches `PdfSpikeActivity`, waits for `resultJson`, prints
-  exactly one line `PDF_SPIKE_TEST {...}` (numbers and timings only; no book
+  `PDF_SPIKE_TEST` lines (numbers and timings only; no book
   text), and asserts `ok`, each of the two routes ran on all three fixtures,
   at least 20 highlights were processed per fixture, overlap min/median
   values exist, and `timings.openMs` / `timings.firstPageMs` exist for every
   fixture. It does not assert a minimum overlap or word-match rate, so bad
   numbers are still reported; those remain the decision evidence.
 
-## What the emulator run must confirm (all **not yet proven**)
-
-1. `PDF_SPIKE_TEST` arrives with `"ok":true`; each fixture has `webview` and
-   `pdfium` entries with `count` >= 20, `timings.openMs` and
-   `timings.firstPageMs`; for `01-911-commission-report` (585 pages) both
-   routes log real open and first-rendered-page times (and `numPages:585`).
-2. Route (d) on the emulator's Android System WebView: `webViewEnvironment`
-   shows pdf.js `6.5.1534`, the WebView version is recent enough for ES
-   modules/dynamic import/`Promise.withResolvers`, the asset interceptor
-   serves `.mjs`, `.pdf`, `.json` and `standard_fonts`, and the text-layer
-   words/rects and readback match the web reference on device (expected near
-   100% and overlap near 1.0; any Android font-metric or CSS `round()`
-   fallback difference will show up here).
-3. Route (c) on the emulator's x86_64/arm64 ABI: native `libpdfium.so` /
-   `libpdfiumandroid.so` load, the debug APK's `.so` entries are 16 KB
-   aligned, the PDFium numbers match or explain the desktop indicator, and
-   the U+FFFE, rotated-order and edge-glyph effects are visible in the JSON.
-4. The 585-page file renders its first page in an acceptable time and does
-   not run out of memory in either route; compare the two routes' `openMs`
-   and `firstPageMs`.
-5. `:android:assembleRelease` contains none of the debug activity, debug
-   assets or PDFium native libraries (verified locally by inspecting the
-   built release APK; see below).
+## Run the device test
 
 Install and run (from the repository root, with the Android env set):
 
@@ -232,24 +230,29 @@ adb shell am instrument -w \
   page.nostos.app.debug.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Expected output: `OK (1 test)` and one `PDF_SPIKE_TEST {...}` line. The test
+Expected output: `OK (1 test)` and `PDF_SPIKE_TEST` lines in logcat, one for the
+environment and one per route and fixture. The test
 prints no book text. The same run can start through
 `./gradlew :android:connectedDebugAndroidTest`.
 
 ## Recommendation
 
-Take **route (d), pdf.js in a WebView, into 1.0, effort medium**, provided the
-emulator run confirms the WebView route on device. It is the only route that
-already speaks the web format exactly (70/70 rect parity, 70/70 round-trip in
-Chromium), needs no NDK or native libraries, has Apache-2.0 licences, works on
-minSdk 26 with an updatable System WebView, has no Google Play Services, and
-keeps the offline asset cost around 3.6 MB (Latin fixtures, debug subset) to
-4.8 MB (with cmaps) on every ABI. The work is to ship the pdf.js assets in the
-reader, keep a WebView host with the local asset interceptor, bridge selection
-and the stored-highlight JSON with the note flow, check the minimum WebView
-version, and verify the 500-page performance/memory budget on device. If the
-emulator run fails on WebView version or performance, keep PDF text highlights
-after 1.0 and revisit route (c) as a larger native project (glyph-to-line box
-conversion, hyphenation/rotation ordering, Compose page view). If route (d) is
-accepted, update `docs/architecture.md`'s PDF engine row before milestone 1
-starts; it still names Readium/PDFium today.
+Take **route (d), pdf.js in a WebView, into 1.0, effort medium**. It speaks the
+web format, needs no NDK and no native libraries, is Apache-2.0, works from
+minSdk 26 and does not use Google Play Services.
+
+Work for the PDF reader (#16):
+
+- ship the legacy viewer and worker, `standard_fonts`, `cmaps` and `wasm`; the
+  two scripts are 5.5 MB, about 1.1 MB compressed in the APK
+- a WebView host that serves only local files, with no network access
+- a bridge for selection, stored highlights, position and contents
+- at start, check that the WebView is version 80 or later and ask the reader to
+  update it if it is not
+- keep the pdf.js version equal to the one the web app ships, and run this
+  harness again on every update
+- measure time and memory on a physical phone
+
+Route (c) stays the fallback if a physical phone shows a performance problem. It
+is a large native project: line boxes, hyphenation, rotated order and our own
+selection interface.
