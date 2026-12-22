@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -26,8 +27,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.ReconnectReason
+import page.nostos.app.testing.SampleData
+import page.nostos.app.testing.TestCoverImageProvider
+import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectUiState
+import page.nostos.app.ui.screens.home.HomeHighlight
 import page.nostos.app.ui.screens.home.HomeScreen
 import page.nostos.app.ui.screens.home.HomeUiState
 import page.nostos.app.ui.screens.pairing.DeviceNameProblem
@@ -41,6 +46,7 @@ import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressUiState
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.ui.util.DayPart
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountInfo
@@ -76,9 +82,12 @@ class ScreenshotTest {
         SyncProgress,
         SyncError,
         SyncDone,
-        HomeEmpty,
+        HomeDesk,
+        HomeFirstRun,
+        HomeNothingOpen,
         HomeSignedOut,
         HomeKeyLost,
+        HomeLoading,
         Settings,
         SettingsPaper,
         SettingsSignedOut,
@@ -455,7 +464,7 @@ class ScreenshotTest {
 
             Preview.SyncProgress -> {
                 SyncProgressScreen(
-                    state = SyncProgressUiState(running = true, fetchedBooks = 340, totalBooks = 1020),
+                    state = SyncProgressUiState(running = true, fetchedBooks = 340, totalBooks = 1020, showContent = true),
                     onGoHome = {},
                     onRetry = {},
                 )
@@ -463,7 +472,7 @@ class ScreenshotTest {
 
             Preview.SyncError -> {
                 SyncProgressScreen(
-                    state = SyncProgressUiState(running = false, error = NostosError.Offline()),
+                    state = SyncProgressUiState(running = false, error = NostosError.Offline(), showContent = true),
                     onGoHome = {},
                     onRetry = {},
                 )
@@ -471,36 +480,73 @@ class ScreenshotTest {
 
             Preview.SyncDone -> {
                 SyncProgressScreen(
-                    state = SyncProgressUiState(running = false, fetchedBooks = 1020, totalBooks = 1020, done = true),
+                    state = SyncProgressUiState(running = false, fetchedBooks = 1020, totalBooks = 1020, done = true, showContent = true),
                     onGoHome = {},
                     onRetry = {},
                 )
             }
 
-            Preview.HomeEmpty -> {
+            Preview.HomeDesk -> {
+                HomeScreen(state = sampleHomeState(), onOpenSettings = {
+                }, onConnectAgain = {}, onRefresh = {}, onOpenLibrary = {}, onOpenBook = {
+                    _,
+                    _,
+                    ->
+                })
+            }
+
+            Preview.HomeFirstRun -> {
                 HomeScreen(
-                    state = HomeUiState(),
+                    state = sampleHomeState().copy(current = null, openBooks = emptyList(), hasAnyBooks = false, highlight = null),
                     onOpenSettings = {},
                     onConnectAgain = {},
                     onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
+                )
+            }
+
+            Preview.HomeNothingOpen -> {
+                HomeScreen(
+                    state = sampleHomeState().copy(current = null, openBooks = emptyList(), hasAnyBooks = true),
+                    onOpenSettings = {},
+                    onConnectAgain = {},
+                    onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
                 )
             }
 
             Preview.HomeSignedOut -> {
                 HomeScreen(
-                    state = HomeUiState(reconnect = ReconnectReason.SignedOutByServer),
+                    state = sampleHomeState().copy(reconnect = ReconnectReason.SignedOutByServer),
                     onOpenSettings = {},
                     onConnectAgain = {},
                     onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
                 )
             }
 
             Preview.HomeKeyLost -> {
                 HomeScreen(
-                    state = HomeUiState(reconnect = ReconnectReason.KeyUnavailable),
+                    state = sampleHomeState().copy(reconnect = ReconnectReason.KeyUnavailable),
                     onOpenSettings = {},
                     onConnectAgain = {},
                     onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
+                )
+            }
+
+            Preview.HomeLoading -> {
+                HomeScreen(
+                    state = HomeUiState(loaded = false, loading = true, greetingDay = "Tuesday", greetingPart = DayPart.Evening),
+                    onOpenSettings = {},
+                    onConnectAgain = {},
+                    onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
                 )
             }
 
@@ -644,10 +690,44 @@ class ScreenshotTest {
         }
     }
 
+    private fun sampleHomeState(): HomeUiState {
+        val moby = SampleData.summaries.first { it.id == SampleData.MOBY_ID }
+        val middlemarch = SampleData.summaries.first { it.id == SampleData.MIDDLEMARCH_ID }
+        val meditations = SampleData.summaries.first { it.id == SampleData.MEDITATIONS_ID }
+        val silence = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }
+        return HomeUiState(
+            loaded = true,
+            greetingDay = "Tuesday",
+            greetingPart = DayPart.Evening,
+            current = moby.copy(readingStatus = page.nostos.shared.repository.ReadingStatus.Reading, progressPercent = 8.0),
+            openBooks =
+                listOf(
+                    middlemarch.copy(readingStatus = page.nostos.shared.repository.ReadingStatus.Reading, progressPercent = 31.0),
+                    meditations.copy(readingStatus = page.nostos.shared.repository.ReadingStatus.Reading, progressPercent = 31.0),
+                ),
+            hasAnyBooks = true,
+            highlight =
+                HomeHighlight(
+                    annotationId = silence.id,
+                    bookId = silence.bookId,
+                    bookTitle = "Middlemarch",
+                    author = "George Eliot",
+                    quote = silence.selectedText.orEmpty(),
+                    pen = silence.highlightColour,
+                    passage = silence.passageTitle,
+                    monthName = "October",
+                ),
+        )
+    }
+
     private fun setPreviewContent() {
         composeRule.setContent {
             val baseDensity = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = fontScale)) {
+            val coverProvider = remember { TestCoverImageProvider() }
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+                LocalCoverImageProvider provides coverProvider,
+            ) {
                 NostosTheme(themeMode = theme) {
                     Box(
                         modifier =
@@ -708,11 +788,15 @@ class ScreenshotTest {
     @Test
     fun homeScreenshots() {
         setPreviewContent()
-        capture("home-light.png", Preview.HomeEmpty, ThemeMode.Light)
-        capture("home-dark.png", Preview.HomeEmpty, ThemeMode.Dark)
-        capture("home-200-light.png", Preview.HomeEmpty, ThemeMode.Light, 2f)
+        capture("home-light.png", Preview.HomeDesk, ThemeMode.Light)
+        capture("home-dark.png", Preview.HomeDesk, ThemeMode.Dark)
+        capture("home-200-light.png", Preview.HomeDesk, ThemeMode.Light, 2f)
+        lightAndDark("home-first-run", Preview.HomeFirstRun)
+        capture("home-first-run-200-light.png", Preview.HomeFirstRun, ThemeMode.Light, 2f)
+        lightAndDark("home-nothing-open", Preview.HomeNothingOpen)
         lightAndDark("home-signed-out", Preview.HomeSignedOut)
         lightAndDark("home-key-lost", Preview.HomeKeyLost)
+        capture("home-loading-light.png", Preview.HomeLoading, ThemeMode.Light)
         capture(
             "home-200-signed-out-light.png",
             Preview.HomeSignedOut,

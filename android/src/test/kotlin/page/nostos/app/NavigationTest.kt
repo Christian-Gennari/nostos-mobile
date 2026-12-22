@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -15,11 +16,14 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -59,6 +63,12 @@ class NavigationTest {
     private val strings = context
     private val dbCounter = AtomicInteger(0)
     private val scopes = mutableListOf<CoroutineScope>()
+
+    @Volatile
+    private var syncGate: CompletableDeferred<Unit>? = null
+
+    @Volatile
+    private var seeded = false
 
     private class FakePairingGateway : PairingGateway {
         var accountId: String? = null
@@ -134,6 +144,7 @@ class NavigationTest {
                 }
 
                 "/mobile/v1/topics/sync" -> {
+                    syncGate?.await()
                     respond(
                         """{"topic_kinds":[],"topics":[],"remapped_ids":{},"cursor":"2026-12-22T12:00:00Z","kinds_cursor":"2026-12-22T12:00:00Z"}""",
                         HttpStatusCode.OK,
@@ -154,8 +165,14 @@ class NavigationTest {
                 }
 
                 "/mobile/v1/library" -> {
+                    val books =
+                        if (seeded) {
+                            """[{"id":"019b6f3e-4444-7000-8000-000000000002","work_id":"019b6f3e-5555-7000-8000-000000000002","type":"ebook","title":"Middlemarch","author":"George Eliot","series":"The World's Classics","has_file":true,"cover_version":"c-e9588f92","collection_ids":["019b6f3e-9999-7000-8000-000000000001"],"rating":4,"favourite":true,"reading_status":"reading","progress_percent":31,"location":"epubcfi(/6/10!/4/4,/1:0)","last_read_at":"2026-12-22T17:30:00Z","published":"1871","language":"en","format":"epub","description":"<p>A study of provincial life.</p>"}]"""
+                        } else {
+                            "[]"
+                        }
                     respond(
-                        """{"revision":"rev-1","books":[],"next":null}""",
+                        """{"revision":"rev-1","books":$books,"next":null}""",
                         HttpStatusCode.OK,
                         headersOf(
                             HttpHeaders.ContentType to listOf("application/json"),
@@ -166,8 +183,14 @@ class NavigationTest {
                 }
 
                 "/mobile/v1/collections" -> {
+                    val collections =
+                        if (seeded) {
+                            """[{"id":"019b6f3e-9999-7000-8000-000000000001","name":"Classics"}]"""
+                        } else {
+                            "[]"
+                        }
                     respond(
-                        """{"revision":"rev-1","collections":[]}""",
+                        """{"revision":"rev-1","collections":$collections}""",
                         HttpStatusCode.OK,
                         headersOf(
                             HttpHeaders.ContentType to listOf("application/json"),
@@ -223,10 +246,12 @@ class NavigationTest {
     }
 
     @Test
-    fun approvalLandsOnTheFirstSyncScreenInsteadOfSkippingToHome() {
+    fun approvalLandsOnTheFirstSyncScreenThenGoesHomeByItselfWhenDone() {
         val gateway = FakePairingGateway()
         val container = createContainer(gateway)
         runBlocking { container.initialize() }
+        val gate = CompletableDeferred<Unit>()
+        syncGate = gate
         composeRule.setContent { NostosApp(container) }
 
         val connectCloud = strings.getString(R.string.connect_cloud)
@@ -242,7 +267,57 @@ class NavigationTest {
         val syncTitle = strings.getString(R.string.sync_progress_title)
         waitForText(syncTitle)
         composeRule.onNodeWithText(syncTitle).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.home_empty)).assertDoesNotExist()
+        composeRule.onNodeWithText(strings.getString(R.string.home_first_run_title)).assertDoesNotExist()
+
+        // The fast sync finishes well within two seconds; the app goes to Home by itself.
+        gate.complete(Unit)
+        waitForText(strings.getString(R.string.home_first_run_title))
+        composeRule.onNodeWithText(strings.getString(R.string.home_first_run_title)).assertIsDisplayed()
+        syncGate = null
+    }
+
+    @Test
+    fun realNavHostMovesBetweenTabsAndOpensABookFromTheLibrary() {
+        seeded = true
+        val gateway = FakePairingGateway()
+        val container =
+            createContainer(
+                gateway,
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+            withTimeout(10_000) {
+                container.libraryRepository.observeLibrary(limit = 10).first { it.isNotEmpty() }
+            }
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.home_continue))
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).performClick()
+        waitForText(strings.getString(R.string.library_search_placeholder))
+        waitForText("Middlemarch")
+        composeRule.onNodeWithText("Middlemarch").performClick()
+        waitForText(strings.getString(R.string.book_action_download))
+        composeRule.onNodeWithText("George Eliot").assertIsDisplayed()
+        composeRule.onNodeWithText("A study of provincial life.").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
+        waitForText(strings.getString(R.string.library_search_placeholder))
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.notes_empty_title))
+        composeRule.onNodeWithText(strings.getString(R.string.nav_search)).performClick()
+        waitForText(strings.getString(R.string.search_prompt_title))
+        seeded = false
     }
 
     @Test

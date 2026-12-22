@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -21,8 +22,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.ReconnectReason
+import page.nostos.app.testing.SampleData
+import page.nostos.app.testing.TestCoverImageProvider
+import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectUiState
+import page.nostos.app.ui.screens.home.HomeHighlight
 import page.nostos.app.ui.screens.home.HomeScreen
 import page.nostos.app.ui.screens.home.HomeUiState
 import page.nostos.app.ui.screens.pairing.PairingPhase
@@ -34,6 +39,7 @@ import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressUiState
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.ui.util.DayPart
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.repository.AccountInfo
 
@@ -78,7 +84,11 @@ class SmallWidthScreenshotTest {
     fun mainScreensAt320dpAnd200Percent() {
         composeRule.setContent {
             val base = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(base.density, fontScale = 2f)) {
+            val coverProvider = remember { TestCoverImageProvider() }
+            CompositionLocalProvider(
+                LocalDensity provides Density(base.density, fontScale = 2f),
+                LocalCoverImageProvider provides coverProvider,
+            ) {
                 NostosTheme(themeMode = ThemeMode.Light) {
                     Box(Modifier.fillMaxSize().background(NostosTheme.colors.background)) {
                         when (screen) {
@@ -132,6 +142,7 @@ class SmallWidthScreenshotTest {
                                             running = true,
                                             fetchedBooks = 340,
                                             totalBooks = 1020,
+                                            showContent = true,
                                         ),
                                     onGoHome = {},
                                     onRetry = {},
@@ -139,11 +150,36 @@ class SmallWidthScreenshotTest {
                             }
 
                             Screen.Home -> {
+                                val middlemarch = SampleData.summaries.first { it.id == SampleData.MIDDLEMARCH_ID }
+                                val meditations = SampleData.summaries.first { it.id == SampleData.MEDITATIONS_ID }
+                                val silence = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }
                                 HomeScreen(
-                                    state = HomeUiState(reconnect = ReconnectReason.SignedOutByServer),
+                                    state =
+                                        HomeUiState(
+                                            reconnect = page.nostos.app.ReconnectReason.SignedOutByServer,
+                                            loaded = true,
+                                            greetingDay = "Tuesday",
+                                            greetingPart = DayPart.Evening,
+                                            current = SampleData.summaries.first { it.id == SampleData.MOBY_ID },
+                                            openBooks = listOf(middlemarch, meditations),
+                                            hasAnyBooks = true,
+                                            highlight =
+                                                HomeHighlight(
+                                                    annotationId = silence.id,
+                                                    bookId = silence.bookId,
+                                                    bookTitle = "Middlemarch",
+                                                    author = "George Eliot",
+                                                    quote = silence.selectedText.orEmpty(),
+                                                    pen = silence.highlightColour,
+                                                    passage = silence.passageTitle,
+                                                    monthName = "October",
+                                                ),
+                                        ),
                                     onOpenSettings = {},
                                     onConnectAgain = {},
                                     onRefresh = {},
+                                    onOpenLibrary = {},
+                                    onOpenBook = { _, _ -> },
                                 )
                             }
 

@@ -26,6 +26,7 @@ import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.ServerCheck
+import page.nostos.app.testing.SampleData
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectUiState
 import page.nostos.app.ui.screens.home.HomeScreen
@@ -39,6 +40,7 @@ import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressUiState
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.ui.util.DayPart
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountInfo
@@ -132,8 +134,18 @@ class ScreenSemanticsTest {
     }
 
     @Test
-    fun homeShowsSyncingLineWithoutMovingContentBelowAndHandlesPullSpinner() {
-        var state by mutableStateOf(HomeUiState(syncing = false))
+    fun homeShowsSyncingLineWithoutMovingContentBelowAndAnnouncesRoles() {
+        val moby = SampleData.summaries.first { it.id == SampleData.MOBY_ID }
+        var state by
+            mutableStateOf(
+                HomeUiState(
+                    loaded = true,
+                    greetingDay = "Tuesday",
+                    greetingPart = DayPart.Evening,
+                    current = moby,
+                    hasAnyBooks = true,
+                ),
+            )
         composeRule.setContent {
             NostosTheme(themeMode = ThemeMode.Light) {
                 HomeScreen(
@@ -141,11 +153,13 @@ class ScreenSemanticsTest {
                     onOpenSettings = {},
                     onConnectAgain = {},
                     onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
                 )
             }
         }
         composeRule
-            .onNodeWithText(strings.getString(R.string.nav_home))
+            .onNodeWithText("Tuesday evening")
             .assert(headingMatcher())
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.home_open_settings))
@@ -153,20 +167,21 @@ class ScreenSemanticsTest {
         composeRule.onNodeWithText(strings.getString(R.string.sync_running)).assertDoesNotExist()
         val before =
             composeRule
-                .onNodeWithText(strings.getString(R.string.home_empty))
+                .onNodeWithText("Moby-Dick")
                 .fetchSemanticsNode()
                 .boundsInRoot
 
-        composeRule.runOnIdle { state = HomeUiState(syncing = true, refreshing = false) }
+        composeRule.runOnIdle { state = state.copy(syncing = true, refreshing = false) }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.sync_running)).assertIsDisplayed()
         val during =
             composeRule
-                .onNodeWithText(strings.getString(R.string.home_empty))
+                .onNodeWithText("Moby-Dick")
                 .fetchSemanticsNode()
                 .boundsInRoot
         assertEquals("syncing line must not move the content below it", before.top, during.top, 0.01f)
         assertEquals(before.bottom, during.bottom, 0.01f)
+        assertButton(strings.getString(R.string.home_continue))
     }
 
     @Test
@@ -265,11 +280,15 @@ class ScreenSemanticsTest {
     }
 
     @Test
-    fun syncProgressTitleIsAHeading() {
+    fun syncProgressTitleIsAHeadingAndChangesWhenDone() {
+        var state by
+            mutableStateOf(
+                SyncProgressUiState(running = true, fetchedBooks = 2, totalBooks = 4, showContent = true),
+            )
         composeRule.setContent {
             NostosTheme(themeMode = ThemeMode.Light) {
                 SyncProgressScreen(
-                    state = SyncProgressUiState(running = true, fetchedBooks = 2, totalBooks = 4),
+                    state = state,
                     onGoHome = {},
                     onRetry = {},
                 )
@@ -278,6 +297,23 @@ class ScreenSemanticsTest {
         composeRule
             .onNodeWithText(strings.getString(R.string.sync_progress_title))
             .assert(headingMatcher())
+        assertButton(strings.getString(R.string.action_go_home))
+
+        composeRule.runOnIdle {
+            state =
+                SyncProgressUiState(
+                    running = false,
+                    fetchedBooks = 4,
+                    totalBooks = 4,
+                    done = true,
+                    showContent = true,
+                )
+        }
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.sync_progress_done_title))
+            .assert(headingMatcher())
+        composeRule.onNodeWithText(strings.getString(R.string.sync_progress_title)).assertDoesNotExist()
         assertButton(strings.getString(R.string.action_go_home))
     }
 }

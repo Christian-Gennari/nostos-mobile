@@ -1,0 +1,257 @@
+package page.nostos.app.ui.screens.library
+
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import page.nostos.app.data.LibraryChoices
+import page.nostos.app.data.LibraryView
+import page.nostos.app.testing.InMemoryLibraryChoicesStore
+import page.nostos.app.testing.MainDispatcherRule
+import page.nostos.app.testing.SampleData
+import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.Collection
+import page.nostos.shared.repository.LibraryFilter
+import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.ReadingStatus
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LibraryViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private class FakeLibrary(
+        var books: List<BookSummary> = SampleData.summaries,
+        var collections: List<Collection> = SampleData.collections,
+        var count: Int = books.size,
+    ) {
+        val requests = mutableListOf<Pair<LibraryFilter, LibrarySort>>()
+
+        fun observeLibrary(
+            filter: LibraryFilter,
+            sort: LibrarySort,
+        ): Flow<List<BookSummary>> {
+            requests += filter to sort
+            return flowOf(books)
+        }
+
+        fun observeCollections(): Flow<List<Collection>> = flowOf(collections)
+
+        fun observeBookCount(): Flow<Int> = flowOf(count)
+    }
+
+    private fun createViewModel(
+        fake: FakeLibrary = FakeLibrary(),
+        store: InMemoryLibraryChoicesStore = InMemoryLibraryChoicesStore(),
+        savedState: SavedStateHandle = SavedStateHandle(),
+        onSync: () -> Unit = {},
+    ): LibraryViewModel =
+        LibraryViewModel(
+            observeLibrary = fake::observeLibrary,
+            observeCollections = fake::observeCollections,
+            observeBookCount = fake::observeBookCount,
+            choicesStore = store,
+            savedState = savedState,
+            onSync = onSync,
+        )
+
+    @Test
+    fun buildsLibraryStateFromOneThousandBooksIncludingSearch(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val thousand =
+                (1..1000).map { index ->
+                    SampleData.summaries[index % SampleData.summaries.size].copy(
+                        id = "book-%04d".format(index),
+                        title = "Book %04d".format(index),
+                        author = "Author %d".format(index % 97),
+                    )
+                }
+            val fake = FakeLibrary(books = thousand, count = 1000)
+            val viewModel = createViewModel(fake)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            val state = viewModel.state.value
+            assertTrue(state.loaded)
+            assertEquals(1000, state.totalCount)
+            assertTrue(state.hasAnyBooks)
+            assertEquals(1000, state.books.size)
+            assertEquals("book-0001", state.books.first().id)
+
+            viewModel.updateQuery("book 099")
+            runCurrent()
+            assertEquals(10, viewModel.state.value.books.size)
+            assertTrue(
+                viewModel.state.value.books
+                    .all { it.title.startsWith("Book 099") },
+            )
+
+            viewModel.updateQuery("")
+            viewModel.setView(LibraryView.List)
+            runCurrent()
+            assertEquals(LibraryView.List, viewModel.state.value.view)
+        }
+
+    @Test
+    fun collectionsFlattenAsAnIndentedTreeAndHandleCycles(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val flattened = flattenCollections(SampleData.collections)
+            assertEquals(
+                listOf("Classics" to 0, "Victorian" to 1, "Philosophy" to 0, "Stoicism" to 1),
+                flattened.map { it.name to it.depth },
+            )
+            val cyclic =
+                listOf(
+                    Collection("a", "Alpha", "b"),
+                    Collection("b", "Beta", "a"),
+                    Collection("c", "Child", "a"),
+                )
+            val result = flattenCollections(cyclic)
+            assertEquals(setOf("a", "b", "c"), result.map { it.id }.toSet())
+            assertEquals(3, result.size)
+        }
+
+    @Test
+    fun filterSortViewAndCollectionChoicesAreRememberedAndObserved(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store =
+                InMemoryLibraryChoicesStore(
+                    LibraryChoices(
+                        view = LibraryView.List,
+                        sort = LibrarySort.Title,
+                        filter = LibraryFilter(status = ReadingStatus.Reading, collectionId = SampleData.COLLECTION_CLASSICS),
+                    ),
+                )
+            val fake = FakeLibrary()
+            val savedState = SavedStateHandle(mapOf(LibraryViewModel.KEY_QUERY to "moby"))
+            val viewModel = createViewModel(fake, store, savedState)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            val initial = viewModel.state.value
+            assertEquals(LibraryView.List, initial.view)
+            assertEquals(LibrarySort.Title, initial.sort)
+            assertEquals(ReadingStatus.Reading, initial.filter.status)
+            assertEquals(SampleData.COLLECTION_CLASSICS, initial.filter.collectionId)
+            assertEquals("moby", initial.query)
+            assertEquals(listOf(SampleData.MOBY_ID), initial.books.map { it.id })
+            assertEquals(
+                LibraryFilter(status = ReadingStatus.Reading, collectionId = SampleData.COLLECTION_CLASSICS) to LibrarySort.Title,
+                fake.requests.last(),
+            )
+
+            viewModel.updateQuery("eliot")
+            runCurrent()
+            assertEquals("eliot", savedState.get<String>(LibraryViewModel.KEY_QUERY))
+            assertEquals(
+                listOf(SampleData.MIDDLEMARCH_ID, SampleData.MIDDLEMARCH_AUDIO_ID),
+                viewModel.state.value.books
+                    .map { it.id },
+            )
+
+            viewModel.updateQuery("world's classics")
+            runCurrent()
+            assertEquals(
+                listOf(SampleData.MIDDLEMARCH_ID, SampleData.MIDDLEMARCH_AUDIO_ID),
+                viewModel.state.value.books
+                    .map { it.id },
+            )
+
+            viewModel.setSort(LibrarySort.Added)
+            viewModel.toggleType(BookType.Audiobook)
+            viewModel.toggleStatus(ReadingStatus.Finished)
+            viewModel.toggleDownloaded()
+            viewModel.toggleCollection(SampleData.COLLECTION_PHILOSOPHY)
+            viewModel.toggleView()
+            runCurrent()
+            val updated = viewModel.state.value
+            assertEquals(LibrarySort.Added, updated.sort)
+            assertEquals(BookType.Audiobook, updated.filter.type)
+            assertEquals(ReadingStatus.Finished, updated.filter.status)
+            assertEquals(true, updated.filter.downloaded)
+            assertEquals(SampleData.COLLECTION_PHILOSOPHY, updated.filter.collectionId)
+            assertEquals(LibraryView.Grid, updated.view)
+            assertEquals(updated.sort, store.choices.sort)
+            assertEquals(updated.filter, store.choices.filter)
+            assertEquals(updated.view, store.choices.view)
+            assertEquals(updated.filter to updated.sort, fake.requests.last())
+            assertTrue(updated.hasActiveFilters)
+
+            viewModel.clearFilters()
+            runCurrent()
+            assertEquals(LibraryFilter(), viewModel.state.value.filter)
+            assertFalse(viewModel.state.value.hasActiveFilters)
+
+            viewModel.toggleOptions()
+            runCurrent()
+            assertTrue(viewModel.state.value.optionsOpen)
+            assertEquals(true, savedState.get<Boolean>(LibraryViewModel.KEY_OPTIONS))
+
+            viewModel.clearSearchAndFilters()
+            runCurrent()
+            assertEquals("", viewModel.state.value.query)
+            assertEquals(LibraryFilter(), viewModel.state.value.filter)
+        }
+
+    @Test
+    fun emptyLibraryAndNoMatchesStatesAndDelayedLoadingAndError(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeLibrary(books = emptyList(), count = 0)
+            val viewModel = createViewModel(fake)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertTrue(viewModel.state.value.loaded)
+            assertFalse(viewModel.state.value.hasAnyBooks)
+            assertTrue(
+                viewModel.state.value.books
+                    .isEmpty(),
+            )
+
+            fake.books = SampleData.summaries
+            fake.count = SampleData.summaries.size
+            val filtered = createViewModel(fake)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { filtered.state.collect {} }
+            runCurrent()
+            filtered.updateQuery("zzzz no match")
+            runCurrent()
+            assertTrue(filtered.state.value.hasAnyBooks)
+            assertTrue(
+                filtered.state.value.books
+                    .isEmpty(),
+            )
+            var syncs = 0
+            val withSync = createViewModel(fake, onSync = { syncs += 1 })
+            withSync.sync()
+            assertEquals(1, syncs)
+
+            val slow = MutableStateFlow<List<BookSummary>?>(null)
+            val loadingVm =
+                LibraryViewModel(
+                    observeLibrary = { _, _ -> kotlinx.coroutines.flow.flow { slow.collect { if (it != null) emit(it) } } },
+                    observeCollections = { flowOf(emptyList()) },
+                    observeBookCount = { flowOf(1000) },
+                    choicesStore = InMemoryLibraryChoicesStore(),
+                    savedState = SavedStateHandle(),
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { loadingVm.state.collect {} }
+            runCurrent()
+            assertFalse(loadingVm.state.value.loading)
+            advanceTimeBy(300)
+            runCurrent()
+            assertTrue(loadingVm.state.value.loading)
+            slow.value = SampleData.summaries
+            runCurrent()
+            assertFalse(loadingVm.state.value.loading)
+            assertTrue(loadingVm.state.value.loaded)
+        }
+}
