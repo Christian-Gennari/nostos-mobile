@@ -2,7 +2,9 @@ package page.nostos.shared.server
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 class ServerAddressParserTest {
@@ -230,6 +232,30 @@ class ServerAddressParserTest {
         assertEquals(ServerScheme.Http, result.origins.single().scheme)
         assertEquals("192.168.1.20", result.origins.single().host)
         assertEquals(5099, result.origins.single().port)
+    }
+
+    @Test
+    fun privateHostClassificationMatchesTheParser() {
+        listOf(
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.1",
+            "192.168.1.20",
+            "169.254.1.1",
+            "100.64.0.1",
+            "::1",
+            "fd00::5",
+            "fe80::1",
+            "nas.local",
+            "myserver",
+            "[::1]",
+        ).forEach { host ->
+            assertTrue(ServerAddressParser.isPrivateHost(host), host)
+        }
+        listOf("8.8.8.8", "172.15.0.1", "192.169.0.1", "example.com", "192.168.1.1.example.com", "::ffff:8.8.8.8", "not a host")
+            .forEach { host ->
+                assertFalse(ServerAddressParser.isPrivateHost(host), host)
+            }
     }
 
     private fun origins(input: String): List<String> =

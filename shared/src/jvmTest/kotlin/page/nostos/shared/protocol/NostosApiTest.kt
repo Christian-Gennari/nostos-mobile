@@ -21,6 +21,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NostosApiTest {
@@ -276,4 +277,150 @@ class NostosApiTest {
 
             assertContentEquals(byteArrayOf(1, 2, 3, 4, 5), api.fetchCover(book.id, width = 200))
         }
+
+    @Test
+    fun capabilitiesRecognisesAnOlderNostosServerWithoutMobileRoutes(): Unit =
+        runBlocking {
+            var capabilitiesCalls = 0
+            val api =
+                apiWith { request ->
+                    if (request.url.encodedPath == "/mobile/v1/capabilities") {
+                        capabilitiesCalls += 1
+                        jsonResponse("", HttpStatusCode.NotFound, headersOf())
+                    } else {
+                        assertEquals("/api/runtime/capabilities", request.url.encodedPath)
+                        jsonResponse("""{"deploymentMode":"SelfHosted","requiresAuthentication":false}""")
+                    }
+                }
+            val old = assertFailsWith<NostosError.ServerTooOld> { api.capabilities() }
+            assertNull(old.protocol)
+            assertEquals(1, capabilitiesCalls)
+
+            val nonNostos =
+                apiWith { request ->
+                    if (request.url.encodedPath == "/mobile/v1/capabilities") {
+                        jsonResponse("", HttpStatusCode.NotFound, headersOf())
+                    } else {
+                        jsonResponse("""{"hello":"world"}""")
+                    }
+                }
+            assertIs<NostosError.NotANostosServer>(assertFailsWith<NostosError> { nonNostos.capabilities() })
+        }
+
+    @Test
+    fun plainHttpToAPublicHostIsRefusedBeforeAnyRequest(): Unit =
+        runBlocking {
+            var requests = 0
+            val api =
+                NostosApi(
+                    baseUrl = "http://93.184.216.34",
+                    engine =
+                        MockEngine {
+                            requests += 1
+                            respond("", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                        },
+                    tokenProvider = { "token" },
+                    clock = MutableClock(),
+                )
+            val error = assertFailsWith<NostosError.InsecureAddress> { api.capabilities() }
+            assertEquals("93.184.216.34", error.host)
+            assertEquals(0, requests)
+        }
+
+    @Test
+    fun plainHttpToAPrivateHostIsAllowed(): Unit =
+        runBlocking {
+            var requestedHost = ""
+            val api =
+                NostosApi(
+                    baseUrl = "http://192.168.1.20:5099",
+                    engine =
+                        MockEngine { request ->
+                            requestedHost = request.url.host
+                            respond(
+                                fixture("capabilities.json"),
+                                HttpStatusCode.OK,
+                                headersOf(HttpHeaders.ContentType, "application/json"),
+                            )
+                        },
+                    tokenProvider = { "token" },
+                    clock = MutableClock(),
+                )
+            assertEquals("1", api.capabilities().protocol)
+            assertEquals("192.168.1.20", requestedHost)
+        }
+
+    @Test
+    fun redirectToPublicPlainHttpIsRefusedAndNeverFollowed(): Unit =
+        runBlocking {
+            val requested = mutableListOf<String>()
+            val api =
+                NostosApi(
+                    baseUrl = "https://nostos.test",
+                    engine =
+                        MockEngine { request ->
+                            requested += request.url.toString()
+                            if (request.url.host == "nostos.test") {
+                                respond(
+                                    "",
+                                    HttpStatusCode.Found,
+                                    headersOf(HttpHeaders.Location, "http://93.184.216.34/mobile/v1/capabilities"),
+                                )
+                            } else {
+                                error("the public plain HTTP redirect target must never be contacted")
+                            }
+                        },
+                    tokenProvider = { "token" },
+                    clock = MutableClock(),
+                )
+            val error = assertFailsWith<NostosError.InsecureAddress> { api.capabilities() }
+            assertEquals("93.184.216.34", error.host)
+            assertEquals(1, requested.size, "only the HTTPS request reached the transport")
+        }
+
+    @Test
+    fun redirectToAnotherHttpsHostIsFollowed(): Unit =
+        runBlocking {
+            val hosts = mutableListOf<String>()
+            val api =
+                NostosApi(
+                    baseUrl = "https://nostos.test",
+                    engine =
+                        MockEngine { request ->
+                            hosts += request.url.host
+                            if (request.url.host == "nostos.test") {
+                                respond(
+                                    "",
+                                    HttpStatusCode.Found,
+                                    headersOf(HttpHeaders.Location, "https://other.example.com/mobile/v1/capabilities"),
+                                )
+                            } else {
+                                respond(
+                                    fixture("capabilities.json"),
+                                    HttpStatusCode.OK,
+                                    headersOf(HttpHeaders.ContentType, "application/json"),
+                                )
+                            }
+                        },
+                    tokenProvider = { "token" },
+                    clock = MutableClock(),
+                )
+            assertEquals("1", api.capabilities().protocol)
+            assertEquals(listOf("nostos.test", "other.example.com"), hosts)
+        }
+
+    @Test
+    fun genericSslHandshakeFailureIsNotReportedAsAnUntrustedCertificate(): Unit =
+        runBlocking {
+            // A plain HTTP server asked over HTTPS fails the handshake without a certificate problem.
+            val plainServer =
+                apiWith { throw javax.net.ssl.SSLException("Unrecognized SSL message, plaintext connection?") }
+            assertIs<NostosError.Offline>(assertFailsWith<NostosError> { plainServer.capabilities() })
+        }
+
+    @Test
+    fun localFailureHasPlainText() {
+        val error = NostosError.LocalFailure(IllegalStateException("disk"))
+        assertEquals("Something went wrong on this phone", error.message)
+    }
 }

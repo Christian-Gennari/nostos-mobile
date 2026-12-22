@@ -3,8 +3,11 @@ package page.nostos.shared.protocol
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpRedirect
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.api.Send
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
@@ -19,6 +22,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
@@ -33,7 +37,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import page.nostos.shared.server.ServerAddressParser
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 
@@ -122,6 +128,7 @@ class NostosApi(
     private val client =
         HttpClient(engine) {
             expectSuccess = false
+            followRedirects = false
             install(ContentNegotiation) {
                 json(NostosJson)
             }
@@ -130,6 +137,17 @@ class NostosApi(
                 this.connectTimeoutMillis = connectTimeoutMillis
                 this.socketTimeoutMillis = socketTimeoutMillis
             }
+            install(HttpRedirect) {
+                allowHttpsDowngrade = true
+            }
+            install(
+                createClientPlugin("CleartextPolicy") {
+                    on(Send) { request ->
+                        validateUrl(request.url)
+                        proceed(request)
+                    }
+                },
+            )
         }
 
     /** Closes the HTTP client and its engine. */
@@ -148,7 +166,12 @@ class NostosApi(
         call {
             val response = client.get(url("/mobile/v1/capabilities"))
             val status = response.status.value
-            if (status == 404 || status == 405) throw NostosError.NotANostosServer
+            if (status == 404 || status == 405) {
+                if (looksLikeNostosWithoutMobileRoutes()) {
+                    throw NostosError.ServerTooOld(protocol = null)
+                }
+                throw NostosError.NotANostosServer
+            }
             checkStatus(response)
             val text =
                 try {
@@ -427,6 +450,38 @@ class NostosApi(
 
     private fun url(path: String): String = base + path
 
+    /**
+     * A 404 or 405 on `/mobile/v1/capabilities` may be an older Nostos server
+     * that has no mobile routes yet, or a different site. Prove which by asking
+     * the anonymous runtime capabilities route that every supported Nostos
+     * ships. A non-Nostos server fails this probe.
+     */
+    private suspend fun looksLikeNostosWithoutMobileRoutes(): Boolean =
+        try {
+            val response = client.get(url("/api/runtime/capabilities"))
+            if (response.status.value != 200) {
+                false
+            } else {
+                val text = response.bodyAsChannel().toByteArray().decodeToString()
+                val probe = NostosJson.decodeFromString(RuntimeCapabilitiesProbe.serializer(), text)
+                probe.deploymentMode == "Cloud" || probe.deploymentMode == "SelfHosted"
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            false
+        }
+
+    private fun validateUrl(url: URLBuilder) {
+        val scheme = url.protocol.name.lowercase()
+        if (scheme != "http" && scheme != "https") {
+            throw NostosError.InsecureAddress(url.host)
+        }
+        if (scheme == "http" && !ServerAddressParser.isPrivateHost(url.host)) {
+            throw NostosError.InsecureAddress(url.host)
+        }
+    }
+
     private fun checkStatus(response: HttpResponse) {
         val status = response.status.value
         if (status in 200..299) return
@@ -521,6 +576,11 @@ class NostosApi(
             )
     }
 }
+
+@Serializable
+private data class RuntimeCapabilitiesProbe(
+    val deploymentMode: String? = null,
+)
 
 /**
  * Streams [raw] to [consume] through a [ByteChannel] and fails with an
