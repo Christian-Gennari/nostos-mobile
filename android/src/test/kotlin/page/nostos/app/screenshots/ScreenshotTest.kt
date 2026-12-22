@@ -70,6 +70,9 @@ class ScreenshotTest {
         PairingExpired,
         PairingDenied,
         PairingStartError,
+        PairingVerifyingAccount,
+        PairingAnotherAccount,
+        PairingAccountError,
         SyncProgress,
         SyncError,
         SyncDone,
@@ -78,6 +81,7 @@ class ScreenshotTest {
         HomeKeyLost,
         Settings,
         SettingsPaper,
+        SettingsSignedOut,
         SettingsUnpairPending,
         SettingsUnpairConfirm,
         SettingsUnpairing,
@@ -393,6 +397,62 @@ class ScreenshotTest {
                 )
             }
 
+            Preview.PairingVerifyingAccount -> {
+                PairingScreen(
+                    state =
+                        PairingUiState(
+                            originUrl = "https://app.nostos.page",
+                            shortAddress = "app.nostos.page/pair",
+                            deviceName = "Pixel 10",
+                            phase = PairingPhase.VerifyingAccount,
+                        ),
+                    onBack = {},
+                    onDeviceNameChange = {},
+                    onGetCode = {},
+                    onOpenPageAgain = {},
+                    onToggleOtherDevice = {},
+                    onCheckAgain = {},
+                )
+            }
+
+            Preview.PairingAnotherAccount -> {
+                PairingScreen(
+                    state =
+                        PairingUiState(
+                            originUrl = "https://app.nostos.page",
+                            shortAddress = "app.nostos.page/pair",
+                            deviceName = "Pixel 10",
+                            phase = PairingPhase.AnotherAccount,
+                            unsentChanges = 3,
+                        ),
+                    onBack = {},
+                    onDeviceNameChange = {},
+                    onGetCode = {},
+                    onOpenPageAgain = {},
+                    onToggleOtherDevice = {},
+                    onCheckAgain = {},
+                )
+            }
+
+            Preview.PairingAccountError -> {
+                PairingScreen(
+                    state =
+                        PairingUiState(
+                            originUrl = "https://app.nostos.page",
+                            shortAddress = "app.nostos.page/pair",
+                            deviceName = "Pixel 10",
+                            phase = PairingPhase.AccountError,
+                            accountError = NostosError.Offline(),
+                        ),
+                    onBack = {},
+                    onDeviceNameChange = {},
+                    onGetCode = {},
+                    onOpenPageAgain = {},
+                    onToggleOtherDevice = {},
+                    onCheckAgain = {},
+                )
+            }
+
             Preview.SyncProgress -> {
                 SyncProgressScreen(
                     state = SyncProgressUiState(running = true, fetchedBooks = 340, totalBooks = 1020),
@@ -470,6 +530,26 @@ class ScreenshotTest {
                             account = sampleAccount,
                             pendingChanges = 0,
                             theme = ThemeMode.Paper,
+                        ),
+                    onBack = {},
+                    onConnectAgain = {},
+                    onSyncNow = {},
+                    onThemeSelect = {},
+                    onUnpairClicked = {},
+                    onCancelUnpair = {},
+                    onSyncFirst = {},
+                    onUnpairAnyway = {},
+                )
+            }
+
+            Preview.SettingsSignedOut -> {
+                SettingsScreen(
+                    state =
+                        SettingsUiState(
+                            account = sampleAccount.copy(state = AccountState.SignedOutByServer),
+                            pendingChanges = 2,
+                            reconnect = ReconnectReason.SignedOutByServer,
+                            theme = ThemeMode.System,
                         ),
                     onBack = {},
                     onConnectAgain = {},
@@ -610,6 +690,9 @@ class ScreenshotTest {
         lightAndDark("pairing-expired", Preview.PairingExpired)
         lightAndDark("pairing-denied", Preview.PairingDenied)
         lightAndDark("pairing-start-error", Preview.PairingStartError)
+        lightAndDark("pairing-verifying-account", Preview.PairingVerifyingAccount)
+        lightAndDark("pairing-another-account", Preview.PairingAnotherAccount)
+        lightAndDark("pairing-account-error", Preview.PairingAccountError)
     }
 
     @Test
@@ -645,6 +728,7 @@ class ScreenshotTest {
         capture("settings-dark.png", Preview.Settings, ThemeMode.Dark)
         capture("settings-200-light.png", Preview.Settings, ThemeMode.Light, 2f)
         capture("settings-paper.png", Preview.SettingsPaper, ThemeMode.Paper)
+        lightAndDark("settings-signed-out", Preview.SettingsSignedOut)
         capture("settings-main-bottom-light.png", Preview.Settings, ThemeMode.Light, scrollToBottom = true)
         capture("settings-main-bottom-dark.png", Preview.Settings, ThemeMode.Dark, scrollToBottom = true)
         capture("settings-unpair-pending-light.png", Preview.SettingsUnpairPending, ThemeMode.Light, scrollToBottom = true)

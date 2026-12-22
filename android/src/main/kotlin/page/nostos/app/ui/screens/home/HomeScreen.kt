@@ -23,8 +23,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.ui.components.NostosButton
@@ -46,7 +50,7 @@ fun HomeScreen(
 ) {
     val colors = NostosTheme.colors
     PullToRefreshBox(
-        isRefreshing = state.syncing,
+        isRefreshing = state.refreshing,
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize().background(colors.background),
     ) {
@@ -74,7 +78,10 @@ fun HomeScreen(
                     )
                     IconButton(
                         onClick = onOpenSettings,
-                        modifier = Modifier.heightIn(min = NostosSizes.touchTarget),
+                        modifier =
+                            Modifier
+                                .heightIn(min = NostosSizes.touchTarget)
+                                .semantics { role = Role.Button },
                     ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_settings),
@@ -83,13 +90,21 @@ fun HomeScreen(
                         )
                     }
                 }
-                if (state.syncing) {
-                    Spacer(Modifier.height(NostosSpacing.xSmall))
-                    Text(
-                        text = stringResource(R.string.sync_running),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.muted,
-                    )
+                Spacer(Modifier.height(NostosSpacing.xSmall))
+                val syncLineHeight =
+                    with(LocalDensity.current) {
+                        MaterialTheme.typography.bodyMedium
+                            .lineHeight
+                            .toDp()
+                    }
+                Box(modifier = Modifier.height(syncLineHeight)) {
+                    if (state.syncing) {
+                        Text(
+                            text = stringResource(R.string.sync_running),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted,
+                        )
+                    }
                 }
                 state.reconnect?.let { reason ->
                     Spacer(Modifier.height(NostosSpacing.large))

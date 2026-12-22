@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +38,10 @@ fun PairingScreen(
     onToggleOtherDevice: () -> Unit,
     onCheckAgain: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetryAccountCheck: () -> Unit = {},
+    onRemoveDataAndContinue: () -> Unit = {},
+    onCancelAnotherAccount: () -> Unit = {},
+    onUseAnotherServer: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     NostosScreen(modifier = modifier) {
@@ -199,6 +204,75 @@ fun PairingScreen(
             PairingPhase.Approved -> {
                 Spacer(Modifier.height(NostosSpacing.xLarge))
             }
+
+            PairingPhase.VerifyingAccount -> {
+                Spacer(Modifier.height(NostosSpacing.xLarge))
+                Text(
+                    text = stringResource(R.string.pairing_checking_account),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                )
+                Spacer(Modifier.height(NostosSpacing.medium))
+                val checkingDescription = stringResource(R.string.pairing_checking_account)
+                LinearProgressIndicator(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(NostosSizes.progressTrack)
+                            .clearAndSetSemantics { contentDescription = checkingDescription },
+                    color = colors.primary,
+                    trackColor = colors.border,
+                )
+            }
+
+            PairingPhase.AccountError -> {
+                Spacer(Modifier.height(NostosSpacing.xLarge))
+                HelpTextNotice(help = errorHelp(state.accountError ?: NostosError.LocalFailure())) {
+                    NostosButton(
+                        text = stringResource(R.string.action_try_again),
+                        onClick = onRetryAccountCheck,
+                        style = NostosButtonStyle.Outline,
+                    )
+                }
+            }
+
+            PairingPhase.AnotherAccount -> {
+                Spacer(Modifier.height(NostosSpacing.xLarge))
+                val body =
+                    if (state.unsentChanges == 0) {
+                        stringResource(R.string.pairing_another_account_body_none)
+                    } else {
+                        pluralStringResource(
+                            R.plurals.pairing_another_account_body,
+                            state.unsentChanges,
+                            state.unsentChanges,
+                        )
+                    }
+                HelpNotice(
+                    title = stringResource(R.string.pairing_another_account_title),
+                    body = body,
+                ) {
+                    NostosButton(
+                        text = stringResource(R.string.pairing_remove_data_continue),
+                        onClick = onRemoveDataAndContinue,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onCancelAnotherAccount,
+                        style = NostosButtonStyle.Quiet,
+                    )
+                }
+            }
+        }
+
+        if (state.phase != PairingPhase.Approved && state.phase != PairingPhase.AnotherAccount) {
+            Spacer(Modifier.height(NostosSpacing.xLarge))
+            NostosButton(
+                text = stringResource(R.string.pairing_use_another_server),
+                onClick = onUseAnotherServer,
+                style = NostosButtonStyle.Quiet,
+            )
         }
     }
 }

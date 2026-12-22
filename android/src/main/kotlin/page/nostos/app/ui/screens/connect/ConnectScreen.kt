@@ -2,6 +2,7 @@ package page.nostos.app.ui.screens.connect
 
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -20,6 +21,7 @@ import page.nostos.app.ui.components.addressErrorHelp
 import page.nostos.app.ui.components.errorHelp
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
+import page.nostos.app.ui.theme.NostosTheme
 
 @Composable
 fun ConnectScreen(
@@ -36,6 +38,12 @@ fun ConnectScreen(
 ) {
     NostosScreen(modifier = modifier) {
         ScreenTitle(text = stringResource(R.string.app_name))
+        Spacer(Modifier.height(NostosSpacing.xSmall))
+        Text(
+            text = stringResource(R.string.connect_tagline),
+            style = MaterialTheme.typography.bodyLarge,
+            color = NostosTheme.colors.muted,
+        )
         Spacer(Modifier.height(NostosSizes.connectTopGap))
 
         state.notice?.let { reason ->
@@ -89,17 +97,19 @@ fun ConnectScreen(
                         }
                     },
             )
-            Spacer(Modifier.height(NostosSpacing.medium))
-            NostosButton(
-                text =
-                    if (state.checking) {
-                        stringResource(R.string.connect_checking)
-                    } else {
-                        stringResource(R.string.connect_continue)
-                    },
-                onClick = onSubmitOwnServer,
-                enabled = !state.checking,
-            )
+            if (state.httpWarning == null) {
+                Spacer(Modifier.height(NostosSpacing.medium))
+                NostosButton(
+                    text =
+                        if (state.checking) {
+                            stringResource(R.string.connect_checking)
+                        } else {
+                            stringResource(R.string.connect_continue)
+                        },
+                    onClick = onSubmitOwnServer,
+                    enabled = !state.checking,
+                )
+            }
         }
 
         state.serverError?.let { error ->

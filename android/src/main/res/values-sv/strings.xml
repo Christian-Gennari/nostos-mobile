@@ -19,6 +19,7 @@
     <string name="action_go_home">Gå till Hem</string>
 
     <!-- Connect -->
+    <string name="connect_tagline">Ditt bibliotek, i den här telefonen.</string>
     <string name="connect_cloud">Anslut till Nostos Cloud</string>
     <string name="connect_use_own">Använd min egen server</string>
     <string name="connect_server_address_label">Serveradress</string>
@@ -94,6 +95,15 @@
     <string name="pairing_http_note">Ansluten med vanlig HTTP i ditt lokala nätverk.</string>
     <string name="pairing_new_code">Hämta en ny kod</string>
     <string name="pairing_check_again">Kontrollera igen</string>
+    <string name="pairing_checking_account">Kontrollerar ditt konto…</string>
+    <string name="pairing_another_account_title">Det här är ett annat konto</string>
+    <string name="pairing_another_account_body_none">Kontot du godkände är inte samma konto som finns sparat på den här telefonen. Det finns inga osynkade ändringar på telefonen. Ta bort den lokala informationen för att fortsätta med det här kontot.</string>
+    <plurals name="pairing_another_account_body">
+        <item quantity="one">Kontot du godkände är inte samma konto som finns sparat på den här telefonen. Om du tar bort den lokala informationen förloras %1$d osynkad ändring.</item>
+        <item quantity="other">Kontot du godkände är inte samma konto som finns sparat på den här telefonen. Om du tar bort den lokala informationen förloras %1$d osynkade ändringar.</item>
+    </plurals>
+    <string name="pairing_remove_data_continue">Ta bort lokal data och fortsätt</string>
+    <string name="pairing_use_another_server">Använd en annan server</string>
 
     <!-- First sync -->
     <string name="sync_progress_title">Hämtar ditt bibliotek</string>
@@ -121,7 +131,6 @@
     <string name="settings_server">Server</string>
     <string name="settings_device_name">Telefonens namn</string>
     <string name="settings_account_state">Konto</string>
-    <string name="settings_signed_in">Inloggad</string>
     <string name="settings_signed_out">Utloggad av servern</string>
     <string name="settings_last_sync">Senaste synk</string>
     <string name="settings_never">Aldrig</string>

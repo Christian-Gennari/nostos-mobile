@@ -19,6 +19,7 @@
     <string name="action_go_home">Go to Home</string>
 
     <!-- Connect -->
+    <string name="connect_tagline">Your library, on this phone.</string>
     <string name="connect_cloud">Connect to Nostos Cloud</string>
     <string name="connect_use_own">Use my own server</string>
     <string name="connect_server_address_label">Server address</string>
@@ -94,6 +95,15 @@
     <string name="pairing_http_note">Connected over plain HTTP on your local network.</string>
     <string name="pairing_new_code">Get a new code</string>
     <string name="pairing_check_again">Check again</string>
+    <string name="pairing_checking_account">Checking your account…</string>
+    <string name="pairing_another_account_title">This is another account</string>
+    <string name="pairing_another_account_body_none">The account you approved is not the account saved on this phone. This phone has no unsent changes. Remove the local data to continue with this account.</string>
+    <plurals name="pairing_another_account_body">
+        <item quantity="one">The account you approved is not the account saved on this phone. Removing the local data deletes %1$d unsent change.</item>
+        <item quantity="other">The account you approved is not the account saved on this phone. Removing the local data deletes %1$d unsent changes.</item>
+    </plurals>
+    <string name="pairing_remove_data_continue">Remove the data and continue</string>
+    <string name="pairing_use_another_server">Use another server</string>
 
     <!-- First sync -->
     <string name="sync_progress_title">Getting your library</string>
@@ -121,7 +131,6 @@
     <string name="settings_server">Server</string>
     <string name="settings_device_name">Phone name</string>
     <string name="settings_account_state">Account</string>
-    <string name="settings_signed_in">Signed in</string>
     <string name="settings_signed_out">Signed out by the server</string>
     <string name="settings_last_sync">Last sync</string>
     <string name="settings_never">Never</string>

@@ -106,13 +106,12 @@ fun SettingsScreen(
         val signedOut =
             state.reconnect == ReconnectReason.SignedOutByServer ||
                 account?.state == AccountState.SignedOutByServer
-        DetailRow(
-            label = stringResource(R.string.settings_account_state),
-            value =
-                stringResource(
-                    if (signedOut) R.string.settings_signed_out else R.string.settings_signed_in,
-                ),
-        )
+        if (signedOut) {
+            DetailRow(
+                label = stringResource(R.string.settings_account_state),
+                value = stringResource(R.string.settings_signed_out),
+            )
+        }
         DetailRow(
             label = stringResource(R.string.settings_last_sync),
             value = lastSyncText(account?.lastSyncAtMillis),
