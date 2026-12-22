@@ -188,8 +188,6 @@ internal fun BookSummaryRow.toSummary(): BookSummary =
         series = series,
         coverVersion = coverVersion,
         hasFile = hasFile,
-        fileSize = fileSize,
-        fileVersion = fileVersion,
         readingStatus = ReadingStatus.fromWire(readingStatus),
         progressPercent = progressPercent,
         location = location,
@@ -208,8 +206,6 @@ internal fun BookSearchRow.toSummary(): BookSummary =
         series = series,
         coverVersion = coverVersion,
         hasFile = hasFile,
-        fileSize = fileSize,
-        fileVersion = fileVersion,
         readingStatus = ReadingStatus.fromWire(readingStatus),
         progressPercent = progressPercent,
         location = location,
@@ -233,8 +229,6 @@ internal fun BookEntity.toBook(): Book =
         description = description,
         format = format,
         hasFile = hasFile,
-        fileSize = fileSize,
-        fileVersion = fileVersion,
         coverVersion = coverVersion,
         rating = rating,
         favourite = favourite,
@@ -257,8 +251,6 @@ internal fun BookEntity.toSummary(): BookSummary =
         series = series,
         coverVersion = coverVersion,
         hasFile = hasFile,
-        fileSize = fileSize,
-        fileVersion = fileVersion,
         readingStatus = ReadingStatus.fromWire(readingStatus),
         progressPercent = progressPercent,
         location = location,
@@ -282,7 +274,7 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         if (localProgress != null) {
             if (localUnread) 0.0 else localProgress.percent
         } else {
-            progressPercent
+            progressPercent.toDouble()
         }
     val locationValue =
         if (localProgress != null) {
@@ -316,8 +308,6 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         description = description,
         format = format,
         hasFile = hasFile,
-        fileSize = fileSize,
-        fileVersion = fileVersion,
         coverVersion = coverVersion,
         rating = rating,
         favourite = favourite,
@@ -442,3 +432,9 @@ internal fun ProgressEntity.toState(): ProgressState {
         remotePosition = remote,
     )
 }
+
+internal fun encodeLibraryBookIds(ids: List<String>): String = ids.joinToString(",")
+
+internal fun decodeLibraryBookIds(csv: String): List<String> = if (csv.isEmpty()) emptyList() else csv.split(',')
+
+internal fun LibraryPageEntity.bookIds(): List<String> = decodeLibraryBookIds(bookIdsCsv)

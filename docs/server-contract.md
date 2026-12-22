@@ -43,6 +43,9 @@ The merge rules stay in one place in the server. The two routes only shape them.
 4. The library is a paged snapshot with a revision; the other lists use cursors and tombstones.
 5. The server gives a phone its own device kind, and a phone token works only on the mobile routes.
 6. Cloud and self-hosted pass the same contract tests.
+7. Library pages and collections carry a strong `ETag` over their content only and
+   `X-Nostos-Revision` on 200 and 304. A matching `If-None-Match` answers 304 with no
+   body, so a progress save costs only the changed page.
 
 ## Pairing on one phone
 

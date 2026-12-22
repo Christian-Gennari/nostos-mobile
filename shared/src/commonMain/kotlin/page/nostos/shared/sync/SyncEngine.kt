@@ -21,7 +21,9 @@ import page.nostos.shared.auth.SessionStore
 import page.nostos.shared.auth.TokenStore
 import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
+import page.nostos.shared.protocol.CollectionsResult
 import page.nostos.shared.protocol.LibraryBookDto
+import page.nostos.shared.protocol.LibraryPageResult
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.ProgressEntryDto
@@ -37,6 +39,7 @@ import page.nostos.shared.store.AnnotationFtsEntity
 import page.nostos.shared.store.AnnotationTopicEntity
 import page.nostos.shared.store.BookCollectionEntity
 import page.nostos.shared.store.CollectionEntity
+import page.nostos.shared.store.LibraryPageEntity
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.OutboxEntity
 import page.nostos.shared.store.OutboxKinds
@@ -46,8 +49,10 @@ import page.nostos.shared.store.SyncCursorEntity
 import page.nostos.shared.store.TopicEntity
 import page.nostos.shared.store.TopicKindEntity
 import page.nostos.shared.store.annotationSearchText
+import page.nostos.shared.store.bookIds
 import page.nostos.shared.store.bookSearchText
 import page.nostos.shared.store.effectiveNowMillis
+import page.nostos.shared.store.encodeLibraryBookIds
 import page.nostos.shared.store.replaceAnnotationIndex
 import page.nostos.shared.store.replaceTopicIndex
 import page.nostos.shared.store.toEntity
@@ -958,60 +963,169 @@ class SyncEngine(
         }
     }
 
+    private data class FetchedLibraryPage(
+        val afterKey: String,
+        val pageLimit: Int,
+        val etag: String?,
+        val next: String?,
+        val bookIds: List<String>,
+        /** Null when the server answered 304. */
+        val books: List<LibraryBookDto>?,
+    )
+
+    private data class FetchedLibrarySnapshot(
+        val pages: List<FetchedLibraryPage>,
+        val collections: CollectionsResult,
+        val chainChanged: Boolean,
+        val revision: String,
+    )
+
     private suspend fun syncLibraryStep(): Boolean {
         val revision = api.libraryRevision()
         val stored = db.syncCursorDao().get(CURSOR_LIBRARY_REVISION)
         if (revision.isNotBlank() && revision == stored) return false
 
         repeat(MAX_LIBRARY_ATTEMPTS) {
-            val books = mutableListOf<LibraryBookDto>()
-            var after: String? = null
-            var firstRevision: String? = null
-            var lastRevision = ""
-            while (true) {
-                val page = api.libraryPage(after = after, limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT)
-                if (firstRevision == null) firstRevision = page.revision
-                lastRevision = page.revision
-                books += page.books
-                val next = page.next
-                if (next.isNullOrEmpty()) break
-                after = next
-            }
-            if (firstRevision != lastRevision) {
-                return@repeat
-            }
-            val collections = api.collections()
-            applyLibrarySnapshot(books, collections.collections, lastRevision.ifEmpty { revision })
+            val snapshot = fetchLibrarySnapshot() ?: return@repeat
+            applyLibrarySnapshot(snapshot)
             return true
         }
         return false
     }
 
-    private suspend fun applyLibrarySnapshot(
-        books: List<LibraryBookDto>,
-        collections: List<page.nostos.shared.protocol.CollectionDto>,
-        revision: String,
-    ) {
+    private suspend fun fetchLibrarySnapshot(): FetchedLibrarySnapshot? {
+        val limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT
+        val cachedPages = db.libraryPageDao().getAll().associateBy { it.afterKey to it.pageLimit }
+        val localBookIds = db.bookDao().allIds().toSet()
+        val cachedBookIds = cachedPages.values.flatMap { it.bookIds() }
+        val cacheValid =
+            cachedPages.isNotEmpty() &&
+                cachedBookIds.all { it in localBookIds }
+        if (cachedPages.isNotEmpty() && !cacheValid) {
+            // The local library was rebuilt or rows are missing: the tags no longer describe it.
+            db.writeTransaction {
+                db.libraryPageDao().clear()
+                db.syncCursorDao().delete(CURSOR_COLLECTIONS_ETAG)
+            }
+        }
+        val pagesBefore = if (cacheValid) cachedPages else emptyMap()
+        var chainChanged = false
+        val collectionsEtag =
+            if (cacheValid) {
+                db.syncCursorDao().get(CURSOR_COLLECTIONS_ETAG)
+            } else {
+                null
+            }
+
+        val fetched = mutableListOf<FetchedLibraryPage>()
+        val visited = mutableSetOf<Pair<String, Int>>()
+        var after: String? = null
+        var firstRevision: String? = null
+        var lastRevision = ""
+        while (true) {
+            val afterKey = after.orEmpty()
+            val key = afterKey to limit
+            if (!visited.add(key) || fetched.size >= MAX_LIBRARY_PAGES) throw NostosError.MalformedAnswer()
+            val cached = pagesBefore[key]
+            val answer = api.libraryPage(after = after, limit = limit, ifNoneMatch = cached?.etag)
+            val pageRevision =
+                when (answer) {
+                    is LibraryPageResult.Modified -> {
+                        val next = answer.next
+                        if (pagesBefore.isNotEmpty() && cached == null) chainChanged = true
+                        if (cached != null && cached.next != next) chainChanged = true
+                        fetched +=
+                            FetchedLibraryPage(
+                                afterKey = afterKey,
+                                pageLimit = limit,
+                                etag = answer.etag,
+                                next = next,
+                                bookIds = answer.books.map { it.id },
+                                books = answer.books,
+                            )
+                        after = next
+                        answer.revision
+                    }
+
+                    is LibraryPageResult.NotModified -> {
+                        if (cached == null) throw NostosError.MalformedAnswer()
+                        fetched +=
+                            FetchedLibraryPage(
+                                afterKey = afterKey,
+                                pageLimit = limit,
+                                etag = answer.etag ?: cached.etag,
+                                next = cached.next,
+                                bookIds = cached.bookIds(),
+                                books = null,
+                            )
+                        after = cached.next
+                        answer.revision
+                    }
+                }
+            if (firstRevision == null) firstRevision = pageRevision
+            lastRevision = pageRevision
+            if (after == null) break
+        }
+        // A different set of page keys means the page chain changed.
+        if (visited != pagesBefore.keys) chainChanged = true
+        if (firstRevision != lastRevision) return null
+
+        val collectionsAnswer = api.collections(ifNoneMatch = if (chainChanged) null else collectionsEtag)
+        val collectionsRevision = collectionsAnswer.revision
+        if (
+            collectionsRevision.isNotBlank() &&
+            lastRevision.isNotBlank() &&
+            collectionsRevision != lastRevision
+        ) {
+            return null
+        }
+
+        return FetchedLibrarySnapshot(
+            pages = fetched,
+            collections = collectionsAnswer,
+            chainChanged = chainChanged,
+            revision = lastRevision.ifBlank { firstRevision.orEmpty() },
+        )
+    }
+
+    private suspend fun applyLibrarySnapshot(snapshot: FetchedLibrarySnapshot) {
         val localNow = clock.nowMillis()
         val progressNow = db.effectiveNowMillis(clock)
+        val modifiedBooks = snapshot.pages.flatMap { it.books.orEmpty() }
+        val modifiedIds = modifiedBooks.map { it.id }.toSet()
+        val presentIds = snapshot.pages.flatMap { it.bookIds }.toSet()
         db.writeTransaction {
             val oldIds = db.bookDao().allIds().toSet()
-            val newIds = books.map { it.id }.toSet()
             val progressByBook = mutableMapOf<String, ProgressEntity>()
-            for (chunk in newIds.toList().chunked(400)) {
+            for (chunk in modifiedIds.toList().chunked(400)) {
                 db.progressDao().getByIds(chunk).forEach { progressByBook[it.bookId] = it }
             }
 
-            db.collectionDao().clear()
-            db.bookCollectionDao().clear()
-            if (collections.isNotEmpty()) {
-                db
-                    .collectionDao()
-                    .upsertAll(collections.map { CollectionEntity(it.id, it.name, it.parentId) })
+            when (val collections = snapshot.collections) {
+                is CollectionsResult.Modified -> {
+                    db.collectionDao().clear()
+                    if (collections.collections.isNotEmpty()) {
+                        db
+                            .collectionDao()
+                            .upsertAll(
+                                collections.collections.map { CollectionEntity(it.id, it.name, it.parentId) },
+                            )
+                    }
+                    val etag = collections.etag
+                    if (etag.isNullOrBlank()) {
+                        db.syncCursorDao().delete(CURSOR_COLLECTIONS_ETAG)
+                    } else {
+                        db.syncCursorDao().put(SyncCursorEntity(CURSOR_COLLECTIONS_ETAG, etag, localNow))
+                    }
+                }
+
+                is CollectionsResult.NotModified -> {
+                    // The local collections already match the server list.
+                }
             }
 
             val entities =
-                books.map { dto ->
+                modifiedBooks.map { dto ->
                     val existingProgress = progressByBook[dto.id]
                     val wireLastRead = IsoTime.parseOrNull(dto.lastReadAt)
                     val mergedProgress =
@@ -1020,7 +1134,7 @@ class SyncEngine(
                                 mergeServerProgress(
                                     bookId = dto.id,
                                     locator = dto.location.orEmpty(),
-                                    percent = dto.progressPercent,
+                                    percent = dto.progressPercent.toDouble(),
                                     readingStatus = dto.readingStatus,
                                     serverTime = wireLastRead,
                                     hasUnsentProgress =
@@ -1056,28 +1170,58 @@ class SyncEngine(
                         }
                     dto.toEntity(localProgress = mergedProgress)
                 }
-            db.bookDao().upsertAll(entities)
-            for (missing in oldIds - newIds) {
-                db.bookDao().deleteById(missing)
-            }
-            val links =
-                books.flatMap { book ->
-                    book.collectionIds.distinct().map { collectionId ->
-                        BookCollectionEntity(book.id, collectionId)
-                    }
+            if (entities.isNotEmpty()) {
+                db.bookDao().upsertAll(entities)
+                for (chunk in modifiedIds.toList().chunked(400)) {
+                    db.bookCollectionDao().deleteForBooks(chunk)
+                    db.searchDao().deleteBookFtsFor(chunk)
                 }
-            if (links.isNotEmpty()) db.bookCollectionDao().insertAll(links)
-            db.searchDao().clearBooksFts()
-            for (entity in entities) {
-                db
-                    .searchDao()
-                    .insertBookFts(
-                        entity.id,
-                        bookSearchText(entity.title, entity.author, entity.subtitle, entity.series, entity.description),
-                    )
+                val links =
+                    modifiedBooks.flatMap { book ->
+                        book.collectionIds.distinct().map { collectionId ->
+                            BookCollectionEntity(book.id, collectionId)
+                        }
+                    }
+                if (links.isNotEmpty()) db.bookCollectionDao().insertAll(links)
+                for (entity in entities) {
+                    db
+                        .searchDao()
+                        .insertBookFts(
+                            entity.id,
+                            bookSearchText(
+                                entity.title,
+                                entity.author,
+                                entity.subtitle,
+                                entity.series,
+                                entity.description,
+                            ),
+                        )
+                }
             }
-            if (revision.isNotBlank()) {
-                db.syncCursorDao().put(SyncCursorEntity(CURSOR_LIBRARY_REVISION, revision, localNow))
+
+            for (missing in oldIds - presentIds) {
+                db.bookDao().deleteById(missing)
+                db.bookCollectionDao().deleteForBooks(listOf(missing))
+                db.searchDao().deleteBookFts(missing)
+            }
+
+            val cacheRows =
+                snapshot.pages.mapNotNull { page ->
+                    val etag = page.etag?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    LibraryPageEntity(
+                        afterKey = page.afterKey,
+                        pageLimit = page.pageLimit,
+                        etag = etag,
+                        next = page.next,
+                        bookIdsCsv = encodeLibraryBookIds(page.bookIds),
+                    )
+                }
+            if (snapshot.chainChanged) db.libraryPageDao().clear()
+            if (cacheRows.isNotEmpty()) db.libraryPageDao().upsertAll(cacheRows)
+            if (snapshot.revision.isNotBlank()) {
+                db
+                    .syncCursorDao()
+                    .put(SyncCursorEntity(CURSOR_LIBRARY_REVISION, snapshot.revision, localNow))
             }
         }
     }
@@ -1178,9 +1322,13 @@ class SyncEngine(
         const val CURSOR_ANNOTATIONS = "annotations"
         const val CURSOR_PROGRESS = "progress"
         const val CURSOR_LIBRARY_REVISION = "library_revision"
+        const val CURSOR_COLLECTIONS_ETAG = "collections_etag"
 
         /** How often the library snapshot starts over when its revision moved between pages. */
         const val MAX_LIBRARY_ATTEMPTS = 3
+
+        /** Guard against a broken server that never ends its page chain. */
+        const val MAX_LIBRARY_PAGES = 10_000
 
         /** The server takes its cursor before saving, so pull this far back to overlap parallel writes. */
         const val CURSOR_OVERLAP_MILLIS = 120_000L

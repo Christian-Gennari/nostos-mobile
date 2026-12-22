@@ -69,8 +69,6 @@ class PerformanceTest {
                                 emptyList()
                             },
                         hasFile = bookIndex % 2 == 0,
-                        fileSize = if (bookIndex % 2 == 0) 1024L * (bookIndex + 1) else 0,
-                        fileVersion = if (bookIndex % 2 == 0) "f-$bookIndex" else null,
                     ),
                 )
             }

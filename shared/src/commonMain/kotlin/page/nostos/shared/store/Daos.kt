@@ -59,7 +59,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
-               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
         WHERE (:collectionId IS NULL OR EXISTS (
@@ -94,7 +94,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
-               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
         WHERE b.readingStatus = 'reading' AND b.lastReadAtMillis IS NOT NULL
@@ -107,7 +107,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
-               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
         WHERE b.workId = :workId AND b.id != :excludeId
@@ -162,6 +162,9 @@ internal interface BookCollectionDao {
 
     @Query("SELECT collectionId FROM book_collections WHERE bookId = :bookId")
     suspend fun collectionsOf(bookId: String): List<String>
+
+    @Query("DELETE FROM book_collections WHERE bookId IN (:bookIds)")
+    suspend fun deleteForBooks(bookIds: List<String>)
 }
 
 @Dao
@@ -393,6 +396,30 @@ internal interface SyncCursorDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(cursor: SyncCursorEntity)
+
+    @Query("DELETE FROM sync_cursors WHERE name = :name")
+    suspend fun delete(name: String)
+}
+
+@Dao
+internal interface LibraryPageDao {
+    @Query("SELECT * FROM library_pages")
+    suspend fun getAll(): List<LibraryPageEntity>
+
+    @Query("SELECT * FROM library_pages WHERE afterKey = :afterKey AND pageLimit = :pageLimit")
+    suspend fun get(
+        afterKey: String,
+        pageLimit: Int,
+    ): LibraryPageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(page: LibraryPageEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(pages: List<LibraryPageEntity>)
+
+    @Query("DELETE FROM library_pages")
+    suspend fun clear()
 }
 
 @Dao
@@ -403,13 +430,19 @@ internal interface SearchDao {
         text: String,
     )
 
+    @Query("DELETE FROM books_fts WHERE bookId = :bookId")
+    suspend fun deleteBookFts(bookId: String)
+
+    @Query("DELETE FROM books_fts WHERE bookId IN (:bookIds)")
+    suspend fun deleteBookFtsFor(bookIds: List<String>)
+
     @Query("DELETE FROM books_fts")
     suspend fun clearBooksFts()
 
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
-               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
         WHERE b.id IN (SELECT bookId FROM books_fts WHERE books_fts MATCH :match)

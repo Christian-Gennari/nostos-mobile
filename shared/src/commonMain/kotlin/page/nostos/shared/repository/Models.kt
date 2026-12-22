@@ -76,15 +76,13 @@ data class LibraryFilter(
 /** Light book data for a grid, desk or edition list; never note bodies. */
 data class BookSummary(
     val id: String,
-    val workId: String?,
+    val workId: String,
     val type: BookType,
     val title: String,
     val author: String?,
     val series: String?,
     val coverVersion: String?,
     val hasFile: Boolean,
-    val fileSize: Long,
-    val fileVersion: String?,
     val readingStatus: ReadingStatus,
     val progressPercent: Double,
     val location: String?,
@@ -102,7 +100,7 @@ data class HomeDesk(
 /** Full book metadata for the book detail screen. */
 data class Book(
     val id: String,
-    val workId: String?,
+    val workId: String,
     val type: BookType,
     val title: String,
     val author: String?,
@@ -114,8 +112,6 @@ data class Book(
     val description: String?,
     val format: String?,
     val hasFile: Boolean,
-    val fileSize: Long,
-    val fileVersion: String?,
     val coverVersion: String?,
     val rating: Int,
     val favourite: Boolean,

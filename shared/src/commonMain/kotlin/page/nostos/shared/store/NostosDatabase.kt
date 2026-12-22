@@ -33,6 +33,7 @@ import page.nostos.shared.store.AccountStates as States
         LocalFileEntity::class,
         OutboxEntity::class,
         SyncCursorEntity::class,
+        LibraryPageEntity::class,
         BookFtsEntity::class,
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
@@ -63,6 +64,8 @@ abstract class NostosDatabase : RoomDatabase() {
     internal abstract fun outboxDao(): OutboxDao
 
     internal abstract fun syncCursorDao(): SyncCursorDao
+
+    internal abstract fun libraryPageDao(): LibraryPageDao
 
     internal abstract fun searchDao(): SearchDao
 

@@ -52,6 +52,51 @@ data class BookFileResponse(
     val body: ByteReadChannel,
 )
 
+/** The answer to one page of the library feed, with its entity tag. */
+sealed interface LibraryPageResult {
+    /** The server's current library revision from `X-Nostos-Revision`. */
+    val revision: String
+
+    /** The strong entity tag over this page's books and next cursor. */
+    val etag: String?
+
+    /** 200: the page body. */
+    data class Modified(
+        override val revision: String,
+        override val etag: String?,
+        val books: List<LibraryBookDto>,
+        val next: String?,
+    ) : LibraryPageResult
+
+    /** 304: the page is unchanged since the tag we sent. */
+    data class NotModified(
+        override val revision: String,
+        override val etag: String?,
+    ) : LibraryPageResult
+}
+
+/** The answer to the collections feed, with its entity tag. */
+sealed interface CollectionsResult {
+    /** The server's current library revision from `X-Nostos-Revision`. */
+    val revision: String
+
+    /** The strong entity tag over the collections list. */
+    val etag: String?
+
+    /** 200: the collections body. */
+    data class Modified(
+        override val revision: String,
+        override val etag: String?,
+        val collections: List<CollectionDto>,
+    ) : CollectionsResult
+
+    /** 304: the collections are unchanged since the tag we sent. */
+    data class NotModified(
+        override val revision: String,
+        override val etag: String?,
+    ) : CollectionsResult
+}
+
 /**
  * Client for the paired phone protocol (`/mobile/v1`).
  *
@@ -162,27 +207,83 @@ class NostosApi(
             readJson<LibraryRevisionResponse>(response).revision
         }
 
-    /** Reads one page of the library snapshot, ordered by book id. */
+    /**
+     * Reads one page of the library snapshot, ordered by book id. When
+     * [ifNoneMatch] is the tag of the same page, the server answers 304 and
+     * returns no body: the page's books are unchanged and still exist.
+     */
     suspend fun libraryPage(
         after: String? = null,
         limit: Int = DEFAULT_LIBRARY_PAGE_LIMIT,
-    ): LibraryPageResponse =
+        ifNoneMatch: String? = null,
+    ): LibraryPageResult =
         call {
             val response =
                 authenticatedGet("/mobile/v1/library") {
                     if (after != null) parameter("after", after)
                     parameter("limit", limit)
+                    if (!ifNoneMatch.isNullOrBlank()) header(HttpHeaders.IfNoneMatch, ifNoneMatch)
                 }
-            checkStatus(response)
-            readJson(response)
+            val status = response.status.value
+            val headerRevision = response.headers[REVISION_HEADER].orEmpty()
+            val etag = response.headers[HttpHeaders.ETag]
+            when (status) {
+                304 -> {
+                    if (headerRevision.isBlank()) throw NostosError.MalformedAnswer()
+                    LibraryPageResult.NotModified(revision = headerRevision, etag = etag)
+                }
+
+                200 -> {
+                    val body = readJson<LibraryPageResponse>(response)
+                    LibraryPageResult.Modified(
+                        revision = headerRevision.ifBlank { body.revision },
+                        etag = etag,
+                        books = body.books,
+                        next = body.next?.takeIf { it.isNotBlank() },
+                    )
+                }
+
+                else -> {
+                    checkStatus(response)
+                    throw NostosError.MalformedAnswer()
+                }
+            }
         }
 
-    /** Reads the complete collection list with its revision. */
-    suspend fun collections(): CollectionsResponse =
+    /**
+     * Reads the complete collection list with its revision. When
+     * [ifNoneMatch] is the tag of the last list, the server answers 304 and
+     * returns no body: the collections are unchanged.
+     */
+    suspend fun collections(ifNoneMatch: String? = null): CollectionsResult =
         call {
-            val response = authenticatedGet("/mobile/v1/collections")
-            checkStatus(response)
-            readJson(response)
+            val response =
+                authenticatedGet("/mobile/v1/collections") {
+                    if (!ifNoneMatch.isNullOrBlank()) header(HttpHeaders.IfNoneMatch, ifNoneMatch)
+                }
+            val status = response.status.value
+            val headerRevision = response.headers[REVISION_HEADER].orEmpty()
+            val etag = response.headers[HttpHeaders.ETag]
+            when (status) {
+                304 -> {
+                    if (headerRevision.isBlank()) throw NostosError.MalformedAnswer()
+                    CollectionsResult.NotModified(revision = headerRevision, etag = etag)
+                }
+
+                200 -> {
+                    val body = readJson<CollectionsResponse>(response)
+                    CollectionsResult.Modified(
+                        revision = headerRevision.ifBlank { body.revision },
+                        etag = etag,
+                        collections = body.collections,
+                    )
+                }
+
+                else -> {
+                    checkStatus(response)
+                    throw NostosError.MalformedAnswer()
+                }
+            }
         }
 
     /** Pushes local topic changes and pulls the full topic list. */
@@ -397,6 +498,9 @@ class NostosApi(
     companion object {
         /** The only protocol version this app speaks. */
         const val PROTOCOL_VERSION = "1"
+
+        /** Response header with the server's library revision on 200 and 304. */
+        const val REVISION_HEADER = "X-Nostos-Revision"
 
         /** The largest page the library route accepts. */
         const val MAX_LIBRARY_PAGE_LIMIT = 200

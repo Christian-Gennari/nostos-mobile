@@ -123,13 +123,12 @@ class WireFixturesTest {
         assertEquals("2", ebook.volume)
         assertEquals("en", ebook.language)
         assertEquals("1916", ebook.published)
-        assertEquals("f7", ebook.fileVersion)
         assertEquals("c-abc123", ebook.coverVersion)
         assertEquals(listOf("019b6f3e-6666-7000-8000-000000000001"), ebook.collectionIds)
         assertEquals(4, ebook.rating)
         assertTrue(ebook.favourite)
         assertEquals("reading", ebook.readingStatus)
-        assertEquals(41.0, ebook.progressPercent)
+        assertEquals(41, ebook.progressPercent)
         assertEquals("epubcfi(/6/10!/4/4,/1:0)", ebook.location)
         assertNotNull(ebook.lastReadAt)
         assertNull(ebook.finishedAt)
@@ -140,7 +139,7 @@ class WireFixturesTest {
         val physical = page.books[2]
         assertEquals("physical", physical.type)
         assertEquals(false, physical.hasFile)
-        assertNull(physical.workId)
+        assertEquals("019b6f3e-5555-7000-8000-000000000003", physical.workId)
 
         val collections = NostosJson.decodeFromString(CollectionsResponse.serializer(), fixture("collections.json"))
         assertEquals("rev-42", collections.revision)
