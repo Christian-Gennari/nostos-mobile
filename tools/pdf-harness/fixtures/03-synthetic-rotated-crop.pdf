@@ -1,0 +1,102 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R] /Count 4 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+5 0 obj
+<< /Length 356 >>
+stream
+BT
+/F1 12 Tf 72 700 Td
+(The reading room opens at nine each morning.) Tj
+0 -18 Td
+(Visitors may borrow one volume at a time.) Tj
+0 -18 Td
+(The catalogue lists every title in the house.) Tj
+0 -18 Td
+(Annotations travel between screen and paper.) Tj
+0 -18 Td
+(The ferry departs at noon with inter-) Tj
+0 -18 Td
+(national passengers and their luggage.) Tj
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [72 144 540 720] /Contents 7 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+7 0 obj
+<< /Length 305 >>
+stream
+BT
+/F1 12 Tf 72 700 Td
+(Cropped pages show only the inner rectangle.) Tj
+0 -18 Td
+(The margin below hides deliberate text.) Tj
+0 -18 Td
+(A smaller CropBox changes the page origin.) Tj
+0 -18 Td
+(Near the lower crop edge words remain visible.) Tj
+0 -18 Td
+(Outside the crop box this line is clipped.) Tj
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [36 72 576 720] /Rotate 90 /Contents 9 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+9 0 obj
+<< /Length 193 >>
+stream
+BT
+/F1 12 Tf 72 700 Td
+(Rotated pages turn text by ninety degrees.) Tj
+0 -18 Td
+(Each line becomes a vertical column of glyphs.) Tj
+0 -18 Td
+(Selection must follow the visible rotation.) Tj
+ET
+endstream
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /CropBox [54 90 558 702] /Rotate 270 /Contents 11 0 R /Resources << /Font << /F1 3 0 R >> >> >>
+endobj
+11 0 obj
+<< /Length 132 >>
+stream
+BT
+/F1 12 Tf 72 700 Td
+(This page rotates the other way around.) Tj
+0 -18 Td
+(Words keep their order along the rotated line.) Tj
+ET
+endstream
+endobj
+xref
+0 12
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000140 00000 n 
+0000000237 00000 n 
+0000000363 00000 n 
+0000000769 00000 n 
+0000000921 00000 n 
+0000001276 00000 n 
+0000001438 00000 n 
+0000001681 00000 n 
+0000001846 00000 n 
+trailer
+<< /Size 12 /Root 1 0 R >>
+startxref
+2029
+%%EOF

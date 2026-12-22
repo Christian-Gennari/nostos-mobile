@@ -1,0 +1,454 @@
+{
+  "generatedBy": "tools/pdf-harness/run.cjs",
+  "seed": 20261222,
+  "fixture": "01-911-commission-report.pdf",
+  "fixtureSha256": "657d41475eb3a9a5e3e87a6c7c51ac1dfbe1af7566d1abff7bf7286e7e1c0e1b",
+  "engine": {
+    "browser": "160.0.8195.19",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+    "pdfjsVersion": "6.5.1534",
+    "ngxExtendedPdfViewer": "32.1.4",
+    "cssScale": 1.3333333333333333,
+    "rectRules": "Mirror of Nostos.Frontend/src/app/reader/pdf-reader/pdf-annotation-manager.ts captureHighlight()/mergeLineRects()/roundRect() in web/pdf-rects.js, checked against the real class for every highlight"
+  },
+  "highlights": [
+    {
+      "id": "01-911-commission-report-01",
+      "pageNumber": 320,
+      "category": "across-lines",
+      "selectedText": "302 THE 9/11 COMMISSION REPORT\nComm",
+      "rects": [
+        {
+          "left": 0.10017,
+          "top": 0.06327,
+          "width": 0.58183,
+          "height": 0.01716
+        },
+        {
+          "left": 0.10017,
+          "top": 0.10227,
+          "width": 0.07311,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-02",
+      "pageNumber": 400,
+      "category": "across-lines",
+      "selectedText": "U.S. financial\nsystem",
+      "rects": [
+        {
+          "left": 0.75074,
+          "top": 0.70897,
+          "width": 0.13774,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.72737,
+          "width": 0.07035,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-03",
+      "pageNumber": 150,
+      "category": "across-lines",
+      "selectedText": "Berger\narranged for",
+      "rects": [
+        {
+          "left": 0.81905,
+          "top": 0.41477,
+          "width": 0.06936,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.43317,
+          "width": 0.12564,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-04",
+      "pageNumber": 200,
+      "category": "across-lines",
+      "selectedText": "a possible\nattack.57",
+      "rects": [
+        {
+          "left": 0.78535,
+          "top": 0.50636,
+          "width": 0.10307,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.52466,
+          "width": 0.09361,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-05",
+      "pageNumber": 550,
+      "category": "across-lines",
+      "selectedText": "the early\nmorning",
+      "rects": [
+        {
+          "left": 0.82884,
+          "top": 0.82207,
+          "width": 0.05969,
+          "height": 0.01225
+        },
+        {
+          "left": 0.10008,
+          "top": 0.83517,
+          "width": 0.05848,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-06",
+      "pageNumber": 200,
+      "category": "across-lines",
+      "selectedText": "or\nin March,",
+      "rects": [
+        {
+          "left": 0.86757,
+          "top": 0.10227,
+          "width": 0.02086,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.12067,
+          "width": 0.1005,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-07",
+      "pageNumber": 100,
+      "category": "across-lines",
+      "selectedText": "ADMINISTRATION\nThe",
+      "rects": [
+        {
+          "left": 0.14589,
+          "top": 0.69307,
+          "width": 0.27419,
+          "height": 0.02083
+        },
+        {
+          "left": 0.10017,
+          "top": 0.73346,
+          "width": 0.03982,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-08",
+      "pageNumber": 150,
+      "category": "across-lines",
+      "selectedText": "the spirit\nof",
+      "rects": [
+        {
+          "left": 0.79856,
+          "top": 0.78246,
+          "width": 0.08972,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.80086,
+          "width": 0.02133,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-09",
+      "pageNumber": 550,
+      "category": "hyphen-line-end",
+      "selectedText": "report, interro-\ngation",
+      "rects": [
+        {
+          "left": 0.78845,
+          "top": 0.58676,
+          "width": 0.10058,
+          "height": 0.01225
+        },
+        {
+          "left": 0.10017,
+          "top": 0.59986,
+          "width": 0.0424,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-10",
+      "pageNumber": 150,
+      "category": "hyphen-line-end",
+      "selectedText": "not fea-\nsible",
+      "rects": [
+        {
+          "left": 0.80914,
+          "top": 0.21257,
+          "width": 0.07779,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.23097,
+          "width": 0.05176,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-11",
+      "pageNumber": 550,
+      "category": "hyphen-line-end",
+      "selectedText": "interroga-\ntion of",
+      "rects": [
+        {
+          "left": 0.82158,
+          "top": 0.36456,
+          "width": 0.0673,
+          "height": 0.01225
+        },
+        {
+          "left": 0.10017,
+          "top": 0.37757,
+          "width": 0.04578,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-12",
+      "pageNumber": 150,
+      "category": "hyphen-line-end",
+      "selectedText": "the trib-\nals",
+      "rects": [
+        {
+          "left": 0.80859,
+          "top": 0.72727,
+          "width": 0.0799,
+          "height": 0.01838
+        },
+        {
+          "left": 0.10017,
+          "top": 0.74567,
+          "width": 0.02885,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-13",
+      "pageNumber": 500,
+      "category": "hyphen-line-end",
+      "selectedText": "in Islam-\nabad",
+      "rects": [
+        {
+          "left": 0.82639,
+          "top": 0.70437,
+          "width": 0.06266,
+          "height": 0.01225
+        },
+        {
+          "left": 0.10017,
+          "top": 0.71747,
+          "width": 0.03287,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "01-911-commission-report-14",
+      "pageNumber": 60,
+      "category": "single-line",
+      "selectedText": "where it",
+      "rects": [
+        {
+          "left": 0.10017,
+          "top": 0.13907,
+          "width": 0.08442,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-15",
+      "pageNumber": 20,
+      "category": "single-line",
+      "selectedText": "They boarded American",
+      "rects": [
+        {
+          "left": 0.22606,
+          "top": 0.70897,
+          "width": 0.25129,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-16",
+      "pageNumber": 400,
+      "category": "single-line",
+      "selectedText": "learned more",
+      "rects": [
+        {
+          "left": 0.38621,
+          "top": 0.34126,
+          "width": 0.13616,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-17",
+      "pageNumber": 400,
+      "category": "single-line",
+      "selectedText": "catch one kind",
+      "rects": [
+        {
+          "left": 0.73865,
+          "top": 0.30457,
+          "width": 0.14989,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-18",
+      "pageNumber": 400,
+      "category": "single-line",
+      "selectedText": "money available",
+      "rects": [
+        {
+          "left": 0.10017,
+          "top": 0.56187,
+          "width": 0.18679,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-19",
+      "pageNumber": 500,
+      "category": "single-line",
+      "selectedText": "Berger,Tenet,White",
+      "rects": [
+        {
+          "left": 0.65127,
+          "top": 0.11617,
+          "width": 0.13894,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-20",
+      "pageNumber": 500,
+      "category": "single-line",
+      "selectedText": "documentation",
+      "rects": [
+        {
+          "left": 0.15931,
+          "top": 0.15537,
+          "width": 0.10371,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-21",
+      "pageNumber": 320,
+      "category": "single-line",
+      "selectedText": "on West",
+      "rects": [
+        {
+          "left": 0.46273,
+          "top": 0.21257,
+          "width": 0.08113,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-22",
+      "pageNumber": 500,
+      "category": "single-line",
+      "selectedText": "to Cohen,Aug.",
+      "rects": [
+        {
+          "left": 0.62226,
+          "top": 0.59986,
+          "width": 0.10281,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-23",
+      "pageNumber": 150,
+      "category": "single-line",
+      "selectedText": "tribals were",
+      "rects": [
+        {
+          "left": 0.47526,
+          "top": 0.61707,
+          "width": 0.12358,
+          "height": 0.01838
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "01-911-commission-report-24",
+      "pageNumber": 550,
+      "category": "single-line",
+      "selectedText": "plans,",
+      "rects": [
+        {
+          "left": 0.10017,
+          "top": 0.28606,
+          "width": 0.04183,
+          "height": 0.01225
+        }
+      ],
+      "lineCount": 1
+    }
+  ]
+}

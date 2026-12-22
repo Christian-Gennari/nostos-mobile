@@ -1,0 +1,141 @@
+/*
+ * Minimal CSS needed to lay out a pdf.js page and text layer the way
+ * ngx-extended-pdf-viewer 32.1.4 ships it. The .textLayer rules are copied
+ * from Nostos.Frontend/node_modules/ngx-extended-pdf-viewer/fesm2022/
+ * ngx-extended-pdf-viewer.mjs (pdf.js 6.5.1534), without the Angular scope
+ * prefix. The highlight rules are from
+ * Nostos.Frontend/src/app/reader/pdf-reader/pdf-reader.component.css.
+ */
+html, body {
+  margin: 0;
+  padding: 0;
+  background: #e9e9ee;
+}
+#viewer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+}
+.page {
+  position: relative;
+  overflow: visible;
+  direction: ltr;
+  background: #fff;
+  box-sizing: content-box;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --scale-factor: 1.3333333333333333;
+  --user-unit: 1;
+  --total-scale-factor: calc(var(--scale-factor) * var(--user-unit));
+}
+.page .canvasWrapper {
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+.page canvas {
+  display: block;
+}
+.textLayer {
+  position: absolute;
+  text-align: initial;
+  inset: 0;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+/* Same r in ngx-extended-pdf-viewer 32.1.4 (pdf_viewer.css, scoped to its
+   host element there). They turn the text layer together with the canvas. */
+.textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.textLayer :is(span, br) {
+  color: #0000;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent { display: contents; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer span[role="img"] { -webkit-user-select: none; user-select: none; cursor: default; }
+.textLayer br::selection { background: #0000; }
+.textLayer ::selection { background: #0000ff40; color: #0000; }
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.textLayer.selecting .endOfContent { top: 0; }
+.custom-highlight-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+.highlight-group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.4;
+  mix-blend-mode: multiply;
+}
+.highlight-box {
+  position: absolute;
+  --hl: var(--highlight-amber, #f0b429);
+  background-color: var(--hl);
+  cursor: text;
+  opacity: 1;
+}
+.highlight-note-rule {
+  position: absolute;
+  height: 0;
+  border-top: 2px dotted #2563eb;
+  pointer-events: none;
+}
+:root {
+  --highlight-sage: #4f8a5b;
+  --highlight-amber: #f0b429;
+  --highlight-blue: #3b82f6;
+  --highlight-rose: #e11d48;
+}

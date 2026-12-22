@@ -1,0 +1,454 @@
+{
+  "generatedBy": "tools/pdf-harness/run.cjs",
+  "seed": 20261223,
+  "fixture": "02-sidewalk-by-design.pdf",
+  "fixtureSha256": "b698e420c082e6179ed357654882bdf7aa279071aa670f959226a2a8c0998d07",
+  "engine": {
+    "browser": "160.0.8195.19",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+    "pdfjsVersion": "6.5.1534",
+    "ngxExtendedPdfViewer": "32.1.4",
+    "cssScale": 1.3333333333333333,
+    "rectRules": "Mirror of Nostos.Frontend/src/app/reader/pdf-reader/pdf-annotation-manager.ts captureHighlight()/mergeLineRects()/roundRect() in web/pdf-rects.js, checked against the real class for every highlight"
+  },
+  "highlights": [
+    {
+      "id": "02-sidewalk-by-design-01",
+      "pageNumber": 6,
+      "category": "across-lines",
+      "selectedText": "same message.\n4.5",
+      "rects": [
+        {
+          "left": 0.17334,
+          "top": 0.3146,
+          "width": 0.09277,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.34915,
+          "width": 0.02265,
+          "height": 0.01515
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-02",
+      "pageNumber": 3,
+      "category": "across-lines",
+      "selectedText": "available\naccommodations, and",
+      "rects": [
+        {
+          "left": 0.42519,
+          "top": 0.6606,
+          "width": 0.05479,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.67441,
+          "width": 0.13148,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-03",
+      "pageNumber": 5,
+      "category": "across-lines",
+      "selectedText": "the encounter\nare",
+      "rects": [
+        {
+          "left": 0.39353,
+          "top": 0.7851,
+          "width": 0.087,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.7989,
+          "width": 0.02061,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-04",
+      "pageNumber": 9,
+      "category": "across-lines",
+      "selectedText": "References\n[1] Anna",
+      "rects": [
+        {
+          "left": 0.08789,
+          "top": 0.10605,
+          "width": 0.08872,
+          "height": 0.01515
+        },
+        {
+          "left": 0.09319,
+          "top": 0.12364,
+          "width": 0.03983,
+          "height": 0.00947
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-05",
+      "pageNumber": 5,
+      "category": "across-lines",
+      "selectedText": "blind\nwhite cane",
+      "rects": [
+        {
+          "left": 0.45077,
+          "top": 0.4019,
+          "width": 0.02949,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08739,
+          "top": 0.41579,
+          "width": 0.06524,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-06",
+      "pageNumber": 3,
+      "category": "second-column",
+      "selectedText": "monitored throughout.",
+      "rects": [
+        {
+          "left": 0.60099,
+          "top": 0.71589,
+          "width": 0.13411,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-07",
+      "pageNumber": 3,
+      "category": "second-column",
+      "selectedText": "disability (P14).\nSix",
+      "rects": [
+        {
+          "left": 0.62889,
+          "top": 0.5725,
+          "width": 0.09347,
+          "height": 0.01326
+        },
+        {
+          "left": 0.53579,
+          "top": 0.58629,
+          "width": 0.01858,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-08",
+      "pageNumber": 6,
+      "category": "second-column",
+      "selectedText": "solution?”",
+      "rects": [
+        {
+          "left": 0.85556,
+          "top": 0.1209,
+          "width": 0.05793,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-09",
+      "pageNumber": 7,
+      "category": "second-column",
+      "selectedText": "requests the pedestrian",
+      "rects": [
+        {
+          "left": 0.51949,
+          "top": 0.7021,
+          "width": 0.1404,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-10",
+      "pageNumber": 5,
+      "category": "second-column",
+      "selectedText": "so I\nwould",
+      "rects": [
+        {
+          "left": 0.88978,
+          "top": 0.8128,
+          "width": 0.02206,
+          "height": 0.01326
+        },
+        {
+          "left": 0.519,
+          "top": 0.8266,
+          "width": 0.03716,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-11",
+      "pageNumber": 2,
+      "category": "second-column",
+      "selectedText": "[1, 22]. Work",
+      "rects": [
+        {
+          "left": 0.83864,
+          "top": 0.4184,
+          "width": 0.07358,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-12",
+      "pageNumber": 4,
+      "category": "second-column",
+      "selectedText": "did not compute",
+      "rects": [
+        {
+          "left": 0.5994,
+          "top": 0.4988,
+          "width": 0.09934,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-13",
+      "pageNumber": 7,
+      "category": "second-column",
+      "selectedText": "not framing",
+      "rects": [
+        {
+          "left": 0.72383,
+          "top": 0.6882,
+          "width": 0.06592,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-14",
+      "pageNumber": 7,
+      "category": "hyphen-line-end",
+      "selectedText": "under-\ncommunicates",
+      "rects": [
+        {
+          "left": 0.44481,
+          "top": 0.4587,
+          "width": 0.03789,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.47249,
+          "width": 0.08651,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-15",
+      "pageNumber": 6,
+      "category": "hyphen-line-end",
+      "selectedText": "instead, partici-\npants",
+      "rects": [
+        {
+          "left": 0.39141,
+          "top": 0.3977,
+          "width": 0.0913,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.4115,
+          "width": 0.03302,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-16",
+      "pageNumber": 7,
+      "category": "hyphen-line-end",
+      "selectedText": "our par-\nticipants",
+      "rects": [
+        {
+          "left": 0.43402,
+          "top": 0.71589,
+          "width": 0.04876,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.7297,
+          "width": 0.0518,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-17",
+      "pageNumber": 7,
+      "category": "hyphen-line-end",
+      "selectedText": "ex-\nperience: “If",
+      "rects": [
+        {
+          "left": 0.46324,
+          "top": 0.25929,
+          "width": 0.01949,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.2731,
+          "width": 0.0747,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-18",
+      "pageNumber": 4,
+      "category": "hyphen-line-end",
+      "selectedText": "institution’s Institu-\ntional",
+      "rects": [
+        {
+          "left": 0.80115,
+          "top": 0.5435,
+          "width": 0.1132,
+          "height": 0.01326
+        },
+        {
+          "left": 0.51949,
+          "top": 0.55729,
+          "width": 0.03235,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-19",
+      "pageNumber": 2,
+      "category": "hyphen-line-end",
+      "selectedText": "pedes-\ntrians",
+      "rects": [
+        {
+          "left": 0.44125,
+          "top": 0.7574,
+          "width": 0.04146,
+          "height": 0.01326
+        },
+        {
+          "left": 0.08789,
+          "top": 0.77129,
+          "width": 0.03386,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "02-sidewalk-by-design-20",
+      "pageNumber": 8,
+      "category": "single-line",
+      "selectedText": "together, and 8",
+      "rects": [
+        {
+          "left": 0.28166,
+          "top": 0.582,
+          "width": 0.08745,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-21",
+      "pageNumber": 6,
+      "category": "single-line",
+      "selectedText": "of waiting",
+      "rects": [
+        {
+          "left": 0.30767,
+          "top": 0.71589,
+          "width": 0.06188,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-22",
+      "pageNumber": 6,
+      "category": "single-line",
+      "selectedText": "accessible",
+      "rects": [
+        {
+          "left": 0.08789,
+          "top": 0.48071,
+          "width": 0.06149,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-23",
+      "pageNumber": 3,
+      "category": "single-line",
+      "selectedText": "host organization for",
+      "rects": [
+        {
+          "left": 0.26523,
+          "top": 0.2587,
+          "width": 0.12357,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "02-sidewalk-by-design-24",
+      "pageNumber": 2,
+      "category": "single-line",
+      "selectedText": "brought",
+      "rects": [
+        {
+          "left": 0.3187,
+          "top": 0.8681,
+          "width": 0.04744,
+          "height": 0.01326
+        }
+      ],
+      "lineCount": 1
+    }
+  ]
+}
