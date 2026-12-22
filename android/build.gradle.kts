@@ -9,7 +9,12 @@ plugins {
 
 android {
     namespace = "page.nostos.app"
-    compileSdk = 37
+    compileSdk {
+        version =
+            release(37) {
+                minorApiLevel = 2
+            }
+    }
 
     defaultConfig {
         applicationId = "page.nostos.app"
@@ -57,7 +62,6 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
-    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

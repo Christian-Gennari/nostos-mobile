@@ -13,7 +13,12 @@ kotlin {
 
     android {
         namespace = "page.nostos.shared"
-        compileSdk = 37
+        compileSdk {
+            version =
+                release(37) {
+                    minorApiLevel = 2
+                }
+        }
         minSdk = 26
 
         withHostTest {}
