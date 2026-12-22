@@ -38,7 +38,7 @@ internal data class ServerAccountEntity(
 )
 internal data class BookEntity(
     @PrimaryKey val id: String,
-    val workId: String? = null,
+    val workId: String,
     val type: String = "ebook",
     val title: String,
     val author: String? = null,
@@ -50,8 +50,6 @@ internal data class BookEntity(
     val description: String? = null,
     val format: String? = null,
     val hasFile: Boolean = false,
-    val fileSize: Long = 0,
-    val fileVersion: String? = null,
     val coverVersion: String? = null,
     val rating: Int = 0,
     val favourite: Boolean = false,
@@ -205,6 +203,21 @@ internal data class SyncCursorEntity(
     @PrimaryKey val name: String,
     val value: String,
     val updatedAtMillis: Long,
+)
+
+/**
+ * The entity tag and book ids of one library feed page. The key is the
+ * page's `after` cursor (empty for the first page) and the limit; the tag is
+ * sent back as `If-None-Match` so an unchanged page answers 304.
+ */
+@Entity(tableName = "library_pages", primaryKeys = ["afterKey", "pageLimit"])
+internal data class LibraryPageEntity(
+    val afterKey: String,
+    val pageLimit: Int,
+    val etag: String,
+    val next: String?,
+    /** Comma-separated book ids on this page, in order. */
+    val bookIdsCsv: String,
 )
 
 @Entity(tableName = "books_fts")

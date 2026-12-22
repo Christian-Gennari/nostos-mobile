@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
 import androidx.room.migration.Migration
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -33,6 +34,7 @@ import page.nostos.shared.store.AccountStates as States
         LocalFileEntity::class,
         OutboxEntity::class,
         SyncCursorEntity::class,
+        LibraryPageEntity::class,
         BookFtsEntity::class,
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
@@ -64,6 +66,8 @@ abstract class NostosDatabase : RoomDatabase() {
 
     internal abstract fun syncCursorDao(): SyncCursorDao
 
+    internal abstract fun libraryPageDao(): LibraryPageDao
+
     internal abstract fun searchDao(): SearchDao
 
     /** The current accounts state, independent of [page.nostos.shared.auth.SessionStore]. */
@@ -91,8 +95,10 @@ expect object NostosDatabaseConstructor : RoomDatabaseConstructor<NostosDatabase
     override fun initialize(): NostosDatabase
 }
 
-internal fun RoomDatabase.Builder<NostosDatabase>.configureNostosDatabase(): RoomDatabase.Builder<NostosDatabase> =
-    setDriver(BundledSQLiteDriver())
+internal fun RoomDatabase.Builder<NostosDatabase>.configureNostosDatabase(
+    driver: SQLiteDriver = BundledSQLiteDriver(),
+): RoomDatabase.Builder<NostosDatabase> =
+    setDriver(driver)
         .addMigrations(*NostosDatabase.MIGRATIONS)
 
 /** Runs [block] in one immediate write transaction; a failure rolls everything back. */

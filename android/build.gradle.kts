@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -47,6 +48,15 @@ android {
         compose = true
     }
 
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.jvmArgs("-Xmx1g")
+            }
+        }
+    }
+
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
@@ -64,6 +74,9 @@ android {
                 "GradleDependency",
                 "NewerVersionAvailable",
                 "OldTargetApi",
+                // Cleartext is permitted only because NostosApi checks every request and
+                // redirect at runtime and refuses public hosts (see network_security_config).
+                "InsecureBaseConfiguration",
             )
     }
 }
@@ -82,9 +95,19 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.serialization.core)
+    implementation(libs.ktor.client.core)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.ktx)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.readium.shared)
     debugImplementation(libs.readium.streamer)
     debugImplementation(libs.readium.navigator)
@@ -95,6 +118,20 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
+
+    testImplementation(libs.junit4)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.ktor.client.mock)
+    testImplementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.androidx.work.testing)
+    testImplementation(libs.androidx.sqlite.framework)
 }
 
 ktlint {

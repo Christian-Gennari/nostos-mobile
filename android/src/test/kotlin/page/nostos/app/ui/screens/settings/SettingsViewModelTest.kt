@@ -1,0 +1,226 @@
+package page.nostos.app.ui.screens.settings
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import page.nostos.app.LaunchState
+import page.nostos.app.testing.MainDispatcherRule
+import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.auth.AccountState
+import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.repository.AccountInfo
+import page.nostos.shared.sync.SyncStatus
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private class Fixture {
+        val account =
+            MutableStateFlow<AccountInfo?>(
+                AccountInfo(
+                    origin = "https://app.nostos.page",
+                    deviceName = "Pixel 10",
+                    serverVersion = "1.4.2",
+                    state = AccountState.SignedIn,
+                    pairedAtMillis = 1,
+                    lastSyncAtMillis = 2,
+                ),
+            )
+        val pending = MutableStateFlow(0)
+        val status = MutableStateFlow(SyncStatus())
+        val launch = MutableStateFlow<LaunchState>(LaunchState.Home(null))
+        val theme = MutableStateFlow(ThemeMode.System)
+        var syncNowCalls = 0
+        val themeCalls = mutableListOf<ThemeMode>()
+        var unpairCalls = 0
+
+        suspend fun onUnpair() {
+            unpairCalls += 1
+        }
+
+        fun create(): SettingsViewModel =
+            SettingsViewModel(
+                accountFlow = account,
+                pendingFlow = pending,
+                syncStatusFlow = status,
+                launchStateFlow = launch,
+                themeFlow = theme,
+                onSyncNow = { syncNowCalls += 1 },
+                onThemeSelect = {
+                    themeCalls += it
+                    theme.value = it
+                },
+                onUnpair = { onUnpair() },
+            )
+    }
+
+    @Test
+    fun mapsAccountPendingThemeAndSyncError(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            val events = mutableListOf<SettingsEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect { events += it } }
+            runCurrent()
+            assertEquals(
+                "https://app.nostos.page",
+                viewModel.state.value.account
+                    ?.origin,
+            )
+            assertEquals(0, viewModel.state.value.pendingChanges)
+            assertEquals(ThemeMode.System, viewModel.state.value.theme)
+
+            fixture.pending.value = 3
+            fixture.status.value = SyncStatus(running = false, lastError = NostosError.Offline())
+            runCurrent()
+            assertEquals(3, viewModel.state.value.pendingChanges)
+            assertTrue(viewModel.state.value.lastSyncError is NostosError.Offline)
+
+            viewModel.syncNow()
+            assertEquals(1, fixture.syncNowCalls)
+            viewModel.selectTheme(ThemeMode.Dark)
+            runCurrent()
+            assertEquals(listOf(ThemeMode.Dark), fixture.themeCalls)
+            assertEquals(ThemeMode.Dark, viewModel.state.value.theme)
+        }
+
+    @Test
+    fun unpairWithoutPendingChangesAsksThenUnpairsAndEmitsEvent(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            val events = mutableListOf<SettingsEvent>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.events.collect { events += it } }
+            runCurrent()
+            viewModel.unpairClicked()
+            runCurrent()
+            assertEquals(UnpairPrompt.Confirm, viewModel.state.value.prompt)
+            assertEquals(0, fixture.unpairCalls)
+            viewModel.cancelUnpair()
+            runCurrent()
+            assertNull(viewModel.state.value.prompt)
+
+            viewModel.unpairClicked()
+            runCurrent()
+            viewModel.unpairAnywayClicked()
+            runCurrent()
+            assertEquals(1, fixture.unpairCalls)
+            assertEquals(listOf(SettingsEvent.Unpaired), events)
+        }
+
+    @Test
+    fun unpairWithPendingChangesOffersSyncFirstAndUnpairsAfterSuccess(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.pending.value = 2
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.unpairClicked()
+            runCurrent()
+            assertEquals(UnpairPrompt.PendingChanges(2), viewModel.state.value.prompt)
+            assertEquals(0, fixture.unpairCalls)
+
+            viewModel.syncFirstClicked()
+            runCurrent()
+            assertEquals(UnpairPrompt.Syncing, viewModel.state.value.prompt)
+            assertEquals(1, fixture.syncNowCalls)
+
+            fixture.status.value = SyncStatus(running = true)
+            runCurrent()
+            fixture.status.value = SyncStatus(running = false, lastSuccessAtMillis = 99)
+            fixture.pending.value = 0
+            runCurrent()
+            runCurrent()
+            assertEquals(1, fixture.unpairCalls)
+        }
+
+    @Test
+    fun cannotSyncBeforeUnpairWhenSignedOutOffersUnpairAnyway(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.pending.value = 3
+            fixture.launch.value =
+                page.nostos.app.LaunchState
+                    .Home(page.nostos.app.ReconnectReason.SignedOutByServer)
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.unpairClicked()
+            runCurrent()
+            viewModel.syncFirstClicked()
+            runCurrent()
+            val prompt = viewModel.state.value.prompt
+            assertTrue(prompt is UnpairPrompt.SyncFailed && prompt.error is NostosError.Unauthorised)
+            assertEquals(0, fixture.syncNowCalls)
+            viewModel.unpairAnywayClicked()
+            runCurrent()
+            assertEquals(1, fixture.unpairCalls)
+        }
+
+    @Test
+    fun failedSyncBeforeUnpairShowsErrorAndAllowsUnpairAnyway(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.pending.value = 4
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.unpairClicked()
+            runCurrent()
+            viewModel.syncFirstClicked()
+            runCurrent()
+            fixture.status.value = SyncStatus(running = true)
+            runCurrent()
+            fixture.status.value = SyncStatus(running = false, lastError = NostosError.Offline())
+            runCurrent()
+            val prompt = viewModel.state.value.prompt
+            assertTrue(prompt is UnpairPrompt.SyncFailed && prompt.error is NostosError.Offline)
+            assertEquals(0, fixture.unpairCalls)
+
+            viewModel.unpairAnywayClicked()
+            runCurrent()
+            assertEquals(1, fixture.unpairCalls)
+        }
+
+    @Test
+    fun unpairFailureShowsLocalFailureTextAndKeepsLocalData(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel =
+                SettingsViewModel(
+                    accountFlow = fixture.account,
+                    pendingFlow = fixture.pending,
+                    syncStatusFlow = fixture.status,
+                    launchStateFlow = fixture.launch,
+                    themeFlow = fixture.theme,
+                    onSyncNow = {},
+                    onThemeSelect = {},
+                    onUnpair = { throw IllegalStateException("disk") },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.unpairClicked()
+            runCurrent()
+            viewModel.unpairAnywayClicked()
+            runCurrent()
+            val prompt = viewModel.state.value.prompt
+            assertTrue(prompt is UnpairPrompt.SyncFailed)
+            (prompt as UnpairPrompt.SyncFailed).let {
+                assertTrue(it.error is NostosError.LocalFailure)
+                assertEquals("Something went wrong on this phone", it.error.message)
+            }
+        }
+}

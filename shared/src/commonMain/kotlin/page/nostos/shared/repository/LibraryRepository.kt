@@ -62,7 +62,7 @@ class LibraryRepository(
                     flowOf(null)
                 } else {
                     combine(
-                        db.bookDao().observeEditions(book.workId.orEmpty(), bookId),
+                        db.bookDao().observeEditions(book.workId, bookId),
                         db.collectionDao().observeAll(),
                         db.localFileDao().observe(bookId),
                     ) { editions, collections, file ->

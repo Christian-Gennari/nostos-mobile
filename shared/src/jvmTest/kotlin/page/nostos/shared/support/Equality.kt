@@ -52,19 +52,10 @@ suspend fun assertDeviceMatchesServer(
         assertEquals(book.title, actual.title)
         assertEquals(book.author, actual.author)
         assertEquals(book.type, actual.type.wire)
-        assertEquals(book.workId, actual.workId)
+        assertEquals(book.workId ?: book.id, actual.workId)
         assertEquals(book.favourite, actual.favourite)
         assertEquals(book.rating, actual.rating)
         assertEquals(book.hasFile, actual.hasFile)
-        assertEquals(
-            server
-                .fileOf(book.id)
-                ?.bytes
-                ?.size
-                ?.toLong() ?: book.fileSize,
-            actual.fileSize,
-        )
-        assertEquals(book.fileVersion ?: server.fileOf(book.id)?.version, actual.fileVersion)
         assertEquals(book.series, actual.series)
         val progress = server.progressOf(book.id)
         val expectedStatus = serverReadingStatus(progress)

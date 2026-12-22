@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "ce7f870d55dd1143dff481fef5e81fa5",
+    "identityHash": "ba4b6949c1f51bcc0320c24b4cd97559",
     "entities": [
       {
         "tableName": "server_account",
@@ -76,7 +76,7 @@
       },
       {
         "tableName": "books",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `workId` TEXT, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `subtitle` TEXT, `series` TEXT, `volume` TEXT, `language` TEXT, `published` TEXT, `description` TEXT, `format` TEXT, `hasFile` INTEGER NOT NULL, `fileSize` INTEGER NOT NULL, `fileVersion` TEXT, `coverVersion` TEXT, `rating` INTEGER NOT NULL, `favourite` INTEGER NOT NULL, `readingStatus` TEXT NOT NULL, `progressPercent` REAL NOT NULL, `location` TEXT, `lastReadAtMillis` INTEGER, `finishedAtMillis` INTEGER, `duration` TEXT, `narrator` TEXT, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `workId` TEXT NOT NULL, `type` TEXT NOT NULL, `title` TEXT NOT NULL, `author` TEXT, `subtitle` TEXT, `series` TEXT, `volume` TEXT, `language` TEXT, `published` TEXT, `description` TEXT, `format` TEXT, `hasFile` INTEGER NOT NULL, `coverVersion` TEXT, `rating` INTEGER NOT NULL, `favourite` INTEGER NOT NULL, `readingStatus` TEXT NOT NULL, `progressPercent` REAL NOT NULL, `location` TEXT, `lastReadAtMillis` INTEGER, `finishedAtMillis` INTEGER, `duration` TEXT, `narrator` TEXT, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -87,7 +87,8 @@
           {
             "fieldPath": "workId",
             "columnName": "workId",
-            "affinity": "TEXT"
+            "affinity": "TEXT",
+            "notNull": true
           },
           {
             "fieldPath": "type",
@@ -146,17 +147,6 @@
             "columnName": "hasFile",
             "affinity": "INTEGER",
             "notNull": true
-          },
-          {
-            "fieldPath": "fileSize",
-            "columnName": "fileSize",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "fileVersion",
-            "columnName": "fileVersion",
-            "affinity": "TEXT"
           },
           {
             "fieldPath": "coverVersion",
@@ -908,6 +898,48 @@
         }
       },
       {
+        "tableName": "library_pages",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`afterKey` TEXT NOT NULL, `pageLimit` INTEGER NOT NULL, `etag` TEXT NOT NULL, `next` TEXT, `bookIdsCsv` TEXT NOT NULL, PRIMARY KEY(`afterKey`, `pageLimit`))",
+        "fields": [
+          {
+            "fieldPath": "afterKey",
+            "columnName": "afterKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pageLimit",
+            "columnName": "pageLimit",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "etag",
+            "columnName": "etag",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "next",
+            "columnName": "next",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "bookIdsCsv",
+            "columnName": "bookIdsCsv",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "afterKey",
+            "pageLimit"
+          ]
+        }
+      },
+      {
         "tableName": "books_fts",
         "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`bookId` TEXT NOT NULL, `text` TEXT NOT NULL, tokenize=unicode61 `remove_diacritics=0`, notindexed=`bookId`)",
         "fields": [
@@ -1024,7 +1056,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ce7f870d55dd1143dff481fef5e81fa5')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ba4b6949c1f51bcc0320c24b4cd97559')"
     ]
   }
 }

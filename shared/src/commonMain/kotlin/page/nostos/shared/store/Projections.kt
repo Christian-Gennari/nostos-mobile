@@ -6,15 +6,13 @@ import androidx.room.Relation
 /** The light book columns a grid or desk needs; never note bodies. */
 internal data class BookSummaryRow(
     val id: String,
-    val workId: String?,
+    val workId: String,
     val type: String,
     val title: String,
     val author: String?,
     val series: String?,
     val coverVersion: String?,
     val hasFile: Boolean,
-    val fileSize: Long,
-    val fileVersion: String?,
     val readingStatus: String,
     val progressPercent: Double,
     val location: String?,
@@ -31,15 +29,13 @@ internal data class AnnotationWithTopics(
 
 internal data class BookSearchRow(
     val id: String,
-    val workId: String?,
+    val workId: String,
     val type: String,
     val title: String,
     val author: String?,
     val series: String?,
     val coverVersion: String?,
     val hasFile: Boolean,
-    val fileSize: Long,
-    val fileVersion: String?,
     val readingStatus: String,
     val progressPercent: Double,
     val location: String?,

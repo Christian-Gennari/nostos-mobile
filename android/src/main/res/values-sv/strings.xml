@@ -11,4 +11,160 @@
     <string name="library_empty">Dina böcker och samlingar hamnar här.</string>
     <string name="notes_empty">Markeringar och anteckningar du sparar visas här.</string>
     <string name="search_empty">Sök i böcker, anteckningar och ämnen, även offline.</string>
+
+    <string name="action_back">Tillbaka</string>
+    <string name="action_cancel">Avbryt</string>
+    <string name="action_try_again">Försök igen</string>
+    <string name="action_connect_again">Anslut igen</string>
+    <string name="action_go_home">Gå till Hem</string>
+
+    <!-- Connect -->
+    <string name="connect_tagline">Ditt bibliotek, i den här telefonen.</string>
+    <string name="connect_cloud">Anslut till Nostos Cloud</string>
+    <string name="connect_use_own">Använd min egen server</string>
+    <string name="connect_server_address_label">Serveradress</string>
+    <string name="connect_server_address_placeholder">https://bocker.example.com</string>
+    <string name="connect_continue">Fortsätt</string>
+    <string name="connect_checking">Kontrollerar servern…</string>
+    <string name="connect_notice_signed_out">Servern har loggat ut den här telefonen. Dina anteckningar och ändringar finns kvar. Anslut igen för att fortsätta synka.</string>
+    <string name="connect_notice_key_lost">Din inloggning kunde inte läsas på den här telefonen. Dina anteckningar och ändringar finns kvar här. Anslut igen för att fortsätta synka.</string>
+    <string name="connect_http_warning_title">Den här servern använder vanlig HTTP</string>
+    <string name="connect_http_warning_body">Alla i ditt nätverk kan läsa det telefonen skickar till %1$s, till exempel ditt bibliotek och dina anteckningar. Använd HTTPS om servern stöder det.</string>
+    <string name="connect_http_continue">Fortsätt med HTTP</string>
+    <string name="connect_remove_title">Ta bort lokal data?</string>
+    <string name="connect_remove_body">%1$s är en annan server. Om du ansluter till den tas böcker, anteckningar och ändringar som sparats på den här telefonen bort.</string>
+    <string name="connect_remove_confirm">Ta bort och fortsätt</string>
+
+    <string name="error_address_blank">Ange en serveradress.</string>
+    <string name="error_address_scheme">Använd en adress som börjar med https:// eller http://.</string>
+    <string name="error_address_userinfo">Ta inte med användarnamn eller lösenord i adressen.</string>
+    <string name="error_address_host">Serveradressen är inte giltig. Kontrollera värdnamnet.</string>
+    <string name="error_address_port">Porten måste vara ett tal från 1 till 65535.</string>
+    <string name="error_address_public_http">Vanlig HTTP fungerar bara för adresser i ett privat nätverk. Använd HTTPS för %1$s.</string>
+
+    <string name="error_not_found_title">Servern hittades inte</string>
+    <string name="error_not_found_body">Kontrollera serveradressen och att servern är igång och försök igen.</string>
+    <string name="error_offline_title">Ingen anslutning</string>
+    <string name="error_offline_body">Kontrollera din anslutning och serveradressen och försök igen.</string>
+    <string name="error_timeout_title">Servern tog för lång tid</string>
+    <string name="error_timeout_body">Servern svarade inte i tid. Kontrollera din anslutning och försök igen.</string>
+    <string name="error_not_nostos_title">Ingen Nostos-server</string>
+    <string name="error_not_nostos_body">Adressen svarade, men inte som en Nostos-server. Kontrollera adressen och försök igen.</string>
+    <string name="error_too_old_title">Servern är för gammal</string>
+    <string name="error_too_old_body">Servern saknar telefonanslutningen (/mobile/v1). Uppdatera Nostos på servern och försök igen.</string>
+    <string name="error_untrusted_cert_title">Certifikatet är inte betrott</string>
+    <string name="error_untrusted_cert_body">Den här telefonen litar inte på serverns certifikat. Kontrollera att serverns certifikat är giltigt. Det går inte att ignorera.</string>
+    <string name="error_rate_limited_title">För många försök</string>
+    <plurals name="error_rate_limited_body">
+        <item quantity="one">Servern bad oss vänta. Försök igen om %1$d sekund.</item>
+        <item quantity="other">Servern bad oss vänta. Försök igen om %1$d sekunder.</item>
+    </plurals>
+    <string name="error_rate_limited_body_soon">Servern bad oss vänta en stund. Försök igen snart.</string>
+    <string name="error_expired_title">Koden har gått ut</string>
+    <string name="error_expired_body">Parningskoder fungerar bara en kort stund. Hämta en ny kod och försök igen.</string>
+    <string name="error_denied_title">Parningen avslogs</string>
+    <string name="error_denied_body">Godkännandet för den här telefonen avslogs. Hämta en ny kod och försök igen.</string>
+    <string name="error_local_title">Något gick fel på den här telefonen</string>
+    <string name="error_local_body">Dina anteckningar och ändringar finns kvar på den här telefonen. Försök igen.</string>
+    <string name="error_server_title">Servern hade ett problem</string>
+    <string name="error_server_body">Servern kunde inte slutföra förfrågan. Försök igen om en stund.</string>
+    <string name="error_forbidden_title">Telefonen får inte göra det</string>
+    <string name="error_forbidden_body">Servern nekade telefonen för den förfrågan. Anslut igen eller kontrollera serverns inställningar.</string>
+    <string name="error_malformed_title">Oväntat svar</string>
+    <string name="error_malformed_body">Servern skickade ett svar som appen inte kunde läsa. Kontrollera serveradressen och försök igen.</string>
+    <string name="error_unauthorised_title">Telefonen är utloggad</string>
+    <string name="error_unauthorised_body">Anslut igen för att fortsätta synka dina anteckningar och ändringar.</string>
+    <string name="error_insecure_title">Vanlig HTTP är inte tillåten</string>
+    <string name="error_insecure_body">%1$s finns inte i ett privat nätverk. Använd HTTPS för den adressen.</string>
+
+    <!-- Pairing -->
+    <string name="pairing_title">Anslut den här telefonen</string>
+    <string name="pairing_description">Välj det namn som servern visar för din telefon.</string>
+    <string name="pairing_phone_name_label">Telefonens namn</string>
+    <string name="pairing_phone_name_empty">Ange ett namn för den här telefonen.</string>
+    <string name="pairing_phone_name_long">Namnet får ha högst 80 tecken.</string>
+    <string name="pairing_get_code">Hämta parningskod</string>
+    <string name="pairing_getting_code">Hämtar en kod…</string>
+    <string name="pairing_code_label">Parningskod</string>
+    <string name="pairing_code_description">Parningskod %1$s</string>
+    <string name="pairing_open_again">Öppna sidan igen</string>
+    <string name="pairing_other_device">Godkänn på en annan enhet i stället</string>
+    <string name="pairing_other_device_help">På en annan enhet: öppna %1$s och ange koden ovan.</string>
+    <string name="pairing_waiting">Väntar på godkännande…</string>
+    <string name="pairing_instructions">Godkänn den här telefonen på sidan i webbläsaren, eller öppna den igen nedan.</string>
+    <string name="pairing_http_note">Ansluten med vanlig HTTP i ditt lokala nätverk.</string>
+    <string name="pairing_new_code">Hämta en ny kod</string>
+    <string name="pairing_check_again">Kontrollera igen</string>
+    <string name="pairing_checking_account">Kontrollerar ditt konto…</string>
+    <string name="pairing_another_account_title">Det här är ett annat konto</string>
+    <string name="pairing_another_account_body_none">Kontot du godkände är inte samma konto som finns sparat på den här telefonen. Det finns inga osynkade ändringar på telefonen. Ta bort den lokala informationen för att fortsätta med det här kontot.</string>
+    <plurals name="pairing_another_account_body">
+        <item quantity="one">Kontot du godkände är inte samma konto som finns sparat på den här telefonen. Om du tar bort den lokala informationen förloras %1$d osynkad ändring.</item>
+        <item quantity="other">Kontot du godkände är inte samma konto som finns sparat på den här telefonen. Om du tar bort den lokala informationen förloras %1$d osynkade ändringar.</item>
+    </plurals>
+    <string name="pairing_remove_data_continue">Ta bort lokal data och fortsätt</string>
+    <string name="pairing_use_another_server">Använd en annan server</string>
+
+    <!-- First sync -->
+    <string name="sync_progress_title">Hämtar ditt bibliotek</string>
+    <string name="sync_progress_starting">Hämtar ditt bibliotek…</string>
+    <plurals name="sync_progress_books_known">
+        <item quantity="one">Hämtar ditt bibliotek, %1$,d av %2$,d bok</item>
+        <item quantity="other">Hämtar ditt bibliotek, %1$,d av %2$,d böcker</item>
+    </plurals>
+    <plurals name="sync_progress_books_count">
+        <item quantity="one">Hämtar ditt bibliotek, %1$,d bok</item>
+        <item quantity="other">Hämtar ditt bibliotek, %1$,d böcker</item>
+    </plurals>
+    <string name="sync_progress_done">Ditt bibliotek är klart.</string>
+    <string name="sync_progress_progress_description">Förlopp för synkningen</string>
+    <string name="sync_running">Synkar…</string>
+
+    <!-- Home -->
+    <string name="home_open_settings">Öppna inställningar</string>
+    <string name="home_signed_out_notice">Servern har loggat ut den här telefonen. Dina anteckningar och ändringar finns kvar.</string>
+    <string name="home_key_lost_notice">Din inloggning kunde inte läsas på den här telefonen. Dina anteckningar och ändringar finns kvar här.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Inställningar</string>
+    <string name="settings_section_account">Konto</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_device_name">Telefonens namn</string>
+    <string name="settings_account_state">Konto</string>
+    <string name="settings_signed_out">Utloggad av servern</string>
+    <string name="settings_last_sync">Senaste synk</string>
+    <string name="settings_never">Aldrig</string>
+    <string name="settings_today_at">I dag kl. %1$s</string>
+    <string name="settings_waiting">Väntar på synk</string>
+    <plurals name="settings_pending_changes">
+        <item quantity="one">%1$d ändring</item>
+        <item quantity="other">%1$d ändringar</item>
+    </plurals>
+    <string name="settings_not_connected">Inte ansluten</string>
+    <string name="settings_not_set">Inte inställt</string>
+    <string name="settings_all_synced">Allt är synkat</string>
+    <string name="settings_section_sync">Synkning</string>
+    <string name="settings_sync_now">Synka nu</string>
+    <string name="settings_syncing">Synkar…</string>
+    <string name="settings_section_appearance">Utseende</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Ljust</string>
+    <string name="settings_theme_paper">Papper</string>
+    <string name="settings_theme_dark">Mörkt</string>
+    <string name="settings_selected">Vald</string>
+    <string name="settings_section_unpair">Koppla från</string>
+    <string name="settings_unpair">Koppla från den här telefonen</string>
+    <string name="settings_unpair_confirm_title">Koppla från den här telefonen?</string>
+    <string name="settings_unpair_confirm_body">Detta tar bort böcker, anteckningar, ändringar, token och nycklar som sparats på den här telefonen. Dina data på servern ändras inte.</string>
+    <string name="settings_unpair_action">Koppla från</string>
+    <string name="settings_unpair_sync_title">Några ändringar är inte synkade än</string>
+    <plurals name="settings_unpair_sync_body">
+        <item quantity="one">%1$d ändring väntar fortfarande på att synkas. Synka den först, eller koppla från och förlora den från den här telefonen.</item>
+        <item quantity="other">%1$d ändringar väntar fortfarande på att synkas. Synka dem först, eller koppla från och förlora dem från den här telefonen.</item>
+    </plurals>
+    <string name="settings_sync_first">Synka först</string>
+    <string name="settings_unpair_anyway">Koppla från ändå</string>
+    <string name="settings_unpair_syncing">Synkar innan frånkoppling…</string>
+    <string name="settings_unpairing">Kopplar från…</string>
+    <string name="settings_unpair_sync_failed">Dina ändringar finns kvar på den här telefonen.</string>
 </resources>

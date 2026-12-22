@@ -51,6 +51,11 @@ data class LibraryRevisionResponse(
 )
 
 @Serializable
+data class AccountResponse(
+    val account: String = "",
+)
+
+@Serializable
 data class LibraryPageResponse(
     val revision: String = "",
     val books: List<LibraryBookDto> = emptyList(),
@@ -61,7 +66,7 @@ data class LibraryPageResponse(
 data class LibraryBookDto(
     val id: String = "",
     @SerialName("work_id")
-    val workId: String? = null,
+    val workId: String = "",
     val type: String = "ebook",
     val title: String = "",
     val author: String? = null,
@@ -74,10 +79,6 @@ data class LibraryBookDto(
     val format: String? = null,
     @SerialName("has_file")
     val hasFile: Boolean = false,
-    @SerialName("file_size")
-    val fileSize: Long = 0,
-    @SerialName("file_version")
-    val fileVersion: String? = null,
     @SerialName("cover_version")
     val coverVersion: String? = null,
     @SerialName("collection_ids")
@@ -87,7 +88,7 @@ data class LibraryBookDto(
     @SerialName("reading_status")
     val readingStatus: String = "unread",
     @SerialName("progress_percent")
-    val progressPercent: Double = 0.0,
+    val progressPercent: Int = 0,
     val location: String? = null,
     @SerialName("last_read_at")
     val lastReadAt: String? = null,

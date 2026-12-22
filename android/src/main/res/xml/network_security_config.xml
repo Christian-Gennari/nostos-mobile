@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cleartext traffic is permitted by the platform only because the API client
+    checks every request and redirect at runtime: NostosApi refuses plain HTTP
+    to any host ServerAddressParser calls public (including after a redirect).
+    Self-hosted servers on private network addresses are the only reason HTTP
+    exists at all.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -14,6 +14,7 @@ import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.Source
 import kotlinx.serialization.json.Json
+import page.nostos.shared.protocol.AccountResponse
 import page.nostos.shared.protocol.AnnotationDto
 import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
@@ -82,8 +83,6 @@ data class FakeBook(
     var description: String? = null,
     var format: String? = null,
     var hasFile: Boolean = false,
-    var fileSize: Long = 0,
-    var fileVersion: String? = null,
     var coverVersion: String? = null,
     var collectionIds: List<String> = emptyList(),
     var rating: Int = 0,
@@ -204,7 +203,10 @@ class FakeNostosServer(
 
     /** If set, replaces the feature list the capabilities route returns. */
     var capabilitiesFeatures: List<String> =
-        listOf("pairing", "topics", "annotations", "progress", "files", "thumbnails", "library", "collections")
+        listOf("pairing", "topics", "annotations", "progress", "files", "thumbnails", "library", "collections", "account")
+
+    /** The opaque account id `/mobile/v1/account` answers for this server. */
+    var accountId: String = "account-1"
 
     /** The next connection cut to inject, if any. */
     var cut: Cut? = null
@@ -215,6 +217,9 @@ class FakeNostosServer(
 
     /** Requests in order, for assertions. */
     val requestLog = mutableListOf<FakeRequest>()
+
+    /** Responses in the same order as [requestLog], for status assertions. */
+    val responseLog = mutableListOf<FakeResponse>()
 
     /** Optional hook run before a request is handled; it may suspend (for concurrency tests). */
     var beforeHandle: (suspend (FakeRequest) -> Unit)? = null
@@ -255,11 +260,13 @@ class FakeNostosServer(
         tokenCounter = 0
         requestCount = 0
         requestLog.clear()
+        responseLog.clear()
     }
 
     fun resetRequestLog() {
         requestCount = 0
         requestLog.clear()
+        responseLog.clear()
         cut = null
         beforeHandle = null
         afterHandle = null
@@ -307,8 +314,6 @@ class FakeNostosServer(
         fileVersionCounter += 1
         val version = "f$fileVersionCounter"
         book.hasFile = true
-        book.fileSize = bytes.size.toLong()
-        book.fileVersion = version
         book.format = if (fileName.endsWith(".pdf", ignoreCase = true)) "pdf" else "epub"
         files[bookId] = FakeFile(bytes, version, if (book.format == "pdf") "application/pdf" else "application/epub+zip")
         touchLibrary()
@@ -443,6 +448,7 @@ class FakeNostosServer(
         val forced = forcedError?.invoke(fakeRequest)
         val response = forced ?: handle(fakeRequest)
         requestLog += fakeRequest
+        responseLog += response
         afterHandle?.invoke(fakeRequest)
         if (cutKind == CutKind.AfterSave) {
             throw IOException("cut after save $index")
@@ -489,6 +495,10 @@ class FakeNostosServer(
             return errorJson(401, "missing or invalid token")
         }
         return when {
+            method == "GET" && path == "/mobile/v1/account" -> {
+                json(200, AccountResponse(accountId), AccountResponse.serializer())
+            }
+
             method == "GET" && path == "/mobile/v1/library/revision" -> {
                 json(200, LibraryRevisionResponse(libraryRevision()), LibraryRevisionResponse.serializer())
             }
@@ -498,7 +508,7 @@ class FakeNostosServer(
             }
 
             method == "GET" && path == "/mobile/v1/collections" -> {
-                collectionsResponse()
+                collectionsResponse(request)
             }
 
             method == "POST" && path == "/mobile/v1/topics/sync" -> {
@@ -534,7 +544,8 @@ class FakeNostosServer(
         (
             method == "GET" &&
                 (
-                    path == "/mobile/v1/library/revision" ||
+                    path == "/mobile/v1/account" ||
+                        path == "/mobile/v1/library/revision" ||
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
@@ -609,7 +620,7 @@ class FakeNostosServer(
         val file = files[book.id]
         return LibraryBookDto(
             id = book.id,
-            workId = book.workId,
+            workId = book.workId ?: book.id,
             type = book.type,
             title = book.title,
             author = book.author,
@@ -621,14 +632,12 @@ class FakeNostosServer(
             description = book.description,
             format = book.format ?: file?.let { if (it.contentType == "application/pdf") "pdf" else "epub" },
             hasFile = book.hasFile && file != null,
-            fileSize = if (file != null) file.bytes.size.toLong() else book.fileSize,
-            fileVersion = if (file != null) book.fileVersion ?: file.version else null,
             coverVersion = if (covers.containsKey(book.id)) book.coverVersion else null,
             collectionIds = book.collectionIds,
             rating = book.rating,
             favourite = book.favourite,
             readingStatus = status,
-            progressPercent = (record?.percent ?: 0).toDouble(),
+            progressPercent = record?.percent ?: 0,
             location = record?.locator,
             lastReadAt = record?.lastReadAt?.let { IsoTime.formatUtc(it) },
             finishedAt = record?.finishedAt?.let { IsoTime.formatUtc(it) },
@@ -655,22 +664,69 @@ class FakeNostosServer(
         val remaining = if (after == null) ordered else ordered.filter { it.id > after }
         val page = remaining.take(limit)
         val next = if (remaining.size > limit) page.last().id else null
-        val response =
-            LibraryPageResponse(
-                revision = libraryRevision(),
-                books = page.map { libraryBookDto(it) },
-                next = next,
+        val books = page.map { libraryBookDto(it) }
+        val revision = libraryRevision()
+        val etag =
+            contentEtag(
+                serverJson.encodeToString(
+                    LibraryPageResponse.serializer(),
+                    LibraryPageResponse(revision = "", books = books, next = next),
+                ),
             )
-        return json(200, response, LibraryPageResponse.serializer())
+        val headers = mapOf("ETag" to etag, "X-Nostos-Revision" to revision)
+        if (matchesIfNoneMatch(request.header("if-none-match"), etag)) {
+            return FakeResponse(
+                status = 304,
+                headers = headers + mapOf("Cache-Control" to "no-store"),
+            )
+        }
+        val response = LibraryPageResponse(revision = revision, books = books, next = next)
+        return json(200, response, LibraryPageResponse.serializer(), headers)
     }
 
-    private fun collectionsResponse(): FakeResponse {
-        val response =
-            CollectionsResponse(
-                revision = libraryRevision(),
-                collections = collections.values.map { CollectionDto(it.id, it.name, it.parentId) },
+    private fun collectionsResponse(request: FakeRequest): FakeResponse {
+        val list = collections.values.map { CollectionDto(it.id, it.name, it.parentId) }
+        val revision = libraryRevision()
+        val etag =
+            contentEtag(
+                serverJson.encodeToString(
+                    CollectionsResponse.serializer(),
+                    CollectionsResponse(revision = "", collections = list),
+                ),
             )
-        return json(200, response, CollectionsResponse.serializer())
+        val headers = mapOf("ETag" to etag, "X-Nostos-Revision" to revision)
+        if (matchesIfNoneMatch(request.header("if-none-match"), etag)) {
+            return FakeResponse(
+                status = 304,
+                headers = headers + mapOf("Cache-Control" to "no-store"),
+            )
+        }
+        val response = CollectionsResponse(revision = revision, collections = list)
+        return json(200, response, CollectionsResponse.serializer(), headers)
+    }
+
+    private fun contentEtag(content: String): String {
+        val digest =
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(content.toByteArray())
+        val tag =
+            java.util.Base64
+                .getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(digest)
+        return "\"$tag\""
+    }
+
+    private fun matchesIfNoneMatch(
+        header: String?,
+        etag: String,
+    ): Boolean {
+        if (header.isNullOrBlank()) return false
+        return header.split(',').any { candidate ->
+            val value = candidate.trim()
+            value == "*" || value == etag
+        }
     }
 
     // ---- topics ------------------------------------------------------------
@@ -1218,10 +1274,15 @@ class FakeNostosServer(
         status: Int,
         value: T,
         serializer: kotlinx.serialization.KSerializer<T>,
+        extraHeaders: Map<String, String> = emptyMap(),
     ): FakeResponse =
         FakeResponse(
             status = status,
-            headers = mapOf("Content-Type" to "application/json", "Cache-Control" to "no-store"),
+            headers =
+                mapOf(
+                    "Content-Type" to "application/json",
+                    "Cache-Control" to "no-store",
+                ) + extraHeaders,
             body = serverJson.encodeToString(serializer, value).encodeToByteArray(),
         )
 

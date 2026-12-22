@@ -3,8 +3,11 @@ package page.nostos.shared.protocol
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpRedirect
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.api.Send
+import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
@@ -19,6 +22,7 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
@@ -33,7 +37,9 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import page.nostos.shared.server.ServerAddressParser
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 
@@ -51,6 +57,51 @@ data class BookFileResponse(
     /** The body channel; valid until the consume block returns. */
     val body: ByteReadChannel,
 )
+
+/** The answer to one page of the library feed, with its entity tag. */
+sealed interface LibraryPageResult {
+    /** The server's current library revision from `X-Nostos-Revision`. */
+    val revision: String
+
+    /** The strong entity tag over this page's books and next cursor. */
+    val etag: String?
+
+    /** 200: the page body. */
+    data class Modified(
+        override val revision: String,
+        override val etag: String?,
+        val books: List<LibraryBookDto>,
+        val next: String?,
+    ) : LibraryPageResult
+
+    /** 304: the page is unchanged since the tag we sent. */
+    data class NotModified(
+        override val revision: String,
+        override val etag: String?,
+    ) : LibraryPageResult
+}
+
+/** The answer to the collections feed, with its entity tag. */
+sealed interface CollectionsResult {
+    /** The server's current library revision from `X-Nostos-Revision`. */
+    val revision: String
+
+    /** The strong entity tag over the collections list. */
+    val etag: String?
+
+    /** 200: the collections body. */
+    data class Modified(
+        override val revision: String,
+        override val etag: String?,
+        val collections: List<CollectionDto>,
+    ) : CollectionsResult
+
+    /** 304: the collections are unchanged since the tag we sent. */
+    data class NotModified(
+        override val revision: String,
+        override val etag: String?,
+    ) : CollectionsResult
+}
 
 /**
  * Client for the paired phone protocol (`/mobile/v1`).
@@ -77,6 +128,7 @@ class NostosApi(
     private val client =
         HttpClient(engine) {
             expectSuccess = false
+            followRedirects = false
             install(ContentNegotiation) {
                 json(NostosJson)
             }
@@ -85,6 +137,17 @@ class NostosApi(
                 this.connectTimeoutMillis = connectTimeoutMillis
                 this.socketTimeoutMillis = socketTimeoutMillis
             }
+            install(HttpRedirect) {
+                allowHttpsDowngrade = true
+            }
+            install(
+                createClientPlugin("CleartextPolicy") {
+                    on(Send) { request ->
+                        validateUrl(request.url)
+                        proceed(request)
+                    }
+                },
+            )
         }
 
     /** Closes the HTTP client and its engine. */
@@ -103,7 +166,12 @@ class NostosApi(
         call {
             val response = client.get(url("/mobile/v1/capabilities"))
             val status = response.status.value
-            if (status == 404 || status == 405) throw NostosError.NotANostosServer
+            if (status == 404 || status == 405) {
+                if (looksLikeNostosWithoutMobileRoutes()) {
+                    throw NostosError.ServerTooOld(protocol = null)
+                }
+                throw NostosError.NotANostosServer
+            }
             checkStatus(response)
             val text =
                 try {
@@ -154,6 +222,17 @@ class NostosApi(
             readJson(response)
         }
 
+    /** Reads the opaque id of the account this device token belongs to. */
+    suspend fun account(): String =
+        call {
+            val response = authenticatedGet("/mobile/v1/account")
+            checkStatus(response)
+            val parsed = readJson<AccountResponse>(response)
+            val id = parsed.account.trim()
+            if (id.isEmpty()) throw NostosError.MalformedAnswer()
+            id
+        }
+
     /** Reads the current library snapshot revision. */
     suspend fun libraryRevision(): String =
         call {
@@ -162,27 +241,83 @@ class NostosApi(
             readJson<LibraryRevisionResponse>(response).revision
         }
 
-    /** Reads one page of the library snapshot, ordered by book id. */
+    /**
+     * Reads one page of the library snapshot, ordered by book id. When
+     * [ifNoneMatch] is the tag of the same page, the server answers 304 and
+     * returns no body: the page's books are unchanged and still exist.
+     */
     suspend fun libraryPage(
         after: String? = null,
         limit: Int = DEFAULT_LIBRARY_PAGE_LIMIT,
-    ): LibraryPageResponse =
+        ifNoneMatch: String? = null,
+    ): LibraryPageResult =
         call {
             val response =
                 authenticatedGet("/mobile/v1/library") {
                     if (after != null) parameter("after", after)
                     parameter("limit", limit)
+                    if (!ifNoneMatch.isNullOrBlank()) header(HttpHeaders.IfNoneMatch, ifNoneMatch)
                 }
-            checkStatus(response)
-            readJson(response)
+            val status = response.status.value
+            val headerRevision = response.headers[REVISION_HEADER].orEmpty()
+            val etag = response.headers[HttpHeaders.ETag]
+            when (status) {
+                304 -> {
+                    if (headerRevision.isBlank()) throw NostosError.MalformedAnswer()
+                    LibraryPageResult.NotModified(revision = headerRevision, etag = etag)
+                }
+
+                200 -> {
+                    val body = readJson<LibraryPageResponse>(response)
+                    LibraryPageResult.Modified(
+                        revision = headerRevision.ifBlank { body.revision },
+                        etag = etag,
+                        books = body.books,
+                        next = body.next?.takeIf { it.isNotBlank() },
+                    )
+                }
+
+                else -> {
+                    checkStatus(response)
+                    throw NostosError.MalformedAnswer()
+                }
+            }
         }
 
-    /** Reads the complete collection list with its revision. */
-    suspend fun collections(): CollectionsResponse =
+    /**
+     * Reads the complete collection list with its revision. When
+     * [ifNoneMatch] is the tag of the last list, the server answers 304 and
+     * returns no body: the collections are unchanged.
+     */
+    suspend fun collections(ifNoneMatch: String? = null): CollectionsResult =
         call {
-            val response = authenticatedGet("/mobile/v1/collections")
-            checkStatus(response)
-            readJson(response)
+            val response =
+                authenticatedGet("/mobile/v1/collections") {
+                    if (!ifNoneMatch.isNullOrBlank()) header(HttpHeaders.IfNoneMatch, ifNoneMatch)
+                }
+            val status = response.status.value
+            val headerRevision = response.headers[REVISION_HEADER].orEmpty()
+            val etag = response.headers[HttpHeaders.ETag]
+            when (status) {
+                304 -> {
+                    if (headerRevision.isBlank()) throw NostosError.MalformedAnswer()
+                    CollectionsResult.NotModified(revision = headerRevision, etag = etag)
+                }
+
+                200 -> {
+                    val body = readJson<CollectionsResponse>(response)
+                    CollectionsResult.Modified(
+                        revision = headerRevision.ifBlank { body.revision },
+                        etag = etag,
+                        collections = body.collections,
+                    )
+                }
+
+                else -> {
+                    checkStatus(response)
+                    throw NostosError.MalformedAnswer()
+                }
+            }
         }
 
     /** Pushes local topic changes and pulls the full topic list. */
@@ -326,6 +461,38 @@ class NostosApi(
 
     private fun url(path: String): String = base + path
 
+    /**
+     * A 404 or 405 on `/mobile/v1/capabilities` may be an older Nostos server
+     * that has no mobile routes yet, or a different site. Prove which by asking
+     * the anonymous runtime capabilities route that every supported Nostos
+     * ships. A non-Nostos server fails this probe.
+     */
+    private suspend fun looksLikeNostosWithoutMobileRoutes(): Boolean =
+        try {
+            val response = client.get(url("/api/runtime/capabilities"))
+            if (response.status.value != 200) {
+                false
+            } else {
+                val text = response.bodyAsChannel().toByteArray().decodeToString()
+                val probe = NostosJson.decodeFromString(RuntimeCapabilitiesProbe.serializer(), text)
+                probe.deploymentMode == "Cloud" || probe.deploymentMode == "SelfHosted"
+            }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            false
+        }
+
+    private fun validateUrl(url: URLBuilder) {
+        val scheme = url.protocol.name.lowercase()
+        if (scheme != "http" && scheme != "https") {
+            throw NostosError.InsecureAddress(url.host)
+        }
+        if (scheme == "http" && !ServerAddressParser.isPrivateHost(url.host)) {
+            throw NostosError.InsecureAddress(url.host)
+        }
+    }
+
     private fun checkStatus(response: HttpResponse) {
         val status = response.status.value
         if (status in 200..299) return
@@ -398,6 +565,9 @@ class NostosApi(
         /** The only protocol version this app speaks. */
         const val PROTOCOL_VERSION = "1"
 
+        /** Response header with the server's library revision on 200 and 304. */
+        const val REVISION_HEADER = "X-Nostos-Revision"
+
         /** The largest page the library route accepts. */
         const val MAX_LIBRARY_PAGE_LIMIT = 200
 
@@ -417,6 +587,11 @@ class NostosApi(
             )
     }
 }
+
+@Serializable
+private data class RuntimeCapabilitiesProbe(
+    val deploymentMode: String? = null,
+)
 
 /**
  * Streams [raw] to [consume] through a [ByteChannel] and fails with an

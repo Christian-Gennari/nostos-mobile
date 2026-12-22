@@ -1,0 +1,309 @@
+package page.nostos.app.ui.screens.settings
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import page.nostos.app.R
+import page.nostos.app.ReconnectReason
+import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.DetailRow
+import page.nostos.app.ui.components.HelpNotice
+import page.nostos.app.ui.components.HelpTextNotice
+import page.nostos.app.ui.components.NostosButton
+import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosScreen
+import page.nostos.app.ui.components.QuietNotice
+import page.nostos.app.ui.components.ScreenTitle
+import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.SelectableRow
+import page.nostos.app.ui.components.errorHelp
+import page.nostos.app.ui.components.helpBodyText
+import page.nostos.app.ui.components.helpTitleText
+import page.nostos.app.ui.theme.NostosSizes
+import page.nostos.app.ui.theme.NostosSpacing
+import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.auth.AccountState
+import page.nostos.shared.protocol.NostosError
+import java.text.DateFormat
+import java.util.Calendar
+import java.util.Date
+
+@Composable
+fun SettingsScreen(
+    state: SettingsUiState,
+    onBack: () -> Unit,
+    onConnectAgain: () -> Unit,
+    onSyncNow: () -> Unit,
+    onThemeSelect: (ThemeMode) -> Unit,
+    onUnpairClicked: () -> Unit,
+    onCancelUnpair: () -> Unit,
+    onSyncFirst: () -> Unit,
+    onUnpairAnyway: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    NostosScreen(modifier = modifier) {
+        BackButton(onClick = onBack)
+        Spacer(Modifier.height(NostosSpacing.small))
+        ScreenTitle(text = stringResource(R.string.settings_title))
+
+        state.reconnect?.let { reason ->
+            Spacer(Modifier.height(NostosSpacing.large))
+            QuietNotice(
+                text =
+                    stringResource(
+                        when (reason) {
+                            ReconnectReason.SignedOutByServer -> R.string.home_signed_out_notice
+                            ReconnectReason.KeyUnavailable -> R.string.home_key_lost_notice
+                        },
+                    ),
+            )
+            Spacer(Modifier.height(NostosSpacing.medium))
+            NostosButton(
+                text = stringResource(R.string.action_connect_again),
+                onClick = onConnectAgain,
+                style = NostosButtonStyle.Outline,
+            )
+        }
+
+        val lastError = state.lastSyncError
+        if (
+            lastError != null &&
+            lastError !is NostosError.Unauthorised &&
+            state.reconnect == null &&
+            state.prompt !is UnpairPrompt.SyncFailed
+        ) {
+            Spacer(Modifier.height(NostosSpacing.large))
+            HelpTextNotice(help = errorHelp(lastError)) {
+                NostosButton(
+                    text = stringResource(R.string.action_try_again),
+                    onClick = onSyncNow,
+                    style = NostosButtonStyle.Outline,
+                )
+            }
+        }
+
+        SectionHeading(text = stringResource(R.string.settings_section_account))
+        val account = state.account
+        val unknown = stringResource(R.string.settings_not_connected)
+        DetailRow(
+            label = stringResource(R.string.settings_server),
+            value = account?.origin ?: unknown,
+        )
+        DetailRow(
+            label = stringResource(R.string.settings_device_name),
+            value = account?.deviceName ?: stringResource(R.string.settings_not_set),
+        )
+        val signedOut =
+            state.reconnect == ReconnectReason.SignedOutByServer ||
+                account?.state == AccountState.SignedOutByServer
+        if (signedOut) {
+            DetailRow(
+                label = stringResource(R.string.settings_account_state),
+                value = stringResource(R.string.settings_signed_out),
+            )
+        }
+        DetailRow(
+            label = stringResource(R.string.settings_last_sync),
+            value = lastSyncText(account?.lastSyncAtMillis),
+        )
+        DetailRow(
+            label = stringResource(R.string.settings_waiting),
+            value =
+                if (state.pendingChanges == 0) {
+                    stringResource(R.string.settings_all_synced)
+                } else {
+                    pluralStringResource(
+                        R.plurals.settings_pending_changes,
+                        state.pendingChanges,
+                        state.pendingChanges,
+                    )
+                },
+        )
+
+        SectionHeading(text = stringResource(R.string.settings_section_sync))
+        NostosButton(
+            text =
+                if (state.syncing) {
+                    stringResource(R.string.settings_syncing)
+                } else {
+                    stringResource(R.string.settings_sync_now)
+                },
+            onClick = onSyncNow,
+            enabled = !state.syncing && state.reconnect == null,
+        )
+
+        SectionHeading(text = stringResource(R.string.settings_section_appearance))
+        ThemeMode.entries.forEach { mode ->
+            SelectableRow(
+                label = stringResource(themeLabel(mode)),
+                selected = state.theme == mode,
+                onClick = { onThemeSelect(mode) },
+            )
+        }
+
+        SectionHeading(text = stringResource(R.string.settings_section_unpair))
+        when (val prompt = state.prompt) {
+            null -> {
+                NostosButton(
+                    text = stringResource(R.string.settings_unpair),
+                    onClick = onUnpairClicked,
+                    style = NostosButtonStyle.Outline,
+                )
+            }
+
+            UnpairPrompt.Confirm -> {
+                HelpNotice(
+                    title = stringResource(R.string.settings_unpair_confirm_title),
+                    body = stringResource(R.string.settings_unpair_confirm_body),
+                ) {
+                    NostosButton(
+                        text = stringResource(R.string.settings_unpair_action),
+                        onClick = onUnpairAnyway,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onCancelUnpair,
+                        style = NostosButtonStyle.Quiet,
+                    )
+                }
+            }
+
+            is UnpairPrompt.PendingChanges -> {
+                HelpNotice(
+                    title = stringResource(R.string.settings_unpair_sync_title),
+                    body =
+                        pluralStringResource(
+                            R.plurals.settings_unpair_sync_body,
+                            prompt.count,
+                            prompt.count,
+                        ),
+                ) {
+                    NostosButton(
+                        text = stringResource(R.string.settings_sync_first),
+                        onClick = onSyncFirst,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.settings_unpair_anyway),
+                        onClick = onUnpairAnyway,
+                        style = NostosButtonStyle.Outline,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onCancelUnpair,
+                        style = NostosButtonStyle.Quiet,
+                    )
+                }
+            }
+
+            UnpairPrompt.Syncing -> {
+                HelpNotice(
+                    title = stringResource(R.string.settings_unpair_sync_title),
+                    body = stringResource(R.string.settings_unpair_syncing),
+                ) {
+                    SyncProgressLine()
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onCancelUnpair,
+                        style = NostosButtonStyle.Quiet,
+                    )
+                }
+            }
+
+            is UnpairPrompt.SyncFailed -> {
+                val help = errorHelp(prompt.error)
+                val title = helpTitleText(help)
+                val errorBody = helpBodyText(help)
+                HelpNotice(
+                    title = title,
+                    body = errorBody + " " + stringResource(R.string.settings_unpair_sync_failed),
+                ) {
+                    NostosButton(
+                        text = stringResource(R.string.settings_sync_first),
+                        onClick = onSyncFirst,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.settings_unpair_anyway),
+                        onClick = onUnpairAnyway,
+                        style = NostosButtonStyle.Outline,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = onCancelUnpair,
+                        style = NostosButtonStyle.Quiet,
+                    )
+                }
+            }
+
+            UnpairPrompt.Unpairing -> {
+                HelpNotice(
+                    title = stringResource(R.string.settings_unpair),
+                    body = stringResource(R.string.settings_unpairing),
+                ) {
+                    SyncProgressLine()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncProgressLine() {
+    val colors = NostosTheme.colors
+    LinearProgressIndicator(
+        modifier = Modifier.fillMaxWidth().height(NostosSizes.progressTrack),
+        color = colors.primary,
+        trackColor = colors.border,
+    )
+}
+
+@StringRes
+private fun themeLabel(mode: ThemeMode): Int =
+    when (mode) {
+        ThemeMode.System -> R.string.settings_theme_system
+        ThemeMode.Light -> R.string.settings_theme_light
+        ThemeMode.Paper -> R.string.settings_theme_paper
+        ThemeMode.Dark -> R.string.settings_theme_dark
+    }
+
+@Composable
+private fun lastSyncText(lastSyncMillis: Long?): String {
+    if (lastSyncMillis == null) return stringResource(R.string.settings_never)
+    val now = System.currentTimeMillis()
+    val locale = LocalConfiguration.current.locales[0]
+    val sameDay = isSameDay(lastSyncMillis, now)
+    val date = Date(lastSyncMillis)
+    return if (sameDay) {
+        val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(date)
+        stringResource(R.string.settings_today_at, time)
+    } else {
+        DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale).format(date)
+    }
+}
+
+private fun isSameDay(
+    firstMillis: Long,
+    secondMillis: Long,
+): Boolean {
+    val first = Calendar.getInstance()
+    first.timeInMillis = firstMillis
+    val second = Calendar.getInstance()
+    second.timeInMillis = secondMillis
+    return first.get(Calendar.YEAR) == second.get(Calendar.YEAR) &&
+        first.get(Calendar.DAY_OF_YEAR) == second.get(Calendar.DAY_OF_YEAR)
+}

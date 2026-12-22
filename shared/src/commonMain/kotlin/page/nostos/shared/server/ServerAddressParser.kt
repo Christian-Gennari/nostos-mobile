@@ -17,6 +17,28 @@ object ServerAddressParser {
             ServerAddressResult.Invalid(failure.error)
         }
 
+    /**
+     * Whether [host] is an address [ServerAddressParser] treats as private
+     * (loopback, private IPv4, link-local, Tailscale, IPv6 unique-local or
+     * link-local, or a local name). A public host must never receive plain HTTP.
+     */
+    fun isPrivateHost(host: String): Boolean {
+        val text =
+            host
+                .trim()
+                .removePrefix("[")
+                .removeSuffix("]")
+                .lowercase()
+        if (text.isEmpty()) return false
+        val hostInfo =
+            try {
+                readHost(text)
+            } catch (_: AddressFailure) {
+                return false
+            }
+        return hostInfo.isPrivate
+    }
+
     private fun readOrigins(input: String): List<ServerOrigin> {
         val text = input.trim()
         if (text.isEmpty()) fail(ServerAddressError.BlankInput)

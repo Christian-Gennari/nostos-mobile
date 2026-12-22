@@ -15,8 +15,6 @@
       "description": "A short manual of Stoic ethical advice.",
       "format": "epub",
       "has_file": true,
-      "file_size": 123456,
-      "file_version": "f7",
       "cover_version": "c-abc123",
       "collection_ids": [
         "019b6f3e-6666-7000-8000-000000000001"
@@ -24,7 +22,7 @@
       "rating": 4,
       "favourite": true,
       "reading_status": "reading",
-      "progress_percent": 41.0,
+      "progress_percent": 41,
       "location": "epubcfi(/6/10!/4/4,/1:0)",
       "last_read_at": "2026-12-07T05:12:00Z",
       "finished_at": null,
@@ -39,13 +37,11 @@
       "author": "Marcus Aurelius",
       "format": "m4b",
       "has_file": true,
-      "file_size": 98765432,
-      "file_version": "f8",
       "collection_ids": [],
       "rating": 0,
       "favourite": false,
       "reading_status": "finished",
-      "progress_percent": 100.0,
+      "progress_percent": 100,
       "location": "audio:1234.5",
       "last_read_at": "2026-12-07T05:20:00Z",
       "finished_at": "2026-12-07T05:20:00Z",
@@ -58,12 +54,12 @@
       "title": "Paper Only",
       "author": "An Author",
       "has_file": false,
-      "file_size": 0,
       "collection_ids": [],
       "rating": 0,
       "favourite": false,
       "reading_status": "unread",
-      "progress_percent": 0.0
+      "progress_percent": 0,
+      "work_id": "019b6f3e-5555-7000-8000-000000000003"
     }
   ],
   "next": "019b6f3e-4444-7000-8000-000000000003",

@@ -36,19 +36,33 @@ class NostosContractTest {
                 assertEquals("1", capabilities.protocol)
                 assertTrue("library" in capabilities.features)
                 assertTrue("collections" in capabilities.features)
+                if ("account" in capabilities.features) {
+                    assertTrue(api.account().isNotBlank(), "account id is present")
+                    println("Contract account id present")
+                }
                 println("Contract server version ${capabilities.serverVersion}")
 
                 val revision = api.libraryRevision()
                 val books = mutableListOf<page.nostos.shared.protocol.LibraryBookDto>()
                 var after: String? = null
                 do {
-                    val page = api.libraryPage(after = after, limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT)
+                    val page =
+                        api.libraryPage(
+                            after = after,
+                            limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT,
+                        ) as? page.nostos.shared.protocol.LibraryPageResult.Modified
+                            ?: error("first library page must be 200")
                     assertTrue(page.revision.isNotBlank())
                     books += page.books
                     after = page.next
                 } while (!after.isNullOrEmpty())
-                val collections = api.collections()
-                println("Contract library revision $revision: ${books.size} books, ${collections.collections.size} collections")
+                val collections =
+                    api.collections() as? page.nostos.shared.protocol.CollectionsResult.Modified
+                        ?: error("first collections answer must be 200")
+                println(
+                    "Contract library revision $revision: ${books.size} books, " +
+                        "${collections.collections.size} collections",
+                )
 
                 val topics = api.syncTopics(TopicsSyncRequest())
                 assertTrue(topics.cursor.isNotBlank())
@@ -58,7 +72,7 @@ class NostosContractTest {
                 val progress = api.syncProgress(ProgressSyncRequest())
                 assertTrue(progress.cursor.isNotBlank())
 
-                val bookWithFile = books.firstOrNull { it.hasFile && (it.fileSize == 0L || it.fileSize > 80L) }
+                val bookWithFile = books.firstOrNull { it.hasFile }
                 if (bookWithFile != null) {
                     val firstChunk = ByteArray(128)
                     var read = 0
