@@ -290,6 +290,9 @@ internal interface AnnotationDao {
     @Query("SELECT * FROM annotation_topics WHERE annotationId = :annotationId")
     suspend fun topicsOf(annotationId: String): List<AnnotationTopicEntity>
 
+    @Query("SELECT * FROM annotation_topics WHERE annotationId IN (:annotationIds)")
+    suspend fun topicLinksFor(annotationIds: List<String>): List<AnnotationTopicEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTopics(links: List<AnnotationTopicEntity>)
 

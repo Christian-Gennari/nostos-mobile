@@ -13,13 +13,27 @@ import page.nostos.shared.util.LocalClock
 
 /**
  * Reads and edits reading positions. A newer position from another device is
- * exposed as a remote position for the reader to offer, never applied alone.
+ * applied at once while the book is closed on this phone; while the reader has
+ * it open, the newer position is exposed as a remote position to offer.
+ *
+ * [openBooks] must be the same registry the sync engine uses.
  */
 class ProgressRepository(
     private val db: NostosDatabase,
     private val clock: LocalClock = LocalClock.System,
+    private val openBooks: OpenBooks = OpenBooks(),
 ) {
-    /** Local progress and, when the server is ahead, the offered remote position. */
+    /** Marks the book as open in the reader; a sync will offer new positions. */
+    fun openBook(bookId: String) {
+        openBooks.open(bookId)
+    }
+
+    /** Marks the book as closed; a sync may apply the server position directly. */
+    fun closeBook(bookId: String) {
+        openBooks.close(bookId)
+    }
+
+    /** Local progress and, when the server is ahead and the book is open, the offered remote position. */
     fun observe(bookId: String): Flow<ProgressState?> = db.progressDao().observe(bookId).map { it?.toState() }
 
     /** One book's progress state, or null when never read. */
@@ -42,7 +56,9 @@ class ProgressRepository(
             val unread = readingStatus == ReadingStatus.Unread
             val clampedPercent = if (unread) 0.0 else percent.coerceIn(0.0, 100.0)
             val storedLocator = if (unread) "" else locator
-            val keepRemote = existing?.remoteUpdatedAtMillis != null && existing.remoteUpdatedAtMillis > now
+            // Keep an offer until it is accepted, dismissed, or the server
+            // confirms our newer position; a page turn alone must not drop it.
+            val keepRemote = existing?.remoteUpdatedAtMillis != null
             val entity =
                 ProgressEntity(
                     bookId = bookId,

@@ -57,8 +57,9 @@ asks for it.
    never creates a duplicate.
 4. **Nothing a person wrote is overwritten silently.** If a note changed in two
    places, both texts are kept, as in Ruelle's lossless rule.
-5. **Position moves by most recent time.** If another device is ahead, the
-   reader offers a quiet "Jump to 42%". It never jumps by itself.
+5. **Position moves by most recent time.** If another device is ahead while the
+   book is open in the reader, the reader offers a quiet "Jump to 42%". When the
+   book is closed, the newer position is applied to the local progress at once.
 6. **Order of a sync:** topics, annotations, progress, library, downloads.
 
 ## Highlight anchors

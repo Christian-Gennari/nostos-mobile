@@ -41,9 +41,12 @@ class TopicRepository(
 
     /**
      * Saves a topic. With a null id, an existing topic with the same folded
-     * name is reused instead of making a duplicate.
+     * name is reused instead of making a duplicate. With an id, the name can
+     * not change: the server never applies a topic rename (it matches topics
+     * by folded name and keeps the stored name), so a rename here would only
+     * diverge from every other device. Description and kind still update.
      *
-     * @throws IllegalArgumentException for an invalid name, unknown id or name clash.
+     * @throws IllegalArgumentException for an invalid name, unknown id, name clash or changed name.
      */
     suspend fun save(draft: TopicDraft): String =
         db.writeTransaction {
@@ -94,12 +97,13 @@ class TopicRepository(
             val existing = db.topicDao().get(draft.id)
             require(existing != null) { "Unknown topic: ${draft.id}" }
             require(existing.deletedAtMillis == null) { "Topic was deleted: ${draft.id}" }
+            require(normalizeTopicName(existing.name) == normalized) {
+                "Topic rename is not supported: the server never applies topic renames"
+            }
             val clash = db.topicDao().getByNormalizedName(normalized)
             require(clash == null || clash.id == existing.id) { "Topic name already exists" }
             val updated =
                 existing.copy(
-                    name = trimmed,
-                    normalizedName = normalized,
                     description = description,
                     kindId = draft.kindId,
                     kindSource = kindSource,
@@ -111,8 +115,9 @@ class TopicRepository(
         }
 
     /**
-     * Deletes a topic. A synced topic keeps a tombstone row until the server
-     * confirms the deletion; a topic never sent is removed at once.
+     * Deletes a topic. A tombstone is always kept and queued for sync until
+     * the server confirms it (the server accepts a delete for an unknown id),
+     * because a create may be in flight or its answer may have been lost.
      */
     suspend fun delete(id: String): Boolean =
         db.writeTransaction {
@@ -121,13 +126,8 @@ class TopicRepository(
             val now = db.effectiveNowMillis(clock)
             db.annotationDao().clearTopicLinks(id)
             db.searchDao().deleteTopicFts(id)
-            if (existing.serverUpdatedAtMillis == null) {
-                db.topicDao().deleteById(id)
-                db.outboxDao().delete(OutboxKinds.TOPIC, id)
-            } else {
-                db.topicDao().upsert(existing.copy(deletedAtMillis = now, updatedAtMillis = now))
-                db.outboxDao().enqueue(OutboxKinds.TOPIC, id, now)
-            }
+            db.topicDao().upsert(existing.copy(deletedAtMillis = now, updatedAtMillis = now))
+            db.outboxDao().enqueue(OutboxKinds.TOPIC, id, now)
             true
         }
 }

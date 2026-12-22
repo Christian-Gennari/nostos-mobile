@@ -267,39 +267,38 @@ internal fun BookEntity.toSummary(): BookSummary =
         rating = rating,
     )
 
+/**
+ * Builds the book row from the merged local progress when there is one, so
+ * the row always matches the progress row after a sync (including a direct
+ * server apply, an offered remote position and an unread reset).
+ */
 internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity {
     val wireLastRead = IsoTime.parseOrNull(lastReadAt)
     val wireFinished = IsoTime.parseOrNull(finishedAt)
-    val useLocalProgress =
-        localProgress != null && (wireLastRead == null || localProgress.updatedAtMillis > wireLastRead)
-    val localUnread = useLocalProgress && localProgress.readingStatus == ReadingStatus.Unread.wire
-    val status =
-        if (useLocalProgress) {
-            localProgress.readingStatus
-        } else {
-            readingStatus
-        }
+    val status = localProgress?.readingStatus ?: readingStatus
+    val parsedStatus = ReadingStatus.fromWire(status)
+    val localUnread = localProgress != null && parsedStatus == ReadingStatus.Unread
     val percent =
-        if (useLocalProgress) {
+        if (localProgress != null) {
             if (localUnread) 0.0 else localProgress.percent
         } else {
             progressPercent
         }
     val locationValue =
-        if (useLocalProgress) {
+        if (localProgress != null) {
             if (localUnread) null else localProgress.locator
         } else {
             location
         }
     val lastReadValue =
-        if (useLocalProgress) {
+        if (localProgress != null) {
             if (localUnread) null else localProgress.updatedAtMillis
         } else {
             wireLastRead
         }
     val finishedValue =
-        if (useLocalProgress) {
-            if (status == ReadingStatus.Finished.wire) localProgress.updatedAtMillis else null
+        if (localProgress != null) {
+            if (parsedStatus == ReadingStatus.Finished) localProgress.updatedAtMillis else null
         } else {
             wireFinished
         }
@@ -424,7 +423,7 @@ internal fun LocalFileInfo.toEntity(): LocalFileEntity =
 
 internal fun ProgressEntity.toState(): ProgressState {
     val remote =
-        if (remoteUpdatedAtMillis != null && remoteUpdatedAtMillis > updatedAtMillis) {
+        if (remoteUpdatedAtMillis != null) {
             RemotePosition(
                 locator = remoteLocator.orEmpty(),
                 percent = remotePercent ?: 0.0,

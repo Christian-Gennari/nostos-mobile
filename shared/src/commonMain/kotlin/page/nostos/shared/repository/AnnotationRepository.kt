@@ -119,30 +119,24 @@ class AnnotationRepository(
         }
 
     /**
-     * Deletes an annotation. One that never reached the server is removed at
-     * once; a synced one keeps a tombstone row until the server confirms it.
+     * Deletes an annotation. A tombstone is always kept and queued for sync
+     * until the server confirms it, because a create may be in flight or its
+     * answer may have been lost even when the row was never confirmed.
      */
     suspend fun delete(id: String): Boolean =
         db.writeTransaction {
             val existing = db.annotationDao().get(id) ?: return@writeTransaction false
             if (existing.deletedAtMillis != null) return@writeTransaction true
             val now = db.effectiveNowMillis(clock)
-            if (existing.serverUpdatedAtMillis == null) {
-                db.annotationDao().deleteById(id)
-                db.annotationDao().clearTopics(id)
-                db.searchDao().deleteAnnotationFts(id)
-                db.outboxDao().delete(OutboxKinds.ANNOTATION, id)
-            } else {
-                val tombstone =
-                    existing.copy(
-                        deletedAtMillis = now,
-                        updatedAtMillis = now,
-                    )
-                db.annotationDao().upsert(tombstone)
-                db.annotationDao().clearTopics(id)
-                db.searchDao().deleteAnnotationFts(id)
-                db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
-            }
+            val tombstone =
+                existing.copy(
+                    deletedAtMillis = now,
+                    updatedAtMillis = now,
+                )
+            db.annotationDao().upsert(tombstone)
+            db.annotationDao().clearTopics(id)
+            db.searchDao().deleteAnnotationFts(id)
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
             true
         }
 

@@ -52,6 +52,11 @@ sealed class NostosError(
     class MalformedAnswer(
         cause: Throwable? = null,
     ) : NostosError("malformed answer", cause)
+
+    /** A local failure such as a database error inside the sync engine. */
+    class LocalFailure(
+        cause: Throwable? = null,
+    ) : NostosError("local failure", cause)
 }
 
 internal fun wrapFailure(cause: Throwable?): NostosError {

@@ -392,10 +392,18 @@ class SyncEngineTest {
                 return server
             }
 
+            data class ScenarioOutcome(
+                val a: TestDevice,
+                val b: TestDevice,
+                val editedId: String,
+                val offlineId: String,
+                val deletedId: String,
+            )
+
             suspend fun scenario(
                 server: FakeNostosServer,
                 clock: MutableClock,
-            ): Pair<TestDevice, TestDevice> {
+            ): ScenarioOutcome {
                 val a = createTestDevice(server, clock, name = "Phone A", token = server.issueToken())
                 val b = createTestDevice(server, clock, name = "Phone B", token = server.issueToken())
                 syncWithRetries(a)
@@ -445,44 +453,118 @@ class SyncEngineTest {
                 )
                 syncWithRetries(b)
                 clock.advance(2000)
+                val editedId =
+                    a.annotations.save(
+                        AnnotationDraft(
+                            bookId = bookId,
+                            selectedText = "New quote",
+                            content = "New note after delete",
+                            cfiRange = "epubcfi(/6/2!/4/2,/1:6,/1:9)",
+                        ),
+                    )
+                syncWithRetries(a)
+                syncWithRetries(b)
+
+                // Edit after a lost answer: try once, edit again, then sync.
+                clock.advance(2000)
                 a.annotations.save(
                     AnnotationDraft(
+                        id = editedId,
                         bookId = bookId,
                         selectedText = "New quote",
-                        content = "New note after delete",
+                        content = "Edit before lost answer",
+                        highlightColour = "amber",
+                        cfiRange = "epubcfi(/6/2!/4/2,/1:6,/1:9)",
+                    ),
+                )
+                a.engine.syncNow()
+                clock.advance(2000)
+                a.annotations.save(
+                    AnnotationDraft(
+                        id = editedId,
+                        bookId = bookId,
+                        selectedText = "New quote",
+                        content = "Edit after lost answer",
+                        highlightColour = "blue",
                         cfiRange = "epubcfi(/6/2!/4/2,/1:6,/1:9)",
                     ),
                 )
                 syncWithRetries(a)
+                clock.advance(2000)
                 syncWithRetries(b)
-                return a to b
+
+                // Delete after a lost create: try once, delete, then sync.
+                clock.advance(2000)
+                val deletedId =
+                    a.annotations.save(
+                        AnnotationDraft(
+                            bookId = bookId,
+                            selectedText = "Transient quote",
+                            content = "Delete after lost create",
+                            cfiRange = "epubcfi(/6/2!/4/2,/1:10,/1:14)",
+                        ),
+                    )
+                a.engine.syncNow()
+                assertTrue(a.annotations.delete(deletedId))
+                syncWithRetries(a)
+                clock.advance(2000)
+                syncWithRetries(b)
+
+                // A new highlight made offline on A before B's last sync; B's
+                // last cursor is older than the upload by more than the overlap.
+                clock.advance(2000)
+                val offlineId =
+                    a.annotations.save(
+                        AnnotationDraft(
+                            bookId = bookId,
+                            selectedText = "Offline quote",
+                            content = "Highlight made offline on A",
+                            highlightColour = "sage",
+                            cfiRange = "epubcfi(/6/2!/4/2,/1:20,/1:25)",
+                        ),
+                    )
+                clock.advance(3 * 60_000L)
+                syncWithRetries(b)
+                clock.advance(3 * 60_000L)
+                syncWithRetries(a)
+                clock.advance(2000)
+                syncWithRetries(b)
+                return ScenarioOutcome(a, b, editedId, offlineId, deletedId)
             }
 
             suspend fun verify(
                 server: FakeNostosServer,
-                a: TestDevice,
-                b: TestDevice,
+                outcome: ScenarioOutcome,
             ) {
+                val a = outcome.a
+                val b = outcome.b
                 val serverNotes = server.notesSnapshot()
-                assertEquals(1, serverNotes.size, "nothing doubled on the server")
-                assertEquals("New note after delete", serverNotes.single().content)
+                assertEquals(2, serverNotes.size, "nothing doubled on the server")
+                val edited = serverNotes.single { it.id == outcome.editedId }
+                assertTrue(edited.content.contains("Edit after lost answer"), edited.content)
+                val offline = serverNotes.single { it.id == outcome.offlineId }
+                assertEquals("Highlight made offline on A", offline.content)
                 assertTrue(server.noteTombstonesSnapshot().any { it.noteId == noteId })
+                assertTrue(server.noteTombstonesSnapshot().any { it.noteId == outcome.deletedId })
                 assertEquals(listOf(topicId), server.topicsSnapshot().map { it.id })
                 assertEquals(
-                    1,
+                    2,
                     a.annotations
                         .observeRecent(limit = 50)
                         .first()
                         .size,
                 )
                 assertEquals(
-                    "New note after delete",
-                    a.annotations
+                    2,
+                    b.annotations
                         .observeRecent(limit = 50)
                         .first()
-                        .single()
-                        .content,
+                        .size,
                 )
+                assertEquals("Highlight made offline on A", a.annotations.get(outcome.offlineId)?.content)
+                assertEquals("Highlight made offline on A", b.annotations.get(outcome.offlineId)?.content)
+                assertNull(a.annotations.get(outcome.deletedId))
+                assertNull(b.annotations.get(outcome.deletedId))
                 assertEquals(0, a.database.outboxDao().count())
                 assertEquals(0, b.database.outboxDao().count())
                 assertDeviceMatchesServer(a, server)
@@ -495,8 +577,8 @@ class SyncEngineTest {
             // Count the requests of one clean scenario first.
             val countClock = MutableClock()
             val countServer = seed(countClock)
-            val (countA, countB) = scenario(countServer, countClock)
-            verify(countServer, countA, countB)
+            val countOutcome = scenario(countServer, countClock)
+            verify(countServer, countOutcome)
             val totalRequests = countServer.requestLog.size
             assertTrue(totalRequests > 20, "scenario should exercise many requests, got $totalRequests")
             println("Scenario uses $totalRequests requests; testing every cut point")
@@ -507,8 +589,8 @@ class SyncEngineTest {
                     val clock = MutableClock()
                     val server = seed(clock)
                     server.cut = Cut(index, kind)
-                    val (a, b) = scenario(server, clock)
-                    verify(server, a, b)
+                    val outcome = scenario(server, clock)
+                    verify(server, outcome)
                     runs += 1
                 }
             }
@@ -525,8 +607,9 @@ class SyncEngineTest {
             syncOk(phoneA)
             phoneA.progress.save(book.id, "phone:10", 10.0, ReadingStatus.Reading)
             syncOk(phoneA)
+            phoneA.progress.openBook(book.id)
 
-            // Another device (the web reader) moves ahead.
+            // Another device (the web reader) moves ahead while the book is open.
             clock.advance(10 * 60_000L)
             server.setServerProgress(book.id, "web:42", 42, clock.nowMillis(), "reading")
             syncOk(phoneA)
@@ -539,12 +622,13 @@ class SyncEngineTest {
             assertEquals(ReadingStatus.Reading, remote.readingStatus)
             assertTrue(phoneA.progress.get(book.id)!!.remotePosition != null)
             assertEquals(
-                42.0,
+                10.0,
                 phoneA.library
                     .observeLibrary(limit = 10)
                     .first()
                     .single()
                     .progressPercent,
+                "the book row keeps the local position while the offer is open",
             )
 
             // Accepting the remote position jumps and queues it.

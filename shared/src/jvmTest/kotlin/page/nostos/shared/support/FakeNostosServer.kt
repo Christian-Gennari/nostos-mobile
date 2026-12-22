@@ -373,6 +373,8 @@ class FakeNostosServer(
 
     fun topicsSnapshot(): List<FakeTopic> = topics.values.toList()
 
+    fun topicTombstonesSnapshot(): List<FakeTopicTombstone> = topicTombstones.values.toList()
+
     fun collectionsSnapshot(): List<FakeCollection> = collections.values.toList()
 
     fun progressOf(bookId: String): FakeProgress? = progress[bookId]
@@ -889,7 +891,11 @@ class FakeNostosServer(
                 } else {
                     val finalContent = ensureTopicsInContent(incomingContent, resolvedTopics.values)
                     val createdAt = IsoTime.parseOrNull(incoming.createdAt) ?: now
-                    val updatedAt = IsoTime.parseOrNull(incoming.updatedAt) ?: now
+                    val incomingUpdatedAt = IsoTime.parseOrNull(incoming.updatedAt) ?: now
+                    // Same rule as the existing-note branch: a note is never
+                    // stored with an UpdatedAt before the time the server
+                    // received it, so devices with an older cursor see it.
+                    val updatedAt = if (incomingUpdatedAt > now) incomingUpdatedAt else now
                     val note =
                         FakeNote(
                             id = noteGuid,

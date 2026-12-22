@@ -10,6 +10,7 @@ import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.LibraryRepository
+import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
 import page.nostos.shared.repository.SearchRepository
 import page.nostos.shared.repository.TopicRepository
@@ -55,11 +56,12 @@ class TestDevice(
     val api: NostosApi,
     val engine: SyncEngine,
     val clock: LocalClock,
+    val openBooks: OpenBooks,
 ) {
     val library = LibraryRepository(database)
     val annotations = AnnotationRepository(database, clock)
     val topics = TopicRepository(database, clock)
-    val progress = ProgressRepository(database, clock)
+    val progress = ProgressRepository(database, clock, openBooks)
     val search = SearchRepository(database)
 
     fun close() {
@@ -88,6 +90,7 @@ fun createTestDevice(
                 accountState = AccountState.SignedIn,
             ),
         )
+    val openBooks = OpenBooks()
     val api =
         NostosApi(
             baseUrl = "https://nostos.test",
@@ -105,8 +108,9 @@ fun createTestDevice(
             random = clientRandom,
             scope = scope,
             sleeper = sleeper ?: { delay(it) },
+            openBooks = openBooks,
         )
-    return TestDevice(name, database, tokenStore, sessionStore, api, engine, localClock)
+    return TestDevice(name, database, tokenStore, sessionStore, api, engine, localClock, openBooks)
 }
 
 /** Starts pairing and approves it on the fake server, returning the pair id and token. */

@@ -150,11 +150,12 @@ class StoreAndRepositoriesTest {
             assertEquals(2, db.outboxDao().count())
             assertTrue(annotations.delete(unsyncedId))
             assertNull(annotations.get(unsyncedId))
-            assertEquals(1, db.outboxDao().count())
+            assertNotNull(db.annotationDao().get(unsyncedId)?.deletedAtMillis, "deleted note keeps a tombstone")
+            assertEquals(2, db.outboxDao().count(), "the tombstone stays queued for the server")
 
             // A failed edit writes neither the row nor the outbox entry.
             assertFailsWith<IllegalArgumentException> { annotations.save(AnnotationDraft(id = "unknown", bookId = "book-1")) }
-            assertEquals(1, db.outboxDao().count())
+            assertEquals(2, db.outboxDao().count())
 
             val topicId = topics.save(TopicDraft(name = "Gulligt", description = "Nice"))
             val sameTopicId = topics.save(TopicDraft(name = "  gulligt  "))
@@ -168,9 +169,40 @@ class StoreAndRepositoriesTest {
 
             val secondTopic = topics.save(TopicDraft(name = "Ataraxia", description = "Calm"))
             assertTrue(topics.delete(secondTopic))
-            assertNull(topics.get(secondTopic), "an unsent topic is removed at once")
-            assertNull(db.topicDao().get(secondTopic))
+            assertNull(topics.get(secondTopic), "a deleted topic is hidden from lists")
+            assertNotNull(
+                db.topicDao().get(secondTopic)?.deletedAtMillis,
+                "a deleted topic keeps a tombstone until the server confirms it",
+            )
 
+            db.close()
+        }
+
+    @Test
+    fun topicRenameIsRefusedBecauseTheServerNeverAppliesIt(): Unit =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            val clock = MutableClock()
+            val topics = TopicRepository(db, clock)
+            val id = topics.save(TopicDraft(name = "Stoicism", description = "Old"))
+            val failure =
+                assertFailsWith<IllegalArgumentException> {
+                    topics.save(TopicDraft(id = id, name = "New name"))
+                }
+            assertTrue(
+                failure.message.orEmpty().contains("rename", ignoreCase = true),
+                "clear error about the server keeping the original name, got: ${failure.message}",
+            )
+            assertEquals("Stoicism", topics.get(id)?.name)
+            assertEquals("Old", topics.get(id)?.description)
+
+            // Same folded name updates the other fields and keeps the stored spelling.
+            assertEquals(
+                id,
+                topics.save(TopicDraft(id = id, name = "  stoicism  ", description = "New")),
+            )
+            assertEquals("Stoicism", topics.get(id)?.name)
+            assertEquals("New", topics.get(id)?.description)
             db.close()
         }
 

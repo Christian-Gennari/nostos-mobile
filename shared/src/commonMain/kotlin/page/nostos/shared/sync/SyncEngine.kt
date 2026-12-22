@@ -1,15 +1,19 @@
 package page.nostos.shared.sync
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import page.nostos.shared.auth.AccountState
@@ -25,6 +29,7 @@ import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
+import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.store.AccountStates
 import page.nostos.shared.store.AnnotationEntity
@@ -133,21 +138,74 @@ class SyncEngine(
     private val random: Random = Random.Default,
     private val scope: kotlinx.coroutines.CoroutineScope? = null,
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
+    private val openBooks: OpenBooks = OpenBooks(),
 ) {
+    private data class WorkerState(
+        /** A round waits to run, or a request arrived while a round ran. */
+        val pending: Boolean = false,
+        /** The background worker job while one exists; null when idle. */
+        val worker: Job? = null,
+    )
+
     private val mutex = Mutex()
-    private val signal = Channel<Unit>(Channel.CONFLATED)
+    private val workerState = MutableStateFlow(WorkerState())
     private val mutableStatus = MutableStateFlow(SyncStatus())
-    private var backgroundJob: Job? = null
 
     /** Live sync state for the UI. */
     val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
+
+    private fun markPending() {
+        while (true) {
+            val current = workerState.value
+            if (current.pending) return
+            if (workerState.compareAndSet(current, current.copy(pending = true))) return
+        }
+    }
+
+    private fun consumePending(): Boolean {
+        while (true) {
+            val current = workerState.value
+            if (!current.pending) return false
+            if (workerState.compareAndSet(current, current.copy(pending = false))) return true
+        }
+    }
+
+    private fun clearPending() {
+        while (true) {
+            val current = workerState.value
+            if (!current.pending) return
+            if (workerState.compareAndSet(current, current.copy(pending = false))) return
+        }
+    }
+
+    /**
+     * Atomically checks that no request arrived and clears the worker. A
+     * request that races with this either sets pending (the worker keeps
+     * going) or starts a new worker after the CAS succeeds.
+     */
+    private fun finishWorker(job: Job): Boolean {
+        while (true) {
+            val current = workerState.value
+            if (current.worker !== job) return true
+            if (current.pending) return false
+            if (workerState.compareAndSet(current, current.copy(worker = null))) return true
+        }
+    }
+
+    private fun clearWorker(job: Job) {
+        while (true) {
+            val current = workerState.value
+            if (current.worker !== job) return
+            if (workerState.compareAndSet(current, current.copy(worker = null))) return
+        }
+    }
 
     /**
      * Runs a sync now and waits for it, including a queued follow-up round.
      * Never sleeps for retry; retries with backoff belong to [requestSync].
      */
     suspend fun syncNow(): SyncResult {
-        signal.trySend(Unit)
+        markPending()
         return mutex.withLock {
             drainLocked(forceFirst = true) ?: lastResult
         }
@@ -156,48 +214,30 @@ class SyncEngine(
     /**
      * Requests a sync and, when [scope] was given, schedules retries with
      * jittered backoff. A request during a running sync causes one more round
-     * after it.
+     * after it. A request during a backoff sleep starts the round at once,
+     * except while a rate-limit retry-after runs.
      */
     fun requestSync(): Job? {
         val background = scope ?: return null
-        signal.trySend(Unit)
-        if (backgroundJob?.isActive == true) return backgroundJob
-        val job =
-            background.launch {
-                var attempt = 0
-                while (isActive) {
-                    val result = mutex.withLock { drainLocked(forceFirst = false) } ?: break
-                    lastResult = result
-                    when {
-                        result is SyncResult.Failed && result.error.isRetryable() -> {
-                            attempt += 1
-                            val retryDelay = retryAfterDelay(result.error) ?: backoff.delayMillis(attempt, random)
-                            mutableStatus.update {
-                                it.copy(
-                                    retryAttempt = attempt,
-                                    nextRetryAtMillis = clock.nowMillis() + retryDelay,
-                                    lastError = result.error,
-                                )
-                            }
-                            sleeper(retryDelay)
-                            signal.trySend(Unit)
-                        }
-
-                        result is SyncResult.SignedOut -> {
-                            break
-                        }
-
-                        else -> {
-                            if (result is SyncResult.Success) {
-                                mutableStatus.update { it.copy(retryAttempt = 0, nextRetryAtMillis = null) }
-                            }
-                            break
-                        }
-                    }
+        while (true) {
+            val current = workerState.value
+            val existing = current.worker
+            if (existing != null) {
+                if (!current.pending) {
+                    if (!workerState.compareAndSet(current, current.copy(pending = true))) continue
                 }
+                return existing
             }
-        backgroundJob = job
-        return job
+            val newJob =
+                background.launch(start = CoroutineStart.LAZY) {
+                    runBackgroundWorker()
+                }
+            if (workerState.compareAndSet(current, WorkerState(pending = true, worker = newJob))) {
+                newJob.start()
+                return newJob
+            }
+            newJob.cancel()
+        }
     }
 
     private var lastResult: SyncResult = SyncResult.Success(completedAtMillis = 0)
@@ -205,27 +245,102 @@ class SyncEngine(
     private suspend fun drainLocked(forceFirst: Boolean): SyncResult? {
         var last: SyncResult? = null
         if (forceFirst) {
-            if (signal.tryReceive().isSuccess) {
-                // Consumed this call's own request before the first round.
-            }
+            consumePending()
             last = runRound()
             if (last is SyncResult.SignedOut) {
-                while (signal.tryReceive().isSuccess) {
-                    // Drop queued requests while signed out.
-                }
+                clearPending()
                 return last
             }
         }
-        while (signal.tryReceive().isSuccess) {
+        while (consumePending()) {
             last = runRound()
             if (last is SyncResult.SignedOut) {
-                while (signal.tryReceive().isSuccess) {
-                    // Drop queued requests while signed out.
-                }
+                clearPending()
                 return last
             }
         }
         return last
+    }
+
+    private suspend fun runBackgroundWorker() {
+        val job = currentCoroutineContext()[Job]
+        var attempt = 0
+        try {
+            while (currentCoroutineContext().isActive) {
+                val result = mutex.withLock { drainLocked(forceFirst = false) }
+                if (result == null) {
+                    if (job == null || finishWorker(job)) break
+                    continue
+                }
+                lastResult = result
+                when {
+                    result is SyncResult.Failed && result.error.isRetryable() -> {
+                        attempt += 1
+                        val retryAfter = retryAfterDelay(result.error)
+                        val retryDelay = retryAfter ?: backoff.delayMillis(attempt, random)
+                        mutableStatus.update {
+                            it.copy(
+                                retryAttempt = attempt,
+                                nextRetryAtMillis = clock.nowMillis() + retryDelay,
+                                lastError = result.error,
+                            )
+                        }
+                        if (retryAfter == null && workerState.value.pending) {
+                            // A new request arrived while the failed round ran.
+                        } else {
+                            sleepForRetry(retryDelay, wakeOnRequest = retryAfter == null)
+                            markPending()
+                        }
+                    }
+
+                    result is SyncResult.SignedOut -> {
+                        clearPending()
+                        if (!workerState.value.pending && (job == null || finishWorker(job))) break
+                    }
+
+                    else -> {
+                        if (result is SyncResult.Success) {
+                            mutableStatus.update { it.copy(retryAttempt = 0, nextRetryAtMillis = null) }
+                        }
+                        attempt = 0
+                        if (!workerState.value.pending && (job == null || finishWorker(job))) break
+                    }
+                }
+            }
+        } catch (cancellation: CancellationException) {
+            if (!currentCoroutineContext().isActive) throw cancellation
+            reportFailure(NostosError.LocalFailure(cancellation))
+        } catch (error: Throwable) {
+            reportFailure(error as? NostosError ?: NostosError.LocalFailure(error))
+        } finally {
+            if (job != null) clearWorker(job)
+        }
+    }
+
+    private suspend fun sleepForRetry(
+        delayMillis: Long,
+        wakeOnRequest: Boolean,
+    ) {
+        if (!wakeOnRequest) {
+            sleeper(delayMillis)
+            return
+        }
+        coroutineScope {
+            val sleepJob = launch { sleeper(delayMillis) }
+            val wakeJob =
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    workerState.first { it.pending }
+                }
+            try {
+                select<Unit> {
+                    sleepJob.onJoin { }
+                    wakeJob.onJoin { }
+                }
+            } finally {
+                sleepJob.cancel()
+                wakeJob.cancel()
+            }
+        }
     }
 
     private suspend fun runRound(): SyncResult {
@@ -279,17 +394,44 @@ class SyncEngine(
             return success
         } catch (cancellation: CancellationException) {
             mutableStatus.update { it.copy(running = false) }
-            throw cancellation
-        } catch (unauthorised: NostosError.Unauthorised) {
-            handleUnauthorised()
-            return SyncResult.SignedOut
-        } catch (error: NostosError) {
-            val pending = runCatching { db.outboxDao().count() }.getOrDefault(mutableStatus.value.pendingOutbox)
-            mutableStatus.update {
-                it.copy(running = false, lastError = error, pendingOutbox = pending)
+            if (!currentCoroutineContext().isActive) throw cancellation
+            // A cancelled local resource (for example a closed database) can
+            // throw CancellationException too; report it as a failure.
+            return reportFailure(NostosError.LocalFailure(cancellation))
+        } catch (error: Throwable) {
+            return try {
+                when {
+                    error is NostosError.Unauthorised -> {
+                        handleUnauthorised()
+                        SyncResult.SignedOut
+                    }
+
+                    error is NostosError -> {
+                        reportFailure(error)
+                    }
+
+                    else -> {
+                        reportFailure(NostosError.LocalFailure(error))
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                mutableStatus.update { it.copy(running = false) }
+                if (!currentCoroutineContext().isActive) throw cancellation
+                reportFailure(NostosError.LocalFailure(cancellation))
+            } catch (nested: Throwable) {
+                reportFailure(nested as? NostosError ?: NostosError.LocalFailure(nested))
             }
-            return SyncResult.Failed(error)
         }
+    }
+
+    private suspend fun reportFailure(error: NostosError): SyncResult.Failed {
+        val pending = runCatching { db.outboxDao().count() }.getOrDefault(mutableStatus.value.pendingOutbox)
+        mutableStatus.update {
+            it.copy(running = false, lastError = error, pendingOutbox = pending)
+        }
+        val failed = SyncResult.Failed(error)
+        lastResult = failed
+        return failed
     }
 
     private suspend fun handleUnauthorised() {
@@ -343,14 +485,17 @@ class SyncEngine(
             sent.mapNotNull { entry ->
                 db.topicDao().get(entry.entityId)?.toWire()
             }
+        val deletedIds = topicDtos.filter { it.deleted }.map { it.topicId }
         val request =
             TopicsSyncRequest(
                 since = db.syncCursorDao().get(CURSOR_TOPICS),
                 kindsCursor = db.syncCursorDao().get(CURSOR_TOPIC_KINDS),
                 topicsUpserted = topicDtos.ifEmpty { null },
             )
+        val startedAt = clock.nowMillis()
         val response = api.syncTopics(request)
-        applyTopicsResponse(response, sent, sentGenerations)
+        val localNow = clock.nowMillis()
+        applyTopicsResponse(response, sent, sentGenerations, deletedIds, startedAt, localNow)
         return topicDtos.size
     }
 
@@ -358,15 +503,17 @@ class SyncEngine(
         response: TopicsSyncResponse,
         sent: List<OutboxEntity>,
         sentGenerations: Map<String, Long>,
+        sentDeletedIds: Collection<String>,
+        requestStartedAtMillis: Long,
+        localNow: Long,
     ) {
-        val localNow = clock.nowMillis()
         val serverMillis = IsoTime.parseOrNull(response.cursor)
         db.writeTransaction {
             if (response.topicKinds.isNotEmpty()) {
-                db
-                    .topicKindDao()
-                    .upsertAll(
-                        response.topicKinds.map { kind ->
+                val existingKinds = db.topicKindDao().getAll().associateBy { it.id }
+                val changedKinds =
+                    response.topicKinds.mapNotNull { kind ->
+                        val entity =
                             TopicKindEntity(
                                 id = kind.kindId,
                                 name = kind.name,
@@ -374,8 +521,9 @@ class SyncEngine(
                                 colorKey = kind.colorKey,
                                 sortOrder = kind.sortOrder,
                             )
-                        },
-                    )
+                        if (existingKinds[entity.id] == entity) null else entity
+                    }
+                if (changedKinds.isNotEmpty()) db.topicKindDao().upsertAll(changedKinds)
             }
             for ((oldId, newId) in response.remappedIds) {
                 if (oldId == newId) continue
@@ -398,22 +546,43 @@ class SyncEngine(
                 responseIds.add(id)
                 val time = IsoTime.parseOrNull(dto.updatedAt) ?: serverMillis ?: localNow
                 if (dto.deleted) {
-                    db.topicDao().deleteById(id)
-                    db.annotationDao().clearTopicLinks(id)
-                    db.searchDao().deleteTopicFts(id)
-                    db.outboxDao().delete(OutboxKinds.TOPIC, id)
+                    val existing = db.topicDao().get(id)
+                    val pending = db.outboxDao().get(OutboxKinds.TOPIC, id)
+                    if (existing != null || pending != null) {
+                        db.topicDao().deleteById(id)
+                        db.annotationDao().clearTopicLinks(id)
+                        db.searchDao().deleteTopicFts(id)
+                        db.outboxDao().delete(OutboxKinds.TOPIC, id)
+                    }
                     continue
                 }
                 val pending = db.outboxDao().get(OutboxKinds.TOPIC, id)
                 if (pending != null && pending.generation != sentGenerations[id]) {
                     continue
                 }
+                val normalized = dto.normalizedName.ifBlank { dto.name.trim().uppercase() }
+                val description = dto.description?.trim()?.takeIf { it.isNotEmpty() }
+                val existing = db.topicDao().get(id)
+                if (
+                    existing != null &&
+                    existing.deletedAtMillis == null &&
+                    existing.serverUpdatedAtMillis != null &&
+                    existing.name == dto.name &&
+                    existing.normalizedName == normalized &&
+                    existing.description == description &&
+                    existing.kindId == dto.kindId &&
+                    existing.kindSource == dto.kindSource
+                ) {
+                    // Unchanged rows (the server returns the full topic list) are
+                    // not rewritten, so no list Flow emits for nothing.
+                    continue
+                }
                 val entity =
                     TopicEntity(
                         id = id,
                         name = dto.name,
-                        normalizedName = dto.normalizedName.ifBlank { dto.name.trim().uppercase() },
-                        description = dto.description?.trim()?.takeIf { it.isNotEmpty() },
+                        normalizedName = normalized,
+                        description = description,
                         kindId = dto.kindId,
                         kindSource = dto.kindSource,
                         updatedAtMillis = time,
@@ -421,6 +590,14 @@ class SyncEngine(
                         deletedAtMillis = null,
                     )
                 db.topicDao().replaceTopicIndex(entity, db.searchDao())
+            }
+            // A successful push of a tombstone removes the local row at once.
+            for (id in sentDeletedIds) {
+                if (db.topicDao().get(id) != null) {
+                    db.topicDao().deleteById(id)
+                    db.annotationDao().clearTopicLinks(id)
+                    db.searchDao().deleteTopicFts(id)
+                }
             }
             for (entry in sent) {
                 db.outboxDao().deleteIfGeneration(OutboxKinds.TOPIC, entry.entityId, entry.generation)
@@ -441,6 +618,7 @@ class SyncEngine(
                 kindsCursor = response.kindsCursor,
                 localNow = localNow,
                 serverMillis = serverMillis,
+                requestStartedAtMillis = requestStartedAtMillis,
             )
         }
     }
@@ -448,18 +626,31 @@ class SyncEngine(
     private suspend fun syncAnnotationsStep(): Int {
         val sent = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
         val sentGenerations = sent.associate { it.entityId to it.generation }
+        val sentContents = mutableMapOf<String, String>()
         val dtos =
             sent.mapNotNull { entry ->
                 val annotation = db.annotationDao().get(entry.entityId) ?: return@mapNotNull null
+                sentContents[annotation.id] = annotation.content
                 annotation.toWire(db.annotationDao().topicsOf(annotation.id).map { it.topicId })
             }
+        val deletedIds = dtos.filter { it.deletedAt != null }.map { it.noteId }
         val request =
             AnnotationsSyncRequest(
-                since = db.syncCursorDao().get(CURSOR_ANNOTATIONS),
+                since = cursorWithOverlap(db.syncCursorDao().get(CURSOR_ANNOTATIONS)),
                 annotations = dtos.ifEmpty { null },
             )
+        val startedAt = clock.nowMillis()
         val response = api.syncAnnotations(request)
-        applyAnnotationsResponse(response, sent, sentGenerations)
+        val localNow = clock.nowMillis()
+        applyAnnotationsResponse(
+            response = response,
+            sent = sent,
+            sentGenerations = sentGenerations,
+            sentContents = sentContents,
+            sentDeletedIds = deletedIds,
+            requestStartedAtMillis = startedAt,
+            localNow = localNow,
+        )
         return dtos.size
     }
 
@@ -467,30 +658,89 @@ class SyncEngine(
         response: AnnotationsSyncResponse,
         sent: List<OutboxEntity>,
         sentGenerations: Map<String, Long>,
+        sentContents: Map<String, String>,
+        sentDeletedIds: Collection<String>,
+        requestStartedAtMillis: Long,
+        localNow: Long,
     ) {
-        val localNow = clock.nowMillis()
         val serverMillis = IsoTime.parseOrNull(response.cursor)
         db.writeTransaction {
-            val toApply = mutableListOf<Pair<page.nostos.shared.protocol.AnnotationDto, AnnotationEntity>>()
+            val toApply = mutableListOf<Pair<List<String>, AnnotationEntity>>()
             val pendingByNote = db.outboxDao().forKind(OutboxKinds.ANNOTATION).associateBy { it.entityId }
+            val liveResponseIds =
+                response.annotations
+                    .filter { it.deletedAt == null }
+                    .map { it.noteId }
+                    .distinct()
+            val existingByNote = mutableMapOf<String, AnnotationEntity>()
+            val responseNoteIds = response.annotations.map { it.noteId }.distinct()
+            for (chunk in responseNoteIds.chunked(400)) {
+                db.annotationDao().getByIds(chunk).forEach { existingByNote[it.id] = it }
+            }
+            val topicsByNote = mutableMapOf<String, List<String>>()
+            for (chunk in liveResponseIds.chunked(400)) {
+                db.annotationDao().topicLinksFor(chunk).forEach { link ->
+                    topicsByNote[link.annotationId] = topicsByNote[link.annotationId].orEmpty() + link.topicId
+                }
+            }
             for (dto in response.annotations) {
                 if (dto.deletedAt != null) {
-                    db.annotationDao().deleteById(dto.noteId)
-                    db.annotationDao().clearTopics(dto.noteId)
-                    db.searchDao().deleteAnnotationFts(dto.noteId)
-                    db.outboxDao().delete(OutboxKinds.ANNOTATION, dto.noteId)
+                    val pending = pendingByNote[dto.noteId]
+                    if (existingByNote[dto.noteId] != null || pending != null) {
+                        db.annotationDao().deleteById(dto.noteId)
+                        db.annotationDao().clearTopics(dto.noteId)
+                        db.searchDao().deleteAnnotationFts(dto.noteId)
+                        db.outboxDao().delete(OutboxKinds.ANNOTATION, dto.noteId)
+                    }
                     continue
                 }
                 val pending = pendingByNote[dto.noteId]
                 val sentGeneration = sentGenerations[dto.noteId]
+                val existing = existingByNote[dto.noteId]
                 if (pending != null && pending.generation != sentGeneration) {
+                    // A newer local edit is waiting. If the server returned
+                    // exactly what we sent, advance only the base version so
+                    // the next push is not treated as a conflict. If the
+                    // server merged something, keep the old base so the next
+                    // push lets the server merge both texts again.
+                    if (existing != null && existing.deletedAtMillis == null) {
+                        val sentContent = sentContents[dto.noteId]
+                        val returned = dto.content ?: ""
+                        if (sentContent != null && returned.trim() == sentContent.trim()) {
+                            val serverTime = IsoTime.parseOrNull(dto.updatedAt) ?: serverMillis ?: localNow
+                            if (existing.serverUpdatedAtMillis != serverTime) {
+                                db.annotationDao().upsert(existing.copy(serverUpdatedAtMillis = serverTime))
+                            }
+                        }
+                    }
                     continue
                 }
-                val existing = db.annotationDao().get(dto.noteId)
                 if (existing?.deletedAtMillis != null) {
                     continue
                 }
-                toApply += dto to dto.toEntity()
+                val candidate = dto.toEntity()
+                val topicIds = dto.topicIds.orEmpty().distinct()
+                val merged =
+                    if (existing == null) {
+                        candidate
+                    } else {
+                        val sameText = existing.selectedText == candidate.selectedText
+                        val sameAnchor =
+                            existing.cfiRange == candidate.cfiRange &&
+                                existing.sourceAnchorKind == candidate.sourceAnchorKind &&
+                                existing.sourceAnchorValue == candidate.sourceAnchorValue &&
+                                existing.passageEnd == candidate.passageEnd
+                        candidate.copy(
+                            contextBefore = if (sameText) existing.contextBefore else candidate.contextBefore,
+                            contextAfter = if (sameText) existing.contextAfter else candidate.contextAfter,
+                            placedState = if (sameText && sameAnchor) existing.placedState else candidate.placedState,
+                        )
+                    }
+                if (existing != null && merged == existing) {
+                    val existingTopics = topicsByNote[dto.noteId].orEmpty().sorted()
+                    if (existingTopics == topicIds.sorted()) continue
+                }
+                toApply += topicIds to merged
             }
             if (toApply.isNotEmpty()) {
                 val entities = toApply.map { it.second }
@@ -501,16 +751,21 @@ class SyncEngine(
                 }
                 db.annotationDao().upsertAll(entities)
                 val links =
-                    toApply.flatMap { (dto, entity) ->
-                        dto.topicIds
-                            .orEmpty()
-                            .distinct()
-                            .map { AnnotationTopicEntity(entity.id, it) }
+                    toApply.flatMap { (topicIds, entity) ->
+                        topicIds.map { AnnotationTopicEntity(entity.id, it) }
                     }
                 if (links.isNotEmpty()) db.annotationDao().insertTopics(links)
                 val ftsRows =
                     entities.map { AnnotationFtsEntity(annotationId = it.id, text = annotationSearchText(it)) }
                 db.searchDao().insertAnnotationFtsAll(ftsRows)
+            }
+            // A successful push of a tombstone removes the local row at once.
+            for (id in sentDeletedIds) {
+                if (db.annotationDao().get(id) != null) {
+                    db.annotationDao().deleteById(id)
+                    db.annotationDao().clearTopics(id)
+                    db.searchDao().deleteAnnotationFts(id)
+                }
             }
             for (entry in sent) {
                 db.outboxDao().deleteIfGeneration(OutboxKinds.ANNOTATION, entry.entityId, entry.generation)
@@ -520,6 +775,7 @@ class SyncEngine(
                 cursor = response.cursor,
                 localNow = localNow,
                 serverMillis = serverMillis,
+                requestStartedAtMillis = requestStartedAtMillis,
             )
         }
     }
@@ -533,11 +789,13 @@ class SyncEngine(
             }
         val request =
             ProgressSyncRequest(
-                since = db.syncCursorDao().get(CURSOR_PROGRESS),
+                since = cursorWithOverlap(db.syncCursorDao().get(CURSOR_PROGRESS)),
                 entries = dtos.ifEmpty { null },
             )
+        val startedAt = clock.nowMillis()
         val response = api.syncProgress(request)
-        applyProgressResponse(response, sent, sentGenerations)
+        val localNow = clock.nowMillis()
+        applyProgressResponse(response, sent, sentGenerations, startedAt, localNow)
         return dtos.size
     }
 
@@ -545,8 +803,9 @@ class SyncEngine(
         response: ProgressSyncResponse,
         sent: List<OutboxEntity>,
         sentGenerations: Map<String, Long>,
+        requestStartedAtMillis: Long,
+        localNow: Long,
     ) {
-        val localNow = clock.nowMillis()
         val serverMillis = IsoTime.parseOrNull(response.cursor)
         db.writeTransaction {
             for (entry in response.entries) {
@@ -554,7 +813,7 @@ class SyncEngine(
                 val pending = db.outboxDao().get(OutboxKinds.PROGRESS, entry.bookId)
                 val sentGeneration = sentGenerations[entry.bookId]
                 if (pending != null && pending.generation != sentGeneration) continue
-                applyProgressEntry(entry, serverTime)
+                applyProgressEntry(entry, serverTime, hasUnsentProgress = false)
             }
             for (entry in sent) {
                 db.outboxDao().deleteIfGeneration(OutboxKinds.PROGRESS, entry.entityId, entry.generation)
@@ -564,57 +823,38 @@ class SyncEngine(
                 cursor = response.cursor,
                 localNow = localNow,
                 serverMillis = serverMillis,
+                requestStartedAtMillis = requestStartedAtMillis,
             )
         }
     }
 
-    private suspend fun applyProgressEntry(
-        entry: ProgressEntryDto,
+    private fun mergedProgress(
+        bookId: String,
+        existing: ProgressEntity?,
+        locator: String,
+        percent: Double,
+        readingStatus: String,
         serverTime: Long,
-    ) {
-        val status = readingStatusOf(entry.readingStatus, entry.percent, entry.locator)
-        val clamped = entry.percent.coerceIn(0.0, 100.0)
-        val existing = db.progressDao().get(entry.bookId)
+        directApply: Boolean,
+    ): ProgressEntity {
         if (existing == null) {
-            val entity =
-                ProgressEntity(
-                    bookId = entry.bookId,
-                    locator = entry.locator,
-                    percent = clamped,
-                    readingStatus = status,
-                    updatedAtMillis = serverTime,
-                    serverUpdatedAtMillis = serverTime,
-                )
-            db.progressDao().upsert(entity)
-            updateBookProgress(entry.bookId, entity)
-            return
+            return ProgressEntity(
+                bookId = bookId,
+                locator = locator,
+                percent = percent,
+                readingStatus = readingStatus,
+                updatedAtMillis = serverTime,
+                serverUpdatedAtMillis = serverTime,
+            )
         }
-        when {
+        return when {
             serverTime > existing.updatedAtMillis -> {
-                // Server is ahead: expose the remote position, never apply it alone.
-                db
-                    .progressDao()
-                    .upsert(
-                        existing.copy(
-                            remoteLocator = entry.locator,
-                            remotePercent = clamped,
-                            remoteReadingStatus = status,
-                            remoteUpdatedAtMillis = serverTime,
-                        ),
-                    )
-            }
-
-            serverTime < existing.updatedAtMillis -> {
-                // Local is newer; keep it.
-            }
-
-            else -> {
-                val remoteNewer = existing.remoteUpdatedAtMillis != null && existing.remoteUpdatedAtMillis > serverTime
-                val updated =
+                if (directApply) {
+                    val remoteNewer = existing.remoteUpdatedAtMillis != null && existing.remoteUpdatedAtMillis > serverTime
                     existing.copy(
-                        locator = entry.locator,
-                        percent = clamped,
-                        readingStatus = status,
+                        locator = locator,
+                        percent = percent,
+                        readingStatus = readingStatus,
                         updatedAtMillis = serverTime,
                         serverUpdatedAtMillis = serverTime,
                         remoteLocator = if (remoteNewer) existing.remoteLocator else null,
@@ -622,9 +862,71 @@ class SyncEngine(
                         remoteReadingStatus = if (remoteNewer) existing.remoteReadingStatus else null,
                         remoteUpdatedAtMillis = if (remoteNewer) existing.remoteUpdatedAtMillis else null,
                     )
-                db.progressDao().upsert(updated)
-                updateBookProgress(entry.bookId, updated)
+                } else {
+                    // The book is open (or has unsent local progress): offer
+                    // the newer position, never apply it under the reader.
+                    existing.copy(
+                        remoteLocator = locator,
+                        remotePercent = percent,
+                        remoteReadingStatus = readingStatus,
+                        remoteUpdatedAtMillis = serverTime,
+                    )
+                }
             }
+
+            serverTime < existing.updatedAtMillis -> {
+                // Local is newer; keep it.
+                existing
+            }
+
+            else -> {
+                val remoteNewer = existing.remoteUpdatedAtMillis != null && existing.remoteUpdatedAtMillis > serverTime
+                existing.copy(
+                    locator = locator,
+                    percent = percent,
+                    readingStatus = readingStatus,
+                    updatedAtMillis = serverTime,
+                    serverUpdatedAtMillis = serverTime,
+                    remoteLocator = if (remoteNewer) existing.remoteLocator else null,
+                    remotePercent = if (remoteNewer) existing.remotePercent else null,
+                    remoteReadingStatus = if (remoteNewer) existing.remoteReadingStatus else null,
+                    remoteUpdatedAtMillis = if (remoteNewer) existing.remoteUpdatedAtMillis else null,
+                )
+            }
+        }
+    }
+
+    private fun progressSummaryDiffers(
+        first: ProgressEntity,
+        second: ProgressEntity,
+    ): Boolean =
+        first.locator != second.locator ||
+            first.percent != second.percent ||
+            first.readingStatus != second.readingStatus ||
+            first.updatedAtMillis != second.updatedAtMillis
+
+    private suspend fun applyProgressEntry(
+        entry: ProgressEntryDto,
+        serverTime: Long,
+        hasUnsentProgress: Boolean,
+    ) {
+        val status = readingStatusOf(entry.readingStatus, entry.percent, entry.locator)
+        val clamped = entry.percent.coerceIn(0.0, 100.0)
+        val existing = db.progressDao().get(entry.bookId)
+        val merged =
+            mergedProgress(
+                bookId = entry.bookId,
+                existing = existing,
+                locator = entry.locator,
+                percent = clamped,
+                readingStatus = status,
+                serverTime = serverTime,
+                directApply = !openBooks.isOpen(entry.bookId) && !hasUnsentProgress,
+            )
+        if (merged == existing) return
+        db.progressDao().upsert(merged)
+        if (existing == null || progressSummaryDiffers(existing, merged)) {
+            updateBookProgress(entry.bookId, merged)
         }
     }
 
@@ -691,6 +993,7 @@ class SyncEngine(
         revision: String,
     ) {
         val localNow = clock.nowMillis()
+        val progressNow = db.effectiveNowMillis(clock)
         db.writeTransaction {
             val oldIds = db.bookDao().allIds().toSet()
             val newIds = books.map { it.id }.toSet()
@@ -709,18 +1012,49 @@ class SyncEngine(
 
             val entities =
                 books.map { dto ->
-                    val localProgress = progressByBook[dto.id]
+                    val existingProgress = progressByBook[dto.id]
                     val wireLastRead = IsoTime.parseOrNull(dto.lastReadAt)
-                    if (wireLastRead != null) {
-                        mergeServerProgress(
-                            bookId = dto.id,
-                            locator = dto.location.orEmpty(),
-                            percent = dto.progressPercent,
-                            readingStatus = dto.readingStatus,
-                            serverTime = wireLastRead,
-                        )
-                    }
-                    dto.toEntity(localProgress = localProgress)
+                    val mergedProgress =
+                        when {
+                            wireLastRead != null -> {
+                                mergeServerProgress(
+                                    bookId = dto.id,
+                                    locator = dto.location.orEmpty(),
+                                    percent = dto.progressPercent,
+                                    readingStatus = dto.readingStatus,
+                                    serverTime = wireLastRead,
+                                    hasUnsentProgress =
+                                        db.outboxDao().get(OutboxKinds.PROGRESS, dto.id) != null,
+                                )
+                            }
+
+                            existingProgress != null &&
+                                existingProgress.serverUpdatedAtMillis != null &&
+                                !openBooks.isOpen(dto.id) &&
+                                db.outboxDao().get(OutboxKinds.PROGRESS, dto.id) == null -> {
+                                // Start over on the web clears last_read_at. Reset
+                                // a previously confirmed local row to unread.
+                                val reset =
+                                    existingProgress.copy(
+                                        locator = "",
+                                        percent = 0.0,
+                                        readingStatus = ReadingStatus.Unread.wire,
+                                        updatedAtMillis = progressNow,
+                                        serverUpdatedAtMillis = null,
+                                        remoteLocator = null,
+                                        remotePercent = null,
+                                        remoteReadingStatus = null,
+                                        remoteUpdatedAtMillis = null,
+                                    )
+                                db.progressDao().upsert(reset)
+                                reset
+                            }
+
+                            else -> {
+                                existingProgress
+                            }
+                        }
+                    dto.toEntity(localProgress = mergedProgress)
                 }
             db.bookDao().upsertAll(entities)
             for (missing in oldIds - newIds) {
@@ -754,37 +1088,23 @@ class SyncEngine(
         percent: Double,
         readingStatus: String,
         serverTime: Long,
-    ) {
+        hasUnsentProgress: Boolean,
+    ): ProgressEntity {
         val existing = db.progressDao().get(bookId)
         val status = ReadingStatus.fromWire(readingStatus).wire
         val clamped = percent.coerceIn(0.0, 100.0)
-        if (existing == null) {
-            db
-                .progressDao()
-                .upsert(
-                    ProgressEntity(
-                        bookId = bookId,
-                        locator = locator,
-                        percent = clamped,
-                        readingStatus = status,
-                        updatedAtMillis = serverTime,
-                        serverUpdatedAtMillis = serverTime,
-                    ),
-                )
-        } else if (serverTime > existing.updatedAtMillis) {
-            db
-                .progressDao()
-                .upsert(
-                    existing.copy(
-                        remoteLocator = locator,
-                        remotePercent = clamped,
-                        remoteReadingStatus = status,
-                        remoteUpdatedAtMillis = serverTime,
-                    ),
-                )
-        } else if (serverTime == existing.updatedAtMillis) {
-            db.progressDao().upsert(existing.copy(serverUpdatedAtMillis = serverTime))
-        }
+        val merged =
+            mergedProgress(
+                bookId = bookId,
+                existing = existing,
+                locator = locator,
+                percent = clamped,
+                readingStatus = status,
+                serverTime = serverTime,
+                directApply = !openBooks.isOpen(bookId) && !hasUnsentProgress,
+            )
+        if (merged != existing) db.progressDao().upsert(merged)
+        return merged
     }
 
     private suspend fun saveCursorAndClock(
@@ -793,6 +1113,7 @@ class SyncEngine(
         kindsCursor: String? = null,
         localNow: Long,
         serverMillis: Long?,
+        requestStartedAtMillis: Long,
     ) {
         if (cursor.isNotBlank()) {
             db.syncCursorDao().put(SyncCursorEntity(cursorName, cursor, localNow))
@@ -801,13 +1122,23 @@ class SyncEngine(
             db.syncCursorDao().put(SyncCursorEntity(CURSOR_TOPIC_KINDS, kindsCursor, localNow))
         }
         if (serverMillis != null) {
-            db
-                .serverAccountDao()
-                .updateClockOffset(
-                    offsetMillis = serverMillis - localNow,
-                    atMillis = serverMillis,
-                )
+            val elapsed = localNow - requestStartedAtMillis
+            if (elapsed in 0..MAX_CLOCK_SAMPLE_MILLIS) {
+                val midpoint = requestStartedAtMillis + elapsed / 2
+                db
+                    .serverAccountDao()
+                    .updateClockOffset(
+                        offsetMillis = serverMillis - midpoint,
+                        atMillis = serverMillis,
+                    )
+            }
         }
+    }
+
+    private fun cursorWithOverlap(cursor: String?): String? {
+        if (cursor.isNullOrBlank()) return cursor
+        val millis = IsoTime.parseOrNull(cursor) ?: return cursor
+        return IsoTime.formatUtc(millis - CURSOR_OVERLAP_MILLIS)
     }
 
     private fun readingStatusOf(
@@ -850,5 +1181,11 @@ class SyncEngine(
 
         /** How often the library snapshot starts over when its revision moved between pages. */
         const val MAX_LIBRARY_ATTEMPTS = 3
+
+        /** The server takes its cursor before saving, so pull this far back to overlap parallel writes. */
+        const val CURSOR_OVERLAP_MILLIS = 120_000L
+
+        /** Request duration above which a clock sample is ignored as too noisy. */
+        const val MAX_CLOCK_SAMPLE_MILLIS = 5_000L
     }
 }
