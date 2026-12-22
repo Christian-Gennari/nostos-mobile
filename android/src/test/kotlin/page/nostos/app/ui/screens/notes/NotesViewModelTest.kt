@@ -217,6 +217,13 @@ class NotesViewModelTest {
             runCurrent()
             assertNull(viewModel.state.value.focusTopicId)
             assertEquals(3, viewModel.state.value.groups.size)
+
+            viewModel.openTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            assertEquals(SampleData.TOPIC_ATTENTION, viewModel.state.value.focusTopicId)
+            assertEquals("Attention", viewModel.state.value.focusTopicName)
+            assertEquals(NotesGrouping.ByTopic, viewModel.state.value.grouping)
+            assertEquals(SampleData.TOPIC_ATTENTION, savedState.get<String>(NotesViewModel.KEY_FOCUS_TOPIC))
         }
 
     @Test
@@ -234,7 +241,9 @@ class NotesViewModelTest {
             assertTrue(editing.text.startsWith("The whole book in one sentence"))
             assertTrue(editing.quote!!.startsWith("…we should die"))
             assertEquals("Middlemarch", editing.bookTitle)
+            assertEquals("sage", editing.highlightColour)
             assertEquals(SampleData.ANNOTATION_SILENCE, savedState.get<String>(NotesViewModel.KEY_EDIT_ID))
+            assertEquals("sage", savedState.get<String>(NotesViewModel.KEY_EDIT_COLOUR))
 
             viewModel.updateEditText("A revised note on silence.")
             runCurrent()
@@ -248,6 +257,11 @@ class NotesViewModelTest {
                 "A revised note on silence.",
                 restored.state.value.editing
                     ?.text,
+            )
+            assertEquals(
+                "sage",
+                restored.state.value.editing
+                    ?.highlightColour,
             )
 
             fake.failSave = true
@@ -324,6 +338,40 @@ class NotesViewModelTest {
                 viewModel.state.value.undo
                     ?.id,
             )
+            advanceTimeBy(NotesViewModel.UNDO_MILLIS - 1)
+            runCurrent()
+            assertNotNull(viewModel.state.value.undo)
+            advanceTimeBy(1)
+            runCurrent()
+            assertNull(viewModel.state.value.undo)
+        }
+
+    @Test
+    fun clipTextJoinsTheQuoteAndTheNote() {
+        val note = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }
+        assertEquals(note.selectedText + "\n\n" + note.content, noteClipText(note))
+        assertEquals(note.content, noteClipText(note.copy(selectedText = null)))
+        assertEquals(note.selectedText, noteClipText(note.copy(content = " ")))
+    }
+
+    @Test
+    fun failedRestoreTellsTheUserAndStillDismissesLater(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeNotes()
+            fake.failRestore = true
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.delete(SampleData.ANNOTATION_ISHMAEL)
+            runCurrent()
+            viewModel.undoDelete()
+            runCurrent()
+            val failed = viewModel.state.value.undo
+            assertNotNull(failed)
+            assertEquals(SampleData.ANNOTATION_ISHMAEL, failed!!.id)
+            assertTrue(failed.restoreFailed)
+
             advanceTimeBy(NotesViewModel.UNDO_MILLIS - 1)
             runCurrent()
             assertNotNull(viewModel.state.value.undo)

@@ -154,6 +154,50 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun recomputesGreetingDayPartAndMonthWhenTimeMovesOrTheAppReturns(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val elevenFiftyNine =
+                java.time.Instant
+                    .parse("2026-12-22T11:59:00Z")
+                    .toEpochMilli()
+            val fixture = Fixture(clock = elevenFiftyNine)
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(DayPart.Morning, viewModel.state.value.greetingPart)
+            assertEquals(
+                "2026-12-01T00:00:00Z",
+                java.time.Instant
+                    .ofEpochMilli(fixture.queriedMonthStart!!)
+                    .toString(),
+            )
+
+            fixture.now =
+                java.time.Instant
+                    .parse("2026-12-22T12:00:00Z")
+                    .toEpochMilli()
+            advanceTimeBy(60_000)
+            runCurrent()
+            assertEquals(DayPart.Afternoon, viewModel.state.value.greetingPart)
+
+            fixture.now =
+                java.time.Instant
+                    .parse("2027-01-01T09:00:00Z")
+                    .toEpochMilli()
+            viewModel.onAppForeground()
+            runCurrent()
+            assertEquals("Friday", viewModel.state.value.greetingDay)
+            assertEquals(DayPart.Morning, viewModel.state.value.greetingPart)
+            assertEquals(
+                "2027-01-01T00:00:00Z",
+                java.time.Instant
+                    .ofEpochMilli(fixture.queriedMonthStart!!)
+                    .toString(),
+            )
+            assertEquals("2027-01-01", fixture.store.day)
+        }
+
+    @Test
     fun mapsFirstRunAndNothingOpenStatesSeparately(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val fixture = Fixture()

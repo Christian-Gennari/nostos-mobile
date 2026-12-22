@@ -5,14 +5,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -20,6 +26,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -88,6 +96,14 @@ class NewScreensSemanticsTest {
                     SemanticsMatcher.keyNotDefined(SemanticsProperties.Role) and
                     SemanticsMatcher.keyNotDefined(SemanticsProperties.EditableText),
             ).assertCountEquals(0)
+    }
+
+    private fun scrollToTop() {
+        composeRule
+            .onAllNodes(hasScrollAction())
+            .onFirst()
+            .performSemanticsAction(SemanticsActions.ScrollBy) { action -> action(0f, -10_000f) }
+        composeRule.waitForIdle()
     }
 
     private fun homeState(): HomeUiState {
@@ -263,7 +279,7 @@ class NewScreensSemanticsTest {
                     state = state,
                     onQueryChange = {},
                     onToggleView = { state = state.copy(view = LibraryView.List) },
-                    onToggleOptions = { state = state.copy(optionsOpen = true) },
+                    onToggleOptions = { state = state.copy(optionsOpen = !state.optionsOpen) },
                     onSortSelect = {},
                     onTypeToggle = {},
                     onStatusToggle = {},
@@ -291,6 +307,17 @@ class NewScreensSemanticsTest {
             .performClick()
         composeRule.waitForIdle()
         composeRule
+            .onNodeWithText(strings.getString(R.string.library_filters_title))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText("Stoicism")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        composeRule
+            .onNodeWithText(strings.resources.getQuantityString(R.plurals.library_show_books, 9, 9))
+            .assert(buttonMatcher())
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule
             .onNode(hasText("Moby-Dick") and hasClickAction())
             .assert(buttonMatcher())
             .performClick()
@@ -303,9 +330,6 @@ class NewScreensSemanticsTest {
             .onAllNodesWithText(strings.getString(R.string.library_filter_on_phone))
             .onFirst()
             .assert(buttonMatcher())
-        composeRule
-            .onNodeWithText("Stoicism")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
         assertClickablesHaveRole()
     }
 
@@ -337,15 +361,33 @@ class NewScreensSemanticsTest {
         assertEquals(1, downloads)
         composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.book_rating_value, 4)).assertExists()
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_favourite)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_yes)).assertExists()
+        composeRule.onNodeWithText(strings.getString(R.string.book_detail_language)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("English").assertExists()
+        composeRule.onNodeWithText("EPUB").assertExists()
+        composeRule.onNodeWithText("Favourite").assertDoesNotExist()
+        composeRule.onNodeWithText("On this phone").assertDoesNotExist()
+        composeRule.onNodeWithText("Published").assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes))
+            .assertExists()
         composeRule.onNodeWithText("Other editions").performScrollTo().assertExists()
         composeRule.onNode(hasText("Audiobook") and hasClickAction()).performScrollTo().assert(buttonMatcher())
         assertClickablesHaveRole()
 
-        composeRule.runOnIdle { state = state.copy(primaryAction = BookPrimaryAction.Read) }
+        composeRule.runOnIdle {
+            state =
+                state.copy(
+                    primaryAction = BookPrimaryAction.Read,
+                    detail = state.detail?.copy(book = state.detail!!.book.copy(rating = 0, favourite = false)),
+                )
+        }
         composeRule.waitForIdle()
+        scrollToTop()
         composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).assert(buttonMatcher())
+        composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes))
+            .assertDoesNotExist()
         assertOneHeading()
     }
 
@@ -406,19 +448,23 @@ class NewScreensSemanticsTest {
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).assert(headingMatcher())
         composeRule.onNodeWithText(strings.getString(R.string.notes_group_by_book)).assert(buttonMatcher())
         composeRule
-            .onAllNodesWithContentDescription(strings.getString(R.string.notes_edit_note))
-            .onFirst()
-            .assert(buttonMatcher())
-        composeRule
-            .onAllNodesWithContentDescription(strings.getString(R.string.notes_delete_note))
+            .onAllNodesWithContentDescription(strings.getString(R.string.notes_more_actions))
             .onFirst()
             .assert(buttonMatcher())
         composeRule.onNodeWithText(strings.getString(R.string.notes_undo)).assert(buttonMatcher())
         assertClickablesHaveRole()
 
         composeRule
-            .onAllNodesWithContentDescription(strings.getString(R.string.notes_edit_note))
+            .onAllNodesWithContentDescription(strings.getString(R.string.notes_more_actions))
             .onFirst()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_copy)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_share)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_delete_action)).assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.notes_edit_action))
+            .assertIsDisplayed()
             .performClick()
         composeRule.waitForIdle()
         assertOneHeading()
@@ -426,6 +472,45 @@ class NewScreensSemanticsTest {
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).assert(buttonMatcher())
         composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).assert(buttonMatcher())
         composeRule.onNodeWithText(strings.getString(R.string.notes_edit_label)).assertIsDisplayed()
+        assertClickablesHaveRole()
+    }
+
+    @Test
+    fun notesLongPressOpensTheSameOverflowMenu() {
+        var deleted: String? = null
+        var edited: String? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                NotesScreen(
+                    state = notesState(),
+                    onQueryChange = {},
+                    onGroupingSelect = {},
+                    onClearTopicFocus = {},
+                    onOpenNote = { _, _ -> },
+                    onEditNote = { edited = it },
+                    onDeleteNote = { deleted = it },
+                    onUndoDelete = {},
+                    onEditTextChange = {},
+                    onSaveEdit = {},
+                    onCancelEdit = {},
+                    onClearSearchAndTopic = {},
+                    onOpenLibrary = {},
+                    onRetry = {},
+                )
+            }
+        }
+        composeRule
+            .onNodeWithText("we should die of that roar", substring = true)
+            .performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_edit_action)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_copy)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_share)).assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.notes_delete_action))
+            .performClick()
+        assertEquals(SampleData.ANNOTATION_SILENCE, deleted)
+        assertEquals(null, edited)
         assertClickablesHaveRole()
     }
 

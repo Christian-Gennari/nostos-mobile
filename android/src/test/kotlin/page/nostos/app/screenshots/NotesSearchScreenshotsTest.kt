@@ -31,6 +31,7 @@ import page.nostos.app.ui.screens.search.SearchNoteResult
 import page.nostos.app.ui.screens.search.SearchScreen
 import page.nostos.app.ui.screens.search.SearchUiState
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AnnotationSearchHit
@@ -42,6 +43,8 @@ class NotesSearchScreenshotsTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private val topicIdMap = topicIdsByName(SampleData.topics)
+
     private var showNotes by mutableStateOf(true)
     private var notesState by mutableStateOf(sampleNotesState())
     private var searchState by mutableStateOf(sampleSearchState())
@@ -49,14 +52,22 @@ class NotesSearchScreenshotsTest {
     private var fontScale by mutableFloatStateOf(1f)
     private var scrollBottom by mutableStateOf(false)
 
+    private fun shown(annotation: Annotation): Annotation =
+        if (annotation.id == SampleData.ANNOTATION_SILENCE) {
+            annotation.copy(content = annotation.content + " See [[Attention]].")
+        } else {
+            annotation
+        }
+
     private fun entry(annotation: Annotation): NoteEntry {
-        val book = SampleData.summaries.firstOrNull { it.id == annotation.bookId }
+        val shown = shown(annotation)
+        val book = SampleData.summaries.firstOrNull { it.id == shown.bookId }
         val topics =
-            annotation.topicIds.mapNotNull { id ->
+            shown.topicIds.mapNotNull { id ->
                 SampleData.topics.firstOrNull { it.id == id }?.let { NoteTopic(it.id, it.name) }
             }
         return NoteEntry(
-            annotation = annotation,
+            annotation = shown,
             bookTitle = book?.title,
             author = book?.author,
             topics = topics,
@@ -100,6 +111,7 @@ class NotesSearchScreenshotsTest {
             grouping = NotesGrouping.ByBook,
             groups = byBook,
             totalNotes = entries.size,
+            topicIdsByName = topicIdMap,
         )
     }
 
@@ -115,7 +127,7 @@ class NotesSearchScreenshotsTest {
                             bookId = annotation.bookId,
                             kind = annotation.kind,
                             selectedText = annotation.selectedText,
-                            content = annotation.content,
+                            content = shown(annotation).content,
                             passageTitle = annotation.passageTitle,
                             updatedAtMillis = annotation.updatedAtMillis,
                         ),
@@ -129,6 +141,7 @@ class NotesSearchScreenshotsTest {
             books = books,
             notes = hits,
             topics = topics,
+            allTopicIdsByName = topicIdMap,
             recentSearches = listOf("Middlemarch", "attention", "Meditations"),
         )
     }

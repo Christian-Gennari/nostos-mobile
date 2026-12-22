@@ -16,6 +16,7 @@ import org.junit.Test
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.LocalFileFailureReasons
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 
@@ -108,6 +109,54 @@ class BookViewModelTest {
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { physical.state.collect {} }
             runCurrent()
             assertEquals(BookPrimaryAction.None, physical.state.value.primaryAction)
+        }
+
+    @Test
+    fun downloadShowsProgressPercentAndPlainFailureReasons(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            fun withFile(
+                state: LocalFileState,
+                bytes: Long = 0,
+                total: Long? = null,
+                reason: String? = null,
+            ): BookViewModel =
+                viewModel(
+                    detail =
+                        SampleData.middlemarchDetail.copy(
+                            localFile =
+                                LocalFileInfo(
+                                    bookId = SampleData.MIDDLEMARCH_ID,
+                                    state = state,
+                                    bytes = bytes,
+                                    totalBytes = total,
+                                    failureReason = reason,
+                                ),
+                        ),
+                )
+
+            val running = withFile(LocalFileState.Running, bytes = 420, total = 1000)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { running.state.collect {} }
+            runCurrent()
+            assertEquals(42, running.state.value.downloadPercent)
+            assertTrue(running.state.value.downloading)
+            assertEquals(null, running.state.value.downloadFailure)
+
+            val failures =
+                listOf(
+                    LocalFileFailureReasons.INTERRUPTED to DownloadFailure.Interrupted,
+                    LocalFileFailureReasons.OFFLINE to DownloadFailure.Offline,
+                    LocalFileFailureReasons.SERVER to DownloadFailure.Server,
+                    LocalFileFailureReasons.STORAGE to DownloadFailure.Storage,
+                    "unknown" to DownloadFailure.Other,
+                )
+            for ((reason, expected) in failures) {
+                val failed = withFile(LocalFileState.Failed, reason = reason)
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { failed.state.collect {} }
+                runCurrent()
+                assertEquals(expected, failed.state.value.downloadFailure)
+                assertEquals(BookPrimaryAction.Download, failed.state.value.primaryAction)
+                assertFalse(failed.state.value.downloading)
+            }
         }
 
     @Test

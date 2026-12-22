@@ -790,6 +790,7 @@ class ScreenshotTest {
         setPreviewContent()
         capture("home-light.png", Preview.HomeDesk, ThemeMode.Light)
         capture("home-dark.png", Preview.HomeDesk, ThemeMode.Dark)
+        capture("home-150-light.png", Preview.HomeDesk, ThemeMode.Light, 1.5f)
         capture("home-200-light.png", Preview.HomeDesk, ThemeMode.Light, 2f)
         lightAndDark("home-first-run", Preview.HomeFirstRun)
         capture("home-first-run-200-light.png", Preview.HomeFirstRun, ThemeMode.Light, 2f)

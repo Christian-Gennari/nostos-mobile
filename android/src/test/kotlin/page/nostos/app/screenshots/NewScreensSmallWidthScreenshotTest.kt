@@ -1,9 +1,13 @@
 package page.nostos.app.screenshots
 
 import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -21,6 +25,7 @@ import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookUiState
 import page.nostos.app.ui.screens.home.HomeScreen
 import page.nostos.app.ui.screens.home.HomeUiState
+import page.nostos.app.ui.screens.library.LibraryFilterSheetContent
 import page.nostos.app.ui.screens.library.LibraryScreen
 import page.nostos.app.ui.screens.library.LibraryUiState
 import page.nostos.app.ui.screens.library.flattenCollections
@@ -33,6 +38,7 @@ import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.search.SearchNoteResult
 import page.nostos.app.ui.screens.search.SearchScreen
 import page.nostos.app.ui.screens.search.SearchUiState
+import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.DayPart
 import page.nostos.app.ui.util.simpleHtmlToText
@@ -57,6 +63,7 @@ class NewScreensSmallWidthScreenshotTest {
     }
 
     private var screen by mutableStateOf(Screen.Home)
+    private var filterSheetOpen by mutableStateOf(false)
 
     private val homeState: HomeUiState
         get() {
@@ -191,22 +198,36 @@ class NewScreensSmallWidthScreenshotTest {
                     }
 
                     Screen.Library -> {
-                        LibraryScreen(
-                            state = libraryState,
-                            onQueryChange = {},
-                            onToggleView = {},
-                            onToggleOptions = {},
-                            onSortSelect = {},
-                            onTypeToggle = {},
-                            onStatusToggle = {},
-                            onDownloadedToggle = {},
-                            onCollectionToggle = {},
-                            onClearFilters = {},
-                            onClearSearchAndFilters = {},
-                            onSync = {},
-                            onRetry = {},
-                            onOpenBook = {},
-                        )
+                        if (filterSheetOpen) {
+                            Box(modifier = Modifier.fillMaxSize().background(NostosTheme.colors.surface)) {
+                                LibraryFilterSheetContent(
+                                    state = libraryState.copy(optionsOpen = true),
+                                    onDismiss = {},
+                                    onSortSelect = {},
+                                    onTypeToggle = {},
+                                    onStatusToggle = {},
+                                    onCollectionToggle = {},
+                                    onClearFilters = {},
+                                )
+                            }
+                        } else {
+                            LibraryScreen(
+                                state = libraryState,
+                                onQueryChange = {},
+                                onToggleView = {},
+                                onToggleOptions = { filterSheetOpen = !filterSheetOpen },
+                                onSortSelect = {},
+                                onTypeToggle = {},
+                                onStatusToggle = {},
+                                onDownloadedToggle = {},
+                                onCollectionToggle = {},
+                                onClearFilters = {},
+                                onClearSearchAndFilters = {},
+                                onSync = {},
+                                onRetry = {},
+                                onOpenBook = {},
+                            )
+                        }
                     }
 
                     Screen.Book -> {
@@ -257,6 +278,17 @@ class NewScreensSmallWidthScreenshotTest {
         }
         capture("home-320-200-light.png", Screen.Home)
         capture("library-320-200-light.png", Screen.Library)
+        composeRule.runOnIdle {
+            filterSheetOpen = true
+            screen = Screen.Library
+        }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/library-sheet-320-200-light.png")
+        composeRule.runOnIdle {
+            filterSheetOpen = false
+            screen = Screen.Book
+        }
+        composeRule.waitForIdle()
         capture("book-320-200-light.png", Screen.Book)
         capture("notes-320-200-light.png", Screen.Notes)
         capture("search-320-200-light.png", Screen.Search)

@@ -1,14 +1,19 @@
 package page.nostos.app.screenshots
 
 import android.app.Application
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -25,11 +30,15 @@ import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.screens.book.BookPrimaryAction
 import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookUiState
+import page.nostos.app.ui.screens.book.DownloadFailure
+import page.nostos.app.ui.screens.library.LibraryFilterSheetContent
 import page.nostos.app.ui.screens.library.LibraryScreen
 import page.nostos.app.ui.screens.library.LibraryUiState
 import page.nostos.app.ui.screens.library.flattenCollections
+import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.simpleHtmlToText
+import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
@@ -42,6 +51,17 @@ import page.nostos.shared.repository.ReadingStatus
 class LibraryScreenshotsTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    private val shownMention =
+        SampleData.annotations
+            .filter { it.bookId == SampleData.MIDDLEMARCH_ID }
+            .map { annotation ->
+                if (annotation.id == SampleData.ANNOTATION_SILENCE) {
+                    annotation.copy(content = annotation.content + " See [[Attention]].")
+                } else {
+                    annotation
+                }
+            }
 
     private var showLibrary by mutableStateOf(true)
     private var libraryState by mutableStateOf(sampleLibraryState())
@@ -65,8 +85,7 @@ class LibraryScreenshotsTest {
 
     private fun sampleBookState(
         detail: BookDetail = SampleData.middlemarchDetail,
-        annotations: List<page.nostos.shared.repository.Annotation> =
-            SampleData.annotations.filter { it.bookId == SampleData.MIDDLEMARCH_ID },
+        annotations: List<page.nostos.shared.repository.Annotation> = shownMention,
         action: BookPrimaryAction = BookPrimaryAction.Download,
         highlightId: String? = null,
     ): BookUiState =
@@ -75,6 +94,7 @@ class LibraryScreenshotsTest {
             detail = detail,
             annotations = annotations,
             topicNames = SampleData.topics.associate { it.id to it.name },
+            topicIdsByName = topicIdsByName(SampleData.topics),
             description = simpleHtmlToText(detail.book.description),
             highlightId = highlightId,
             primaryAction = action,
@@ -102,6 +122,23 @@ class LibraryScreenshotsTest {
             composeRule.waitForIdle()
         }
         composeRule.onRoot().captureRoboImage("screenshots/$name")
+    }
+
+    private fun captureSheet(
+        name: String,
+        themeMode: ThemeMode = ThemeMode.Light,
+        scale: Float = 1f,
+    ) {
+        composeRule.runOnIdle { libraryState = libraryState.copy(optionsOpen = false) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            theme = themeMode
+            fontScale = scale
+            scrollToBottom = false
+            libraryState = libraryState.copy(optionsOpen = true)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("library-filter-sheet").captureRoboImage("screenshots/$name")
     }
 
     private fun setContent() {
@@ -145,6 +182,7 @@ class LibraryScreenshotsTest {
         composeRule.runOnIdle { libraryState = sampleLibraryState() }
         capture("library-light.png", ThemeMode.Light)
         capture("library-dark.png", ThemeMode.Dark)
+        capture("library-150-light.png", ThemeMode.Light, 1.5f)
         capture("library-200-light.png", ThemeMode.Light, 2f)
 
         composeRule.runOnIdle { libraryState = sampleLibraryState().copy(view = LibraryView.List) }
@@ -154,13 +192,25 @@ class LibraryScreenshotsTest {
         composeRule.runOnIdle {
             libraryState =
                 sampleLibraryState().copy(
+                    sort = LibrarySort.Added,
+                    filter = LibraryFilter(status = ReadingStatus.Reading, collectionId = SampleData.COLLECTION_CLASSICS),
+                )
+        }
+        capture("library-filters-active-light.png", ThemeMode.Light)
+        capture("library-filters-active-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle {
+            libraryState =
+                sampleLibraryState().copy(
                     optionsOpen = true,
                     sort = LibrarySort.Added,
                     filter = LibraryFilter(status = ReadingStatus.Reading, collectionId = SampleData.COLLECTION_CLASSICS),
                 )
         }
-        capture("library-filters-light.png", ThemeMode.Light)
-        capture("library-filters-dark.png", ThemeMode.Dark)
+        captureSheet("library-sheet-light.png", ThemeMode.Light)
+        captureSheet("library-sheet-dark.png", ThemeMode.Dark)
+        composeRule.runOnIdle { libraryState = sampleLibraryState() }
+        composeRule.waitForIdle()
 
         composeRule.runOnIdle {
             libraryState =
@@ -196,15 +246,46 @@ class LibraryScreenshotsTest {
     }
 
     @Test
+    fun filterSheetLargeTextScreenshots() {
+        libraryState =
+            sampleLibraryState().copy(
+                optionsOpen = true,
+                sort = LibrarySort.Added,
+                filter = LibraryFilter(status = ReadingStatus.Reading, collectionId = SampleData.COLLECTION_CLASSICS),
+            )
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
+                Box(modifier = Modifier.fillMaxSize().background(NostosTheme.colors.surface)) {
+                    LibraryFilterSheetContent(
+                        state = libraryState,
+                        onDismiss = {},
+                        onSortSelect = {},
+                        onTypeToggle = {},
+                        onStatusToggle = {},
+                        onCollectionToggle = {},
+                        onClearFilters = {},
+                    )
+                }
+            }
+        }
+        capture("library-sheet-150-light.png", ThemeMode.Light, 1.5f)
+        capture("library-sheet-200-light.png", ThemeMode.Light, 2f)
+        capture("library-sheet-200-bottom-light.png", ThemeMode.Light, 2f, scrollBottom = true)
+    }
+
+    @Test
     fun bookPageScreenshots() {
         showLibrary = false
         setContent()
         composeRule.runOnIdle { bookState = sampleBookState() }
         capture("book-light.png", ThemeMode.Light)
         capture("book-dark.png", ThemeMode.Dark)
+        capture("book-150-light.png", ThemeMode.Light, 1.5f)
         capture("book-200-light.png", ThemeMode.Light, 2f)
         capture("book-bottom-light.png", ThemeMode.Light, scrollBottom = true)
         capture("book-bottom-dark.png", ThemeMode.Dark, scrollBottom = true)
+        capture("book-bottom-150-light.png", ThemeMode.Light, 1.5f, scrollBottom = true)
+        capture("book-bottom-200-light.png", ThemeMode.Light, 2f, scrollBottom = true)
 
         composeRule.runOnIdle {
             bookState =
@@ -251,12 +332,30 @@ class LibraryScreenshotsTest {
                                 LocalFileInfo(
                                     bookId = SampleData.MIDDLEMARCH_ID,
                                     state = page.nostos.shared.repository.LocalFileState.Running,
-                                    bytes = 120_000,
+                                    bytes = 1_000_000,
                                     totalBytes = 2_400_000,
                                 ),
                         ),
-                ).copy(downloading = true)
+                ).copy(downloading = true, downloadPercent = 41)
         }
         capture("book-downloading-light.png", ThemeMode.Light)
+        capture("book-downloading-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle {
+            bookState =
+                sampleBookState(
+                    detail =
+                        SampleData.middlemarchDetail.copy(
+                            localFile =
+                                LocalFileInfo(
+                                    bookId = SampleData.MIDDLEMARCH_ID,
+                                    state = page.nostos.shared.repository.LocalFileState.Failed,
+                                    failureReason = page.nostos.shared.repository.LocalFileFailureReasons.OFFLINE,
+                                ),
+                        ),
+                ).copy(downloadFailure = DownloadFailure.Offline)
+        }
+        capture("book-download-failed-light.png", ThemeMode.Light)
+        capture("book-download-failed-dark.png", ThemeMode.Dark)
     }
 }
