@@ -40,7 +40,7 @@ The merge rules stay in one place in the server. The two routes only shape them.
 1. Within `v1`, changes only add. A field is never removed or given a new meaning.
 2. The app ignores fields it does not know.
 3. `GET /mobile/v1/capabilities` returns the server version and the supported features. It needs no token.
-4. Every list has a cursor and a page limit. Deletions arrive as tombstones.
+4. The library is a paged snapshot with a revision; the other lists use cursors and tombstones.
 5. The server gives a phone its own device kind, and a phone token works only on the mobile routes.
 6. Cloud and self-hosted pass the same contract tests.
 
