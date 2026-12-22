@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "book_id": "019b6f3e-4444-7000-8000-000000000001",
+      "locator": "epubcfi(/6/10!/4/4,/1:0)",
+      "percent": 41.0,
+      "reading_status": "reading",
+      "updated_at": "2026-12-07T05:12:00Z"
+    },
+    {
+      "book_id": "019b6f3e-4444-7000-8000-000000000002",
+      "locator": "epubcfi(/6/18!/4/10,/1:0)",
+      "percent": 72.0,
+      "reading_status": "finished",
+      "updated_at": "2026-12-07T05:20:00Z"
+    }
+  ],
+  "cursor": "2026-12-07T05:21:00Z",
+  "future_unknown_field": "ignored"
+}

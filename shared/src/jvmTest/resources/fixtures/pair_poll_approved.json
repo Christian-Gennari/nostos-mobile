@@ -1,0 +1,8 @@
+{
+  "status": "approved",
+  "token": "nostos_device_example_token_value",
+  "server_cert_sha256": "3f786850e387550fdab836ed7e6dc881de23001b",
+  "future_unknown_field": {
+    "ignored": true
+  }
+}

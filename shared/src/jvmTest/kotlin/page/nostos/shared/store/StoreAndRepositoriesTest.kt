@@ -1,0 +1,416 @@
+package page.nostos.shared.store
+
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.LibraryFilter
+import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.PlacedState
+import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.TopicDraft
+import page.nostos.shared.repository.TopicRepository
+import page.nostos.shared.support.FakeBook
+import page.nostos.shared.support.FakeCollection
+import page.nostos.shared.support.FakeNostosServer
+import page.nostos.shared.support.MutableClock
+import page.nostos.shared.support.createTestDevice
+import page.nostos.shared.support.newInMemoryDatabase
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class StoreAndRepositoriesTest {
+    @Test
+    fun databaseReopensWithDataAndSchemaV1IsExportedWithoutTokens() =
+        runBlocking {
+            val directory =
+                kotlin.io.path
+                    .createTempDirectory("nostos-db-test")
+                    .toFile()
+            val path = File(directory, "nostos.db").absolutePath
+            val clock = MutableClock()
+            val first = openNostosDatabase(path)
+            val topics = TopicRepository(first, clock)
+            val annotations = AnnotationRepository(first, clock)
+            val topicId = topics.save(TopicDraft(name = "Persisted topic", description = "Kept"))
+            val annotationId =
+                annotations.save(
+                    AnnotationDraft(
+                        bookId = "019b6f3e-4444-7000-8000-000000000001",
+                        content = "Kept note",
+                        selectedText = "Kept",
+                        cfiRange = "epubcfi(/6/2!/4/2,/1:0,/1:4)",
+                    ),
+                )
+            first.close()
+
+            val reopened = openNostosDatabase(path)
+            assertEquals("Persisted topic", reopened.topicDao().get(topicId)?.name)
+            assertEquals("Kept note", reopened.annotationDao().get(annotationId)?.content)
+            assertNull(reopened.syncCursorDao().get("missing"))
+            reopened.close()
+            directory.deleteRecursively()
+
+            val schema = MigrationTestSupport.exportedSchema(1)
+            assertTrue(schema.isFile, "1.json must be exported and committed")
+            assertEquals(1, MigrationTestSupport.exportedSchemaVersion(schema))
+            val schemaText = schema.readText()
+            assertFalse(schemaText.contains("\"token\""), "the schema never stores a token")
+            assertTrue(schemaText.contains("\"server_account\""))
+            assertTrue(schemaText.contains("annotations_fts"))
+            assertTrue(schemaText.contains("books_fts"))
+            assertTrue(schemaText.contains("topics_fts"))
+            assertEquals(1, NostosDatabase.VERSION)
+            assertEquals(0, NostosDatabase.MIGRATIONS.size)
+
+            // The migration harness opens the current version with an explicit migration list.
+            val harnessPath =
+                File(
+                    kotlin.io.path
+                        .createTempDirectory("nostos-migrate")
+                        .toFile(),
+                    "db.sqlite",
+                ).absolutePath
+            val harnessDb = MigrationTestSupport.openWithMigrations(harnessPath, emptyArray())
+            assertEquals(0, harnessDb.topicDao().getAll().size)
+            harnessDb.close()
+        }
+
+    @Test
+    fun editsWriteRowAndOutboxTogetherAndCollapseToNewest() =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            val clock = MutableClock()
+            val annotations = AnnotationRepository(db, clock)
+            val topics = TopicRepository(db, clock)
+
+            val id =
+                annotations.save(
+                    AnnotationDraft(
+                        bookId = "book-1",
+                        kind = AnnotationKind.Note,
+                        selectedText = "First",
+                        content = "A note",
+                        highlightColour = "sage",
+                    ),
+                )
+            assertTrue(Regex("[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}").matches(id))
+            assertEquals(1, db.outboxDao().count())
+            assertEquals(
+                OutboxKinds.ANNOTATION,
+                db
+                    .outboxDao()
+                    .forKind(OutboxKinds.ANNOTATION)
+                    .single()
+                    .kind,
+            )
+            val firstOutbox = db.outboxDao().forKind(OutboxKinds.ANNOTATION).single()
+            assertEquals(1L, firstOutbox.generation)
+
+            clock.advance(2000)
+            annotations.save(
+                AnnotationDraft(
+                    id = id,
+                    bookId = "book-1",
+                    kind = AnnotationKind.Note,
+                    selectedText = "First",
+                    content = "Edited note",
+                    highlightColour = "rose",
+                ),
+            )
+            val outbox = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
+            assertEquals(1, outbox.size, "repeated edits collapse into one outbox row")
+            assertEquals(2L, outbox.single().generation)
+            assertEquals("Edited note", annotations.get(id)!!.content)
+            assertEquals(PlacedState.NotPlaced, annotations.get(id)!!.placedState)
+
+            assertTrue(annotations.setPlacedState(id, PlacedState.Placed))
+            assertEquals(PlacedState.Placed, annotations.get(id)!!.placedState)
+            assertEquals(
+                2L,
+                db
+                    .outboxDao()
+                    .forKind(OutboxKinds.ANNOTATION)
+                    .single()
+                    .generation,
+            )
+
+            val unsyncedId = annotations.save(AnnotationDraft(bookId = "book-1", content = "To delete"))
+            assertEquals(2, db.outboxDao().count())
+            assertTrue(annotations.delete(unsyncedId))
+            assertNull(annotations.get(unsyncedId))
+            assertEquals(1, db.outboxDao().count())
+
+            // A failed edit writes neither the row nor the outbox entry.
+            assertFailsWith<IllegalArgumentException> { annotations.save(AnnotationDraft(id = "unknown", bookId = "book-1")) }
+            assertEquals(1, db.outboxDao().count())
+
+            val topicId = topics.save(TopicDraft(name = "Gulligt", description = "Nice"))
+            val sameTopicId = topics.save(TopicDraft(name = "  gulligt  "))
+            assertEquals(topicId, sameTopicId, "names fold to one topic")
+            assertEquals(1, db.outboxDao().forKind(OutboxKinds.TOPIC).size)
+            assertEquals(1, db.outboxDao().get(OutboxKinds.TOPIC, topicId)!!.generation)
+            val draftBefore = db.outboxDao().count()
+            assertFailsWith<IllegalArgumentException> { topics.save(TopicDraft(name = "bad|name")) }
+            assertFailsWith<IllegalArgumentException> { topics.save(TopicDraft(name = "[bad]")) }
+            assertEquals(draftBefore, db.outboxDao().count())
+
+            val secondTopic = topics.save(TopicDraft(name = "Ataraxia", description = "Calm"))
+            assertTrue(topics.delete(secondTopic))
+            assertNull(topics.get(secondTopic), "an unsent topic is removed at once")
+            assertNull(db.topicDao().get(secondTopic))
+
+            db.close()
+        }
+
+    @Test
+    fun libraryGridFiltersSortsDeskAndBookDetailThroughWorkId() =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            server.addCollection(FakeCollection("c1", "Favorites"))
+            server.addCollection(FakeCollection("c2", "SciFi", "c1"))
+            val work = "019b6f3e-5555-7000-8000-000000000001"
+            val alpha =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000001",
+                        workId = work,
+                        title = "Alpha",
+                        author = "Ann",
+                        collectionIds = listOf("c1"),
+                    ),
+                )
+            val beta =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000002",
+                        workId = "019b6f3e-5555-7000-8000-000000000002",
+                        type = "audiobook",
+                        title = "Beta",
+                        author = "Bob",
+                        collectionIds = listOf("c2"),
+                    ),
+                )
+            val gamma =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000003",
+                        type = "physical",
+                        title = "Gamma",
+                        author = "Cid",
+                    ),
+                )
+            val delta =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000004",
+                        workId = work,
+                        title = "Alpha Second Edition",
+                        author = "Ann",
+                        collectionIds = listOf("c1"),
+                    ),
+                )
+            server.setServerProgress(alpha.id, "epubcfi(/6/2!/4/2,/1:0)", 30, clock.nowMillis(), "reading")
+            clock.advance(5000)
+            server.setServerProgress(beta.id, "audio:10", 100, clock.nowMillis(), "finished")
+            clock.advance(5000)
+            server.setServerProgress(delta.id, "epubcfi(/6/4!/4/2,/1:0)", 20, clock.nowMillis(), "reading")
+            server.setBookFile(alpha.id, ByteArray(10) { 1 })
+            server.setCover(alpha.id, byteArrayOf(9, 8, 7))
+
+            val device = createTestDevice(server, clock)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            device.library.saveLocalFile(
+                LocalFileInfo(bookId = alpha.id, state = LocalFileState.Done, bytes = 10, totalBytes = 10),
+            )
+
+            val all = device.library.observeLibrary(sort = LibrarySort.Recent, limit = 50).first()
+            assertEquals(listOf(delta.id, beta.id, alpha.id, gamma.id), all.map { it.id })
+            assertEquals(
+                listOf(
+                    "Alpha",
+                    "Alpha Second Edition",
+                    "Beta",
+                    "Gamma",
+                ),
+                device.library.observeLibrary(sort = LibrarySort.Title, limit = 50).first().map {
+                    it.title
+                },
+            )
+            assertEquals(
+                listOf(
+                    "Ann",
+                    "Ann",
+                    "Bob",
+                    "Cid",
+                ),
+                device.library.observeLibrary(sort = LibrarySort.Author, limit = 50).first().map {
+                    it.author
+                },
+            )
+
+            val byCollection = device.library.observeLibrary(LibraryFilter(collectionId = "c1")).first()
+            assertEquals(setOf(alpha.id, delta.id), byCollection.map { it.id }.toSet())
+            assertEquals(
+                setOf(beta.id),
+                device.library
+                    .observeLibrary(LibraryFilter(collectionId = "c2"))
+                    .first()
+                    .map { it.id }
+                    .toSet(),
+            )
+            assertEquals(
+                listOf(beta.id),
+                device.library
+                    .observeLibrary(LibraryFilter(type = BookType.Audiobook))
+                    .first()
+                    .map { it.id },
+            )
+            assertEquals(
+                listOf(gamma.id),
+                device.library
+                    .observeLibrary(LibraryFilter(type = BookType.Physical))
+                    .first()
+                    .map { it.id },
+            )
+            assertEquals(
+                listOf(beta.id),
+                device.library
+                    .observeLibrary(LibraryFilter(status = ReadingStatus.Finished))
+                    .first()
+                    .map { it.id },
+            )
+            assertEquals(
+                setOf(
+                    alpha.id,
+                    delta.id,
+                ),
+                device.library
+                    .observeLibrary(LibraryFilter(status = ReadingStatus.Reading))
+                    .first()
+                    .map {
+                        it.id
+                    }.toSet(),
+            )
+            assertEquals(
+                listOf(alpha.id),
+                device.library
+                    .observeLibrary(LibraryFilter(downloaded = true))
+                    .first()
+                    .map { it.id },
+            )
+            assertEquals(
+                setOf(beta.id, delta.id, gamma.id),
+                device.library
+                    .observeLibrary(LibraryFilter(downloaded = false))
+                    .first()
+                    .map {
+                        it.id
+                    }.toSet(),
+            )
+            assertEquals(
+                listOf(delta.id),
+                device
+                    .library
+                    .observeLibrary(
+                        LibraryFilter(collectionId = "c1", status = ReadingStatus.Reading, downloaded = false, type = BookType.Ebook),
+                    ).first()
+                    .map { it.id },
+            )
+            assertEquals(
+                listOf(alpha.id),
+                device.library
+                    .observeLibrary(limit = 1, offset = 2)
+                    .first()
+                    .map { it.id },
+            )
+
+            val desk = device.library.observeHomeDesk().first()
+            assertEquals(delta.id, desk.current?.id)
+            assertEquals(listOf(alpha.id), desk.open.map { it.id })
+
+            val collections = device.library.observeCollections().first()
+            assertEquals(listOf("Favorites", "SciFi"), collections.map { it.name })
+            assertEquals("c1", collections.first { it.id == "c2" }.parentId)
+
+            val detail = device.library.observeBookDetail(alpha.id).first()!!
+            assertEquals("Alpha", detail.book.title)
+            assertEquals("Favorites", detail.collections.single().name)
+            assertEquals(listOf(delta.id), detail.editions.map { it.id })
+            assertEquals(LocalFileState.Done, detail.localFile?.state)
+            assertEquals(30.0, detail.book.progressPercent)
+            assertEquals(true, detail.book.hasFile)
+            assertEquals("c-3-${byteArrayOf(9, 8, 7).contentHashCode().toUInt()}", detail.book.coverVersion)
+            assertNull(device.library.observeBookDetail("missing").first())
+
+            device.close()
+        }
+
+    @Test
+    fun progressSaveQueuesAndUpdatesBookSummary() =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val book =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000010",
+                        title = "Progress Book",
+                    ),
+                )
+            val device = createTestDevice(server, clock)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+
+            device.progress.save(book.id, "epubcfi(/6/2!/4/2,/1:0)", 42.0, ReadingStatus.Reading)
+            val state = device.progress.get(book.id)!!
+            assertEquals("epubcfi(/6/2!/4/2,/1:0)", state.locator)
+            assertEquals(42.0, state.percent)
+            assertEquals(ReadingStatus.Reading, state.readingStatus)
+            assertNull(state.remotePosition)
+            val summary =
+                device.library
+                    .observeLibrary(limit = 10)
+                    .first()
+                    .single()
+            assertEquals(42.0, summary.progressPercent)
+            assertEquals(ReadingStatus.Reading, summary.readingStatus)
+            assertEquals(
+                1,
+                device.database
+                    .outboxDao()
+                    .forKind(OutboxKinds.PROGRESS)
+                    .size,
+            )
+            assertEquals(
+                42.0,
+                device.library
+                    .observeHomeDesk()
+                    .first()
+                    .current
+                    ?.progressPercent,
+            )
+
+            device.progress.save(book.id, "", 100.0, ReadingStatus.Finished)
+            assertEquals(
+                ReadingStatus.Finished,
+                device.library
+                    .observeLibrary(limit = 10)
+                    .first()
+                    .single()
+                    .readingStatus,
+            )
+            device.close()
+        }
+}
