@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nostos</string>
+
+    <string name="nav_home">Hem</string>
+    <string name="nav_library">Bibliotek</string>
+    <string name="nav_notes">Anteckningar</string>
+    <string name="nav_search">Sök</string>
+
+    <string name="home_empty">När du börjar läsa väntar din bok här.</string>
+    <string name="library_empty">Dina böcker och samlingar samlas här.</string>
+    <string name="notes_empty">Markeringar och anteckningar du sparar visas här.</string>
+    <string name="search_empty">Sök i böcker, anteckningar och ämnen, även offline.</string>
+</resources>
