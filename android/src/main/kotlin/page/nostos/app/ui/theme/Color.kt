@@ -6,6 +6,13 @@ import androidx.compose.ui.graphics.Color
 /** The brand green. It does not change with the theme. */
 val NostosBrand = Color(0xFF293E32)
 
+// Highlight pens from docs/design.md. Text on a pen is always dark.
+val SagePen = Color(0xFFB7E4CF)
+val AmberPen = Color(0xFFFFDA00)
+val BluePen = Color(0xFFBCD9F2)
+val RosePen = Color(0xFFF7C6D9)
+val PenInk = Color(0xFF121316)
+
 /** The colours of one theme, named as in docs/design.md. */
 @Immutable
 data class NostosColors(

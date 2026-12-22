@@ -18,10 +18,55 @@ object NostosSpacing {
 /** Component and layout tokens, so screens carry no sizes of their own. */
 object NostosSizes {
     val buttonHeight = 50.dp
+    val buttonCompactHeight = 48.dp
+    val buttonCompactWidth = 120.dp
     val corner = 12.dp
     val touchTarget = 48.dp
+    val iconMedium = 22.dp
+    val iconSmall = 18.dp
+    val iconTiny = 14.dp
+    val emptyMarkSize = 48.dp
     val progressTrack = 4.dp
     val contentMaxWidth = 560.dp
     val connectTopGap = 240.dp
     val codeLetterSpacing = 2.sp
+
+    // Covers keep the 2:3 shape from docs/design.md.
+    const val COVER_ASPECT = 2f / 3f
+    val coverCorner = 4.dp
+    val coverElevation = 2.dp
+    val coverPlaceholderPadding = 6.dp
+    val coverCompactWidth = 64.dp
+    val homeCoverWidth = 92.dp
+    val rowCoverWidth = 40.dp
+    val bookCoverWidth = 124.dp
+
+    // Library grid, chips and list rows.
+    val gridGap = 12.dp
+    val gridRowGap = 16.dp
+    val chipHeight = 36.dp
+    val chipPaddingHorizontal = 14.dp
+    val chipGap = 8.dp
+    val chipTouchPadding = 6.dp
+    val collectionIndent = 16.dp
+    val searchFieldHeight = 50.dp
+    val rowGap = 14.dp
+    val rowVertical = 11.dp
+    val listRowVertical = 8.dp
+    val undoBarGap = 12.dp
+    val progressLineWidth = 2.dp
+    val noteEditorMinHeight = 120.dp
+    val sectionGap = 24.dp
+    val smallGap = 4.dp
+    val mediumGap = 8.dp
+    val largeGap = 16.dp
+    val xLargeGap = 20.dp
+    val topicLabelCorner = 8.dp
+    val topicLabelPaddingHorizontal = 8.dp
+    val topicLabelPaddingVertical = 2.dp
+
+    // Adaptive layout thresholds for small screens and large text.
+    val heroMinRowWidth = 300.dp
+    const val LARGE_TEXT_SCALE = 1.5f
+    val minThreeColumnWidth = 340.dp
 }

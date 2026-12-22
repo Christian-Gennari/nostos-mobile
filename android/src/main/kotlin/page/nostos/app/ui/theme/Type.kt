@@ -97,6 +97,46 @@ private val NavLabel =
         lineHeight = 16.sp,
     )
 
+/** Additional type tokens from docs/design.md that Material's scale lacks. */
+object NostosType {
+    /** Typographic book cover placeholder title. */
+    val coverTitle: TextStyle =
+        TextStyle(
+            fontFamily = Newsreader,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 17.sp,
+        )
+    val coverAuthor: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+        )
+    val coverMonogram: TextStyle =
+        TextStyle(
+            fontFamily = Newsreader,
+            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
+            lineHeight = 20.sp,
+        )
+    val sectionLabel: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+    val detailMuted: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+}
+
 internal val NostosTypography =
     Typography(
         displayLarge = ScreenTitle,

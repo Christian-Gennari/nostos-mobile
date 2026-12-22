@@ -1,7 +1,9 @@
 package page.nostos.app
 
 import android.content.Context
+import coil3.ImageLoader
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -15,19 +17,31 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
 import page.nostos.app.data.AndroidDeviceNameProvider
 import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
+import page.nostos.app.data.DailyHighlightStore
 import page.nostos.app.data.DeviceNameProvider
+import page.nostos.app.data.LibraryChoicesStore
 import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
+import page.nostos.app.data.RecentSearchStore
+import page.nostos.app.data.SharedPrefsDailyHighlightStore
+import page.nostos.app.data.SharedPrefsLibraryChoicesStore
+import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.data.buildAppOkHttpClient
+import page.nostos.app.ui.components.CoilCoverImageProvider
+import page.nostos.app.ui.components.CoverImageProvider
+import page.nostos.app.ui.components.buildCoverImageLoader
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.auth.SessionStore
@@ -37,6 +51,8 @@ import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.LibraryRepository
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
 import page.nostos.shared.repository.SearchRepository
@@ -85,8 +101,8 @@ class AppContainer(
     val themeStore: ThemeStore = ThemeStore(context),
     private val pairingKeyManager: AndroidPairingKeyManager = AndroidPairingKeyManager(context),
     private val deviceNameProvider: DeviceNameProvider = AndroidDeviceNameProvider(context),
-    private val engineFactory: () -> HttpClientEngine = { androidHttpEngine() },
-    private val clock: LocalClock = LocalClock.System,
+    private val engineFactory: (() -> HttpClientEngine)? = null,
+    val clock: LocalClock = LocalClock.System,
     private val databaseName: String = DATABASE_NAME,
     private val openDatabase: (Context, String) -> NostosDatabase = { context, name ->
         openNostosDatabase(context, name)
@@ -100,13 +116,34 @@ class AppContainer(
     },
 ) {
     private val appContext = context.applicationContext
+    private val okHttpClient: OkHttpClient = buildAppOkHttpClient { runBlocking { tokenStore.load() } }
+    private val engineProvider: () -> HttpClientEngine = engineFactory ?: { androidHttpEngine(okHttpClient) }
     private val scheduler = schedulerFactory(appContext)
     private val networkWatcher = networkWatcherFactory(appContext) { onNetworkReturned() }
+
+    /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
+    private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }
+    val coverImageProvider: CoverImageProvider by lazy {
+        CoilCoverImageProvider(
+            context = appContext,
+            imageLoader = coverImageLoader,
+            originProvider = { sessionStore.state.value?.origin },
+        )
+    }
+
+    /** The local library view, sort and filter choices. */
+    val libraryChoicesStore: LibraryChoicesStore = SharedPrefsLibraryChoicesStore(appContext)
+
+    /** Recent searches stay on this phone only. */
+    val recentSearchStore: RecentSearchStore = SharedPrefsRecentSearchStore(appContext)
+
+    /** The highlight the desk shows for the whole day. */
+    val dailyHighlightStore: DailyHighlightStore = SharedPrefsDailyHighlightStore(appContext)
 
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
 
-    val pairingGateway: PairingGateway = gatewayFactory(engineFactory, clock)
+    val pairingGateway: PairingGateway = gatewayFactory(engineProvider, clock)
 
     val deviceNames: DeviceNameProvider = deviceNameProvider
 
@@ -253,7 +290,7 @@ class AppContainer(
         val newApi =
             NostosApi(
                 baseUrl = normalised,
-                engine = engineFactory(),
+                engine = engineProvider(),
                 tokenProvider = { tokenStore.load() },
                 clock = clock,
             )
@@ -315,6 +352,95 @@ class AppContainer(
 
     /** Number of local changes waiting in the outbox. */
     suspend fun pendingChangesCount(): Int = runCatching { accountRepository.observePendingChanges().first() }.getOrDefault(0)
+
+    /**
+     * Runs durable local writes in the application scope, so a rotation or
+     * a closed screen never cancels a change halfway through.
+     */
+    suspend fun <T> runInAppScope(block: suspend () -> T): T = scope.async { block() }.await()
+
+    fun requestBookDownload(bookId: String): Job = scope.launch { downloadBookFile(bookId) }
+
+    /**
+     * Downloads one book file in the application scope and records its state
+     * on this phone. The full download queue and notifications arrive with
+     * the downloads task; this keeps the book page's Download button real.
+     */
+    suspend fun downloadBookFile(bookId: String): Boolean =
+        runInAppScope {
+            val client = api ?: return@runInAppScope false
+            val detail = libraryRepository.observeBookDetail(bookId).first() ?: return@runInAppScope false
+            val book = detail.book
+            if (!book.hasFile) return@runInAppScope false
+            val directory = File(appContext.filesDir, BOOK_FILES_DIR).apply { mkdirs() }
+            val extension =
+                book.format
+                    ?.trim()
+                    ?.lowercase()
+                    ?.takeIf { it.isNotEmpty() } ?: "book"
+            val target = File(directory, "$bookId.$extension")
+            val temporary = File(directory, "$bookId.part")
+            var totalBytes: Long? = null
+            val now = clock.nowMillis()
+            libraryRepository.saveLocalFile(
+                LocalFileInfo(
+                    bookId = bookId,
+                    state = LocalFileState.Running,
+                    bytes = temporary.length().coerceAtLeast(0),
+                    totalBytes = detail.localFile?.totalBytes,
+                    version = detail.localFile?.version,
+                    updatedAtMillis = now,
+                ),
+            )
+            try {
+                var bytes = 0L
+                temporary.outputStream().use { output ->
+                    client.streamBookFile(bookId) { response ->
+                        totalBytes = response.totalLength
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                        while (true) {
+                            val read = response.body.readAvailable(buffer, 0, buffer.size)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            output.write(buffer, 0, read)
+                            bytes += read
+                        }
+                    }
+                }
+                if (target.exists()) target.delete()
+                if (!temporary.renameTo(target)) {
+                    temporary.copyTo(target, overwrite = true)
+                    temporary.delete()
+                }
+                libraryRepository.saveLocalFile(
+                    LocalFileInfo(
+                        bookId = bookId,
+                        state = LocalFileState.Done,
+                        bytes = bytes,
+                        totalBytes = totalBytes ?: bytes,
+                        localPath = target.absolutePath,
+                        updatedAtMillis = clock.nowMillis(),
+                    ),
+                )
+                true
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                temporary.delete()
+                throw cancellation
+            } catch (error: Throwable) {
+                temporary.delete()
+                libraryRepository.saveLocalFile(
+                    LocalFileInfo(
+                        bookId = bookId,
+                        state = LocalFileState.Failed,
+                        bytes = 0,
+                        totalBytes = totalBytes,
+                        failureReason = error::class.simpleName,
+                        updatedAtMillis = clock.nowMillis(),
+                    ),
+                )
+                false
+            }
+        }
 
     /** The app came to the foreground: sync once when paired and signed in. */
     fun onAppOpened() {
@@ -461,5 +587,6 @@ class AppContainer(
         const val DATABASE_NAME = "nostos.db"
         const val BOOK_FILES_DIR = "books"
         const val EDIT_SYNC_DEBOUNCE_MILLIS = 2_000L
+        const val DOWNLOAD_BUFFER_BYTES = 16 * 1024
     }
 }
