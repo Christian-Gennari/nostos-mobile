@@ -43,7 +43,7 @@ class LibraryRepository(
                 type = filter.type?.wire,
                 status = filter.status?.wire,
                 downloaded = filter.downloaded?.let { if (it) 1 else 0 },
-                sort = sort.name,
+                sort = sort.name.uppercase(),
                 limit = limit.coerceIn(1, 1000),
                 offset = offset.coerceAtLeast(0),
             ).map { rows -> rows.map { it.toSummary() } }

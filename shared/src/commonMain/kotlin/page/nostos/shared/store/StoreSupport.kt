@@ -123,7 +123,7 @@ internal fun buildFtsQuery(input: String): String? {
             .take(12)
             .toList()
     if (terms.isEmpty()) return null
-    return terms.joinToString(" AND ") { "\"$it\"*" }
+    return terms.joinToString(" AND ") { "$it*" }
 }
 
 internal fun placedStateFor(
@@ -267,14 +267,12 @@ internal fun BookEntity.toSummary(): BookSummary =
         rating = rating,
     )
 
-internal fun LibraryBookDto.toEntity(
-    existing: BookEntity?,
-    localProgress: ProgressEntity?,
-): BookEntity {
+internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity {
     val wireLastRead = IsoTime.parseOrNull(lastReadAt)
     val wireFinished = IsoTime.parseOrNull(finishedAt)
     val useLocalProgress =
         localProgress != null && (wireLastRead == null || localProgress.updatedAtMillis > wireLastRead)
+    val localUnread = useLocalProgress && localProgress.readingStatus == ReadingStatus.Unread.wire
     val status =
         if (useLocalProgress) {
             localProgress.readingStatus
@@ -283,19 +281,19 @@ internal fun LibraryBookDto.toEntity(
         }
     val percent =
         if (useLocalProgress) {
-            localProgress.percent
+            if (localUnread) 0.0 else localProgress.percent
         } else {
             progressPercent
         }
     val locationValue =
         if (useLocalProgress) {
-            localProgress.locator
+            if (localUnread) null else localProgress.locator
         } else {
             location
         }
     val lastReadValue =
         if (useLocalProgress) {
-            localProgress.updatedAtMillis
+            if (localUnread) null else localProgress.updatedAtMillis
         } else {
             wireLastRead
         }
@@ -334,7 +332,7 @@ internal fun LibraryBookDto.toEntity(
     )
 }
 
-internal fun LibraryBookDto.toEntity(): BookEntity = toEntity(existing = null, localProgress = null)
+internal fun LibraryBookDto.toEntity(): BookEntity = toEntity(localProgress = null)
 
 internal fun CollectionEntity.toCollection(): Collection = Collection(id, name, parentId)
 

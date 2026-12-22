@@ -281,6 +281,9 @@ internal interface AnnotationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(annotation: AnnotationEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(annotations: List<AnnotationEntity>)
+
     @Query("DELETE FROM annotations WHERE id = :id")
     suspend fun deleteById(id: String)
 
@@ -292,6 +295,9 @@ internal interface AnnotationDao {
 
     @Query("DELETE FROM annotation_topics WHERE annotationId = :annotationId")
     suspend fun clearTopics(annotationId: String)
+
+    @Query("DELETE FROM annotation_topics WHERE annotationId IN (:annotationIds)")
+    suspend fun clearTopicsFor(annotationIds: List<String>)
 
     @Query("UPDATE annotation_topics SET topicId = :newTopicId WHERE annotationId = :annotationId AND topicId = :oldTopicId")
     suspend fun remapTopic(
@@ -418,6 +424,12 @@ internal interface SearchDao {
         annotationId: String,
         text: String,
     )
+
+    @Insert
+    suspend fun insertAnnotationFtsAll(rows: List<AnnotationFtsEntity>)
+
+    @Query("DELETE FROM annotations_fts WHERE annotationId IN (:annotationIds)")
+    suspend fun deleteAnnotationFtsFor(annotationIds: List<String>)
 
     @Query("DELETE FROM annotations_fts WHERE annotationId = :annotationId")
     suspend fun deleteAnnotationFts(annotationId: String)
