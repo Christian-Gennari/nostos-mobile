@@ -36,6 +36,16 @@ class AnnotationRepository(
             .observeRecent(limit.coerceIn(1, 500), offset.coerceAtLeast(0))
             .map { rows -> rows.map { it.toAnnotation() } }
 
+    /** Annotations created before [beforeMillis], newest first; for the home highlight. */
+    fun observeCreatedBefore(
+        beforeMillis: Long,
+        limit: Int = 50,
+    ): Flow<List<Annotation>> =
+        db
+            .annotationDao()
+            .observeCreatedBefore(beforeMillis, limit.coerceIn(1, 200))
+            .map { rows -> rows.map { it.toAnnotation() } }
+
     /** Annotations of one book, creation order. */
     fun observeForBook(
         bookId: String,
@@ -134,8 +144,55 @@ class AnnotationRepository(
                     updatedAtMillis = now,
                 )
             db.annotationDao().upsert(tombstone)
-            db.annotationDao().clearTopics(id)
-            db.searchDao().deleteAnnotationFts(id)
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            true
+        }
+
+    /**
+     * Replaces the note text of a live annotation, keeping the quote, anchor,
+     * colour and topics, and queues it for sync in the same transaction.
+     * Returns false when the annotation is gone or deleted.
+     */
+    suspend fun updateContent(
+        id: String,
+        content: String,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis != null) return@writeTransaction false
+            if (existing.content == content) return@writeTransaction true
+            val now = db.effectiveNowMillis(clock)
+            val updated = existing.copy(content = content, updatedAtMillis = now)
+            db.annotationDao().replaceAnnotationIndex(
+                updated,
+                db.annotationDao().topicsOf(id).map { it.topicId },
+                db.searchDao(),
+            )
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            true
+        }
+
+    /**
+     * Undoes a local delete while its tombstone still exists: the note is
+     * live again with its topics and search entry, queued for sync.
+     * Returns false when the row is already gone (for example after the
+     * server confirmed the delete).
+     */
+    suspend fun restore(id: String): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis == null) return@writeTransaction false
+            val now = db.effectiveNowMillis(clock)
+            val restored =
+                existing.copy(
+                    deletedAtMillis = null,
+                    updatedAtMillis = now,
+                )
+            db.annotationDao().replaceAnnotationIndex(
+                restored,
+                db.annotationDao().topicsOf(id).map { it.topicId },
+                db.searchDao(),
+            )
             db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
             true
         }

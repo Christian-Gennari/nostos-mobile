@@ -63,6 +63,7 @@ enum class LibrarySort {
     Title,
     Author,
     Recent,
+    Added,
 }
 
 /** Filters of the library grid; null members do not filter. */

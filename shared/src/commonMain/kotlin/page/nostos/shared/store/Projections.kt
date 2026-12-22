@@ -21,6 +21,11 @@ internal data class BookSummaryRow(
     val rating: Int,
 )
 
+internal data class BookAddedAtRow(
+    val id: String,
+    val addedAtMillis: Long,
+)
+
 internal data class AnnotationWithTopics(
     @Embedded val annotation: AnnotationEntity,
     @Relation(parentColumn = "id", entityColumn = "annotationId")

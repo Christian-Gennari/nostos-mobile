@@ -15,3 +15,9 @@ fun androidHttpEngine(): HttpClientEngine =
             followSslRedirects(false)
         }
     }
+
+/** The Android engine that shares the app's own OkHttp client. */
+fun androidHttpEngine(client: okhttp3.OkHttpClient): HttpClientEngine =
+    OkHttp.create {
+        preconfigured = client
+    }

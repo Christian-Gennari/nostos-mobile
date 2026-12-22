@@ -33,7 +33,7 @@ class LibraryRepository(
     fun observeLibrary(
         filter: LibraryFilter = LibraryFilter(),
         sort: LibrarySort = LibrarySort.Recent,
-        limit: Int = 100,
+        limit: Int = 1000,
         offset: Int = 0,
     ): Flow<List<BookSummary>> =
         db
@@ -47,6 +47,9 @@ class LibraryRepository(
                 limit = limit.coerceIn(1, 1000),
                 offset = offset.coerceAtLeast(0),
             ).map { rows -> rows.map { it.toSummary() } }
+
+    /** How many books the phone has in total, regardless of any filter. */
+    fun observeBookCount(): Flow<Int> = db.bookDao().observeCount()
 
     /** All collections, ordered by name. */
     fun observeCollections(): Flow<List<Collection>> = db.collectionDao().observeAll().map { rows -> rows.map { it.toCollection() } }

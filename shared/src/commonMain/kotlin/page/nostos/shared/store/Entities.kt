@@ -60,6 +60,9 @@ internal data class BookEntity(
     val finishedAtMillis: Long? = null,
     val duration: String? = null,
     val narrator: String? = null,
+    /** When this phone first wrote the book to its local library. */
+    @ColumnInfo(defaultValue = "0")
+    val addedAtMillis: Long = 0,
 )
 
 @Entity(

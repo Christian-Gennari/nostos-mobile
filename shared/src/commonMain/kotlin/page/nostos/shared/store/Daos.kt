@@ -47,6 +47,12 @@ internal interface BookDao {
     @Query("SELECT id FROM books")
     suspend fun allIds(): List<String>
 
+    @Query("SELECT id, addedAtMillis FROM books WHERE id IN (:ids)")
+    suspend fun addedAtByIds(ids: List<String>): List<BookAddedAtRow>
+
+    @Query("SELECT COUNT(*) FROM books")
+    fun observeCount(): Flow<Int>
+
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
@@ -76,6 +82,7 @@ internal interface BookDao {
             CASE WHEN :sort = 'TITLE' THEN b.title END COLLATE NOCASE ASC,
             CASE WHEN :sort = 'AUTHOR' THEN b.author END COLLATE NOCASE ASC,
             CASE WHEN :sort = 'RECENT' THEN b.lastReadAtMillis END DESC,
+            CASE WHEN :sort = 'ADDED' THEN b.addedAtMillis END DESC,
             b.title COLLATE NOCASE ASC,
             b.id ASC
         LIMIT :limit OFFSET :offset
@@ -234,6 +241,20 @@ internal interface AnnotationDao {
     fun observeRecent(
         limit: Int,
         offset: Int,
+    ): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM annotations
+        WHERE deletedAtMillis IS NULL AND createdAtMillis < :beforeMillis
+        ORDER BY createdAtMillis DESC, id ASC
+        LIMIT :limit
+        """,
+    )
+    fun observeCreatedBefore(
+        beforeMillis: Long,
+        limit: Int,
     ): Flow<List<AnnotationWithTopics>>
 
     @Transaction

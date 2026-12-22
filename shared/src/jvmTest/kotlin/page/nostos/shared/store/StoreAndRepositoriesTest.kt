@@ -71,8 +71,13 @@ class StoreAndRepositoriesTest {
             assertTrue(schemaText.contains("annotations_fts"))
             assertTrue(schemaText.contains("books_fts"))
             assertTrue(schemaText.contains("topics_fts"))
-            assertEquals(1, NostosDatabase.VERSION)
-            assertEquals(0, NostosDatabase.MIGRATIONS.size)
+            val currentSchema = MigrationTestSupport.exportedSchema(2)
+            assertTrue(currentSchema.isFile, "2.json must be exported and committed")
+            assertEquals(2, MigrationTestSupport.exportedSchemaVersion(currentSchema))
+            assertEquals(NostosDatabase.VERSION, MigrationTestSupport.exportedSchemaVersion(currentSchema))
+            assertTrue(currentSchema.readText().contains("addedAtMillis"))
+            assertEquals(2, NostosDatabase.VERSION)
+            assertEquals(1, NostosDatabase.MIGRATIONS.size)
 
             // The migration harness opens the current version with an explicit migration list.
             val harnessPath =
@@ -85,6 +90,281 @@ class StoreAndRepositoriesTest {
             val harnessDb = MigrationTestSupport.openWithMigrations(harnessPath, emptyArray())
             assertEquals(0, harnessDb.topicDao().getAll().size)
             harnessDb.close()
+        }
+
+    @Test
+    fun migrationFromVersion1KeepsBooksAndAddsTheLocalAddedOrder(): Unit =
+        runBlocking {
+            val directory =
+                kotlin.io.path
+                    .createTempDirectory("nostos-migrate-v1")
+                    .toFile()
+            val path = File(directory, "nostos.db").absolutePath
+            val v1 = MigrationTestSupport.exportedSchema(1).readText()
+            val driver =
+                androidx.sqlite.driver.bundled
+                    .BundledSQLiteDriver()
+            val connection = driver.open(path)
+            try {
+                val root =
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(v1)
+                        .let { (it as kotlinx.serialization.json.JsonObject)["database"] as kotlinx.serialization.json.JsonObject }
+                for (element in root.getValue("entities") as kotlinx.serialization.json.JsonArray) {
+                    val entity = element as kotlinx.serialization.json.JsonObject
+                    val table = entity.getValue("tableName").let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+                    val createSql =
+                        entity
+                            .getValue("createSql")
+                            .let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+                            .replace("\${TABLE_NAME}", table)
+                    connection.prepare(createSql).use { it.step() }
+                    val indices = entity["indices"] as? kotlinx.serialization.json.JsonArray
+                    if (indices != null) {
+                        for (indexElement in indices) {
+                            val indexObject = indexElement as kotlinx.serialization.json.JsonObject
+                            val indexSql =
+                                indexObject
+                                    .getValue("createSql")
+                                    .let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+                                    .replace("\${TABLE_NAME}", table)
+                            connection.prepare(indexSql).use { it.step() }
+                        }
+                    }
+                }
+                for (element in root.getValue("setupQueries") as kotlinx.serialization.json.JsonArray) {
+                    val sql = (element as kotlinx.serialization.json.JsonPrimitive).content
+                    connection.prepare(sql).use { it.step() }
+                }
+                val columns =
+                    listOf(
+                        "id",
+                        "workId",
+                        "type",
+                        "title",
+                        "author",
+                        "subtitle",
+                        "series",
+                        "volume",
+                        "language",
+                        "published",
+                        "description",
+                        "format",
+                        "hasFile",
+                        "coverVersion",
+                        "rating",
+                        "favourite",
+                        "readingStatus",
+                        "progressPercent",
+                        "location",
+                        "lastReadAtMillis",
+                        "finishedAtMillis",
+                        "duration",
+                        "narrator",
+                    )
+                connection
+                    .prepare(
+                        "INSERT INTO books (${columns.joinToString(", ")}) VALUES (" +
+                            columns.joinToString(", ") { "?" } + ")",
+                    ).use { statement ->
+                        statement.bindText(1, "old-book")
+                        statement.bindText(2, "work-1")
+                        statement.bindText(3, "ebook")
+                        statement.bindText(4, "Old Book")
+                        // Defaults for the remaining nullable text columns.
+                        for (index in 5..columns.size) {
+                            val column = columns[index - 1]
+                            when (column) {
+                                "hasFile" -> statement.bindInt(index, 0)
+                                "rating" -> statement.bindInt(index, 0)
+                                "favourite" -> statement.bindInt(index, 0)
+                                "progressPercent" -> statement.bindDouble(index, 0.0)
+                                "type" -> statement.bindText(index, "ebook")
+                                "readingStatus" -> statement.bindText(index, "unread")
+                                else -> statement.bindNull(index)
+                            }
+                        }
+                        statement.step()
+                    }
+                connection.prepare("PRAGMA user_version = 1").use { it.step() }
+            } finally {
+                connection.close()
+            }
+
+            val migrated = MigrationTestSupport.openWithMigrations(path, NostosDatabase.MIGRATIONS)
+            val book = migrated.bookDao().get("old-book")
+            assertEquals("Old Book", book?.title)
+            assertEquals(0L, book?.addedAtMillis)
+            migrated.close()
+            directory.deleteRecursively()
+        }
+
+    @Test
+    fun addedSortUsesLocalAddedTimeAndKeepsItAcrossSyncs(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val first =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000101",
+                        title = "First Added",
+                        author = "A",
+                    ),
+                )
+            val device = createTestDevice(server, clock)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            clock.advance(10_000)
+            val second =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000102",
+                        title = "Second Added",
+                        author = "B",
+                    ),
+                )
+            clock.advance(5_000)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            assertEquals(
+                listOf(second.id, first.id),
+                device.library
+                    .observeLibrary(sort = page.nostos.shared.repository.LibrarySort.Added, limit = 10)
+                    .first()
+                    .map { it.id },
+            )
+
+            // A later sync changes the title but not when the book was added.
+            server.booksSnapshot().first { it.id == first.id }.title = "First Added Renamed"
+            server.setServerProgress(
+                first.id,
+                "epubcfi(/6/2!/4/2,/1:0)",
+                10,
+                clock.nowMillis(),
+                readingStatus = "reading",
+            )
+            clock.advance(5_000)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            val afterRename =
+                device.library
+                    .observeLibrary(sort = page.nostos.shared.repository.LibrarySort.Added, limit = 10)
+                    .first()
+            assertEquals(listOf(second.id, first.id), afterRename.map { it.id })
+            assertEquals("First Added Renamed", afterRename.last().title)
+            device.close()
+        }
+
+    @Test
+    fun deleteKeepsTopicsAndSearchForUndoAndRestoreQueuesAgain(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val book =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000201",
+                        title = "Undo Book",
+                        author = "Author",
+                    ),
+                )
+            val device = createTestDevice(server, clock)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            val topicId = device.topics.save(TopicDraft(name = "Attention"))
+            val noteId =
+                device.annotations.save(
+                    AnnotationDraft(
+                        bookId = book.id,
+                        selectedText = "A marked sentence",
+                        content = "My note about attention",
+                        topicIds = listOf(topicId),
+                    ),
+                )
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            val topicUsedBefore =
+                device.topics
+                    .observeUsed()
+                    .first()
+                    .map { it.id }
+            assertEquals(listOf(topicId), topicUsedBefore)
+
+            assertTrue(device.annotations.delete(noteId))
+            assertNull(device.annotations.get(noteId))
+            assertTrue(
+                device.search
+                    .search("attention")
+                    .annotations
+                    .isEmpty(),
+            )
+            assertTrue(
+                device.topics
+                    .observeUsed()
+                    .first()
+                    .isEmpty(),
+            )
+
+            assertTrue(device.annotations.restore(noteId))
+            val restored = device.annotations.get(noteId)!!
+            assertTrue(restored.content.startsWith("My note about attention"))
+            assertEquals(listOf(topicId), restored.topicIds)
+            assertEquals(
+                listOf(topicId),
+                device.topics
+                    .observeUsed()
+                    .first()
+                    .map { it.id },
+            )
+            assertTrue(
+                device.search
+                    .search("attention")
+                    .annotations
+                    .any { it.id == noteId },
+            )
+            assertTrue(device.annotations.updateContent(noteId, "A clearer note about attention"))
+            assertEquals("A clearer note about attention", device.annotations.get(noteId)!!.content)
+            assertEquals(listOf(topicId), device.annotations.get(noteId)!!.topicIds)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            assertNotNull(server.notesSnapshot().firstOrNull { it.id == noteId })
+            assertTrue(
+                server
+                    .notesSnapshot()
+                    .first { it.id == noteId }
+                    .content
+                    .contains("A clearer note about attention"),
+            )
+            device.close()
+        }
+
+    @Test
+    fun annotationsCreatedBeforeCurrentMonthAreVisibleForTheHomeHighlight(): Unit =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            val clock = MutableClock()
+            val annotations = AnnotationRepository(db, clock)
+            val oldId =
+                annotations.save(
+                    AnnotationDraft(
+                        bookId = "book-1",
+                        selectedText = "Kept in October",
+                        content = "",
+                    ),
+                )
+            clock.advance(1000)
+            val recentId =
+                annotations.save(
+                    AnnotationDraft(
+                        bookId = "book-1",
+                        selectedText = "Kept today",
+                        content = "",
+                    ),
+                )
+            val boundary = clock.nowMillis()
+            val old = annotations.observeCreatedBefore(boundary, limit = 10).first()
+            assertEquals(listOf(oldId), old.map { it.id })
+            assertEquals(2, annotations.observeCreatedBefore(boundary + 1000, limit = 10).first().size)
+            assertEquals(
+                listOf(recentId),
+                annotations.observeCreatedBefore(boundary + 1000, limit = 1).first().map { it.id },
+            )
+            db.close()
         }
 
     @Test

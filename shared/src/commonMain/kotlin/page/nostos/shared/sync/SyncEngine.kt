@@ -1192,6 +1192,11 @@ class SyncEngine(
             for (chunk in modifiedIds.toList().chunked(400)) {
                 db.progressDao().getByIds(chunk).forEach { progressByBook[it.bookId] = it }
             }
+            // Keep when a book first entered this phone; new books start now.
+            val addedAtByBook = mutableMapOf<String, Long>()
+            for (chunk in modifiedIds.toList().chunked(400)) {
+                db.bookDao().addedAtByIds(chunk).forEach { addedAtByBook[it.id] = it.addedAtMillis }
+            }
 
             when (val collections = snapshot.collections) {
                 is CollectionsResult.Modified -> {
@@ -1260,7 +1265,9 @@ class SyncEngine(
                                 existingProgress
                             }
                         }
-                    dto.toEntity(localProgress = mergedProgress)
+                    dto.toEntity(localProgress = mergedProgress).copy(
+                        addedAtMillis = addedAtByBook[dto.id]?.takeIf { it > 0L } ?: localNow,
+                    )
                 }
             if (entities.isNotEmpty()) {
                 db.bookDao().upsertAll(entities)
