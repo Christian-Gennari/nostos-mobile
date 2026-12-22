@@ -37,6 +37,9 @@ android {
             // fixtures that the Playwright harness also uses. Neither is in release.
             assets.directories.add(rootProject.file("reader/cfi").path)
             assets.directories.add(rootProject.file("tools/cfi-harness/fixtures").path)
+            // Spike #7: the PDF fixtures, web reference highlights and the
+            // pdf.js harness assets the debug PDF activity serves to WebView.
+            assets.directories.add(rootProject.file("tools/pdf-harness").path)
         }
     }
 
@@ -87,6 +90,7 @@ dependencies {
     debugImplementation(libs.readium.navigator)
     debugImplementation(libs.androidx.fragment.ktx)
     debugImplementation(libs.kotlinx.coroutines.android)
+    debugImplementation(libs.pdfiumandroid)
 
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.ext.junit)
