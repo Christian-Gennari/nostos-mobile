@@ -1,0 +1,104 @@
+package page.nostos.shared.store
+
+import androidx.room.ConstructedBy
+import androidx.room.Database
+import androidx.room.RoomDatabase
+import androidx.room.RoomDatabaseConstructor
+import androidx.room.migration.Migration
+import androidx.room.useWriterConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import page.nostos.shared.auth.AccountState
+import page.nostos.shared.store.AccountStates as States
+
+/**
+ * The local database: the only source the screens read.
+ *
+ * Version 1 is the first schema. To add version 2, write the migration, add it
+ * to [MIGRATIONS], raise [VERSION], and add the new exported schema JSON. The
+ * schema tests in `jvmTest` check that every exported schema is present.
+ */
+@Database(
+    entities = [
+        ServerAccountEntity::class,
+        BookEntity::class,
+        CollectionEntity::class,
+        BookCollectionEntity::class,
+        TopicKindEntity::class,
+        TopicEntity::class,
+        AnnotationEntity::class,
+        AnnotationTopicEntity::class,
+        ProgressEntity::class,
+        LocalFileEntity::class,
+        OutboxEntity::class,
+        SyncCursorEntity::class,
+        BookFtsEntity::class,
+        AnnotationFtsEntity::class,
+        TopicFtsEntity::class,
+    ],
+    version = 1,
+    exportSchema = true,
+)
+@ConstructedBy(NostosDatabaseConstructor::class)
+abstract class NostosDatabase : RoomDatabase() {
+    internal abstract fun serverAccountDao(): ServerAccountDao
+
+    internal abstract fun bookDao(): BookDao
+
+    internal abstract fun collectionDao(): CollectionDao
+
+    internal abstract fun bookCollectionDao(): BookCollectionDao
+
+    internal abstract fun topicKindDao(): TopicKindDao
+
+    internal abstract fun topicDao(): TopicDao
+
+    internal abstract fun annotationDao(): AnnotationDao
+
+    internal abstract fun progressDao(): ProgressDao
+
+    internal abstract fun localFileDao(): LocalFileDao
+
+    internal abstract fun outboxDao(): OutboxDao
+
+    internal abstract fun syncCursorDao(): SyncCursorDao
+
+    internal abstract fun searchDao(): SearchDao
+
+    /** The current accounts state, independent of [page.nostos.shared.auth.SessionStore]. */
+    fun observeAccountState(): Flow<AccountState> =
+        serverAccountDao().observe().map { account ->
+            if (account?.state == States.SIGNED_OUT_BY_SERVER) {
+                AccountState.SignedOutByServer
+            } else {
+                AccountState.SignedIn
+            }
+        }
+
+    companion object {
+        /** Schema version written into the exported schema JSON. */
+        const val VERSION: Int = 1
+
+        /** Migrations applied when opening the database. Empty until version 2. */
+        val MIGRATIONS: Array<Migration> = emptyArray()
+    }
+}
+
+/** The Room-generated constructor linked to [NostosDatabase]. */
+@Suppress("KotlinNoActualForExpect")
+expect object NostosDatabaseConstructor : RoomDatabaseConstructor<NostosDatabase> {
+    override fun initialize(): NostosDatabase
+}
+
+internal fun RoomDatabase.Builder<NostosDatabase>.configureNostosDatabase(): RoomDatabase.Builder<NostosDatabase> =
+    setDriver(BundledSQLiteDriver())
+        .addMigrations(*NostosDatabase.MIGRATIONS)
+
+/** Runs [block] in one immediate write transaction; a failure rolls everything back. */
+internal suspend fun <T> NostosDatabase.writeTransaction(block: suspend () -> T): T =
+    useWriterConnection { transactor ->
+        transactor.withTransaction(androidx.room.Transactor.SQLiteTransactionType.IMMEDIATE) {
+            block()
+        }
+    }

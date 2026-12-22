@@ -1,0 +1,480 @@
+package page.nostos.shared.store
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+internal interface ServerAccountDao {
+    @Query("SELECT * FROM server_account WHERE id = 1")
+    suspend fun get(): ServerAccountEntity?
+
+    @Query("SELECT * FROM server_account WHERE id = 1")
+    fun observe(): Flow<ServerAccountEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(account: ServerAccountEntity)
+
+    @Query("UPDATE server_account SET state = :state WHERE id = 1")
+    suspend fun setState(state: String)
+
+    @Query(
+        "UPDATE server_account SET clockOffsetMillis = :offsetMillis, lastSyncAtMillis = :atMillis WHERE id = 1",
+    )
+    suspend fun updateClockOffset(
+        offsetMillis: Long,
+        atMillis: Long,
+    )
+
+    @Query("UPDATE server_account SET lastSyncAtMillis = :atMillis WHERE id = 1")
+    suspend fun setLastSyncAt(atMillis: Long)
+
+    @Query("SELECT COUNT(*) FROM server_account")
+    suspend fun count(): Int
+}
+
+@Dao
+internal interface BookDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(book: BookEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(books: List<BookEntity>)
+
+    @Query("SELECT id FROM books")
+    suspend fun allIds(): List<String>
+
+    @Query("SELECT * FROM books WHERE id = :id")
+    suspend fun get(id: String): BookEntity?
+
+    @Query("SELECT * FROM books WHERE id = :id")
+    fun observe(id: String): Flow<BookEntity?>
+
+    @Query("DELETE FROM books WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query(
+        """
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.lastReadAtMillis, b.favourite, b.rating
+        FROM books b
+        WHERE (:collectionId IS NULL OR EXISTS (
+                SELECT 1 FROM book_collections bc
+                WHERE bc.bookId = b.id AND bc.collectionId = :collectionId))
+          AND (:type IS NULL OR b.type = :type)
+          AND (:status IS NULL OR b.readingStatus = :status)
+          AND (:downloaded IS NULL
+                OR (:downloaded = 1 AND EXISTS (
+                        SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE'))
+                OR (:downloaded = 0 AND NOT EXISTS (
+                        SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE')))
+        ORDER BY
+            CASE WHEN :sort = 'TITLE' THEN b.title END COLLATE NOCASE ASC,
+            CASE WHEN :sort = 'AUTHOR' THEN b.author END COLLATE NOCASE ASC,
+            CASE WHEN :sort = 'RECENT' THEN b.lastReadAtMillis END DESC,
+            b.title COLLATE NOCASE ASC,
+            b.id ASC
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    fun observeLibrary(
+        collectionId: String?,
+        type: String?,
+        status: String?,
+        downloaded: Int?,
+        sort: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<BookSummaryRow>>
+
+    @Query(
+        """
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.lastReadAtMillis, b.favourite, b.rating
+        FROM books b
+        WHERE b.readingStatus = 'reading' AND b.lastReadAtMillis IS NOT NULL
+        ORDER BY b.lastReadAtMillis DESC, b.id ASC
+        LIMIT :limit
+        """,
+    )
+    fun observeDesk(limit: Int): Flow<List<BookSummaryRow>>
+
+    @Query(
+        """
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.lastReadAtMillis, b.favourite, b.rating
+        FROM books b
+        WHERE b.workId = :workId AND b.id != :excludeId
+        ORDER BY b.title COLLATE NOCASE ASC, b.id ASC
+        """,
+    )
+    fun observeEditions(
+        workId: String,
+        excludeId: String,
+    ): Flow<List<BookSummaryRow>>
+
+    @Query(
+        """
+        UPDATE books
+        SET readingStatus = :readingStatus, progressPercent = :percent, location = :location,
+            lastReadAtMillis = :lastReadAtMillis, finishedAtMillis = :finishedAtMillis
+        WHERE id = :bookId
+        """,
+    )
+    suspend fun updateProgressSummary(
+        bookId: String,
+        readingStatus: String,
+        percent: Double,
+        location: String?,
+        lastReadAtMillis: Long?,
+        finishedAtMillis: Long?,
+    )
+}
+
+@Dao
+internal interface CollectionDao {
+    @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC, id ASC")
+    fun observeAll(): Flow<List<CollectionEntity>>
+
+    @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC, id ASC")
+    suspend fun getAll(): List<CollectionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(collections: List<CollectionEntity>)
+
+    @Query("DELETE FROM collections")
+    suspend fun clear()
+}
+
+@Dao
+internal interface BookCollectionDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(links: List<BookCollectionEntity>)
+
+    @Query("DELETE FROM book_collections")
+    suspend fun clear()
+
+    @Query("SELECT collectionId FROM book_collections WHERE bookId = :bookId")
+    suspend fun collectionsOf(bookId: String): List<String>
+}
+
+@Dao
+internal interface TopicKindDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(kinds: List<TopicKindEntity>)
+
+    @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC")
+    suspend fun getAll(): List<TopicKindEntity>
+}
+
+@Dao
+internal interface TopicDao {
+    @Query("SELECT * FROM topics WHERE deletedAtMillis IS NULL ORDER BY name COLLATE NOCASE ASC")
+    fun observeLive(): Flow<List<TopicEntity>>
+
+    @Query(
+        """
+        SELECT t.* FROM topics t
+        WHERE t.deletedAtMillis IS NULL AND t.id IN (
+            SELECT at.topicId FROM annotation_topics at
+            JOIN annotations a ON a.id = at.annotationId
+            WHERE a.deletedAtMillis IS NULL
+            GROUP BY at.topicId
+        )
+        ORDER BY t.name COLLATE NOCASE ASC
+        """,
+    )
+    fun observeUsed(): Flow<List<TopicEntity>>
+
+    @Query("SELECT * FROM topics WHERE deletedAtMillis IS NULL ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAllLive(): List<TopicEntity>
+
+    @Query("SELECT * FROM topics ORDER BY id ASC")
+    suspend fun getAll(): List<TopicEntity>
+
+    @Query("SELECT * FROM topics WHERE id = :id")
+    suspend fun get(id: String): TopicEntity?
+
+    @Query("SELECT * FROM topics WHERE normalizedName = :normalizedName AND deletedAtMillis IS NULL LIMIT 1")
+    suspend fun getByNormalizedName(normalizedName: String): TopicEntity?
+
+    @Query("SELECT * FROM topics WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<TopicEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(topic: TopicEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(topics: List<TopicEntity>)
+
+    @Query("DELETE FROM topics WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+internal interface AnnotationDao {
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM annotations
+        WHERE deletedAtMillis IS NULL
+        ORDER BY updatedAtMillis DESC, id ASC
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    fun observeRecent(
+        limit: Int,
+        offset: Int,
+    ): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM annotations
+        WHERE bookId = :bookId AND deletedAtMillis IS NULL
+        ORDER BY createdAtMillis ASC, id ASC
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    fun observeForBook(
+        bookId: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT a.* FROM annotations a
+        WHERE a.deletedAtMillis IS NULL AND a.id IN (
+            SELECT at.annotationId FROM annotation_topics at WHERE at.topicId = :topicId
+        )
+        ORDER BY a.createdAtMillis ASC, a.id ASC
+        LIMIT :limit OFFSET :offset
+        """,
+    )
+    fun observeForTopic(
+        topicId: String,
+        limit: Int,
+        offset: Int,
+    ): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
+    @Query("SELECT * FROM annotations WHERE id = :id")
+    suspend fun getWithTopics(id: String): AnnotationWithTopics?
+
+    @Query("SELECT * FROM annotations WHERE id = :id")
+    suspend fun get(id: String): AnnotationEntity?
+
+    @Query("SELECT * FROM annotations WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<AnnotationEntity>
+
+    @Query("SELECT * FROM annotations WHERE bookId = :bookId AND deletedAtMillis IS NULL ORDER BY createdAtMillis ASC")
+    suspend fun getAllForBook(bookId: String): List<AnnotationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(annotation: AnnotationEntity)
+
+    @Query("DELETE FROM annotations WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("SELECT * FROM annotation_topics WHERE annotationId = :annotationId")
+    suspend fun topicsOf(annotationId: String): List<AnnotationTopicEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTopics(links: List<AnnotationTopicEntity>)
+
+    @Query("DELETE FROM annotation_topics WHERE annotationId = :annotationId")
+    suspend fun clearTopics(annotationId: String)
+
+    @Query("UPDATE annotation_topics SET topicId = :newTopicId WHERE annotationId = :annotationId AND topicId = :oldTopicId")
+    suspend fun remapTopic(
+        annotationId: String,
+        oldTopicId: String,
+        newTopicId: String,
+    )
+
+    @Query("UPDATE annotation_topics SET topicId = :newTopicId WHERE topicId = :oldTopicId")
+    suspend fun remapTopicEverywhere(
+        oldTopicId: String,
+        newTopicId: String,
+    )
+
+    @Query("DELETE FROM annotation_topics WHERE topicId = :topicId")
+    suspend fun clearTopicLinks(topicId: String)
+}
+
+@Dao
+internal interface ProgressDao {
+    @Query("SELECT * FROM progress WHERE bookId = :bookId")
+    fun observe(bookId: String): Flow<ProgressEntity?>
+
+    @Query("SELECT * FROM progress WHERE bookId = :bookId")
+    suspend fun get(bookId: String): ProgressEntity?
+
+    @Query("SELECT * FROM progress WHERE bookId IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<ProgressEntity>
+
+    @Query("SELECT * FROM progress ORDER BY updatedAtMillis DESC")
+    fun observeAll(): Flow<List<ProgressEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(progress: ProgressEntity)
+}
+
+@Dao
+internal interface LocalFileDao {
+    @Query("SELECT * FROM local_files WHERE bookId = :bookId")
+    fun observe(bookId: String): Flow<LocalFileEntity?>
+
+    @Query("SELECT * FROM local_files WHERE bookId = :bookId")
+    suspend fun get(bookId: String): LocalFileEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(file: LocalFileEntity)
+
+    @Query("DELETE FROM local_files WHERE bookId = :bookId")
+    suspend fun delete(bookId: String)
+}
+
+@Dao
+internal interface OutboxDao {
+    @Query("SELECT * FROM outbox WHERE kind = :kind ORDER BY queuedAtMillis ASC, entityId ASC")
+    suspend fun forKind(kind: String): List<OutboxEntity>
+
+    @Query("SELECT * FROM outbox WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): OutboxEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: OutboxEntity)
+
+    @Query("DELETE FROM outbox WHERE kind = :kind AND entityId = :entityId AND generation = :generation")
+    suspend fun deleteIfGeneration(
+        kind: String,
+        entityId: String,
+        generation: Long,
+    ): Int
+
+    @Query("DELETE FROM outbox WHERE kind = :kind AND entityId = :entityId")
+    suspend fun delete(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("SELECT COUNT(*) FROM outbox")
+    fun observeCount(): Flow<Int>
+
+    @Query("SELECT COUNT(*) FROM outbox")
+    suspend fun count(): Int
+}
+
+@Dao
+internal interface SyncCursorDao {
+    @Query("SELECT value FROM sync_cursors WHERE name = :name")
+    suspend fun get(name: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun put(cursor: SyncCursorEntity)
+}
+
+@Dao
+internal interface SearchDao {
+    @Query("INSERT INTO books_fts(bookId, text) VALUES (:bookId, :text)")
+    suspend fun insertBookFts(
+        bookId: String,
+        text: String,
+    )
+
+    @Query("DELETE FROM books_fts")
+    suspend fun clearBooksFts()
+
+    @Query(
+        """
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               b.fileSize, b.fileVersion, b.readingStatus, b.progressPercent, b.location,
+               b.lastReadAtMillis, b.favourite, b.rating
+        FROM books b
+        WHERE b.id IN (SELECT bookId FROM books_fts WHERE books_fts MATCH :match)
+        ORDER BY b.title COLLATE NOCASE ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchBooks(
+        match: String,
+        limit: Int,
+    ): List<BookSearchRow>
+
+    @Query("INSERT INTO annotations_fts(annotationId, text) VALUES (:annotationId, :text)")
+    suspend fun insertAnnotationFts(
+        annotationId: String,
+        text: String,
+    )
+
+    @Query("DELETE FROM annotations_fts WHERE annotationId = :annotationId")
+    suspend fun deleteAnnotationFts(annotationId: String)
+
+    @Query("DELETE FROM annotations_fts")
+    suspend fun clearAnnotationsFts()
+
+    @Query(
+        """
+        SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.passageTitle,
+               a.createdAtMillis, a.updatedAtMillis
+        FROM annotations a
+        WHERE a.deletedAtMillis IS NULL
+          AND a.id IN (SELECT annotationId FROM annotations_fts WHERE annotations_fts MATCH :match)
+        ORDER BY a.updatedAtMillis DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchAnnotations(
+        match: String,
+        limit: Int,
+    ): List<AnnotationSearchRow>
+
+    @Query("INSERT INTO topics_fts(topicId, text) VALUES (:topicId, :text)")
+    suspend fun insertTopicFts(
+        topicId: String,
+        text: String,
+    )
+
+    @Query("DELETE FROM topics_fts WHERE topicId = :topicId")
+    suspend fun deleteTopicFts(topicId: String)
+
+    @Query("DELETE FROM topics_fts")
+    suspend fun clearTopicsFts()
+
+    @Query(
+        """
+        SELECT t.* FROM topics t
+        WHERE t.deletedAtMillis IS NULL
+          AND t.id IN (SELECT topicId FROM topics_fts WHERE topics_fts MATCH :match)
+        ORDER BY t.name COLLATE NOCASE ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun searchTopics(
+        match: String,
+        limit: Int,
+    ): List<TopicEntity>
+}
+
+internal data class AnnotationSearchRow(
+    val id: String,
+    val bookId: String,
+    val kind: String,
+    val selectedText: String?,
+    val content: String,
+    val passageTitle: String?,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+)
