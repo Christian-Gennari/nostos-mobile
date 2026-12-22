@@ -18,7 +18,8 @@ also feel at home on Android.
 
 Four places at the bottom: **Home**, **Library**, **Notes** and **Search**.
 
-- **Home** shows the current book, one tap from the page or the playhead, then the next few books.
+- **Home** is a desk: the current book with one Continue button, the other open books
+  in a short list, then one highlight that comes back from an earlier month.
 - **Library** shows collections, filters and downloads.
 - **Notes** shows highlights and notes, by book or by topic.
 - **Search** covers books, notes and topics, and works offline.
@@ -37,8 +38,46 @@ player sits above the bottom bar while a book plays.
 - Launcher icon from `brand/`, with a monochrome layer for themed icons.
 - Android's dynamic colour is off. A book cover and the paper set the tone.
 
-Before any screen is built, the key screens (Home, Library, book page, reader,
-selection, player and capture) are designed as pictures and approved by the owner.
+## Approved screens
+
+The owner approved these on 2026-12-22, with "The desk" as Home. Build from them.
+They were drawn at 360 by 780 dp. "One book" is kept only as a record.
+
+![Home](design/home.png)
+![Library, book page, player and photo quote](design/screens.png)
+![Reader](design/reader.png)
+
+The HTML source is in `design/source/`. Run `python3 gen.py` there to rebuild the
+pages. It reads Phosphor icons from a Nostos checkout. The books and covers in
+the pictures are sample data.
+
+## Tokens
+
+| Token | Light | Paper | Dark |
+| --- | --- | --- | --- |
+| background | `#FBFBFC` | `#FBF5EB` | `#0D0E11` |
+| surface | `#FFFFFF` | `#FEFBF5` | `#121318` |
+| text | `#121316` | `#2B2118` | `#F0F1F4` |
+| muted text | `#4A4D54` | `#574A3E` | `#C4C7D0` |
+| light text | `#6A6B6F` | `#716558` | `#8B909F` |
+| border | `#E5E7EB` | `#E6DFD3` | `#2A2D37` |
+| primary | `#121316` | `#2B2118` | `#8FBFAE` |
+
+Highlight pens: sage `#B7E4CF`, amber `#FFDA00`, blue `#BCD9F2`, rose `#F7C6D9`.
+Text on a pen is always dark, also in the dark theme.
+
+| Use | Type |
+| --- | --- |
+| Screen title | Newsreader Medium 32 sp |
+| Book or section title | Newsreader Medium 23 to 28 sp |
+| Quote | Newsreader Regular 19 sp, line height 1.5 |
+| Body | Hanken Grotesk Regular 15 sp |
+| Button and row title | Hanken Grotesk SemiBold 15 to 16 sp |
+| Detail | Hanken Grotesk Regular 13 sp |
+
+Side margin 24 dp. Spacing in steps of 4 dp. Buttons 50 dp high with 12 dp
+corners. Covers have 4 dp corners and keep a 2:3 shape. Rows are separated by a
+line, not put in cards. A highlight is shown as marked text, never as a bar at the side.
 
 ## What "polished" means
 
