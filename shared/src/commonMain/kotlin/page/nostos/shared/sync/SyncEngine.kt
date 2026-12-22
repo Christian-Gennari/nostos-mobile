@@ -28,6 +28,8 @@ import page.nostos.shared.protocol.TopicsSyncResponse
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.store.AccountStates
 import page.nostos.shared.store.AnnotationEntity
+import page.nostos.shared.store.AnnotationFtsEntity
+import page.nostos.shared.store.AnnotationTopicEntity
 import page.nostos.shared.store.BookCollectionEntity
 import page.nostos.shared.store.CollectionEntity
 import page.nostos.shared.store.NostosDatabase
@@ -38,6 +40,7 @@ import page.nostos.shared.store.ServerAccountEntity
 import page.nostos.shared.store.SyncCursorEntity
 import page.nostos.shared.store.TopicEntity
 import page.nostos.shared.store.TopicKindEntity
+import page.nostos.shared.store.annotationSearchText
 import page.nostos.shared.store.bookSearchText
 import page.nostos.shared.store.effectiveNowMillis
 import page.nostos.shared.store.replaceAnnotationIndex
@@ -202,17 +205,23 @@ class SyncEngine(
     private suspend fun drainLocked(forceFirst: Boolean): SyncResult? {
         var last: SyncResult? = null
         if (forceFirst) {
-            signal.tryReceive()
+            if (signal.tryReceive().isSuccess) {
+                // Consumed this call's own request before the first round.
+            }
             last = runRound()
             if (last is SyncResult.SignedOut) {
-                while (signal.tryReceive().isSuccess) Unit
+                while (signal.tryReceive().isSuccess) {
+                    // Drop queued requests while signed out.
+                }
                 return last
             }
         }
         while (signal.tryReceive().isSuccess) {
             last = runRound()
             if (last is SyncResult.SignedOut) {
-                while (signal.tryReceive().isSuccess) Unit
+                while (signal.tryReceive().isSuccess) {
+                    // Drop queued requests while signed out.
+                }
                 return last
             }
         }
@@ -462,6 +471,8 @@ class SyncEngine(
         val localNow = clock.nowMillis()
         val serverMillis = IsoTime.parseOrNull(response.cursor)
         db.writeTransaction {
+            val toApply = mutableListOf<Pair<page.nostos.shared.protocol.AnnotationDto, AnnotationEntity>>()
+            val pendingByNote = db.outboxDao().forKind(OutboxKinds.ANNOTATION).associateBy { it.entityId }
             for (dto in response.annotations) {
                 if (dto.deletedAt != null) {
                     db.annotationDao().deleteById(dto.noteId)
@@ -470,7 +481,7 @@ class SyncEngine(
                     db.outboxDao().delete(OutboxKinds.ANNOTATION, dto.noteId)
                     continue
                 }
-                val pending = db.outboxDao().get(OutboxKinds.ANNOTATION, dto.noteId)
+                val pending = pendingByNote[dto.noteId]
                 val sentGeneration = sentGenerations[dto.noteId]
                 if (pending != null && pending.generation != sentGeneration) {
                     continue
@@ -479,9 +490,27 @@ class SyncEngine(
                 if (existing?.deletedAtMillis != null) {
                     continue
                 }
-                db
-                    .annotationDao()
-                    .replaceAnnotationIndex(dto.toEntity(), dto.topicIds.orEmpty(), db.searchDao())
+                toApply += dto to dto.toEntity()
+            }
+            if (toApply.isNotEmpty()) {
+                val entities = toApply.map { it.second }
+                val ids = entities.map { it.id }
+                for (chunk in ids.chunked(400)) {
+                    db.annotationDao().clearTopicsFor(chunk)
+                    db.searchDao().deleteAnnotationFtsFor(chunk)
+                }
+                db.annotationDao().upsertAll(entities)
+                val links =
+                    toApply.flatMap { (dto, entity) ->
+                        dto.topicIds
+                            .orEmpty()
+                            .distinct()
+                            .map { AnnotationTopicEntity(entity.id, it) }
+                    }
+                if (links.isNotEmpty()) db.annotationDao().insertTopics(links)
+                val ftsRows =
+                    entities.map { AnnotationFtsEntity(annotationId = it.id, text = annotationSearchText(it)) }
+                db.searchDao().insertAnnotationFtsAll(ftsRows)
             }
             for (entry in sent) {
                 db.outboxDao().deleteIfGeneration(OutboxKinds.ANNOTATION, entry.entityId, entry.generation)
@@ -636,7 +665,7 @@ class SyncEngine(
             val books = mutableListOf<LibraryBookDto>()
             var after: String? = null
             var firstRevision: String? = null
-            var lastRevision: String? = null
+            var lastRevision = ""
             while (true) {
                 val page = api.libraryPage(after = after, limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT)
                 if (firstRevision == null) firstRevision = page.revision
@@ -650,7 +679,7 @@ class SyncEngine(
                 return@repeat
             }
             val collections = api.collections()
-            applyLibrarySnapshot(books, collections.collections, lastRevision ?: revision)
+            applyLibrarySnapshot(books, collections.collections, lastRevision.ifEmpty { revision })
             return true
         }
         return false
@@ -691,7 +720,7 @@ class SyncEngine(
                             serverTime = wireLastRead,
                         )
                     }
-                    dto.toEntity(existing = null, localProgress = localProgress)
+                    dto.toEntity(localProgress = localProgress)
                 }
             db.bookDao().upsertAll(entities)
             for (missing in oldIds - newIds) {
