@@ -190,6 +190,34 @@ class PairingGatewayTest {
         }
 
     @Test
+    fun accountIdUsesTheApprovedTokenAndTreats404AsMissingFeature(): Unit =
+        runBlocking {
+            var authorization = ""
+            var requestedPath = ""
+            val gateway =
+                NetworkPairingGateway(
+                    keySource =
+                        page.nostos.app.data
+                            .PairingKeySource { "cHVibGljLWtleQ" },
+                    engineFactory = {
+                        MockEngine { request ->
+                            requestedPath = request.url.encodedPath
+                            authorization = request.headers[HttpHeaders.Authorization].orEmpty()
+                            if (request.url.host == "old.test") {
+                                respond("", HttpStatusCode.NotFound, headersOf())
+                            } else {
+                                respond("""{"account":"acc-42"}""", HttpStatusCode.OK, jsonHeaders())
+                            }
+                        }
+                    },
+                )
+            assertEquals("acc-42", gateway.accountId("https://nostos.test", "device-token"))
+            assertEquals("/mobile/v1/account", requestedPath)
+            assertEquals("Bearer device-token", authorization)
+            assertEquals(null, gateway.accountId("https://old.test", "device-token"))
+        }
+
+    @Test
     fun pairingUrLAndShortAddressAreBuiltFromTheOrigin() {
         val origin =
             page.nostos.shared.server

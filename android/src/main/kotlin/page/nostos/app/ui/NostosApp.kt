@@ -120,7 +120,27 @@ private fun AppNavHost(
         launchState is LaunchState.Home &&
             currentDestination != null &&
             TopLevelDestination.entries.any { currentDestination.isIn(it) }
-    val startDestination: Any = if (launchState is LaunchState.Home) HomeRoute else ConnectRoute
+    // The first real state fixes the graph's start destination; later launch
+    // state changes navigate explicitly so a pairing/unpair never rebuilds it.
+    val startDestination: Any =
+        remember {
+            if (launchState is LaunchState.Home) HomeRoute else ConnectRoute
+        }
+    val startedOnConnect = startDestination == ConnectRoute
+    val navigateConnectAgain = {
+        val origin = container.currentSessionOrigin()
+        if (origin != null) {
+            navController.navigate(
+                PairingRoute(
+                    originUrl = origin,
+                    replaceLocalData = false,
+                    httpOnly = origin.startsWith("http://", ignoreCase = true),
+                ),
+            )
+        } else {
+            navController.navigate(ConnectRoute)
+        }
+    }
 
     Scaffold(
         containerColor = NostosTheme.colors.background,
@@ -182,7 +202,11 @@ private fun AppNavHost(
 
                             PairingEvent.Approved -> {
                                 navController.navigate(SyncProgressRoute) {
-                                    popUpTo<ConnectRoute> { inclusive = true }
+                                    if (startedOnConnect) {
+                                        popUpTo<ConnectRoute> { inclusive = true }
+                                    } else {
+                                        popUpTo<HomeRoute>()
+                                    }
                                 }
                             }
                         }
@@ -199,6 +223,12 @@ private fun AppNavHost(
                     onOpenPageAgain = viewModel::openPageAgain,
                     onToggleOtherDevice = viewModel::toggleOtherDevice,
                     onCheckAgain = viewModel::checkNow,
+                    onRetryAccountCheck = viewModel::retryAccountCheck,
+                    onRemoveDataAndContinue = viewModel::removeDataAndContinue,
+                    onCancelAnotherAccount = viewModel::cancelAnotherAccount,
+                    onUseAnotherServer = {
+                        navController.navigate(ConnectRoute) { launchSingleTop = true }
+                    },
                 )
             }
 
@@ -223,7 +253,7 @@ private fun AppNavHost(
                 HomeScreen(
                     state = state,
                     onOpenSettings = { navController.navigate(SettingsRoute) },
-                    onConnectAgain = { navController.navigate(ConnectRoute) },
+                    onConnectAgain = navigateConnectAgain,
                     onRefresh = viewModel::refresh,
                 )
             }
@@ -267,7 +297,7 @@ private fun AppNavHost(
                 SettingsScreen(
                     state = state,
                     onBack = { navController.popBackStack() },
-                    onConnectAgain = { navController.navigate(ConnectRoute) },
+                    onConnectAgain = navigateConnectAgain,
                     onSyncNow = viewModel::syncNow,
                     onThemeSelect = viewModel::selectTheme,
                     onUnpairClicked = viewModel::unpairClicked,

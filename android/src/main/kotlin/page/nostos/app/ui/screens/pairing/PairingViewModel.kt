@@ -22,12 +22,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import page.nostos.app.data.DeviceNameProvider
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.pairingPageUrl
+import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosError
 
 enum class PairingPhase {
     Ready,
     Starting,
     Waiting,
+    VerifyingAccount,
+    AnotherAccount,
+    AccountError,
     Expired,
     Denied,
     Approved,
@@ -48,6 +52,8 @@ data class PairingUiState(
     val code: String? = null,
     val startError: NostosError? = null,
     val pollError: NostosError? = null,
+    val accountError: NostosError? = null,
+    val unsentChanges: Int = 0,
     val deviceNameProblem: DeviceNameProblem? = null,
     val showOtherDevice: Boolean = false,
 )
@@ -70,8 +76,16 @@ class PairingViewModel(
     private val gateway: PairingGateway,
     private val savedState: SavedStateHandle,
     private val deviceNameProvider: DeviceNameProvider,
-    private val completePairing: suspend (originUrl: String, deviceName: String, token: String, replaceLocalData: Boolean) -> Unit,
+    private val completePairing: suspend (
+        originUrl: String,
+        deviceName: String,
+        token: String,
+        replaceLocalData: Boolean,
+        accountId: String?,
+    ) -> Unit,
     returnEvents: Flow<Boolean>,
+    private val storedSession: suspend () -> Session? = { null },
+    private val pendingChanges: suspend () -> Int = { 0 },
     private val pollIntervalMillis: Long = DEFAULT_POLL_INTERVAL_MILLIS,
 ) : ViewModel() {
     private val originUrl: String = savedState[KEY_ORIGIN] ?: ""
@@ -98,6 +112,11 @@ class PairingViewModel(
     private val wakeChannel = Channel<Unit>(capacity = Channel.CONFLATED)
     private var polling = false
     private var pollJob: Job? = null
+
+    /** The approved token stays only in this ViewModel's memory until saved. */
+    private var pendingApprovedToken: String? = null
+    private var pendingApprovedAccountId: String? = null
+    private var completing = false
 
     init {
         viewModelScope.launch {
@@ -146,6 +165,9 @@ class PairingViewModel(
         while (wakeChannel.tryReceive().isSuccess) {
             // Drain stale poll wakeups from a previous pair attempt.
         }
+        pendingApprovedToken = null
+        pendingApprovedAccountId = null
+        completing = false
         savedState.remove<String>(KEY_PAIR_ID)
         savedState.remove<String>(KEY_CODE)
         mutableState.update {
@@ -154,6 +176,8 @@ class PairingViewModel(
                 code = null,
                 startError = null,
                 pollError = null,
+                accountError = null,
+                unsentChanges = 0,
                 deviceNameProblem = null,
                 showOtherDevice = false,
             )
@@ -331,16 +355,140 @@ class PairingViewModel(
 
     private suspend fun handleApproved(token: String) {
         polling = false
-        mutableState.update { it.copy(pollError = null) }
+        pendingApprovedToken = token
+        pendingApprovedAccountId = null
+        mutableState.update {
+            it.copy(
+                phase = PairingPhase.VerifyingAccount,
+                pollError = null,
+                accountError = null,
+                unsentChanges = 0,
+            )
+        }
+        verifyAccountAndComplete()
+    }
+
+    /** "Try again" after a network error while reading the account id. */
+    fun retryAccountCheck() {
+        if (mutableState.value.phase != PairingPhase.AccountError) return
+        if (pendingApprovedToken == null) return
+        mutableState.update { it.copy(phase = PairingPhase.VerifyingAccount, accountError = null) }
+        viewModelScope.launch {
+            try {
+                verifyAccountAndComplete()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: NostosError) {
+                failAccountCheck(error)
+            } catch (error: Throwable) {
+                failAccountCheck(NostosError.LocalFailure(error))
+            }
+        }
+    }
+
+    private suspend fun verifyAccountAndComplete() {
+        val token = pendingApprovedToken ?: return
+        val previous = storedSession()
+        val fetchedId =
+            try {
+                gateway.accountId(originUrl, token)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: NostosError) {
+                failAccountCheck(error)
+                return
+            } catch (error: Throwable) {
+                failAccountCheck(NostosError.LocalFailure(error))
+                return
+            }
+        val sameServer = previous != null && previous.origin.trimEnd('/') == originUrl.trimEnd('/')
+        val storedId = previous?.accountId
+        when {
+            fetchedId == null -> {
+                // Server lacks the account feature: keep the rule by address.
+                completePending(token, replaceLocalData, accountId = null)
+            }
+
+            !sameServer || storedId == null -> {
+                // First pairing, another server, or an older session without an id.
+                completePending(token, replaceLocalData, accountId = fetchedId)
+            }
+
+            storedId == fetchedId -> {
+                completePending(token, replaceLocalData, accountId = fetchedId)
+            }
+
+            else -> {
+                pendingApprovedAccountId = fetchedId
+                val pending = runCatching { pendingChanges() }.getOrDefault(0)
+                mutableState.update {
+                    it.copy(
+                        phase = PairingPhase.AnotherAccount,
+                        accountError = null,
+                        unsentChanges = pending,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Removes local data after the person confirmed a different account. */
+    fun removeDataAndContinue() {
+        if (mutableState.value.phase != PairingPhase.AnotherAccount) return
+        val token = pendingApprovedToken ?: return
+        val id = pendingApprovedAccountId
+        mutableState.update { it.copy(phase = PairingPhase.VerifyingAccount, accountError = null) }
+        viewModelScope.launch {
+            completePending(token, replaceLocalData = true, accountId = id)
+        }
+    }
+
+    /** Cancels the other-account switch; nothing local or stored changes. */
+    fun cancelAnotherAccount() {
+        if (mutableState.value.phase != PairingPhase.AnotherAccount) return
+        pendingApprovedToken = null
+        pendingApprovedAccountId = null
+        polling = false
+        savedState.remove<String>(KEY_PAIR_ID)
+        savedState.remove<String>(KEY_CODE)
+        savePhase(PairingPhase.Ready)
+        mutableState.update {
+            it.copy(
+                phase = PairingPhase.Ready,
+                code = null,
+                pollError = null,
+                startError = null,
+                accountError = null,
+                unsentChanges = 0,
+            )
+        }
+    }
+
+    private suspend fun completePending(
+        token: String,
+        replaceLocalData: Boolean,
+        accountId: String?,
+    ) {
+        if (completing) return
+        completing = true
         try {
             completePairing(
                 originUrl,
                 mutableState.value.deviceName.trim(),
                 token,
                 replaceLocalData,
+                accountId,
             )
+            pendingApprovedToken = null
+            pendingApprovedAccountId = null
             savePhase(PairingPhase.Approved)
-            mutableState.update { it.copy(phase = PairingPhase.Approved) }
+            mutableState.update {
+                it.copy(
+                    phase = PairingPhase.Approved,
+                    accountError = null,
+                    unsentChanges = 0,
+                )
+            }
             mutableEvents.emit(PairingEvent.Approved)
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -348,11 +496,25 @@ class PairingViewModel(
             failStart(error)
         } catch (error: Throwable) {
             failStart(NostosError.LocalFailure(error))
+        } finally {
+            completing = false
+        }
+    }
+
+    private fun failAccountCheck(error: NostosError) {
+        polling = false
+        mutableState.update {
+            it.copy(
+                phase = PairingPhase.AccountError,
+                accountError = error,
+            )
         }
     }
 
     private fun failStart(error: NostosError) {
         polling = false
+        pendingApprovedToken = null
+        pendingApprovedAccountId = null
         savedState.remove<String>(KEY_PAIR_ID)
         savedState.remove<String>(KEY_CODE)
         savePhase(PairingPhase.Ready)
@@ -362,6 +524,8 @@ class PairingViewModel(
                 code = null,
                 startError = error,
                 pollError = null,
+                accountError = null,
+                unsentChanges = 0,
             )
         }
     }

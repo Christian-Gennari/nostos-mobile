@@ -37,10 +37,12 @@ class AppViewModelFactory(
                         gateway = container.pairingGateway,
                         savedState = savedState,
                         deviceNameProvider = container.deviceNames,
-                        completePairing = { origin, name, token, replace ->
-                            container.completePairing(origin, name, token, replace)
+                        completePairing = { origin, name, token, replace, accountId ->
+                            container.completePairing(origin, name, token, replace, accountId)
                         },
                         returnEvents = container.pairingReturns.events,
+                        storedSession = { container.sessionStore.load() },
+                        pendingChanges = { container.pendingChangesCount() },
                     )
                 }
 

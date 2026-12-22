@@ -20,6 +20,8 @@ import page.nostos.app.data.DeviceNameProvider
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.ServerCheck
 import page.nostos.app.testing.MainDispatcherRule
+import page.nostos.shared.auth.AccountState
+import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.PairPollResponse
 import page.nostos.shared.protocol.PairStartResponse
@@ -41,6 +43,8 @@ class PairingViewModelTest {
         var startError: Throwable? = null
         val pollCalls = mutableListOf<String>()
         val pollResponses = ArrayDeque<suspend () -> PairPollResponse>()
+        val accountIdTokens = mutableListOf<String>()
+        var accountIdResult: suspend (String) -> String? = { null }
 
         override suspend fun checkServer(input: String): ServerCheck {
             checkInputs += input
@@ -66,6 +70,14 @@ class PairingViewModelTest {
             return next()
         }
 
+        override suspend fun accountId(
+            originUrl: String,
+            token: String,
+        ): String? {
+            accountIdTokens += token
+            return accountIdResult(token)
+        }
+
         override fun pairingPublicKey(): String = "cHVibGljLWtleQ"
     }
 
@@ -74,6 +86,7 @@ class PairingViewModelTest {
         val deviceName: String,
         val token: String,
         val replaceLocalData: Boolean,
+        val accountId: String?,
     )
 
     private fun savedState(
@@ -105,15 +118,19 @@ class PairingViewModelTest {
         saved: SavedStateHandle = savedState(),
         returnEvents: MutableSharedFlow<Boolean> = MutableSharedFlow(extraBufferCapacity = 4),
         completions: MutableList<Completion> = mutableListOf(),
+        storedSession: suspend () -> Session? = { null },
+        pendingChanges: suspend () -> Int = { 0 },
     ): PairingViewModel =
         PairingViewModel(
             gateway = gateway,
             savedState = saved,
             deviceNameProvider = DeviceNameProvider { "Pixel 10" },
-            completePairing = { origin, name, token, replace ->
-                completions += Completion(origin, name, token, replace)
+            completePairing = { origin, name, token, replace, accountId ->
+                completions += Completion(origin, name, token, replace, accountId)
             },
             returnEvents = returnEvents,
+            storedSession = storedSession,
+            pendingChanges = pendingChanges,
         ).also { createdViewModels += it }
 
     @Test
@@ -171,7 +188,7 @@ class PairingViewModelTest {
             runCurrent()
             assertEquals(2, gateway.pollCalls.size)
             assertEquals(
-                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", false)),
+                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", false, null)),
                 completions,
             )
             assertEquals(PairingPhase.Approved, viewModel.state.value.phase)
@@ -371,10 +388,204 @@ class PairingViewModelTest {
             advanceTimeBy(2_000)
             runCurrent()
             assertEquals(
-                listOf(Completion("https://nostos.test", "Saved Phone", "restored-token", true)),
+                listOf(Completion("https://nostos.test", "Saved Phone", "restored-token", true, null)),
                 completions,
             )
             assertEquals(PairingPhase.Approved, viewModel.state.value.phase)
             viewModel.viewModelScope.cancel()
+        }
+
+    private val storedSameServer =
+        Session(
+            origin = "https://nostos.test",
+            deviceName = "Pixel 10",
+            accountState = AccountState.SignedIn,
+            accountId = "account-1",
+        )
+
+    @Test
+    fun approvalWithTheSameAccountIdKeepsLocalDataAndSavesTheId(): Unit =
+        runPairingTest {
+            val gateway = FakePairingGateway()
+            gateway.accountIdResult = { "account-1" }
+            val completions = mutableListOf<Completion>()
+            val viewModel =
+                createViewModel(
+                    gateway,
+                    completions = completions,
+                    storedSession = { storedSameServer },
+                    pendingChanges = { 4 },
+                )
+            runCurrent()
+            viewModel.startPairing()
+            runCurrent()
+            gateway.pollResponses += { PairPollResponse("approved", token = "device-token") }
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals(listOf("device-token"), gateway.accountIdTokens)
+            assertEquals(
+                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", false, "account-1")),
+                completions,
+            )
+            assertEquals(PairingPhase.Approved, viewModel.state.value.phase)
+            assertNull(viewModel.state.value.accountError)
+        }
+
+    @Test
+    fun anotherAccountAsksWithUnsentCountAndRemovesDataOnlyAfterConfirmation(): Unit =
+        runPairingTest {
+            val gateway = FakePairingGateway()
+            gateway.accountIdResult = { "account-2" }
+            val completions = mutableListOf<Completion>()
+            val viewModel =
+                createViewModel(
+                    gateway,
+                    completions = completions,
+                    storedSession = { storedSameServer },
+                    pendingChanges = { 3 },
+                )
+            runCurrent()
+            viewModel.startPairing()
+            runCurrent()
+            gateway.pollResponses += { PairPollResponse("approved", token = "device-token") }
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals(PairingPhase.AnotherAccount, viewModel.state.value.phase)
+            assertEquals(3, viewModel.state.value.unsentChanges)
+            assertTrue("no completion before confirmation", completions.isEmpty())
+
+            viewModel.removeDataAndContinue()
+            runCurrent()
+            assertEquals(
+                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", true, "account-2")),
+                completions,
+            )
+            assertEquals(PairingPhase.Approved, viewModel.state.value.phase)
+        }
+
+    @Test
+    fun cancellingAnotherAccountKeepsEverythingAsItWas(): Unit =
+        runPairingTest {
+            val gateway = FakePairingGateway()
+            gateway.accountIdResult = { "account-2" }
+            val completions = mutableListOf<Completion>()
+            val viewModel =
+                createViewModel(
+                    gateway,
+                    completions = completions,
+                    storedSession = { storedSameServer },
+                    pendingChanges = { 3 },
+                )
+            runCurrent()
+            viewModel.startPairing()
+            runCurrent()
+            gateway.pollResponses += { PairPollResponse("approved", token = "device-token") }
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals(PairingPhase.AnotherAccount, viewModel.state.value.phase)
+
+            viewModel.cancelAnotherAccount()
+            runCurrent()
+            assertEquals(PairingPhase.Ready, viewModel.state.value.phase)
+            assertTrue(completions.isEmpty())
+            assertNull(viewModel.state.value.code)
+            // No token was saved and no further account or poll request ran.
+            advanceTimeBy(10_000)
+            runCurrent()
+            assertEquals(1, gateway.accountIdTokens.size)
+            assertEquals(1, gateway.pollCalls.size)
+        }
+
+    @Test
+    fun noStoredIdStoresTheIdAndContinuesWithLocalData(): Unit =
+        runPairingTest {
+            val gateway = FakePairingGateway()
+            gateway.accountIdResult = { "account-new" }
+            val completions = mutableListOf<Completion>()
+            val viewModel =
+                createViewModel(
+                    gateway,
+                    completions = completions,
+                    storedSession = { storedSameServer.copy(accountId = null) },
+                    pendingChanges = { 2 },
+                )
+            runCurrent()
+            viewModel.startPairing()
+            runCurrent()
+            gateway.pollResponses += { PairPollResponse("approved", token = "device-token") }
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals(
+                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", false, "account-new")),
+                completions,
+            )
+        }
+
+    @Test
+    fun serverWithoutTheFeatureKeepsTheRuleByAddress(): Unit =
+        runPairingTest {
+            val gateway = FakePairingGateway()
+            gateway.accountIdResult = { null }
+            val completions = mutableListOf<Completion>()
+            val viewModel =
+                createViewModel(
+                    gateway,
+                    completions = completions,
+                    storedSession = { storedSameServer },
+                    pendingChanges = { 3 },
+                )
+            runCurrent()
+            viewModel.startPairing()
+            runCurrent()
+            gateway.pollResponses += { PairPollResponse("approved", token = "device-token") }
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals(
+                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", false, null)),
+                completions,
+            )
+            assertEquals(PairingPhase.Approved, viewModel.state.value.phase)
+        }
+
+    @Test
+    fun networkErrorShowsTryAgainAndKeepsTheApprovedTokenOnlyInMemory(): Unit =
+        runPairingTest {
+            val gateway = FakePairingGateway()
+            var fail = true
+            gateway.accountIdResult = {
+                if (fail) throw NostosError.Offline() else "account-1"
+            }
+            val completions = mutableListOf<Completion>()
+            val viewModel =
+                createViewModel(
+                    gateway,
+                    completions = completions,
+                    storedSession = { storedSameServer },
+                )
+            runCurrent()
+            viewModel.startPairing()
+            runCurrent()
+            gateway.pollResponses += { PairPollResponse("approved", token = "device-token") }
+            advanceTimeBy(2_000)
+            runCurrent()
+
+            assertEquals(PairingPhase.AccountError, viewModel.state.value.phase)
+            assertTrue(viewModel.state.value.accountError is NostosError.Offline)
+            assertTrue("token is not saved before the account check", completions.isEmpty())
+            assertEquals(listOf("device-token"), gateway.accountIdTokens)
+
+            fail = false
+            viewModel.retryAccountCheck()
+            runCurrent()
+            assertEquals(listOf("device-token", "device-token"), gateway.accountIdTokens)
+            assertEquals(
+                listOf(Completion("https://nostos.test", "Pixel 10", "device-token", false, "account-1")),
+                completions,
+            )
+            assertEquals(PairingPhase.Approved, viewModel.state.value.phase)
         }
 }

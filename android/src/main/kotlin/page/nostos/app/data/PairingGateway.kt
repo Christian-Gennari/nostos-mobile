@@ -60,6 +60,16 @@ interface PairingGateway {
         pairId: String,
     ): PairPollResponse
 
+    /**
+     * Reads the opaque account id with a freshly approved device token. Returns
+     * null when the server does not have the account feature (404), so callers
+     * keep the address-only rule.
+     */
+    suspend fun accountId(
+        originUrl: String,
+        token: String,
+    ): String?
+
     /** The public part of the P-256 device key as base64url. */
     fun pairingPublicKey(): String
 }
@@ -135,6 +145,26 @@ class NetworkPairingGateway(
         originUrl: String,
         pairId: String,
     ): PairPollResponse = clientFor(originUrl).pollPairing(pairId)
+
+    override suspend fun accountId(
+        originUrl: String,
+        token: String,
+    ): String? {
+        val api =
+            NostosApi(
+                baseUrl = originUrl.trimEnd('/'),
+                engine = engineFactory(),
+                tokenProvider = { token },
+                clock = clock,
+            )
+        return try {
+            api.account()
+        } catch (error: NostosError.ServerError) {
+            if (error.status == 404) null else throw error
+        } finally {
+            api.close()
+        }
+    }
 
     override fun pairingPublicKey(): String = keySource.publicKeyBase64Url()
 

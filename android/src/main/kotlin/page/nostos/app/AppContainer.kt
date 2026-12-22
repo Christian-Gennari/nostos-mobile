@@ -7,11 +7,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import page.nostos.app.data.AndroidDeviceNameProvider
 import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
@@ -25,7 +30,9 @@ import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
+import page.nostos.shared.auth.SessionStore
 import page.nostos.shared.protocol.NostosApi
+import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
@@ -73,7 +80,7 @@ sealed interface LaunchState {
 class AppContainer(
     context: Context,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    val sessionStore: AndroidSessionStore = AndroidSessionStore(context),
+    val sessionStore: SessionStore = AndroidSessionStore(context),
     val tokenStore: AndroidTokenStore = AndroidTokenStore(context),
     val themeStore: ThemeStore = ThemeStore(context),
     private val pairingKeyManager: AndroidPairingKeyManager = AndroidPairingKeyManager(context),
@@ -124,11 +131,14 @@ class AppContainer(
 
     private var api: NostosApi? = null
     private var engineOrigin: String? = null
+    private var engineAccountId: String? = null
     var syncEngine: SyncEngine? = null
         private set
 
     private var editTriggerJob: Job? = null
     private var statusJob: Job? = null
+    private val initMutex = Mutex()
+    private val graphMutex = Mutex()
     private var observersStarted = false
     private var initialized = false
     private var pendingOpenSync = false
@@ -148,20 +158,23 @@ class AppContainer(
         scope.launch { initialize() }
     }
 
+    /** Loads the session, sync engine and observers once, also from a worker process. */
     suspend fun initialize() {
-        if (initialized) return
-        val session = sessionStore.load()
-        if (session == null) {
-            mutableLaunchState.value = LaunchState.Connect
-        } else {
-            ensureSyncEngine(session.origin)
-            val token = tokenStore.load()
-            mutableLaunchState.value = LaunchState.Home(reconnectReason(session, token))
-            scheduler.ensureScheduled()
+        initMutex.withLock {
+            if (initialized) return
+            val session = sessionStore.load()
+            if (session == null) {
+                mutableLaunchState.value = LaunchState.Connect
+            } else {
+                ensureSyncEngine(session.origin, session.accountId)
+                val token = tokenStore.load()
+                mutableLaunchState.value = LaunchState.Home(reconnectReason(session, token))
+                scheduler.ensureScheduled()
+            }
+            startObservers()
+            initialized = true
+            consumePendingOpenSync()
         }
-        startObservers()
-        initialized = true
-        consumePendingOpenSync()
     }
 
     private fun startObservers() {
@@ -223,10 +236,20 @@ class AppContainer(
             }
     }
 
-    private fun ensureSyncEngine(origin: String) {
+    private suspend fun ensureSyncEngine(
+        origin: String,
+        accountId: String?,
+    ) {
         val normalised = origin.trimEnd('/')
-        if (engineOrigin == normalised && syncEngine != null && api != null) return
-        closeGraph()
+        if (
+            engineOrigin == normalised &&
+            engineAccountId == accountId &&
+            syncEngine != null &&
+            api != null
+        ) {
+            return
+        }
+        stopGraph()
         val newApi =
             NostosApi(
                 baseUrl = normalised,
@@ -243,9 +266,11 @@ class AppContainer(
                 clock = clock,
                 scope = scope,
                 openBooks = openBooks,
+                accountId = accountId,
             )
         api = newApi
         engineOrigin = normalised
+        engineAccountId = accountId
         syncEngine = newEngine
         mutableSyncStatus.value = newEngine.status.value
         statusJob =
@@ -256,11 +281,18 @@ class AppContainer(
             }
     }
 
-    private fun closeGraph() {
-        statusJob?.cancel()
+    /**
+     * Stops the old sync engine (cancels and joins its worker and every
+     * running syncNow) and closes its API client before anything is replaced.
+     */
+    private suspend fun stopGraph() {
+        statusJob?.cancelAndJoin()
         statusJob = null
+        val oldEngine = syncEngine
         syncEngine = null
         engineOrigin = null
+        engineAccountId = null
+        oldEngine?.stop()
         api?.close()
         api = null
         mutableSyncStatus.value = SyncStatus()
@@ -275,10 +307,14 @@ class AppContainer(
 
     /** Runs one sync and waits; WorkManager uses this. Null when not paired. */
     suspend fun runWorkerSync(): SyncResult? {
+        initialize()
         val home = mutableLaunchState.value as? LaunchState.Home ?: return null
         if (home.reconnect != null) return null
         return syncEngine?.syncNow()
     }
+
+    /** Number of local changes waiting in the outbox. */
+    suspend fun pendingChangesCount(): Int = runCatching { accountRepository.observePendingChanges().first() }.getOrDefault(0)
 
     /** The app came to the foreground: sync once when paired and signed in. */
     fun onAppOpened() {
@@ -305,21 +341,51 @@ class AppContainer(
     fun currentReconnectReason(): ReconnectReason? = (mutableLaunchState.value as? LaunchState.Home)?.reconnect
 
     /**
-     * Saves a finished pairing. Pairing again with the same server keeps the
-     * local database, outbox and cached page tags; a different server (or an
-     * explicit confirmed replacement) wipes them first. The first sync starts
-     * at once.
+     * Saves a finished pairing in the app scope so it survives a ViewModel or
+     * NavHost rebuild. Pairing again with the same server and account keeps the
+     * local database, outbox and cached page tags; a different server, another
+     * account after confirmation, or an explicit replacement wipes them first.
+     * The first sync starts at once.
      */
     suspend fun completePairing(
         originUrl: String,
         deviceName: String,
         token: String,
         replaceLocalData: Boolean,
+        accountId: String? = null,
+    ) {
+        scope
+            .async {
+                graphMutex.withLock {
+                    doCompletePairing(originUrl, deviceName, token, replaceLocalData, accountId)
+                }
+            }.await()
+    }
+
+    private suspend fun doCompletePairing(
+        originUrl: String,
+        deviceName: String,
+        token: String,
+        replaceLocalData: Boolean,
+        accountId: String?,
     ) {
         val normalisedOrigin = originUrl.trimEnd('/')
         val previous = sessionStore.load()
-        val differentServer = previous != null && previous.origin.trimEnd('/') != normalisedOrigin
-        closeGraph()
+        val sameServer = previous != null && previous.origin.trimEnd('/') == normalisedOrigin
+        val differentServer = previous != null && !sameServer
+        val resolvedAccountId = accountId ?: previous?.takeIf { sameServer }?.accountId
+        val previousAccountId = previous?.accountId
+        val anotherAccount =
+            sameServer &&
+                previousAccountId != null &&
+                resolvedAccountId != null &&
+                previousAccountId != resolvedAccountId
+        if (anotherAccount && !replaceLocalData) {
+            throw NostosError.LocalFailure(
+                IllegalStateException("another account needs confirmation before replacing local data"),
+            )
+        }
+        stopGraph()
         if (replaceLocalData || differentServer) {
             tokenStore.clear()
             clearLocalFiles()
@@ -331,9 +397,10 @@ class AppContainer(
                 origin = normalisedOrigin,
                 deviceName = deviceName.trim(),
                 accountState = AccountState.SignedIn,
+                accountId = resolvedAccountId,
             ),
         )
-        ensureSyncEngine(normalisedOrigin)
+        ensureSyncEngine(normalisedOrigin, resolvedAccountId)
         scheduler.ensureScheduled()
         mutableLaunchState.value = LaunchState.Home(null)
         pendingOpenSync = false
@@ -341,11 +408,21 @@ class AppContainer(
     }
 
     /**
-     * Unpairing deletes the database, files, token and keys, then returns to
-     * Connect. WorkManager's periodic sync is cancelled.
+     * Unpairing stops the old engine, deletes the database, files, token and
+     * keys, then returns to Connect. WorkManager's periodic sync is cancelled.
+     * It runs to the end in the app scope.
      */
     suspend fun unpair() {
-        closeGraph()
+        scope
+            .async {
+                graphMutex.withLock {
+                    doUnpair()
+                }
+            }.await()
+    }
+
+    private suspend fun doUnpair() {
+        stopGraph()
         scheduler.cancel()
         tokenStore.clear()
         tokenStore.deleteKey()
@@ -354,11 +431,13 @@ class AppContainer(
         sessionStore.clear()
         closeDatabaseAndDelete()
         database = openDatabase(appContext, databaseName)
+        openBooks = OpenBooks()
         bindRepositories()
         mutableLaunchState.value = LaunchState.Connect
     }
 
     private suspend fun rebuildDatabase() {
+        stopGraph()
         closeDatabaseAndDelete()
         database = openDatabase(appContext, databaseName)
         openBooks = OpenBooks()

@@ -7,10 +7,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import page.nostos.app.handleLaunchPairingIntent
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
@@ -46,5 +48,33 @@ class DeepLinkTest {
         bus.onAppReturned(true)
         assertEquals(listOf(false, true), events)
         job.cancel()
+    }
+
+    @Test
+    fun launchIntentIsHandledOnlyWithoutSavedState() {
+        val intent =
+            android.content.Intent(
+                android.content.Intent.ACTION_VIEW,
+                Uri.parse("nostos://paired?denied=1"),
+            )
+        val fresh = PairingReturnBus()
+        val freshEvents = mutableListOf<Boolean>()
+        val freshJob =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                fresh.events.collect { freshEvents += it }
+            }
+        handleLaunchPairingIntent(intent, null, fresh)
+        assertEquals(listOf(true), freshEvents)
+        freshJob.cancel()
+
+        val restored = PairingReturnBus()
+        val restoredEvents = mutableListOf<Boolean>()
+        val restoredJob =
+            CoroutineScope(Dispatchers.Unconfined).launch {
+                restored.events.collect { restoredEvents += it }
+            }
+        handleLaunchPairingIntent(intent, android.os.Bundle(), restored)
+        assertTrue("recreated activity must not replay the launch link", restoredEvents.isEmpty())
+        restoredJob.cancel()
     }
 }

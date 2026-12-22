@@ -13,7 +13,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as NostosApplication).container
-        handlePairingIntent(intent, container)
+        handleLaunchPairingIntent(intent, savedInstanceState, container.pairingReturns)
         setContent {
             NostosApp(container)
         }
@@ -37,4 +37,18 @@ class MainActivity : ComponentActivity() {
         val denied = NostosDeepLink.denied(intent?.data) ?: return
         container.pairingReturns.onAppReturned(denied)
     }
+}
+
+/**
+ * Handles the launch intent only on a fresh start. Rotation or process death
+ * restores with a saved state and must not replay an old `nostos://paired` link.
+ */
+internal fun handleLaunchPairingIntent(
+    intent: Intent?,
+    savedInstanceState: Bundle?,
+    pairingReturns: page.nostos.app.data.PairingReturnBus,
+) {
+    if (savedInstanceState != null) return
+    val denied = NostosDeepLink.denied(intent?.data) ?: return
+    pairingReturns.onAppReturned(denied)
 }

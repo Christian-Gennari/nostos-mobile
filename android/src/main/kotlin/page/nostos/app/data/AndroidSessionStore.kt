@@ -18,7 +18,7 @@ class AndroidSessionStore(
 ) : SessionStore {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(read())
-    val state: StateFlow<Session?> = mutableState.asStateFlow()
+    override val state: StateFlow<Session?> = mutableState.asStateFlow()
 
     override suspend fun load(): Session? = mutableState.value
 
@@ -27,6 +27,7 @@ class AndroidSessionStore(
             putString(KEY_ORIGIN, session.origin)
             putString(KEY_DEVICE_NAME, session.deviceName)
             putString(KEY_ACCOUNT_STATE, session.accountState.name)
+            putString(KEY_ACCOUNT_ID, session.accountId)
         }
         mutableState.value = session
     }
@@ -51,6 +52,7 @@ class AndroidSessionStore(
             origin = origin,
             deviceName = prefs.getString(KEY_DEVICE_NAME, null),
             accountState = state,
+            accountId = prefs.getString(KEY_ACCOUNT_ID, null)?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -59,5 +61,6 @@ class AndroidSessionStore(
         const val KEY_ORIGIN = "origin"
         const val KEY_DEVICE_NAME = "device_name"
         const val KEY_ACCOUNT_STATE = "account_state"
+        const val KEY_ACCOUNT_ID = "account_id"
     }
 }

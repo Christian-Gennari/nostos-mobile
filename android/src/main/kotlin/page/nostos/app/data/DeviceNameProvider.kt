@@ -19,12 +19,48 @@ class AndroidDeviceNameProvider(
             runCatching {
                 Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME)
             }.getOrNull()
-        return fromSettings?.trim()?.takeIf { it.isNotEmpty() }
-            ?: Build.MODEL?.trim()?.takeIf { it.isNotEmpty() }
-            ?: DEFAULT_NAME
-    }
-
-    private companion object {
-        const val DEFAULT_NAME = "Android phone"
+        return resolveDeviceName(
+            preferredName = fromSettings,
+            manufacturer = Build.MANUFACTURER,
+            model = Build.MODEL,
+            rawIds = listOfNotNull(Build.PRODUCT, Build.DEVICE, Build.HARDWARE, Build.BOARD),
+        )
     }
 }
+
+/**
+ * Picks the readable name the pair screen shows:
+ * 1. the name given in system settings, when it is not a raw product id,
+ * 2. maker plus model (for example "Google Pixel 9"),
+ * 3. "Android phone", never a raw id such as `sdk_gphone64_x86_64`.
+ */
+internal fun resolveDeviceName(
+    preferredName: String?,
+    manufacturer: String?,
+    model: String?,
+    rawIds: List<String>,
+): String {
+    val raw = rawIds.mapNotNull { it.cleanName()?.lowercase() }.toSet()
+
+    fun isRawId(value: String): Boolean {
+        val lower = value.lowercase()
+        if (lower in raw) return true
+        if (lower.startsWith("sdk_gphone")) return true
+        return '_' in lower && lower.all { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }
+    }
+    val preferred = preferredName.cleanName()?.takeIf { !isRawId(it) }
+    if (preferred != null) return preferred
+    val cleanModel = model.cleanName()?.takeIf { !isRawId(it) }
+    val maker = manufacturer.cleanName()?.takeIf { !it.equals("unknown", ignoreCase = true) }
+    if (cleanModel != null) {
+        if (maker == null || cleanModel.startsWith(maker, ignoreCase = true)) return cleanModel
+        return "${maker.capitalizeFirst()} $cleanModel"
+    }
+    return DEFAULT_NAME
+}
+
+private fun String?.cleanName(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
+
+private fun String.capitalizeFirst(): String = replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+
+private const val DEFAULT_NAME = "Android phone"

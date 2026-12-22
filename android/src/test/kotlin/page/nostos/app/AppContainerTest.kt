@@ -11,15 +11,18 @@ import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -43,7 +46,9 @@ import page.nostos.app.data.ThemeStore
 import page.nostos.app.testing.TestTokenKeyProvider
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
+import page.nostos.shared.auth.SessionStore
 import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.sync.SyncResult
 import page.nostos.shared.util.LocalClock
 import java.io.File
 import java.util.Collections
@@ -63,6 +68,9 @@ class AppContainerTest {
         @Volatile
         var unauthorized = false
 
+        /** Optional hook to block or inspect the mock transport before it answers. */
+        var beforeAnswer: (suspend (path: String) -> Unit)? = null
+
         private fun record(
             method: String,
             path: String,
@@ -76,6 +84,7 @@ class AppContainerTest {
             MockEngine { request ->
                 val path = request.url.encodedPath
                 record(request.method.value, path)
+                beforeAnswer?.invoke(path)
                 if (unauthorized && path.startsWith("/mobile/v1/") && path != "/mobile/v1/capabilities") {
                     return@MockEngine respond(
                         """{"error":"missing or invalid token"}""",
@@ -160,10 +169,29 @@ class AppContainerTest {
         val server: FakeServer,
         val keys: TestTokenKeyProvider,
         val tokenStore: AndroidTokenStore,
-        val sessionStore: AndroidSessionStore,
+        val sessionStore: SessionStore,
         val scope: CoroutineScope,
         val dbName: String,
     )
+
+    private class CountingSessionStore(
+        private val delegate: SessionStore,
+    ) : SessionStore {
+        val loads = AtomicInteger(0)
+
+        override val state get() = delegate.state
+
+        override suspend fun load(): Session? {
+            loads.incrementAndGet()
+            return delegate.load()
+        }
+
+        override suspend fun save(session: Session) = delegate.save(session)
+
+        override suspend fun setAccountState(state: AccountState) = delegate.setAccountState(state)
+
+        override suspend fun clear() = delegate.clear()
+    }
 
     @Before
     fun setUp() {
@@ -191,17 +219,19 @@ class AppContainerTest {
         session: Session? = null,
         token: String? = null,
         server: FakeServer = FakeServer(),
+        wrapSessionStore: ((SessionStore) -> SessionStore)? = null,
     ): Kit {
         val dbName = "container-test-${dbCounter.incrementAndGet()}.db"
         val keys = TestTokenKeyProvider()
-        val sessionStore = AndroidSessionStore(context)
+        val realSessionStore = AndroidSessionStore(context)
         val tokenStore = AndroidTokenStore(context, keys)
         // Seed the stores before initialize so the app starts as a paired phone.
         runBlocking {
-            if (session != null) sessionStore.save(session)
+            if (session != null) realSessionStore.save(session)
             if (token != null) tokenStore.save(token)
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val sessionStore = wrapSessionStore?.invoke(realSessionStore) ?: realSessionStore
         val container =
             AppContainer(
                 context = context,
@@ -497,6 +527,213 @@ class AppContainerTest {
                         AnnotationDraft(bookId = "book-2", content = "After unpair", selectedText = "Quote"),
                     )
                 assertNotNull(kit.container.annotationRepository.get(freshId))
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun workerSyncAwaitsInitializeAndThenSyncsThePairedPhone(): Unit =
+        runBlocking {
+            val kit = createKit(session = pairedSession(), token = "tok-1")
+            try {
+                // Process started by WorkManager: initialize has not finished yet.
+                assertEquals(LaunchState.Loading, kit.container.launchState.value)
+                val result = kit.container.runWorkerSync()
+                assertTrue("expected a real sync, got $result", result is SyncResult.Success)
+                assertEquals(LaunchState.Home(null), kit.container.launchState.value)
+                assertTrue(kit.server.requests.any { it.second == "/mobile/v1/topics/sync" })
+                assertEquals("tok-1", kit.tokenStore.load())
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun initializeRunsOnceWhenCalledConcurrently(): Unit =
+        runBlocking {
+            var counter: CountingSessionStore? = null
+            val kit =
+                createKit(
+                    wrapSessionStore = { delegate ->
+                        CountingSessionStore(delegate).also { counter = it }
+                    },
+                )
+            try {
+                coroutineScope {
+                    val first = async(Dispatchers.Default) { kit.container.initialize() }
+                    val second = async(Dispatchers.Default) { kit.container.initialize() }
+                    first.await()
+                    second.await()
+                }
+                assertEquals(1, counter!!.loads.get())
+                assertEquals(LaunchState.Connect, kit.container.launchState.value)
+                assertNull(kit.container.syncEngine)
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun completePairingSavesTheAccountIdAndAnotherAccountNeedsConfirmation(): Unit =
+        runBlocking {
+            val kit = createKit()
+            try {
+                kit.container.initialize()
+                kit.container.completePairing(
+                    "https://nostos.test",
+                    "Pixel 10",
+                    "tok-1",
+                    replaceLocalData = false,
+                    accountId = "account-1",
+                )
+                awaitSyncSuccess(kit)
+                assertEquals("account-1", kit.sessionStore.load()?.accountId)
+                val noteId =
+                    kit.container.annotationRepository.save(
+                        AnnotationDraft(bookId = "book-1", content = "Account one note", selectedText = "Quote"),
+                    )
+
+                // The UI asks first; an unconfirmed account switch must not save
+                // the token or touch local data.
+                var refused = false
+                try {
+                    kit.container.completePairing(
+                        "https://nostos.test",
+                        "Pixel 10",
+                        "tok-2",
+                        replaceLocalData = false,
+                        accountId = "account-2",
+                    )
+                } catch (expected: page.nostos.shared.protocol.NostosError.LocalFailure) {
+                    refused = true
+                }
+                assertTrue("unconfirmed switch is refused", refused)
+                assertEquals("account-1", kit.sessionStore.load()?.accountId)
+                assertEquals("tok-1", kit.tokenStore.load())
+                assertEquals(
+                    "Account one note",
+                    kit.container.annotationRepository
+                        .get(noteId)
+                        ?.content,
+                )
+
+                kit.container.completePairing(
+                    "https://nostos.test",
+                    "Pixel 10",
+                    "tok-2",
+                    replaceLocalData = true,
+                    accountId = "account-2",
+                )
+                awaitSyncSuccess(kit)
+                assertEquals("account-2", kit.sessionStore.load()?.accountId)
+                assertEquals("tok-2", kit.tokenStore.load())
+                assertNull(kit.container.annotationRepository.get(noteId))
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun unpairCancelsAndJoinsRunningSyncBeforeDeleting(): Unit =
+        runBlocking {
+            val kit = createKit(session = pairedSession(), token = "tok-1")
+            try {
+                kit.container.initialize()
+                val started = CompletableDeferred<Unit>()
+                val gate = CompletableDeferred<Unit>()
+                kit.server.beforeAnswer = { path ->
+                    if (path == "/mobile/v1/topics/sync") {
+                        started.complete(Unit)
+                        gate.await()
+                    }
+                }
+                val workerSync = async(Dispatchers.Default) { kit.container.runWorkerSync() }
+                withTimeout(10_000) { started.await() }
+
+                withTimeout(10_000) { kit.container.unpair() }
+                val stoppedSync = withTimeout(10_000) { workerSync.await() }
+                assertFalse(
+                    "old engine sync is stopped, got $stoppedSync",
+                    stoppedSync is SyncResult.Success,
+                )
+                assertEquals(LaunchState.Connect, kit.container.launchState.value)
+                assertNull(kit.container.syncEngine)
+                assertNull(kit.sessionStore.load())
+                assertNull(kit.tokenStore.load())
+                gate.complete(Unit)
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun rePairStopsTheOldSyncBeforeSavingTheNewToken(): Unit =
+        runBlocking {
+            val kit = createKit(session = pairedSession(), token = "tok-1")
+            try {
+                kit.container.initialize()
+                val started = CompletableDeferred<Unit>()
+                val gate = CompletableDeferred<Unit>()
+                kit.server.beforeAnswer = { path ->
+                    if (path == "/mobile/v1/topics/sync") {
+                        started.complete(Unit)
+                        gate.await()
+                    }
+                }
+                val oldSync = async(Dispatchers.Default) { kit.container.runWorkerSync() }
+                withTimeout(10_000) { started.await() }
+
+                kit.container.completePairing(
+                    "https://nostos.test",
+                    "Pixel 10",
+                    "tok-2",
+                    replaceLocalData = false,
+                    accountId = "account-1",
+                )
+                withTimeout(10_000) { oldSync.await() }
+                assertEquals("tok-2", kit.tokenStore.load())
+                assertEquals("account-1", kit.sessionStore.load()?.accountId)
+                assertEquals(LaunchState.Home(null), kit.container.launchState.value)
+                gate.complete(Unit)
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun completePairingAndUnpairFinishInTheAppScopeWhenTheCallerIsCancelled(): Unit =
+        runBlocking {
+            val kit = createKit()
+            try {
+                kit.container.initialize()
+                val pairingCaller = CoroutineScope(Job() + Dispatchers.Unconfined)
+                pairingCaller.launch(start = CoroutineStart.UNDISPATCHED) {
+                    kit.container.completePairing(
+                        "https://nostos.test",
+                        "Pixel 10",
+                        "tok-1",
+                        replaceLocalData = false,
+                        accountId = "account-1",
+                    )
+                }
+                pairingCaller.cancel()
+                withTimeout(10_000) {
+                    kit.container.launchState.first { it == LaunchState.Home(null) }
+                }
+                assertEquals("tok-1", kit.tokenStore.load())
+                assertEquals("account-1", kit.sessionStore.load()?.accountId)
+
+                val unpairCaller = CoroutineScope(Job() + Dispatchers.Unconfined)
+                unpairCaller.launch(start = CoroutineStart.UNDISPATCHED) {
+                    kit.container.unpair()
+                }
+                unpairCaller.cancel()
+                withTimeout(10_000) {
+                    kit.container.launchState.first { it == LaunchState.Connect }
+                }
+                assertNull(kit.sessionStore.load())
+                assertNull(kit.tokenStore.load())
             } finally {
                 kit.scope.cancel()
             }

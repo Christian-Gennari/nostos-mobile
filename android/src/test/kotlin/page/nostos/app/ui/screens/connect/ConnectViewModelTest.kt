@@ -51,6 +51,11 @@ class ConnectViewModelTest {
             pairId: String,
         ): PairPollResponse = error("Connect must never poll")
 
+        override suspend fun accountId(
+            originUrl: String,
+            token: String,
+        ): String? = error("Connect must never read the account")
+
         override fun pairingPublicKey(): String = error("Connect must never need a key")
     }
 

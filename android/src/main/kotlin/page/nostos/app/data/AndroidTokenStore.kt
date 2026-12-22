@@ -2,6 +2,7 @@ package page.nostos.app.data
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -9,6 +10,9 @@ import kotlinx.coroutines.withContext
 import page.nostos.shared.auth.TokenStore
 import java.io.File
 import java.security.KeyStore
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -32,7 +36,7 @@ class AndroidKeystoreTokenKeyProvider : TokenKeyProvider {
         KeyStore.getInstance(KEYSTORE).apply { load(null) }
     }
 
-    override fun getKey(): SecretKey? = runCatching { keyStore.getKey(KEY_ALIAS, null) as? SecretKey }.getOrNull()
+    override fun getKey(): SecretKey? = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
 
     override fun createKey(): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
@@ -66,9 +70,10 @@ class AndroidKeystoreTokenKeyProvider : TokenKeyProvider {
  * Android Keystore. The ciphertext sits in `noBackupFilesDir`, so neither the
  * token nor a restored copy can leave the phone.
  *
- * When the key is gone or unreadable (restore, Keystore error), [load] deletes
- * the unreadable token file and returns null. The session and local database
- * are left intact, so notes and the outbox survive and the app asks to connect
+ * [load] deletes the token file only when the key is really gone, permanently
+ * invalidated, or decryption fails its GCM tag check. A temporary Keystore
+ * error keeps the file and returns null: the session and local database are
+ * left intact, the app reports "key unavailable", and the next start tries
  * again. This deliberately uses the platform Keystore, not the deprecated
  * security-crypto library.
  */
@@ -107,38 +112,62 @@ class AndroidTokenStore(
 
     private fun readToken(): String? {
         if (!file.isFile) return null
+        val bytes =
+            try {
+                file.readBytes()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // A temporary file read problem: keep the file and retry later.
+                return null
+            }
+        if (bytes.size <= HEADER_SIZE) {
+            file.delete()
+            return null
+        }
+        val version = bytes[0].toInt()
+        val ivLength = bytes[1].toInt() and 0xFF
+        if (version != FORMAT_VERSION || ivLength !in 1..MAX_IV_LENGTH || bytes.size <= HEADER_SIZE + ivLength) {
+            file.delete()
+            return null
+        }
+        val iv = bytes.copyOfRange(HEADER_SIZE, HEADER_SIZE + ivLength)
+        val ciphertext = bytes.copyOfRange(HEADER_SIZE + ivLength, bytes.size)
+        val key =
+            try {
+                keyProvider.getKey()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                if (error.isPermanentKeyLoss()) file.delete()
+                // Key unavailable for now: keep the token file and try again next start.
+                return null
+            }
+        if (key == null) {
+            // Key gone: keep the session and local data, drop the unreadable token.
+            file.delete()
+            return null
+        }
         return try {
-            val bytes = file.readBytes()
-            if (bytes.size <= HEADER_SIZE) {
-                file.delete()
-                return null
-            }
-            val version = bytes[0].toInt()
-            val ivLength = bytes[1].toInt() and 0xFF
-            if (version != FORMAT_VERSION || ivLength !in 1..MAX_IV_LENGTH || bytes.size <= HEADER_SIZE + ivLength) {
-                file.delete()
-                return null
-            }
-            val iv = bytes.copyOfRange(HEADER_SIZE, HEADER_SIZE + ivLength)
-            val ciphertext = bytes.copyOfRange(HEADER_SIZE + ivLength, bytes.size)
-            val key = keyProvider.getKey()
-            if (key == null) {
-                // Key lost: keep the session and local data, drop the unreadable token.
-                file.delete()
-                return null
-            }
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
             cipher.doFinal(ciphertext).decodeToString()
         } catch (cancellation: CancellationException) {
             throw cancellation
-        } catch (_: Throwable) {
-            // Keystore invalidated, authentication tag failed or corrupt file:
-            // treat as not paired and leave notes and outbox untouched.
-            runCatching { file.delete() }
+        } catch (error: Throwable) {
+            // Delete only for a permanent key loss or a failed GCM tag check.
+            // Every other error keeps the file so the next start can try again.
+            if (error.isPermanentKeyLoss() || error.hasTagFailure()) file.delete()
             null
         }
     }
+
+    private fun Throwable.isPermanentKeyLoss(): Boolean =
+        causes().any { it is KeyPermanentlyInvalidatedException || it is UnrecoverableKeyException }
+
+    private fun Throwable.hasTagFailure(): Boolean = causes().any { it is AEADBadTagException || it is BadPaddingException }
+
+    private fun Throwable.causes(): Sequence<Throwable> = generateSequence(this) { it.cause }.take(8)
 
     private fun writeToken(token: String) {
         val key = keyProvider.getKey() ?: keyProvider.createKey()
