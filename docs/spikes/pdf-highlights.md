@@ -185,7 +185,7 @@ Headless Chromium timings were 585-page open 116.2 ms / first page 190.0 ms,
   reports `Verification successful` for both the debug APK and the unsigned
   release APK; the release APK has no `libpdfium*.so`, no `assets/web`,
   `assets/fixtures` or `assets/reference`, and no `PdfSpikeActivity`/
-  `PdfiumSpikeEngine` class strings. Debug APK is 50,885,689 bytes and release
+  `PdfiumSpikeEngine` class strings. Debug APK is 50,896,696 bytes and release
   APK is 9,675,524 bytes in this build (the debug spike, Readium debug deps and
   PDFium/Guava account for the difference).
 - `PdfSpikeTest`: launches `PdfSpikeActivity`, waits for `resultJson`, prints
