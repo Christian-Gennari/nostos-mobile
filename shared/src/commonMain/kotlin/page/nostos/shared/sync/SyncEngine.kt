@@ -148,6 +148,8 @@ class SyncEngine(
     private val scope: kotlinx.coroutines.CoroutineScope? = null,
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
     val openBooks: OpenBooks = OpenBooks(),
+    /** The account this engine was made for; null for servers without account ids. */
+    private val accountId: String? = null,
 ) {
     private data class WorkerState(
         /** A round waits to run, or a request arrived while a round ran. */
@@ -157,6 +159,10 @@ class SyncEngine(
     )
 
     private val mutex = Mutex()
+    private val lifecycleMutex = Mutex()
+    private val stopMutex = Mutex()
+    private val stopped = MutableStateFlow(false)
+    private val syncNowJobs = mutableSetOf<Job>()
     private val workerState = MutableStateFlow(WorkerState())
     private val mutableStatus = MutableStateFlow(SyncStatus())
 
@@ -214,11 +220,64 @@ class SyncEngine(
      * Never sleeps for retry; retries with backoff belong to [requestSync].
      */
     suspend fun syncNow(): SyncResult {
-        markPending()
-        return mutex.withLock {
-            drainLocked(forceFirst = true) ?: lastResult
+        if (stopped.value) return stoppedResult()
+        return coroutineScope {
+            var result: SyncResult? = null
+            val job =
+                launch(start = CoroutineStart.LAZY) {
+                    markPending()
+                    result = mutex.withLock { drainLocked(forceFirst = true) ?: lastResult }
+                }
+            val accepted =
+                lifecycleMutex.withLock {
+                    if (stopped.value) {
+                        false
+                    } else {
+                        syncNowJobs += job
+                        true
+                    }
+                }
+            if (!accepted) {
+                job.cancel()
+                return@coroutineScope stoppedResult()
+            }
+            job.start()
+            try {
+                job.join()
+            } finally {
+                lifecycleMutex.withLock { syncNowJobs -= job }
+            }
+            result ?: stoppedResult()
         }
     }
+
+    /**
+     * Stops this engine for good: cancels and joins the background worker and
+     * every running [syncNow], and refuses all new work. Used before a token,
+     * session, database or files are replaced or deleted.
+     */
+    suspend fun stop() {
+        stopMutex.withLock {
+            stopped.value = true
+            clearPending()
+            // Re-read the live set while stopping so a syncNow that registered
+            // just before stopped became true is also cancelled and joined.
+            while (true) {
+                val worker = workerState.value.worker
+                val jobs = lifecycleMutex.withLock { syncNowJobs.toList() }
+                if (worker == null && jobs.isEmpty()) break
+                worker?.cancel()
+                jobs.forEach { it.cancel() }
+                worker?.join()
+                if (worker != null) clearWorker(worker)
+                jobs.forEach { it.join() }
+                jobs.forEach { job -> lifecycleMutex.withLock { syncNowJobs -= job } }
+            }
+            mutableStatus.update { it.copy(running = false) }
+        }
+    }
+
+    private fun stoppedResult(): SyncResult = SyncResult.Failed(NostosError.LocalFailure())
 
     /**
      * Requests a sync and, when [scope] was given, schedules retries with
@@ -227,11 +286,13 @@ class SyncEngine(
      * except while a rate-limit retry-after runs.
      */
     fun requestSync(): Job? {
+        if (stopped.value) return null
         val background = scope ?: return null
         while (true) {
             val current = workerState.value
             val existing = current.worker
             if (existing != null) {
+                if (stopped.value) return null
                 if (!current.pending) {
                     if (!workerState.compareAndSet(current, current.copy(pending = true))) continue
                 }
@@ -242,6 +303,11 @@ class SyncEngine(
                     runBackgroundWorker()
                 }
             if (workerState.compareAndSet(current, WorkerState(pending = true, worker = newJob))) {
+                if (stopped.value) {
+                    newJob.cancel()
+                    clearWorker(newJob)
+                    return null
+                }
                 newJob.start()
                 return newJob
             }
@@ -360,8 +426,14 @@ class SyncEngine(
                 libraryBooksTotal = null,
             )
         }
+        var tokenUsed: String? = null
         try {
             val session = sessionStore.load()
+            if (session?.accountId != accountId) {
+                return reportFailure(
+                    NostosError.LocalFailure(IllegalStateException("session account changed")),
+                )
+            }
             val account = db.serverAccountDao().get()
             if (session?.accountState == AccountState.SignedOutByServer) {
                 markStatusSignedOut()
@@ -375,7 +447,7 @@ class SyncEngine(
                     return SyncResult.SignedOut
                 }
             }
-            tokenStore.load() ?: throw NostosError.Unauthorised
+            tokenUsed = tokenStore.load() ?: throw NostosError.Unauthorised
             ensureAccount(session)
             val uploadedTopics = syncTopicsStep()
             val uploadedAnnotations = syncAnnotationsStep()
@@ -417,8 +489,7 @@ class SyncEngine(
             return try {
                 when {
                     error is NostosError.Unauthorised -> {
-                        handleUnauthorised()
-                        SyncResult.SignedOut
+                        handleUnauthorised(tokenUsed)
                     }
 
                     error is NostosError -> {
@@ -449,7 +520,12 @@ class SyncEngine(
         return failed
     }
 
-    private suspend fun handleUnauthorised() {
+    private suspend fun handleUnauthorised(tokenUsed: String?): SyncResult {
+        if (tokenUsed == null || tokenStore.load() != tokenUsed) {
+            // A newer token was saved while this round ran; its 401 is stale.
+            // Keep the token and session exactly as they are.
+            return reportFailure(NostosError.Unauthorised)
+        }
         db.writeTransaction { db.serverAccountDao().setState(AccountStates.SIGNED_OUT_BY_SERVER) }
         sessionStore.setAccountState(AccountState.SignedOutByServer)
         tokenStore.clear()
@@ -463,6 +539,7 @@ class SyncEngine(
             )
         }
         lastResult = SyncResult.SignedOut
+        return SyncResult.SignedOut
     }
 
     private suspend fun markStatusSignedOut() {

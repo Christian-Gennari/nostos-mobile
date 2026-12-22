@@ -1,5 +1,8 @@
 package page.nostos.shared.auth
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -16,6 +19,8 @@ data class Session(
     val origin: String,
     val deviceName: String? = null,
     val accountState: AccountState = AccountState.SignedIn,
+    /** The opaque account id from `/mobile/v1/account`, once known. */
+    val accountId: String? = null,
 )
 
 /**
@@ -23,6 +28,9 @@ data class Session(
  * in-memory version is for tests.
  */
 interface SessionStore {
+    /** The current session as a flow, for screens that follow pairing state. */
+    val state: StateFlow<Session?>
+
     /** The current session, or null before pairing. */
     suspend fun load(): Session?
 
@@ -56,22 +64,25 @@ class InMemorySessionStore(
     initial: Session? = null,
 ) : SessionStore {
     private val mutex = Mutex()
-    private var session: Session? = initial
+    private val mutableState = MutableStateFlow(initial)
+    override val state: StateFlow<Session?> = mutableState.asStateFlow()
 
-    override suspend fun load(): Session? = mutex.withLock { session }
+    override suspend fun load(): Session? = mutableState.value
 
     override suspend fun save(session: Session) {
-        mutex.withLock { this.session = session }
+        mutex.withLock {
+            mutableState.value = session
+        }
     }
 
     override suspend fun setAccountState(state: AccountState) {
         mutex.withLock {
-            session = session?.copy(accountState = state)
+            mutableState.value = mutableState.value?.copy(accountState = state)
         }
     }
 
     override suspend fun clear() {
-        mutex.withLock { session = null }
+        mutex.withLock { mutableState.value = null }
     }
 }
 

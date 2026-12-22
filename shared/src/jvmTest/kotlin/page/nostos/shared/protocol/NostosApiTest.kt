@@ -457,4 +457,32 @@ class NostosApiTest {
         val error = NostosError.LocalFailure(IllegalStateException("disk"))
         assertEquals("Something went wrong on this phone", error.message)
     }
+
+    @Test
+    fun accountReadsOpaqueIdWithTheDeviceTokenAndReportsMissingFeature(): Unit =
+        runBlocking {
+            var requestedPath = ""
+            var authorization = ""
+            val api =
+                apiWith(token = "device-token") { request ->
+                    requestedPath = request.url.encodedPath
+                    authorization = request.headers[HttpHeaders.Authorization].orEmpty()
+                    jsonResponse("""{"account":"opaque-account-id"}""")
+                }
+            assertEquals("opaque-account-id", api.account())
+            assertEquals("/mobile/v1/account", requestedPath)
+            assertEquals("Bearer device-token", authorization)
+
+            val empty = apiWith { jsonResponse("""{"account":"  "}""") }
+            assertIs<NostosError.MalformedAnswer>(assertFailsWith<NostosError> { empty.account() })
+
+            val missing = apiWith { jsonResponse("", HttpStatusCode.NotFound, headersOf()) }
+            assertEquals(404, assertFailsWith<NostosError.ServerError> { missing.account() }.status)
+
+            val refused = apiWith { jsonResponse("""{"error":"bad token"}""", HttpStatusCode.Unauthorized) }
+            assertIs<NostosError.Unauthorised>(assertFailsWith<NostosError> { refused.account() })
+
+            val noToken = apiWith(token = null) { jsonResponse("""{"account":"id"}""") }
+            assertIs<NostosError.Unauthorised>(assertFailsWith<NostosError> { noToken.account() })
+        }
 }

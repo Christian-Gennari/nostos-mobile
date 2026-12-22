@@ -79,6 +79,7 @@ fun createTestDevice(
     clientRandom: Random = Random(42),
     scope: CoroutineScope? = null,
     sleeper: (suspend (Long) -> Unit)? = null,
+    accountId: String? = null,
 ): TestDevice {
     val database = newInMemoryDatabase()
     val tokenStore = InMemoryTokenStore(token)
@@ -88,6 +89,7 @@ fun createTestDevice(
                 origin = "https://nostos.test",
                 deviceName = name,
                 accountState = AccountState.SignedIn,
+                accountId = accountId,
             ),
         )
     val openBooks = OpenBooks()
@@ -109,6 +111,7 @@ fun createTestDevice(
             scope = scope,
             sleeper = sleeper ?: { delay(it) },
             openBooks = openBooks,
+            accountId = accountId,
         )
     return TestDevice(name, database, tokenStore, sessionStore, api, engine, localClock, openBooks)
 }

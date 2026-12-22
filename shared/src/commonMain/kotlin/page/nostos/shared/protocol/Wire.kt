@@ -51,6 +51,11 @@ data class LibraryRevisionResponse(
 )
 
 @Serializable
+data class AccountResponse(
+    val account: String = "",
+)
+
+@Serializable
 data class LibraryPageResponse(
     val revision: String = "",
     val books: List<LibraryBookDto> = emptyList(),

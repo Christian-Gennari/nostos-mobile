@@ -36,6 +36,10 @@ class NostosContractTest {
                 assertEquals("1", capabilities.protocol)
                 assertTrue("library" in capabilities.features)
                 assertTrue("collections" in capabilities.features)
+                if ("account" in capabilities.features) {
+                    assertTrue(api.account().isNotBlank(), "account id is present")
+                    println("Contract account id present")
+                }
                 println("Contract server version ${capabilities.serverVersion}")
 
                 val revision = api.libraryRevision()

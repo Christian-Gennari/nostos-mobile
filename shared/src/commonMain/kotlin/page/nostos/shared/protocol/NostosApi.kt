@@ -222,6 +222,17 @@ class NostosApi(
             readJson(response)
         }
 
+    /** Reads the opaque id of the account this device token belongs to. */
+    suspend fun account(): String =
+        call {
+            val response = authenticatedGet("/mobile/v1/account")
+            checkStatus(response)
+            val parsed = readJson<AccountResponse>(response)
+            val id = parsed.account.trim()
+            if (id.isEmpty()) throw NostosError.MalformedAnswer()
+            id
+        }
+
     /** Reads the current library snapshot revision. */
     suspend fun libraryRevision(): String =
         call {

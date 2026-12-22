@@ -14,6 +14,7 @@ import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.Source
 import kotlinx.serialization.json.Json
+import page.nostos.shared.protocol.AccountResponse
 import page.nostos.shared.protocol.AnnotationDto
 import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
@@ -202,7 +203,10 @@ class FakeNostosServer(
 
     /** If set, replaces the feature list the capabilities route returns. */
     var capabilitiesFeatures: List<String> =
-        listOf("pairing", "topics", "annotations", "progress", "files", "thumbnails", "library", "collections")
+        listOf("pairing", "topics", "annotations", "progress", "files", "thumbnails", "library", "collections", "account")
+
+    /** The opaque account id `/mobile/v1/account` answers for this server. */
+    var accountId: String = "account-1"
 
     /** The next connection cut to inject, if any. */
     var cut: Cut? = null
@@ -491,6 +495,10 @@ class FakeNostosServer(
             return errorJson(401, "missing or invalid token")
         }
         return when {
+            method == "GET" && path == "/mobile/v1/account" -> {
+                json(200, AccountResponse(accountId), AccountResponse.serializer())
+            }
+
             method == "GET" && path == "/mobile/v1/library/revision" -> {
                 json(200, LibraryRevisionResponse(libraryRevision()), LibraryRevisionResponse.serializer())
             }
@@ -536,7 +544,8 @@ class FakeNostosServer(
         (
             method == "GET" &&
                 (
-                    path == "/mobile/v1/library/revision" ||
+                    path == "/mobile/v1/account" ||
+                        path == "/mobile/v1/library/revision" ||
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
