@@ -20,9 +20,15 @@ enum class TopLevelDestination(
         R.string.nav_library,
         R.drawable.ic_library,
         R.drawable.ic_library_filled,
-        { it.hasRoute<LibraryRoute>() },
+        { it.hasRoute<LibraryRoute>() || it.hasRoute<BookRoute>() },
     ),
-    Notes(NotesRoute, R.string.nav_notes, R.drawable.ic_notes, R.drawable.ic_notes_filled, { it.hasRoute<NotesRoute>() }),
+    Notes(
+        NotesRoute(),
+        R.string.nav_notes,
+        R.drawable.ic_notes,
+        R.drawable.ic_notes_filled,
+        { it.hasRoute<NotesRoute>() },
+    ),
     Search(
         SearchRoute,
         R.string.nav_search,

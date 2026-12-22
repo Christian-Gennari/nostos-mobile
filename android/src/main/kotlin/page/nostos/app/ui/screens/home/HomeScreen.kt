@@ -1,7 +1,9 @@
 package page.nostos.app.ui.screens.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,12 +13,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -31,13 +33,30 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
+import page.nostos.app.ui.components.BookCover
+import page.nostos.app.ui.components.EmptyState
+import page.nostos.app.ui.components.HelpText
+import page.nostos.app.ui.components.HelpTextNotice
+import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.MarkedText
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCompactButton
+import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
+import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.coverDescription
+import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
+import page.nostos.app.ui.util.DayPart
+import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.ReadingStatus
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +65,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onConnectAgain: () -> Unit,
     onRefresh: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onOpenBook: (bookId: String, highlightId: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
@@ -73,22 +94,14 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ScreenTitle(
-                        text = stringResource(R.string.nav_home),
+                        text = greetingText(state.greetingDay, state.greetingPart),
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_settings),
+                        contentDescription = stringResource(R.string.home_open_settings),
                         onClick = onOpenSettings,
-                        modifier =
-                            Modifier
-                                .heightIn(min = NostosSizes.touchTarget)
-                                .semantics { role = Role.Button },
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = stringResource(R.string.home_open_settings),
-                            tint = colors.text,
-                        )
-                    }
+                    )
                 }
                 Spacer(Modifier.height(NostosSpacing.xSmall))
                 val syncLineHeight =
@@ -124,13 +137,336 @@ fun HomeScreen(
                         style = NostosButtonStyle.Outline,
                     )
                 }
-                Spacer(Modifier.height(NostosSpacing.xLarge))
-                Text(
-                    text = stringResource(R.string.home_empty),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
+                when {
+                    state.error -> {
+                        Spacer(Modifier.height(NostosSpacing.large))
+                        HelpTextNotice(
+                            help =
+                                HelpText(
+                                    R.string.error_local_title,
+                                    R.string.error_local_body,
+                                ),
+                        ) {
+                            NostosButton(
+                                text = stringResource(R.string.action_try_again),
+                                onClick = onRefresh,
+                                style = NostosButtonStyle.Outline,
+                            )
+                        }
+                    }
+
+                    !state.loaded -> {
+                        if (state.loading) {
+                            Spacer(Modifier.height(NostosSpacing.xLarge))
+                            Text(
+                                text = stringResource(R.string.home_loading),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.muted,
+                            )
+                        }
+                    }
+
+                    state.current == null -> {
+                        if (state.hasAnyBooks) {
+                            EmptyState(
+                                title = stringResource(R.string.home_nothing_open_title),
+                                body = stringResource(R.string.home_nothing_open_body),
+                            ) {
+                                NostosButton(
+                                    text = stringResource(R.string.action_open_library),
+                                    onClick = onOpenLibrary,
+                                )
+                            }
+                        } else {
+                            EmptyState(
+                                title = stringResource(R.string.home_first_run_title),
+                                body = stringResource(R.string.home_first_run_body),
+                            ) {
+                                NostosButton(
+                                    text = stringResource(R.string.action_open_library),
+                                    onClick = onOpenLibrary,
+                                )
+                            }
+                        }
+                        HomeHighlightSection(
+                            highlight = state.highlight,
+                            onOpen = { highlight ->
+                                onOpenBook(highlight.bookId, highlight.annotationId)
+                            },
+                        )
+                    }
+
+                    else -> {
+                        Spacer(Modifier.height(NostosSpacing.small))
+                        CurrentBook(
+                            book = state.current,
+                            onContinue = { onOpenBook(state.current.id, null) },
+                        )
+                        if (state.openBooks.isNotEmpty()) {
+                            Spacer(Modifier.height(NostosSpacing.large))
+                            LineDivider()
+                            state.openBooks.forEachIndexed { index, book ->
+                                if (index > 0) LineDivider()
+                                OpenBookRow(
+                                    book = book,
+                                    onClick = { onOpenBook(book.id, null) },
+                                )
+                            }
+                        }
+                        HomeHighlightSection(
+                            highlight = state.highlight,
+                            onOpen = { highlight ->
+                                onOpenBook(highlight.bookId, highlight.annotationId)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun greetingText(
+    day: String,
+    part: DayPart,
+): String =
+    stringResource(
+        when (part) {
+            DayPart.Morning -> R.string.home_greeting_morning
+            DayPart.Afternoon -> R.string.home_greeting_afternoon
+            DayPart.Evening -> R.string.home_greeting_evening
+            DayPart.Night -> R.string.home_greeting_night
+        },
+        day,
+    )
+
+@Composable
+private fun CurrentBook(
+    book: BookSummary,
+    onContinue: () -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val stacked =
+            maxWidth < NostosSizes.heroMinRowWidth ||
+                LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+        if (stacked) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                BookCover(
+                    bookId = book.id,
+                    coverVersion = book.coverVersion,
+                    title = book.title,
+                    author = book.author,
+                    modifier = Modifier.width(NostosSizes.homeCoverWidth),
+                    contentDescription = coverDescription(book.title, book.author),
+                    sharedKey = "cover-${book.id}",
+                )
+                CurrentBookInfo(
+                    book = book,
+                    onContinue = onContinue,
+                    modifier = Modifier.padding(top = NostosSpacing.large),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BookCover(
+                    bookId = book.id,
+                    coverVersion = book.coverVersion,
+                    title = book.title,
+                    author = book.author,
+                    modifier = Modifier.width(NostosSizes.homeCoverWidth),
+                    contentDescription = coverDescription(book.title, book.author),
+                    sharedKey = "cover-${book.id}",
+                )
+                CurrentBookInfo(
+                    book = book,
+                    onContinue = onContinue,
+                    modifier =
+                        Modifier
+                            .padding(start = NostosSpacing.large)
+                            .weight(1f),
                 )
             }
         }
     }
+}
+
+@Composable
+private fun CurrentBookInfo(
+    book: BookSummary,
+    onContinue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Column(modifier = modifier) {
+        Text(
+            text = book.title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.text,
+        )
+        if (!book.author.isNullOrBlank()) {
+            Text(
+                text = book.author.orEmpty(),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+            )
+        }
+        Text(
+            text = progressText(book),
+            modifier = Modifier.padding(top = NostosSpacing.small),
+            style = NostosType.detailMuted,
+            color = colors.lightText,
+        )
+        Spacer(Modifier.height(NostosSpacing.small))
+        NostosCompactButton(
+            text = stringResource(R.string.home_continue),
+            onClick = onContinue,
+        )
+    }
+}
+
+@Composable
+private fun OpenBookRow(
+    book: BookSummary,
+    onClick: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val openLabel = stringResource(R.string.home_open_book, book.title)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = openLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics { role = Role.Button }
+                .padding(vertical = NostosSizes.rowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BookCover(
+            bookId = book.id,
+            coverVersion = book.coverVersion,
+            title = book.title,
+            author = book.author,
+            modifier = Modifier.width(NostosSizes.rowCoverWidth),
+            contentDescription = coverDescription(book.title, book.author),
+            sharedKey = "cover-${book.id}",
+        )
+        Column(
+            modifier =
+                Modifier
+                    .padding(start = NostosSpacing.large)
+                    .weight(1f),
+        ) {
+            Text(
+                text = book.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+            )
+            Text(
+                text = openBookProgressText(book),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
+        Icon(
+            painter =
+                painterResource(
+                    if (book.type == BookType.Audiobook) R.drawable.ic_headphones else R.drawable.ic_book,
+                ),
+            contentDescription = null,
+            tint = colors.lightText,
+        )
+    }
+}
+
+@Composable
+private fun HomeHighlightSection(
+    highlight: HomeHighlight?,
+    onOpen: (HomeHighlight) -> Unit,
+) {
+    if (highlight == null) return
+    val colors = NostosTheme.colors
+    SectionHeading(
+        text = stringResource(R.string.home_kept_in_month, highlight.monthName),
+    )
+    val openLabel = stringResource(R.string.home_open_highlight, highlight.bookTitle)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(
+                    onClickLabel = openLabel,
+                    role = Role.Button,
+                    onClick = { onOpen(highlight) },
+                ).semantics { role = Role.Button },
+    ) {
+        MarkedText(
+            text = highlight.quote,
+            style = MaterialTheme.typography.titleLarge,
+            pen = highlightPen(highlight.pen),
+        )
+        val bookTitle = highlight.bookTitle.ifBlank { stringResource(R.string.book_unknown_title) }
+        val meta =
+            when {
+                !highlight.author.isNullOrBlank() && !highlight.passage.isNullOrBlank() -> {
+                    stringResource(
+                        R.string.home_highlight_meta_with_passage,
+                        highlight.author.orEmpty(),
+                        bookTitle,
+                        highlight.passage,
+                    )
+                }
+
+                !highlight.author.isNullOrBlank() -> {
+                    stringResource(R.string.home_highlight_meta, highlight.author.orEmpty(), bookTitle)
+                }
+
+                !highlight.passage.isNullOrBlank() -> {
+                    stringResource(R.string.home_highlight_meta_no_author_passage, bookTitle, highlight.passage)
+                }
+
+                else -> {
+                    bookTitle
+                }
+            }
+        Text(
+            text = meta,
+            modifier = Modifier.padding(top = NostosSpacing.small),
+            style = NostosType.detailMuted,
+            color = colors.lightText,
+        )
+    }
+}
+
+@Composable
+private fun progressText(book: BookSummary): String =
+    if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
+        stringResource(R.string.home_progress_not_started)
+    } else {
+        stringResource(R.string.home_progress_read, book.progressPercent.roundToInt().coerceIn(0, 100))
+    }
+
+@Composable
+private fun openBookProgressText(book: BookSummary): String {
+    if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
+        return stringResource(R.string.home_progress_not_started)
+    }
+    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
+    val typeLabel =
+        stringResource(
+            when (book.type) {
+                BookType.Ebook -> R.string.book_type_ebook
+                BookType.Audiobook -> R.string.book_type_audiobook
+                BookType.Physical -> R.string.book_type_physical
+            },
+        )
+    return stringResource(R.string.home_open_progress, typeLabel, percent)
 }

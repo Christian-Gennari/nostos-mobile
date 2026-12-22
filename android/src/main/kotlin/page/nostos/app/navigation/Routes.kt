@@ -22,10 +22,18 @@ data object HomeRoute
 data object LibraryRoute
 
 @Serializable
-data object NotesRoute
+data class NotesRoute(
+    val topicId: String? = null,
+)
 
 @Serializable
 data object SearchRoute
 
 @Serializable
 data object SettingsRoute
+
+@Serializable
+data class BookRoute(
+    val bookId: String,
+    val highlightId: String? = null,
+)

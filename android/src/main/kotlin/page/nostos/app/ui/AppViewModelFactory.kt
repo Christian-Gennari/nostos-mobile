@@ -6,15 +6,22 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import page.nostos.app.AppContainer
+import page.nostos.app.navigation.BookRoute
+import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
 import page.nostos.app.ui.screens.home.HomeViewModel
+import page.nostos.app.ui.screens.library.LibraryViewModel
+import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.pairing.PairingViewModel
+import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
     private val container: AppContainer,
+    private val bookRoute: BookRoute? = null,
+    private val notesTopicId: String? = null,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(
         modelClass: Class<T>,
@@ -50,6 +57,7 @@ class AppViewModelFactory(
                     SyncProgressViewModel(
                         statusFlow = container.syncStatus,
                         onRetry = { container.requestSync() },
+                        clock = { container.clock.nowMillis() },
                     )
                 }
 
@@ -57,7 +65,80 @@ class AppViewModelFactory(
                     HomeViewModel(
                         launchState = container.launchState,
                         syncStatus = container.syncStatus,
+                        deskFlow = container.libraryRepository.observeHomeDesk(limit = 5),
+                        bookCountFlow = container.libraryRepository.observeBookCount(),
+                        observeHighlightsBefore = { millis ->
+                            container.annotationRepository.observeCreatedBefore(millis, limit = 50)
+                        },
+                        booksFlow = container.libraryRepository.observeLibrary(limit = 1000),
+                        highlightStore = container.dailyHighlightStore,
                         onRefresh = { container.requestSync() },
+                        clock = { container.clock.nowMillis() },
+                    )
+                }
+
+                modelClass.isAssignableFrom(LibraryViewModel::class.java) -> {
+                    LibraryViewModel(
+                        observeLibrary = { filter, sort ->
+                            container.libraryRepository.observeLibrary(
+                                filter = filter,
+                                sort = sort,
+                                limit = 1000,
+                            )
+                        },
+                        observeCollections = { container.libraryRepository.observeCollections() },
+                        observeBookCount = { container.libraryRepository.observeBookCount() },
+                        choicesStore = container.libraryChoicesStore,
+                        savedState = savedState,
+                        onSync = { container.requestSync() },
+                    )
+                }
+
+                modelClass.isAssignableFrom(BookViewModel::class.java) -> {
+                    val route =
+                        bookRoute
+                            ?: error("BookViewModel needs a BookRoute from navigation")
+                    BookViewModel(
+                        bookId = route.bookId,
+                        highlightId = route.highlightId,
+                        observeBookDetail = { bookId -> container.libraryRepository.observeBookDetail(bookId) },
+                        observeAnnotations = { bookId -> container.annotationRepository.observeForBook(bookId) },
+                        observeTopics = { container.topicRepository.observeAll() },
+                        onDownload = { container.requestBookDownload(route.bookId) },
+                    )
+                }
+
+                modelClass.isAssignableFrom(NotesViewModel::class.java) -> {
+                    NotesViewModel(
+                        observeAnnotations = { container.annotationRepository.observeRecent(limit = 500) },
+                        observeBooks = { container.libraryRepository.observeLibrary(limit = 1000) },
+                        observeTopics = { container.topicRepository.observeAll() },
+                        saveNoteText = { id, content ->
+                            container.runInAppScope {
+                                container.annotationRepository.updateContent(id, content)
+                            }
+                        },
+                        deleteNote = { id ->
+                            container.runInAppScope {
+                                container.annotationRepository.delete(id)
+                            }
+                        },
+                        restoreNote = { id ->
+                            container.runInAppScope {
+                                container.annotationRepository.restore(id)
+                            }
+                        },
+                        savedState = savedState,
+                        initialTopicId = notesTopicId,
+                    )
+                }
+
+                modelClass.isAssignableFrom(SearchViewModel::class.java) -> {
+                    SearchViewModel(
+                        search = { query -> container.searchRepository.search(query) },
+                        observeBooks = { container.libraryRepository.observeLibrary(limit = 1000) },
+                        recentStore = container.recentSearchStore,
+                        savedState = savedState,
                     )
                 }
 

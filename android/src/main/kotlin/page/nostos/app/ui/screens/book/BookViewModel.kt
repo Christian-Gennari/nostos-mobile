@@ -1,0 +1,158 @@
+package page.nostos.app.ui.screens.book
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import page.nostos.app.ui.util.simpleHtmlToText
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.Topic
+
+/** The primary action on a book page. */
+enum class BookPrimaryAction {
+    Download,
+    Read,
+    None,
+}
+
+/** One immutable state for the book page. */
+data class BookUiState(
+    val loaded: Boolean = false,
+    val loading: Boolean = false,
+    val error: Boolean = false,
+    val missing: Boolean = false,
+    val detail: BookDetail? = null,
+    val annotations: List<Annotation> = emptyList(),
+    val topicNames: Map<String, String> = emptyMap(),
+    val description: String = "",
+    val highlightId: String? = null,
+    val primaryAction: BookPrimaryAction = BookPrimaryAction.None,
+    val downloading: Boolean = false,
+    val readNotice: Boolean = false,
+)
+
+class BookViewModel(
+    private val bookId: String,
+    private val highlightId: String?,
+    private val observeBookDetail: (String) -> Flow<BookDetail?>,
+    private val observeAnnotations: (String) -> Flow<List<Annotation>>,
+    private val observeTopics: () -> Flow<List<Topic>>,
+    private val onRead: () -> Unit = {},
+    private val onDownload: () -> Unit = {},
+) : ViewModel() {
+    private data class Content(
+        val detail: BookDetail?,
+        val annotations: List<Annotation>,
+        val topics: List<Topic>,
+    )
+
+    private val content = MutableStateFlow<Content?>(null)
+    private val error = MutableStateFlow(false)
+    private val loadingVisible = MutableStateFlow(false)
+    private val readNotice = MutableStateFlow(false)
+    private var observeJob: Job? = null
+
+    init {
+        startObserving()
+        viewModelScope.launch {
+            delay(LOADING_DELAY_MILLIS)
+            if (content.value == null && !error.value) loadingVisible.value = true
+        }
+    }
+
+    private fun startObserving() {
+        observeJob?.cancel()
+        error.value = false
+        observeJob =
+            viewModelScope.launch {
+                try {
+                    combine(
+                        observeBookDetail(bookId),
+                        observeAnnotations(bookId),
+                        observeTopics(),
+                    ) { detail, annotations, topics -> Content(detail, annotations, topics) }
+                        .collect { newContent ->
+                            content.value = newContent
+                            error.value = false
+                        }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    error.value = true
+                }
+            }
+    }
+
+    private fun primaryAction(
+        detail: BookDetail?,
+        localFile: LocalFileInfo?,
+    ): BookPrimaryAction {
+        val book = detail?.book ?: return BookPrimaryAction.None
+        return when {
+            localFile?.state == LocalFileState.Done -> BookPrimaryAction.Read
+            book.hasFile -> BookPrimaryAction.Download
+            else -> BookPrimaryAction.None
+        }
+    }
+
+    val state: StateFlow<BookUiState> =
+        combine(
+            content,
+            error,
+            loadingVisible,
+            readNotice,
+        ) { currentContent, hasError, showLoading, notice ->
+            val detail = currentContent?.detail
+            val book = detail?.book
+            BookUiState(
+                loaded = currentContent != null,
+                loading = showLoading && currentContent == null && !hasError,
+                error = hasError && currentContent == null,
+                missing = currentContent != null && detail == null,
+                detail = detail,
+                annotations = currentContent?.annotations.orEmpty(),
+                topicNames =
+                    currentContent?.topics.orEmpty().associate { topic -> topic.id to topic.name },
+                description = simpleHtmlToText(book?.description),
+                highlightId = highlightId,
+                primaryAction = primaryAction(detail, detail?.localFile),
+                downloading =
+                    detail?.localFile?.state == LocalFileState.Running ||
+                        detail?.localFile?.state == LocalFileState.Queued,
+                readNotice = notice,
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = BookUiState(highlightId = highlightId),
+        )
+
+    fun retry() {
+        startObserving()
+    }
+
+    fun read() {
+        readNotice.value = true
+        onRead()
+    }
+
+    fun download() {
+        readNotice.value = false
+        onDownload()
+    }
+
+    companion object {
+        const val LOADING_DELAY_MILLIS = 300L
+    }
+}
