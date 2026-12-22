@@ -1,0 +1,444 @@
+package page.nostos.shared.store
+
+import page.nostos.shared.protocol.AnnotationDto
+import page.nostos.shared.protocol.LibraryBookDto
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.Collection
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.PlacedState
+import page.nostos.shared.repository.ProgressState
+import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.RemotePosition
+import page.nostos.shared.repository.Topic
+import page.nostos.shared.util.IsoTime
+import page.nostos.shared.util.LocalClock
+import page.nostos.shared.util.normalizeNfc
+
+internal fun truncateToSecond(millis: Long): Long {
+    val seconds = millis / 1000
+    val floored = if (millis < 0 && millis % 1000 != 0L) seconds - 1 else seconds
+    return floored * 1000
+}
+
+/** Now in server time (device clock plus the learned offset), cut to whole seconds. */
+internal suspend fun NostosDatabase.effectiveNowMillis(clock: LocalClock): Long {
+    val offset = serverAccountDao().get()?.clockOffsetMillis ?: 0L
+    return truncateToSecond(clock.nowMillis() + offset)
+}
+
+internal suspend fun OutboxDao.enqueue(
+    kind: String,
+    entityId: String,
+    atMillis: Long,
+) {
+    val existing = get(kind, entityId)
+    upsert(
+        OutboxEntity(
+            kind = kind,
+            entityId = entityId,
+            generation = (existing?.generation ?: 0L) + 1L,
+            queuedAtMillis = atMillis,
+        ),
+    )
+}
+
+internal fun isValidTopicName(name: String): Boolean {
+    val text = name.trim()
+    return text.length in 1..200 &&
+        !text.contains("[[") &&
+        !text.contains("]]") &&
+        !text.startsWith("[") &&
+        !text.endsWith("]") &&
+        !text.contains('|') &&
+        !text.contains('\n') &&
+        !text.contains('\r')
+}
+
+internal fun normalizeTopicName(name: String): String = normalizeNfc(name.trim()).uppercase()
+
+internal fun annotationSearchText(annotation: AnnotationEntity): String =
+    listOfNotNull(
+        annotation.passageTitle,
+        annotation.selectedText,
+        annotation.content,
+        annotation.contextBefore,
+        annotation.contextAfter,
+    ).filter { it.isNotBlank() }
+        .joinToString("\n")
+
+internal fun topicSearchText(topic: TopicEntity): String =
+    listOfNotNull(topic.name, topic.description)
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+
+internal fun bookSearchText(
+    title: String,
+    author: String?,
+    subtitle: String?,
+    series: String?,
+    description: String?,
+): String =
+    listOfNotNull(title, author, subtitle, series, description)
+        .filter { it.isNotBlank() }
+        .joinToString("\n")
+
+internal suspend fun AnnotationDao.replaceAnnotationIndex(
+    entity: AnnotationEntity,
+    topicIds: List<String>,
+    searchDao: SearchDao,
+) {
+    upsert(entity)
+    clearTopics(entity.id)
+    val distinct = topicIds.distinct()
+    if (distinct.isNotEmpty()) {
+        insertTopics(distinct.map { AnnotationTopicEntity(entity.id, it) })
+    }
+    searchDao.deleteAnnotationFts(entity.id)
+    if (entity.deletedAtMillis == null) {
+        searchDao.insertAnnotationFts(entity.id, annotationSearchText(entity))
+    }
+}
+
+internal suspend fun TopicDao.replaceTopicIndex(
+    entity: TopicEntity,
+    searchDao: SearchDao,
+) {
+    upsert(entity)
+    searchDao.deleteTopicFts(entity.id)
+    if (entity.deletedAtMillis == null) {
+        searchDao.insertTopicFts(entity.id, topicSearchText(entity))
+    }
+}
+
+internal fun buildFtsQuery(input: String): String? {
+    val terms =
+        Regex("[\\p{L}\\p{N}]+")
+            .findAll(input)
+            .map { it.value }
+            .take(12)
+            .toList()
+    if (terms.isEmpty()) return null
+    return terms.joinToString(" AND ") { "$it*" }
+}
+
+internal fun placedStateFor(
+    cfiRange: String?,
+    sourceAnchorKind: String,
+    sourceAnchorValue: String?,
+    selectedText: String?,
+): PlacedState =
+    when {
+        !cfiRange.isNullOrBlank() -> PlacedState.Placed
+        sourceAnchorKind == "pdf_page" && (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> PlacedState.Placed
+        !selectedText.isNullOrBlank() -> PlacedState.NotPlaced
+        else -> PlacedState.Unknown
+    }
+
+internal fun wirePlacedStateFor(
+    cfiRange: String?,
+    sourceAnchorKind: String,
+    sourceAnchorValue: String?,
+    selectedText: String?,
+): String =
+    when (placedStateFor(cfiRange, sourceAnchorKind, sourceAnchorValue, selectedText)) {
+        PlacedState.Placed -> PlacedStates.PLACED
+        PlacedState.NotPlaced -> PlacedStates.NOT_PLACED
+        PlacedState.Unknown -> PlacedStates.UNKNOWN
+    }
+
+internal fun parsePlacedState(value: String): PlacedState =
+    when (value) {
+        PlacedStates.PLACED -> PlacedState.Placed
+        PlacedStates.NOT_PLACED -> PlacedState.NotPlaced
+        else -> PlacedState.Unknown
+    }
+
+internal fun parseLocalFileState(value: String): LocalFileState =
+    when (value) {
+        LocalFileStates.QUEUED -> LocalFileState.Queued
+        LocalFileStates.RUNNING -> LocalFileState.Running
+        LocalFileStates.PAUSED -> LocalFileState.Paused
+        LocalFileStates.FAILED -> LocalFileState.Failed
+        LocalFileStates.DONE -> LocalFileState.Done
+        else -> LocalFileState.None
+    }
+
+internal fun LocalFileState.toWire(): String =
+    when (this) {
+        LocalFileState.None -> LocalFileStates.NONE
+        LocalFileState.Queued -> LocalFileStates.QUEUED
+        LocalFileState.Running -> LocalFileStates.RUNNING
+        LocalFileState.Paused -> LocalFileStates.PAUSED
+        LocalFileState.Failed -> LocalFileStates.FAILED
+        LocalFileState.Done -> LocalFileStates.DONE
+    }
+
+internal fun BookSummaryRow.toSummary(): BookSummary =
+    BookSummary(
+        id = id,
+        workId = workId,
+        type = BookType.fromWire(type),
+        title = title,
+        author = author,
+        series = series,
+        coverVersion = coverVersion,
+        hasFile = hasFile,
+        fileSize = fileSize,
+        fileVersion = fileVersion,
+        readingStatus = ReadingStatus.fromWire(readingStatus),
+        progressPercent = progressPercent,
+        location = location,
+        lastReadAtMillis = lastReadAtMillis,
+        favourite = favourite,
+        rating = rating,
+    )
+
+internal fun BookSearchRow.toSummary(): BookSummary =
+    BookSummary(
+        id = id,
+        workId = workId,
+        type = BookType.fromWire(type),
+        title = title,
+        author = author,
+        series = series,
+        coverVersion = coverVersion,
+        hasFile = hasFile,
+        fileSize = fileSize,
+        fileVersion = fileVersion,
+        readingStatus = ReadingStatus.fromWire(readingStatus),
+        progressPercent = progressPercent,
+        location = location,
+        lastReadAtMillis = lastReadAtMillis,
+        favourite = favourite,
+        rating = rating,
+    )
+
+internal fun BookEntity.toBook(): Book =
+    Book(
+        id = id,
+        workId = workId,
+        type = BookType.fromWire(type),
+        title = title,
+        author = author,
+        subtitle = subtitle,
+        series = series,
+        volume = volume,
+        language = language,
+        published = published,
+        description = description,
+        format = format,
+        hasFile = hasFile,
+        fileSize = fileSize,
+        fileVersion = fileVersion,
+        coverVersion = coverVersion,
+        rating = rating,
+        favourite = favourite,
+        readingStatus = ReadingStatus.fromWire(readingStatus),
+        progressPercent = progressPercent,
+        location = location,
+        lastReadAtMillis = lastReadAtMillis,
+        finishedAtMillis = finishedAtMillis,
+        duration = duration,
+        narrator = narrator,
+    )
+
+internal fun BookEntity.toSummary(): BookSummary =
+    BookSummary(
+        id = id,
+        workId = workId,
+        type = BookType.fromWire(type),
+        title = title,
+        author = author,
+        series = series,
+        coverVersion = coverVersion,
+        hasFile = hasFile,
+        fileSize = fileSize,
+        fileVersion = fileVersion,
+        readingStatus = ReadingStatus.fromWire(readingStatus),
+        progressPercent = progressPercent,
+        location = location,
+        lastReadAtMillis = lastReadAtMillis,
+        favourite = favourite,
+        rating = rating,
+    )
+
+/**
+ * Builds the book row from the merged local progress when there is one, so
+ * the row always matches the progress row after a sync (including a direct
+ * server apply, an offered remote position and an unread reset).
+ */
+internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity {
+    val wireLastRead = IsoTime.parseOrNull(lastReadAt)
+    val wireFinished = IsoTime.parseOrNull(finishedAt)
+    val status = localProgress?.readingStatus ?: readingStatus
+    val parsedStatus = ReadingStatus.fromWire(status)
+    val localUnread = localProgress != null && parsedStatus == ReadingStatus.Unread
+    val percent =
+        if (localProgress != null) {
+            if (localUnread) 0.0 else localProgress.percent
+        } else {
+            progressPercent
+        }
+    val locationValue =
+        if (localProgress != null) {
+            if (localUnread) null else localProgress.locator
+        } else {
+            location
+        }
+    val lastReadValue =
+        if (localProgress != null) {
+            if (localUnread) null else localProgress.updatedAtMillis
+        } else {
+            wireLastRead
+        }
+    val finishedValue =
+        if (localProgress != null) {
+            if (parsedStatus == ReadingStatus.Finished) localProgress.updatedAtMillis else null
+        } else {
+            wireFinished
+        }
+    return BookEntity(
+        id = id,
+        workId = workId,
+        type = type,
+        title = title,
+        author = author,
+        subtitle = subtitle,
+        series = series,
+        volume = volume,
+        language = language,
+        published = published,
+        description = description,
+        format = format,
+        hasFile = hasFile,
+        fileSize = fileSize,
+        fileVersion = fileVersion,
+        coverVersion = coverVersion,
+        rating = rating,
+        favourite = favourite,
+        readingStatus = status,
+        progressPercent = percent,
+        location = locationValue,
+        lastReadAtMillis = lastReadValue,
+        finishedAtMillis = finishedValue,
+        duration = duration,
+        narrator = narrator,
+    )
+}
+
+internal fun LibraryBookDto.toEntity(): BookEntity = toEntity(localProgress = null)
+
+internal fun CollectionEntity.toCollection(): Collection = Collection(id, name, parentId)
+
+internal fun AnnotationWithTopics.toAnnotation(): Annotation = annotation.toAnnotation(topicLinks.map { it.topicId })
+
+internal fun AnnotationEntity.toAnnotation(topicIds: List<String>): Annotation =
+    Annotation(
+        id = id,
+        bookId = bookId,
+        kind = AnnotationKind.fromWire(kind),
+        selectedText = selectedText,
+        content = content,
+        highlightColour = highlightColour,
+        cfiRange = cfiRange,
+        sourceAnchorKind = sourceAnchorKind,
+        sourceAnchorValue = sourceAnchorValue,
+        contextBefore = contextBefore,
+        contextAfter = contextAfter,
+        passageTitle = passageTitle,
+        passageEnd = passageEnd,
+        topicIds = topicIds.sorted(),
+        placedState = parsePlacedState(placedState),
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis,
+        deletedAtMillis = deletedAtMillis,
+    )
+
+internal fun AnnotationDto.toEntity(): AnnotationEntity {
+    val created = IsoTime.parseOrNull(createdAt) ?: IsoTime.parseOrNull(updatedAt) ?: 0L
+    val updated = IsoTime.parseOrNull(updatedAt) ?: created
+    val anchorKind = sourceAnchorKind?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "unknown"
+    return AnnotationEntity(
+        id = noteId,
+        bookId = bookId,
+        kind = AnnotationKind.fromWire(kind).wire,
+        selectedText = selectedText,
+        content = content ?: "",
+        highlightColour = highlightColour,
+        cfiRange = cfiRange,
+        sourceAnchorKind = anchorKind,
+        sourceAnchorValue = sourceAnchorValue,
+        contextBefore = contextBefore,
+        contextAfter = contextAfter,
+        passageTitle = passageTitle,
+        passageEnd = passageEnd,
+        placedState = wirePlacedStateFor(cfiRange, anchorKind, sourceAnchorValue, selectedText),
+        createdAtMillis = created,
+        updatedAtMillis = updated,
+        deletedAtMillis = IsoTime.parseOrNull(deletedAt),
+        serverUpdatedAtMillis = updated,
+    )
+}
+
+internal fun TopicEntity.toTopic(): Topic =
+    Topic(
+        id = id,
+        name = name,
+        normalizedName = normalizedName,
+        description = description,
+        kindId = kindId,
+        kindSource = kindSource,
+    )
+
+internal fun LocalFileEntity.toInfo(): LocalFileInfo =
+    LocalFileInfo(
+        bookId = bookId,
+        state = parseLocalFileState(state),
+        bytes = bytes,
+        totalBytes = totalBytes,
+        version = version,
+        etag = etag,
+        localPath = localPath,
+        failureReason = failureReason,
+        updatedAtMillis = updatedAtMillis,
+    )
+
+internal fun LocalFileInfo.toEntity(): LocalFileEntity =
+    LocalFileEntity(
+        bookId = bookId,
+        state = state.toWire(),
+        bytes = bytes,
+        totalBytes = totalBytes,
+        version = version,
+        etag = etag,
+        localPath = localPath,
+        failureReason = failureReason,
+        updatedAtMillis = updatedAtMillis,
+    )
+
+internal fun ProgressEntity.toState(): ProgressState {
+    val remote =
+        if (remoteUpdatedAtMillis != null) {
+            RemotePosition(
+                locator = remoteLocator.orEmpty(),
+                percent = remotePercent ?: 0.0,
+                readingStatus = ReadingStatus.fromWire(remoteReadingStatus),
+                updatedAtMillis = remoteUpdatedAtMillis,
+            )
+        } else {
+            null
+        }
+    return ProgressState(
+        bookId = bookId,
+        locator = locator,
+        percent = percent,
+        readingStatus = ReadingStatus.fromWire(readingStatus),
+        updatedAtMillis = updatedAtMillis,
+        remotePosition = remote,
+    )
+}

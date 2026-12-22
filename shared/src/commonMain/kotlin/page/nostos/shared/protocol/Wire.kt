@@ -1,0 +1,242 @@
+package page.nostos.shared.protocol
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * Wire types of the paired phone protocol (`/mobile/v1`), shaped after
+ * `Nostos.Product/Endpoints/MobileProtocolEndpoints.cs`,
+ * `CompanionProtocolEndpoints.cs` and `Services/Ruelle/RuelleWire.cs`.
+ *
+ * Every field the server can leave out has a default, so a new server field
+ * or an omitted null never breaks an older app.
+ */
+
+@Serializable
+data class CapabilitiesResponse(
+    val protocol: String = "",
+    @SerialName("server_version")
+    val serverVersion: String = "",
+    val features: List<String> = emptyList(),
+)
+
+@Serializable
+data class PairStartRequest(
+    @SerialName("device_name")
+    val deviceName: String,
+    @SerialName("device_pubkey")
+    val devicePublicKey: String,
+)
+
+@Serializable
+data class PairStartResponse(
+    @SerialName("pair_id")
+    val pairId: String = "",
+    val code: String = "",
+    @SerialName("expires_at")
+    val expiresAt: String = "",
+)
+
+@Serializable
+data class PairPollResponse(
+    val status: String = "",
+    val token: String? = null,
+    @SerialName("server_cert_sha256")
+    val serverCertSha256: String? = null,
+)
+
+@Serializable
+data class LibraryRevisionResponse(
+    val revision: String = "",
+)
+
+@Serializable
+data class LibraryPageResponse(
+    val revision: String = "",
+    val books: List<LibraryBookDto> = emptyList(),
+    val next: String? = null,
+)
+
+@Serializable
+data class LibraryBookDto(
+    val id: String = "",
+    @SerialName("work_id")
+    val workId: String? = null,
+    val type: String = "ebook",
+    val title: String = "",
+    val author: String? = null,
+    val subtitle: String? = null,
+    val series: String? = null,
+    val volume: String? = null,
+    val language: String? = null,
+    val published: String? = null,
+    val description: String? = null,
+    val format: String? = null,
+    @SerialName("has_file")
+    val hasFile: Boolean = false,
+    @SerialName("file_size")
+    val fileSize: Long = 0,
+    @SerialName("file_version")
+    val fileVersion: String? = null,
+    @SerialName("cover_version")
+    val coverVersion: String? = null,
+    @SerialName("collection_ids")
+    val collectionIds: List<String> = emptyList(),
+    val rating: Int = 0,
+    val favourite: Boolean = false,
+    @SerialName("reading_status")
+    val readingStatus: String = "unread",
+    @SerialName("progress_percent")
+    val progressPercent: Double = 0.0,
+    val location: String? = null,
+    @SerialName("last_read_at")
+    val lastReadAt: String? = null,
+    @SerialName("finished_at")
+    val finishedAt: String? = null,
+    val duration: String? = null,
+    val narrator: String? = null,
+)
+
+@Serializable
+data class CollectionsResponse(
+    val revision: String = "",
+    val collections: List<CollectionDto> = emptyList(),
+)
+
+@Serializable
+data class CollectionDto(
+    val id: String = "",
+    val name: String = "",
+    @SerialName("parent_id")
+    val parentId: String? = null,
+)
+
+@Serializable
+data class TopicKindDto(
+    @SerialName("kind_id")
+    val kindId: String = "",
+    val name: String = "",
+    @SerialName("normalized_name")
+    val normalizedName: String = "",
+    @SerialName("color_key")
+    val colorKey: String = "",
+    @SerialName("sort_order")
+    val sortOrder: Int = 0,
+)
+
+@Serializable
+data class TopicDto(
+    @SerialName("topic_id")
+    val topicId: String = "",
+    val name: String = "",
+    @SerialName("normalized_name")
+    val normalizedName: String = "",
+    val description: String? = null,
+    @SerialName("kind_id")
+    val kindId: String? = null,
+    @SerialName("kind_source")
+    val kindSource: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: String? = null,
+    val deleted: Boolean = false,
+)
+
+@Serializable
+data class TopicsSyncRequest(
+    val since: String? = null,
+    @SerialName("kinds_cursor")
+    val kindsCursor: String? = null,
+    @SerialName("topics_upserted")
+    val topicsUpserted: List<TopicDto>? = null,
+)
+
+@Serializable
+data class TopicsSyncResponse(
+    @SerialName("topic_kinds")
+    val topicKinds: List<TopicKindDto> = emptyList(),
+    val topics: List<TopicDto> = emptyList(),
+    @SerialName("remapped_ids")
+    val remappedIds: Map<String, String> = emptyMap(),
+    val cursor: String = "",
+    @SerialName("kinds_cursor")
+    val kindsCursor: String? = null,
+)
+
+@Serializable
+data class AnnotationDto(
+    @SerialName("note_id")
+    val noteId: String = "",
+    @SerialName("book_id")
+    val bookId: String = "",
+    val kind: String? = null,
+    @SerialName("selected_text")
+    val selectedText: String? = null,
+    val content: String? = null,
+    @SerialName("highlight_colour")
+    val highlightColour: String? = null,
+    @SerialName("cfi_range")
+    val cfiRange: String? = null,
+    @SerialName("source_anchor_kind")
+    val sourceAnchorKind: String? = null,
+    @SerialName("source_anchor_value")
+    val sourceAnchorValue: String? = null,
+    @SerialName("context_before")
+    val contextBefore: String? = null,
+    @SerialName("context_after")
+    val contextAfter: String? = null,
+    @SerialName("passage_title")
+    val passageTitle: String? = null,
+    @SerialName("passage_end")
+    val passageEnd: String? = null,
+    @SerialName("topic_ids")
+    val topicIds: List<String>? = null,
+    @SerialName("created_at")
+    val createdAt: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: String? = null,
+    @SerialName("base_updated_at")
+    val baseUpdatedAt: String? = null,
+    @SerialName("deleted_at")
+    val deletedAt: String? = null,
+)
+
+@Serializable
+data class AnnotationsSyncRequest(
+    val since: String? = null,
+    val annotations: List<AnnotationDto>? = null,
+)
+
+@Serializable
+data class AnnotationsSyncResponse(
+    val annotations: List<AnnotationDto> = emptyList(),
+    val cursor: String = "",
+)
+
+@Serializable
+data class ProgressEntryDto(
+    @SerialName("book_id")
+    val bookId: String = "",
+    val locator: String = "",
+    val percent: Double = 0.0,
+    @SerialName("reading_status")
+    val readingStatus: String? = null,
+    @SerialName("updated_at")
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class ProgressSyncRequest(
+    val since: String? = null,
+    val entries: List<ProgressEntryDto>? = null,
+)
+
+@Serializable
+data class ProgressSyncResponse(
+    val entries: List<ProgressEntryDto> = emptyList(),
+    val cursor: String = "",
+)
+
+@Serializable
+data class ErrorResponse(
+    val error: String? = null,
+)

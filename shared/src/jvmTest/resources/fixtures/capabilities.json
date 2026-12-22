@@ -1,0 +1,17 @@
+{
+  "protocol": "1",
+  "server_version": "1.4.2",
+  "features": [
+    "pairing",
+    "topics",
+    "annotations",
+    "progress",
+    "files",
+    "thumbnails",
+    "library",
+    "collections"
+  ],
+  "future_unknown_field": {
+    "nested": [1, 2, 3]
+  }
+}

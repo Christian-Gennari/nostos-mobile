@@ -1,0 +1,16 @@
+{
+  "revision": "rev-42",
+  "collections": [
+    {
+      "id": "019b6f3e-6666-7000-8000-000000000001",
+      "name": "Philosophy"
+    },
+    {
+      "id": "019b6f3e-6666-7000-8000-000000000002",
+      "name": "Stoicism",
+      "parent_id": "019b6f3e-6666-7000-8000-000000000001",
+      "future_unknown_field": "ignored"
+    }
+  ],
+  "future_unknown_field": null
+}

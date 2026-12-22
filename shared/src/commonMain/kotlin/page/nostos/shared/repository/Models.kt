@@ -1,0 +1,255 @@
+package page.nostos.shared.repository
+
+/** A book type the library filter accepts. */
+enum class BookType(
+    val wire: String,
+) {
+    Ebook("ebook"),
+    Audiobook("audiobook"),
+    Physical("physical"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): BookType = entries.firstOrNull { it.wire == value } ?: Ebook
+    }
+}
+
+/** Reading status the server and library use. */
+enum class ReadingStatus(
+    val wire: String,
+) {
+    Unread("unread"),
+    Reading("reading"),
+    Finished("finished"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): ReadingStatus = entries.firstOrNull { it.wire == value } ?: Unread
+    }
+}
+
+/** How an annotation is shown. */
+enum class AnnotationKind(
+    val wire: String,
+) {
+    Note("note"),
+    Passage("passage"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): AnnotationKind = entries.firstOrNull { it.wire == value } ?: Note
+    }
+}
+
+/** Whether an annotation anchor can be drawn in the book. */
+enum class PlacedState {
+    Unknown,
+    Placed,
+    NotPlaced,
+}
+
+/** Download state of a book file on this device. */
+enum class LocalFileState {
+    None,
+    Queued,
+    Running,
+    Paused,
+    Failed,
+    Done,
+}
+
+/** Sort order of the library grid. */
+enum class LibrarySort {
+    Title,
+    Author,
+    Recent,
+}
+
+/** Filters of the library grid; null members do not filter. */
+data class LibraryFilter(
+    val collectionId: String? = null,
+    val type: BookType? = null,
+    val status: ReadingStatus? = null,
+    val downloaded: Boolean? = null,
+)
+
+/** Light book data for a grid, desk or edition list; never note bodies. */
+data class BookSummary(
+    val id: String,
+    val workId: String?,
+    val type: BookType,
+    val title: String,
+    val author: String?,
+    val series: String?,
+    val coverVersion: String?,
+    val hasFile: Boolean,
+    val fileSize: Long,
+    val fileVersion: String?,
+    val readingStatus: ReadingStatus,
+    val progressPercent: Double,
+    val location: String?,
+    val lastReadAtMillis: Long?,
+    val favourite: Boolean,
+    val rating: Int,
+)
+
+/** The home desk: the book to continue and the other open books. */
+data class HomeDesk(
+    val current: BookSummary?,
+    val open: List<BookSummary>,
+)
+
+/** Full book metadata for the book detail screen. */
+data class Book(
+    val id: String,
+    val workId: String?,
+    val type: BookType,
+    val title: String,
+    val author: String?,
+    val subtitle: String?,
+    val series: String?,
+    val volume: String?,
+    val language: String?,
+    val published: String?,
+    val description: String?,
+    val format: String?,
+    val hasFile: Boolean,
+    val fileSize: Long,
+    val fileVersion: String?,
+    val coverVersion: String?,
+    val rating: Int,
+    val favourite: Boolean,
+    val readingStatus: ReadingStatus,
+    val progressPercent: Double,
+    val location: String?,
+    val lastReadAtMillis: Long?,
+    val finishedAtMillis: Long?,
+    val duration: String?,
+    val narrator: String?,
+)
+
+/** Book detail with its editions (same `workId`) and collections. */
+data class BookDetail(
+    val book: Book,
+    val editions: List<BookSummary>,
+    val collections: List<Collection>,
+    val localFile: LocalFileInfo?,
+)
+
+/** A library collection. */
+data class Collection(
+    val id: String,
+    val name: String,
+    val parentId: String?,
+)
+
+/** A highlight, note or passage. */
+data class Annotation(
+    val id: String,
+    val bookId: String,
+    val kind: AnnotationKind,
+    val selectedText: String?,
+    val content: String,
+    val highlightColour: String?,
+    val cfiRange: String?,
+    val sourceAnchorKind: String,
+    val sourceAnchorValue: String?,
+    val contextBefore: String?,
+    val contextAfter: String?,
+    val passageTitle: String?,
+    val passageEnd: String?,
+    val topicIds: List<String>,
+    val placedState: PlacedState,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+    val deletedAtMillis: Long?,
+)
+
+/** A local annotation write; a null [id] makes a new UUIDv7. */
+data class AnnotationDraft(
+    val id: String? = null,
+    val bookId: String,
+    val kind: AnnotationKind = AnnotationKind.Note,
+    val selectedText: String? = null,
+    val content: String = "",
+    val highlightColour: String? = null,
+    val cfiRange: String? = null,
+    val sourceAnchorKind: String = "unknown",
+    val sourceAnchorValue: String? = null,
+    val contextBefore: String? = null,
+    val contextAfter: String? = null,
+    val passageTitle: String? = null,
+    val passageEnd: String? = null,
+    val topicIds: List<String> = emptyList(),
+)
+
+/** A topic. */
+data class Topic(
+    val id: String,
+    val name: String,
+    val normalizedName: String,
+    val description: String?,
+    val kindId: String?,
+    val kindSource: String?,
+)
+
+/** A local topic write; a null [id] makes a new UUIDv7 or reuses a name match. */
+data class TopicDraft(
+    val id: String? = null,
+    val name: String,
+    val description: String? = null,
+    val kindId: String? = null,
+    val kindSource: String? = null,
+)
+
+/** A position another device saved that is newer than the local one. */
+data class RemotePosition(
+    val locator: String,
+    val percent: Double,
+    val readingStatus: ReadingStatus,
+    val updatedAtMillis: Long,
+)
+
+/** Local reading position and, when the server is ahead, the offered remote one. */
+data class ProgressState(
+    val bookId: String,
+    val locator: String,
+    val percent: Double,
+    val readingStatus: ReadingStatus,
+    val updatedAtMillis: Long,
+    val remotePosition: RemotePosition?,
+)
+
+/** State of the local book file. */
+data class LocalFileInfo(
+    val bookId: String,
+    val state: LocalFileState,
+    val bytes: Long = 0,
+    val totalBytes: Long? = null,
+    val version: String? = null,
+    val etag: String? = null,
+    val localPath: String? = null,
+    val failureReason: String? = null,
+    val updatedAtMillis: Long = 0,
+)
+
+/** One note or highlight found by FTS. */
+data class AnnotationSearchHit(
+    val id: String,
+    val bookId: String,
+    val kind: AnnotationKind,
+    val selectedText: String?,
+    val content: String,
+    val passageTitle: String?,
+    val updatedAtMillis: Long,
+)
+
+/** What the offline search found. */
+data class SearchResults(
+    val books: List<BookSummary>,
+    val annotations: List<AnnotationSearchHit>,
+    val topics: List<Topic>,
+) {
+    val isEmpty: Boolean
+        get() = books.isEmpty() && annotations.isEmpty() && topics.isEmpty()
+}

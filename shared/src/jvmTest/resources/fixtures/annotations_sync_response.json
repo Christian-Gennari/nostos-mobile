@@ -1,0 +1,60 @@
+{
+  "annotations": [
+    {
+      "note_id": "019b6f3e-3333-7000-8000-000000000001",
+      "book_id": "019b6f3e-4444-7000-8000-000000000001",
+      "kind": "note",
+      "selected_text": "Some things are in our control and others not.",
+      "content": "Core dichotomy of control in [[Ataraxia]].",
+      "highlight_colour": "sage",
+      "cfi_range": "epubcfi(/6/2!/4/2,/1:0,/1:46)",
+      "source_anchor_kind": "epub_cfi",
+      "source_anchor_value": "epubcfi(/6/2!/4/2,/1:0)",
+      "passage_title": "Chapter 1",
+      "passage_end": "epubcfi(/6/2!/4/2,/1:46,/1:80)",
+      "topic_ids": [
+        "019b6f3e-1111-7000-8000-000000000002"
+      ],
+      "created_at": "2026-12-07T05:10:00Z",
+      "updated_at": "2026-12-07T05:10:00Z",
+      "base_updated_at": "2026-12-07T05:10:00Z"
+    },
+    {
+      "note_id": "019b6f3e-3333-7000-8000-000000000002",
+      "book_id": "019b6f3e-4444-7000-8000-000000000001",
+      "kind": "note",
+      "selected_text": "Some things are in our control and others not.",
+      "content": "Web edit referencing [[Ataraxia]].\n\n--- Merged from Ruelle (2026-12-07) ---\nOffline Kobo reflection on [[Ataraxia]].",
+      "highlight_colour": "blue",
+      "cfi_range": "epubcfi(/6/2!/4/2,/1:0,/1:46)",
+      "source_anchor_kind": "pdf_page",
+      "source_anchor_value": "12",
+      "topic_ids": [
+        "019b6f3e-1111-7000-8000-000000000002"
+      ],
+      "created_at": "2026-12-07T05:10:00Z",
+      "updated_at": "2026-12-07T05:12:00Z",
+      "base_updated_at": "2026-12-07T05:12:00Z",
+      "future_unknown_field": "ignored"
+    },
+    {
+      "note_id": "019b6f3e-3333-7000-8000-000000000003",
+      "book_id": "019b6f3e-4444-7000-8000-000000000001",
+      "kind": "note",
+      "selected_text": null,
+      "content": "",
+      "highlight_colour": null,
+      "cfi_range": null,
+      "source_anchor_kind": "unknown",
+      "source_anchor_value": null,
+      "topic_ids": [],
+      "created_at": "2026-12-07T06:00:00Z",
+      "updated_at": "2026-12-07T06:00:00Z",
+      "deleted_at": "2026-12-07T06:00:00Z"
+    }
+  ],
+  "cursor": "2026-12-07T06:05:00Z",
+  "future_unknown_field": {
+    "ignored": true
+  }
+}
