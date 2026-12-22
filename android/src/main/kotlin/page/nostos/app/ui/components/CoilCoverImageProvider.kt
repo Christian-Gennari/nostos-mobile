@@ -1,6 +1,8 @@
 package page.nostos.app.ui.components
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -15,7 +17,9 @@ import coil3.request.crossfade
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toPath
 import page.nostos.app.data.coverCacheKey
+import page.nostos.app.data.coverRequestWidth
 import page.nostos.app.data.coverUrl
+import page.nostos.app.data.fallbackCoverWidths
 import java.io.File
 
 /** The crossfade used when a cover arrives, skipped for reduced motion. */
@@ -63,23 +67,49 @@ class CoilCoverImageProvider(
     ) {
         val origin = originProvider() ?: return
         val fadeMillis = if (LocalReducedMotion.current) 0 else COVER_FADE_MILLIS
-        val key = coverCacheKey(bookId, coverVersion, widthPx)
+        val requestWidth = coverRequestWidth(widthPx)
+        val key = coverCacheKey(bookId, coverVersion, requestWidth)
         val request =
-            remember(bookId, coverVersion, widthPx, origin, fadeMillis, key) {
+            remember(bookId, coverVersion, requestWidth, origin, fadeMillis, key) {
                 ImageRequest
                     .Builder(context)
-                    .data(coverUrl(origin, bookId, widthPx))
+                    .data(coverUrl(origin, bookId, requestWidth))
                     .diskCacheKey(key)
                     .memoryCacheKey(key)
                     .crossfade(fadeMillis)
                     .build()
             }
-        AsyncImage(
-            model = request,
-            contentDescription = contentDescription,
-            imageLoader = imageLoader,
-            modifier = modifier,
-            contentScale = ContentScale.Crop,
-        )
+        Box(modifier = modifier) {
+            // Other fixed sizes of the same cover version show at once from the
+            // cache while the right size loads, and stay if that load fails.
+            fallbackCoverWidths(requestWidth).forEach { fallbackWidth ->
+                val fallbackKey = coverCacheKey(bookId, coverVersion, fallbackWidth)
+                val fallbackRequest =
+                    remember(bookId, coverVersion, fallbackWidth, fallbackKey) {
+                        ImageRequest
+                            .Builder(context)
+                            // A plain key is not a loadable network URL: only the
+                            // cache can answer this request.
+                            .data(fallbackKey)
+                            .diskCacheKey(fallbackKey)
+                            .memoryCacheKey(fallbackKey)
+                            .build()
+                    }
+                AsyncImage(
+                    model = fallbackRequest,
+                    contentDescription = null,
+                    imageLoader = imageLoader,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                imageLoader = imageLoader,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
     }
 }

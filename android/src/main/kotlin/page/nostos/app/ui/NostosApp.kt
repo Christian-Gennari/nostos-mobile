@@ -317,6 +317,7 @@ private fun AppNavHost(
                             onOpenBook = { bookId, highlightId ->
                                 navController.navigate(BookRoute(bookId, highlightId))
                             },
+                            onForeground = viewModel::onAppForeground,
                         )
                     }
                 }
@@ -357,6 +358,9 @@ private fun AppNavHost(
                             onDownload = viewModel::download,
                             onRead = viewModel::read,
                             onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                            onOpenTopic = { topicId ->
+                                navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
+                            },
                         )
                     }
                 }
@@ -387,6 +391,7 @@ private fun AppNavHost(
                         },
                         onOpenLibrary = navigateToLibrary,
                         onRetry = viewModel::retry,
+                        onOpenTopic = viewModel::openTopic,
                     )
                 }
 

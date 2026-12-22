@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -201,7 +202,10 @@ fun EmptyState(
         Icon(
             painter = painterResource(R.drawable.ic_nostos_mark),
             contentDescription = null,
-            modifier = Modifier.size(NostosSizes.emptyMarkSize),
+            modifier =
+                Modifier
+                    .offset(x = -NostosSizes.emptyMarkInset)
+                    .size(NostosSizes.emptyMarkSize),
             tint = colors.lightText,
         )
         Spacer(Modifier.padding(top = NostosSpacing.large))

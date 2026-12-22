@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.BookSummary
@@ -53,12 +54,14 @@ data class NoteEditState(
     val quote: String?,
     val text: String,
     val bookTitle: String?,
+    val highlightColour: String? = null,
     val failed: Boolean = false,
 )
 
 /** The deleted note waiting for an undo. */
 data class DeletedNote(
     val id: String,
+    val restoreFailed: Boolean = false,
 )
 
 /** One immutable state for the Notes tab. */
@@ -70,6 +73,7 @@ data class NotesUiState(
     val grouping: NotesGrouping = NotesGrouping.ByBook,
     val groups: List<NoteGroup> = emptyList(),
     val totalNotes: Int = 0,
+    val topicIdsByName: Map<String, String> = emptyMap(),
     val focusTopicId: String? = null,
     val focusTopicName: String? = null,
     val editing: NoteEditState? = null,
@@ -126,7 +130,14 @@ class NotesViewModel(
         val text = state.get<String>(KEY_EDIT_TEXT).orEmpty()
         val quote = state.get<String>(KEY_EDIT_QUOTE)
         val bookTitle = state.get<String>(KEY_EDIT_BOOK)
-        return NoteEditState(id = id, quote = quote, text = text, bookTitle = bookTitle)
+        val colour = state.get<String>(KEY_EDIT_COLOUR)
+        return NoteEditState(
+            id = id,
+            quote = quote,
+            text = text,
+            bookTitle = bookTitle,
+            highlightColour = colour,
+        )
     }
 
     private fun startObserving() {
@@ -288,6 +299,7 @@ class NotesViewModel(
             grouping = currentGrouping,
             groups = groups,
             totalNotes = allEntries.size,
+            topicIdsByName = topicIdsByName(currentContent?.topics.orEmpty()),
             focusTopicId = currentFocusTopicId,
             focusTopicName = currentFocusTopicId?.let { topicsByName[it]?.name },
             editing = currentEditing,
@@ -342,6 +354,14 @@ class NotesViewModel(
         savedState[KEY_GROUPING] = value.name
     }
 
+    /** Shows the notes for one topic, for example from a `[[topic]]` mention. */
+    fun openTopic(topicId: String) {
+        focusTopicId.value = topicId
+        grouping.value = NotesGrouping.ByTopic
+        savedState[KEY_FOCUS_TOPIC] = topicId
+        savedState[KEY_GROUPING] = NotesGrouping.ByTopic.name
+    }
+
     fun clearTopicFocus() {
         focusTopicId.value = null
         savedState.remove<String>(KEY_FOCUS_TOPIC)
@@ -356,12 +376,14 @@ class NotesViewModel(
                 quote = annotation.selectedText?.takeIf { it.isNotBlank() },
                 text = annotation.content,
                 bookTitle = entry.bookTitle,
+                highlightColour = annotation.highlightColour,
             )
         editing.value = edit
         savedState[KEY_EDIT_ID] = edit.id
         savedState[KEY_EDIT_TEXT] = edit.text
         edit.quote?.let { savedState[KEY_EDIT_QUOTE] = it } ?: savedState.remove<String>(KEY_EDIT_QUOTE)
         edit.bookTitle?.let { savedState[KEY_EDIT_BOOK] = it } ?: savedState.remove<String>(KEY_EDIT_BOOK)
+        edit.highlightColour?.let { savedState[KEY_EDIT_COLOUR] = it } ?: savedState.remove<String>(KEY_EDIT_COLOUR)
     }
 
     fun updateEditText(value: String) {
@@ -403,6 +425,7 @@ class NotesViewModel(
         savedState.remove<String>(KEY_EDIT_TEXT)
         savedState.remove<String>(KEY_EDIT_QUOTE)
         savedState.remove<String>(KEY_EDIT_BOOK)
+        savedState.remove<String>(KEY_EDIT_COLOUR)
     }
 
     private fun findEntry(id: String): NoteEntry? {
@@ -437,6 +460,7 @@ class NotesViewModel(
 
     fun undoDelete() {
         val deleted = undo.value ?: return
+        if (deleted.restoreFailed) return
         undoTimer?.cancel()
         viewModelScope.launch {
             val restored =
@@ -447,8 +471,15 @@ class NotesViewModel(
                 } catch (_: Throwable) {
                     false
                 }
-            if (restored || undo.value?.id == deleted.id) {
+            if (restored) {
                 if (undo.value?.id == deleted.id) undo.value = null
+            } else if (undo.value?.id == deleted.id) {
+                undo.value = DeletedNote(id = deleted.id, restoreFailed = true)
+                undoTimer =
+                    viewModelScope.launch {
+                        delay(UNDO_MILLIS)
+                        if (undo.value?.id == deleted.id && undo.value?.restoreFailed == true) undo.value = null
+                    }
             }
         }
     }
@@ -470,6 +501,7 @@ class NotesViewModel(
         const val KEY_EDIT_TEXT = "notes_edit_text"
         const val KEY_EDIT_QUOTE = "notes_edit_quote"
         const val KEY_EDIT_BOOK = "notes_edit_book"
+        const val KEY_EDIT_COLOUR = "notes_edit_colour"
         const val LOADING_DELAY_MILLIS = 300L
         const val UNDO_MILLIS = 6_000L
         const val UNGROUPED_KEY = "notes:ungrouped"

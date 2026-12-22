@@ -171,27 +171,30 @@
     <string name="book_about_heading">Om boken</string>
     <string name="book_action_download">Ladda ner</string>
     <string name="book_action_downloading">Laddar ner…</string>
+    <string name="book_action_downloading_percent">Laddar ner… %1$d%%</string>
     <string name="book_action_read">Läs</string>
     <string name="book_collections_heading">Samlingar</string>
-    <string name="book_detail_favourite">Favorit</string>
-    <string name="book_detail_yes">Ja</string>
-    <string name="book_detail_no">Nej</string>
     <string name="book_detail_format">Format</string>
     <string name="book_detail_language">Språk</string>
-    <string name="book_detail_on_phone">I den här telefonen</string>
-    <string name="book_detail_published">Utgiven</string>
     <string name="book_detail_rating">Betyg</string>
     <string name="book_detail_reading_status">Lässtatus</string>
+    <string name="book_detail_series">Serie</string>
     <string name="book_details_heading">Detaljer</string>
-    <string name="book_download_failed">Nedladdningen slutfördes inte. Försök igen.</string>
+    <string name="book_less">Mindre</string>
+    <string name="book_more">Mer</string>
+    <string name="book_progress_read">%1$d%% läst</string>
+    <string name="book_download_failed_interrupted">Nedladdningen avbröts när appen stängdes. Försök igen.</string>
+    <string name="book_download_failed_offline">Telefonen kunde inte nå servern. Kontrollera anslutningen och försök igen.</string>
+    <string name="book_download_failed_other">Nedladdningen slutfördes inte. Försök igen.</string>
+    <string name="book_download_failed_server">Servern kunde inte skicka bokfilen. Försök igen.</string>
+    <string name="book_download_failed_storage">Telefonen kunde inte spara filen. Kontrollera ledigt utrymme och försök igen.</string>
     <string name="book_download_hint">Finns inte i telefonen än. Ladda ner boken för att läsa utan anslutning.</string>
+    <string name="book_downloading_percent">Laddar ner till telefonen… %1$d%%</string>
     <string name="book_downloading_to_phone">Laddar ner till telefonen…</string>
-    <string name="book_download_paused">Nedladdningen är pausad</string>
     <plurals name="book_editions_count">
         <item quantity="one">%1$d utgåva</item>
         <item quantity="other">%1$d utgåvor</item>
     </plurals>
-    <string name="book_favourite_no">Inte en favorit</string>
     <string name="book_favourite_yes">Favorit</string>
     <string name="book_loading">Öppnar boken…</string>
     <string name="book_meta_join">%1$s · %2$s</string>
@@ -202,9 +205,6 @@
     <string name="book_note_not_placed">Placerades inte i boken</string>
     <string name="book_notes_heading">Markeringar och anteckningar</string>
     <string name="book_not_on_this_phone">Finns inte i telefonen än</string>
-    <string name="book_not_rated">Inget betyg</string>
-    <string name="book_on_this_phone">I den här telefonen</string>
-    <string name="book_on_this_phone_size">I telefonen · %1$s</string>
     <string name="book_other_editions">Andra utgåvor</string>
     <string name="book_rating_value">%1$d av 5</string>
     <string name="book_reader_not_ready">Boken finns i telefonen. Läsaren öppnas här i nästa uppdatering.</string>
@@ -247,6 +247,7 @@
     <string name="library_filter_on_phone">I telefonen</string>
     <string name="library_filter_reading">Läser</string>
     <string name="library_filters_and_sort">Filter, sortering och samlingar</string>
+    <string name="library_filters_title">Filter</string>
     <string name="library_loading">Laddar ditt bibliotek…</string>
     <string name="library_no_matches_body">Prova en annan sökning eller rensa filtren för att se alla böcker.</string>
     <string name="library_no_matches_title">Inga böcker matchar</string>
@@ -259,6 +260,10 @@
     <string name="library_sort_label">Sortera</string>
     <string name="library_sort_recent">Senaste</string>
     <string name="library_sort_title">Titel</string>
+    <plurals name="library_show_books">
+        <item quantity="one">Visa %1$d bok</item>
+        <item quantity="other">Visa %1$d böcker</item>
+    </plurals>
     <string name="library_status_finished">Läst</string>
     <string name="library_status_label">Lässtatus</string>
     <string name="library_status_reading">Läser</string>
@@ -267,9 +272,15 @@
 
     <string name="notes_clear_search">Rensa sökningen</string>
     <string name="notes_deleted">Anteckningen togs bort</string>
-    <string name="notes_delete_note">Ta bort markering eller anteckning</string>
+    <string name="notes_delete_action">Ta bort</string>
+    <string name="notes_edit_action">Redigera</string>
+    <string name="notes_copy">Kopiera</string>
+    <string name="notes_copy_done">Anteckningen kopierades</string>
+    <string name="notes_more_actions">Fler åtgärder</string>
+    <string name="notes_share">Dela</string>
+    <string name="notes_share_title">Dela anteckning</string>
+    <string name="notes_restore_failed">Anteckningen kunde inte återställas. Den finns inte kvar på den här telefonen.</string>
     <string name="notes_edit_label">Anteckning</string>
-    <string name="notes_edit_note">Redigera anteckning</string>
     <string name="notes_edit_title">Redigera anteckning</string>
     <string name="notes_empty_body">Markera en text eller skriv en anteckning när du läser. Allt du sparar visas här, även utan anslutning.</string>
     <string name="notes_empty_title">Inga markeringar eller anteckningar än</string>

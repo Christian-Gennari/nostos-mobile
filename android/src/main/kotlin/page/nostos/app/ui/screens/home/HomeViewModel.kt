@@ -3,6 +3,7 @@ package page.nostos.app.ui.screens.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -10,6 +11,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.LaunchState
@@ -20,6 +24,7 @@ import page.nostos.app.ui.util.dayKey
 import page.nostos.app.ui.util.dayName
 import page.nostos.app.ui.util.dayPart
 import page.nostos.app.ui.util.monthName
+import page.nostos.app.ui.util.nextDayPartChangeMillis
 import page.nostos.app.ui.util.stableIndex
 import page.nostos.app.ui.util.startOfMonthMillis
 import page.nostos.shared.repository.Annotation
@@ -64,6 +69,7 @@ private data class HomeContent(
     val books: List<BookSummary>,
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModel(
     launchState: StateFlow<LaunchState>,
     syncStatus: StateFlow<SyncStatus>,
@@ -81,14 +87,19 @@ class HomeViewModel(
     private val content = MutableStateFlow<HomeContent?>(null)
     private val error = MutableStateFlow(false)
     private val loadingVisible = MutableStateFlow(false)
+    private val nowMillis = MutableStateFlow(clock())
     private var loadJob: Job? = null
+    private var tickerJob: Job? = null
 
-    private val greetingDay = dayName(clock(), localeProvider(), zone)
-    private val greetingPart = dayPart(clock(), zone)
-    private val highlightsFlow = observeHighlightsBefore(startOfMonthMillis(clock(), zone))
+    private val highlightsFlow: Flow<List<Annotation>> =
+        nowMillis
+            .map { startOfMonthMillis(it, zone) }
+            .distinctUntilChanged()
+            .flatMapLatest { monthStart -> observeHighlightsBefore(monthStart) }
 
     init {
         load()
+        scheduleTicker()
         viewModelScope.launch {
             delay(LOADING_DELAY_MILLIS)
             if (content.value == null && !error.value) loadingVisible.value = true
@@ -98,6 +109,29 @@ class HomeViewModel(
                 if (!status.running) pulled.value = false
             }
         }
+    }
+
+    /** Recomputes the greeting, month limit and daily highlight when the day turns. */
+    fun onAppForeground() {
+        nowMillis.value = clock()
+        scheduleTicker()
+    }
+
+    private fun scheduleTicker() {
+        tickerJob?.cancel()
+        tickerJob =
+            viewModelScope.launch {
+                while (true) {
+                    val current = clock()
+                    nowMillis.value = current
+                    val delayMillis = (nextDayPartChangeMillis(current, zone) - current).coerceAtLeast(1L)
+                    delay(delayMillis)
+                    val after = clock()
+                    // A stopped clock (for example in a test) ends the loop.
+                    if (after <= current) break
+                    nowMillis.value = after
+                }
+            }
     }
 
     private fun load() {
@@ -121,10 +155,13 @@ class HomeViewModel(
             }
     }
 
-    private fun resolveHighlight(currentContent: HomeContent): HomeHighlight? {
+    private fun resolveHighlight(
+        currentContent: HomeContent,
+        nowMillis: Long,
+    ): HomeHighlight? {
         val annotations = currentContent.highlights
         if (annotations.isEmpty()) return null
-        val day = dayKey(clock(), zone)
+        val day = dayKey(nowMillis, zone)
         val storedId = highlightStore.chosenId(day)
         val chosen =
             annotations.firstOrNull { it.id == storedId }
@@ -151,45 +188,56 @@ class HomeViewModel(
         currentContent: HomeContent?,
         hasError: Boolean,
         showLoading: Boolean,
-    ): HomeUiState =
-        HomeUiState(
+    ): HomeUiState {
+        val now = clock()
+        return HomeUiState(
             reconnect = (launch as? LaunchState.Home)?.reconnect,
             syncing = status.running,
             refreshing = status.running && pulledNow,
             loaded = currentContent != null,
             loading = showLoading && currentContent == null && !hasError,
             error = hasError && currentContent == null,
-            greetingDay = greetingDay,
-            greetingPart = greetingPart,
+            greetingDay = dayName(now, localeProvider(), zone),
+            greetingPart = dayPart(now, zone),
             current = currentContent?.desk?.current,
             openBooks = currentContent?.desk?.open.orEmpty(),
             hasAnyBooks = (currentContent?.bookCount ?: 0) > 0,
-            highlight = currentContent?.let { resolveHighlight(it) },
+            highlight = currentContent?.let { resolveHighlight(it, now) },
         )
+    }
 
     val state: StateFlow<HomeUiState> =
         combine(
             launchState,
             syncStatus,
             pulled,
-        ) { launch, status, pulledNow -> Triple(launch, status, pulledNow) }
-            .combine(
-                combine(content, error, loadingVisible) { currentContent, hasError, showLoading ->
-                    Triple(currentContent, hasError, showLoading)
-                },
-            ) { (launch, status, pulledNow), (currentContent, hasError, showLoading) ->
-                stateFor(launch, status, pulledNow, currentContent, hasError, showLoading)
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000),
-                initialValue =
-                    HomeUiState(
-                        reconnect = (launchState.value as? LaunchState.Home)?.reconnect,
-                        syncing = syncStatus.value.running,
-                        greetingDay = greetingDay,
-                        greetingPart = greetingPart,
-                    ),
-            )
+            nowMillis,
+        ) { launch, status, pulledNow, now ->
+            Quad(launch, status, pulledNow, now)
+        }.combine(
+            combine(content, error, loadingVisible) { currentContent, hasError, showLoading ->
+                Triple(currentContent, hasError, showLoading)
+            },
+        ) { (launch, status, pulledNow, _), (currentContent, hasError, showLoading) ->
+            stateFor(launch, status, pulledNow, currentContent, hasError, showLoading)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue =
+                HomeUiState(
+                    reconnect = (launchState.value as? LaunchState.Home)?.reconnect,
+                    syncing = syncStatus.value.running,
+                    greetingDay = dayName(clock(), localeProvider(), zone),
+                    greetingPart = dayPart(clock(), zone),
+                ),
+        )
+
+    private data class Quad<A, B, C, D>(
+        val first: A,
+        val second: B,
+        val third: C,
+        val fourth: D,
+    )
 
     /** Pull to refresh: shows the pull spinner and asks the container for a sync now. */
     fun refresh() {

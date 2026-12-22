@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -272,6 +273,7 @@ fun NostosIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     tint: Color = NostosTheme.colors.text,
+    showBadge: Boolean = false,
 ) {
     Box(
         modifier =
@@ -288,11 +290,47 @@ fun NostosIconButton(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painter,
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconMedium),
-            tint = if (enabled) tint else NostosTheme.colors.lightText,
-        )
+        Box(
+            modifier = Modifier.size(NostosSizes.badgeContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconMedium),
+                tint = if (enabled) tint else NostosTheme.colors.lightText,
+            )
+            if (showBadge) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(NostosSizes.badgeSize)
+                            .background(NostosTheme.colors.primary, RoundedCornerShape(percent = 50)),
+                )
+            }
+        }
     }
+}
+
+/** A trailing top-bar icon whose glyph, not its touch target, ends at the content margin. */
+@Composable
+fun NostosTopBarIconButton(
+    painter: Painter,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = NostosTheme.colors.text,
+    showBadge: Boolean = false,
+) {
+    NostosIconButton(
+        painter = painter,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        modifier = modifier.offset(x = NostosSizes.topBarIconInset),
+        enabled = enabled,
+        tint = tint,
+        showBadge = showBadge,
+    )
 }

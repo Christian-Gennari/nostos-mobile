@@ -6,12 +6,44 @@ import androidx.compose.ui.graphics.Color
 /** The brand green. It does not change with the theme. */
 val NostosBrand = Color(0xFF293E32)
 
-// Highlight pens from docs/design.md. Text on a pen is always dark.
+// Highlight pens from docs/design: soft paper tones in light, muted translucent
+// pens under light text in dark. Text on a pen always meets 4.5:1 contrast.
 val SagePen = Color(0xFFB7E4CF)
-val AmberPen = Color(0xFFFFDA00)
+val AmberPen = Color(0xFFFFE766)
 val BluePen = Color(0xFFBCD9F2)
 val RosePen = Color(0xFFF7C6D9)
 val PenInk = Color(0xFF121316)
+
+/** The pens and the ink that sits on them for one theme. */
+@Immutable
+data class NostosPens(
+    val sage: Color,
+    val amber: Color,
+    val blue: Color,
+    val rose: Color,
+    val ink: Color,
+)
+
+internal val LightNostosPens =
+    NostosPens(
+        sage = SagePen,
+        amber = AmberPen,
+        blue = BluePen,
+        rose = RosePen,
+        ink = PenInk,
+    )
+
+internal val PaperNostosPens =
+    LightNostosPens.copy(ink = Color(0xFF2B2118))
+
+internal val DarkNostosPens =
+    NostosPens(
+        sage = Color(0x59B7E4CF),
+        amber = Color(0x59FFE766),
+        blue = Color(0x59BCD9F2),
+        rose = Color(0x59F7C6D9),
+        ink = Color(0xFFF0F1F4),
+    )
 
 /** The colours of one theme, named as in docs/design.md. */
 @Immutable
@@ -25,6 +57,7 @@ data class NostosColors(
     val lightText: Color,
     val border: Color,
     val primary: Color,
+    val pens: NostosPens,
 )
 
 internal val LightNostosColors =
@@ -38,6 +71,7 @@ internal val LightNostosColors =
         lightText = Color(0xFF6A6B6F),
         border = Color(0xFFE5E7EB),
         primary = Color(0xFF121316),
+        pens = LightNostosPens,
     )
 
 /** Paper is for the reader only. */
@@ -52,6 +86,7 @@ internal val PaperNostosColors =
         lightText = Color(0xFF716558),
         border = Color(0xFFE6DFD3),
         primary = Color(0xFF2B2118),
+        pens = PaperNostosPens,
     )
 
 internal val DarkNostosColors =
@@ -65,4 +100,5 @@ internal val DarkNostosColors =
         lightText = Color(0xFF8B909F),
         border = Color(0xFF2A2D37),
         primary = Color(0xFF8FBFAE),
+        pens = DarkNostosPens,
     )

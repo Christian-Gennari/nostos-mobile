@@ -10,23 +10,21 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
-import page.nostos.app.ui.theme.AmberPen
-import page.nostos.app.ui.theme.BluePen
 import page.nostos.app.ui.theme.NostosTheme
-import page.nostos.app.ui.theme.PenInk
-import page.nostos.app.ui.theme.RosePen
-import page.nostos.app.ui.theme.SagePen
 import page.nostos.app.ui.util.matchedWordRanges
 
 /** The pen colour for a stored highlight name; sage is the calm default. */
-fun highlightPen(name: String?): Color =
-    when (name?.trim()?.lowercase()) {
-        "amber", "yellow" -> AmberPen
-        "blue" -> BluePen
-        "rose", "pink", "red" -> RosePen
-        "sage", "green" -> SagePen
-        else -> SagePen
+@Composable
+fun highlightPen(name: String?): Color {
+    val pens = NostosTheme.colors.pens
+    return when (name?.trim()?.lowercase()) {
+        "amber", "yellow" -> pens.amber
+        "blue" -> pens.blue
+        "rose", "pink", "red" -> pens.rose
+        "sage", "green" -> pens.sage
+        else -> pens.sage
     }
+}
 
 /** Text drawn as marked with a highlight pen, never as a bar at the side. */
 @Composable
@@ -34,22 +32,24 @@ fun MarkedText(
     text: String,
     modifier: Modifier = Modifier,
     style: TextStyle = MaterialTheme.typography.titleLarge,
-    pen: Color = SagePen,
+    pen: Color = Color.Unspecified,
 ) {
+    val colors = NostosTheme.colors
+    val penColor = if (pen == Color.Unspecified) colors.pens.sage else pen
     Text(
         text =
             buildAnnotatedString {
-                withStyle(SpanStyle(background = pen, color = PenInk)) {
+                withStyle(SpanStyle(background = penColor, color = colors.pens.ink)) {
                     append(text)
                 }
             },
         modifier = modifier,
         style = style,
-        color = NostosTheme.colors.text,
+        color = colors.text,
     )
 }
 
-/** Renders [text] with words that start with a search token marked in amber. */
+/** Renders [text] with words that start with a search token marked in the soft amber pen. */
 @Composable
 fun SearchMarkedText(
     text: String,
@@ -76,11 +76,12 @@ fun rememberMarkedString(
 ): AnnotatedString {
     val ranges = matchedWordRanges(text, query)
     if (ranges.isEmpty()) return AnnotatedString(text)
+    val pens = NostosTheme.colors.pens
     return buildAnnotatedString {
         var cursor = 0
         for (range in ranges) {
             if (range.first > cursor) append(text.substring(cursor, range.first))
-            withStyle(SpanStyle(background = AmberPen, color = PenInk)) {
+            withStyle(SpanStyle(background = pens.amber, color = pens.ink)) {
                 append(text.substring(range.first, range.last + 1))
             }
             cursor = range.last + 1

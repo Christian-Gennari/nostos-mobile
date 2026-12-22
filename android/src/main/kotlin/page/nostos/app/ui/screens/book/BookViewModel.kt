@@ -13,8 +13,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.simpleHtmlToText
+import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.LocalFileFailureReasons
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.Topic
@@ -26,6 +28,15 @@ enum class BookPrimaryAction {
     None,
 }
 
+/** A plain reason for a failed book download, shown with a retry. */
+enum class DownloadFailure {
+    Interrupted,
+    Offline,
+    Server,
+    Storage,
+    Other,
+}
+
 /** One immutable state for the book page. */
 data class BookUiState(
     val loaded: Boolean = false,
@@ -35,10 +46,13 @@ data class BookUiState(
     val detail: BookDetail? = null,
     val annotations: List<Annotation> = emptyList(),
     val topicNames: Map<String, String> = emptyMap(),
+    val topicIdsByName: Map<String, String> = emptyMap(),
     val description: String = "",
     val highlightId: String? = null,
     val primaryAction: BookPrimaryAction = BookPrimaryAction.None,
     val downloading: Boolean = false,
+    val downloadPercent: Int? = null,
+    val downloadFailure: DownloadFailure? = null,
     val readNotice: Boolean = false,
 )
 
@@ -106,6 +120,22 @@ class BookViewModel(
         }
     }
 
+    private fun downloadPercent(localFile: LocalFileInfo?): Int? {
+        if (localFile == null || localFile.state != LocalFileState.Running) return null
+        val total = localFile.totalBytes ?: return null
+        if (total <= 0) return null
+        return ((localFile.bytes * 100L) / total).toInt().coerceIn(0, 100)
+    }
+
+    private fun downloadFailure(reason: String?): DownloadFailure =
+        when (reason) {
+            LocalFileFailureReasons.INTERRUPTED -> DownloadFailure.Interrupted
+            LocalFileFailureReasons.OFFLINE -> DownloadFailure.Offline
+            LocalFileFailureReasons.SERVER -> DownloadFailure.Server
+            LocalFileFailureReasons.STORAGE -> DownloadFailure.Storage
+            else -> DownloadFailure.Other
+        }
+
     val state: StateFlow<BookUiState> =
         combine(
             content,
@@ -124,12 +154,19 @@ class BookViewModel(
                 annotations = currentContent?.annotations.orEmpty(),
                 topicNames =
                     currentContent?.topics.orEmpty().associate { topic -> topic.id to topic.name },
+                topicIdsByName = topicIdsByName(currentContent?.topics.orEmpty()),
                 description = simpleHtmlToText(book?.description),
                 highlightId = highlightId,
                 primaryAction = primaryAction(detail, detail?.localFile),
                 downloading =
                     detail?.localFile?.state == LocalFileState.Running ||
                         detail?.localFile?.state == LocalFileState.Queued,
+                downloadPercent = downloadPercent(detail?.localFile),
+                downloadFailure =
+                    detail
+                        ?.localFile
+                        ?.takeIf { it.state == LocalFileState.Failed }
+                        ?.let { downloadFailure(it.failureReason) },
                 readNotice = notice,
             )
         }.stateIn(

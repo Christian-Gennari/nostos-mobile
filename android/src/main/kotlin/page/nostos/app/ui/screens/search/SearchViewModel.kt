@@ -11,10 +11,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.addRecentSearch
+import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.AnnotationSearchHit
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.SearchResults
@@ -36,6 +38,7 @@ data class SearchUiState(
     val books: List<BookSummary> = emptyList(),
     val notes: List<SearchNoteResult> = emptyList(),
     val topics: List<Topic> = emptyList(),
+    val allTopicIdsByName: Map<String, String> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
 ) {
     val isEmpty: Boolean
@@ -47,6 +50,7 @@ class SearchViewModel(
     observeBooks: () -> Flow<List<BookSummary>>,
     private val recentStore: RecentSearchStore,
     private val savedState: SavedStateHandle,
+    observeAllTopics: () -> Flow<List<Topic>> = { flowOf(emptyList()) },
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val results = MutableStateFlow<SearchResults?>(null)
@@ -55,6 +59,7 @@ class SearchViewModel(
     private val loadingVisible = MutableStateFlow(false)
     private val recent = MutableStateFlow(recentStore.load())
     private val books = MutableStateFlow<List<BookSummary>>(emptyList())
+    private val allTopics = MutableStateFlow<List<Topic>>(emptyList())
     private var searchJob: Job? = null
     private var loadingJob: Job? = null
 
@@ -66,6 +71,15 @@ class SearchViewModel(
                 throw cancellation
             } catch (_: Throwable) {
                 // Book titles are only decoration for note hits; the search still works.
+            }
+        }
+        viewModelScope.launch {
+            try {
+                observeAllTopics().collect { allTopics.value = it }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Topic links in notes still show without ids; search results still work.
             }
         }
         val current = query.value.trim()
@@ -111,6 +125,7 @@ class SearchViewModel(
         currentQuery: String,
         currentResults: SearchResults?,
         currentBooks: List<BookSummary>,
+        currentTopics: List<Topic>,
         currentRecent: List<String>,
         isSearching: Boolean,
         showLoading: Boolean,
@@ -131,6 +146,7 @@ class SearchViewModel(
                     SearchNoteResult(hit = hit, bookTitle = booksById[hit.bookId]?.title)
                 },
             topics = active?.topics.orEmpty(),
+            allTopicIdsByName = topicIdsByName(currentTopics),
             recentSearches = currentRecent,
         )
     }
@@ -141,8 +157,9 @@ class SearchViewModel(
             results,
             books,
             error,
-        ) { currentQuery, currentResults, currentBooks, hasError ->
-            SearchContent(currentQuery, currentResults, currentBooks, hasError)
+            allTopics,
+        ) { currentQuery, currentResults, currentBooks, hasError, currentTopics ->
+            SearchContent(currentQuery, currentResults, currentBooks, hasError, currentTopics)
         }.combine(
             combine(recent, searching, loadingVisible) { currentRecent, isSearching, showLoading ->
                 RecentAndStatus(currentRecent, isSearching, showLoading)
@@ -152,6 +169,7 @@ class SearchViewModel(
                 currentQuery = content.query,
                 currentResults = content.results,
                 currentBooks = content.books,
+                currentTopics = content.topics,
                 currentRecent = status.recent,
                 isSearching = status.searching,
                 showLoading = status.loadingVisible,
@@ -206,6 +224,7 @@ class SearchViewModel(
         val results: SearchResults?,
         val books: List<BookSummary>,
         val error: Boolean,
+        val topics: List<Topic>,
     )
 
     private data class RecentAndStatus(

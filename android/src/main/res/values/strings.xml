@@ -171,27 +171,30 @@
     <string name="book_about_heading">About this book</string>
     <string name="book_action_download">Download</string>
     <string name="book_action_downloading">Downloading…</string>
+    <string name="book_action_downloading_percent">Downloading… %1$d%%</string>
     <string name="book_action_read">Read</string>
     <string name="book_collections_heading">Collections</string>
-    <string name="book_detail_favourite">Favourite</string>
-    <string name="book_detail_yes">Yes</string>
-    <string name="book_detail_no">No</string>
     <string name="book_detail_format">Format</string>
     <string name="book_detail_language">Language</string>
-    <string name="book_detail_on_phone">On this phone</string>
-    <string name="book_detail_published">Published</string>
     <string name="book_detail_rating">Rating</string>
     <string name="book_detail_reading_status">Reading status</string>
+    <string name="book_detail_series">Series</string>
     <string name="book_details_heading">Details</string>
-    <string name="book_download_failed">The download did not finish. Try again.</string>
+    <string name="book_less">Less</string>
+    <string name="book_more">More</string>
+    <string name="book_progress_read">%1$d%% read</string>
+    <string name="book_download_failed_interrupted">The download stopped when the app closed. Try again.</string>
+    <string name="book_download_failed_offline">The phone could not reach the server. Check your connection and try again.</string>
+    <string name="book_download_failed_other">The download did not finish. Try again.</string>
+    <string name="book_download_failed_server">The server could not send the book file. Try again.</string>
+    <string name="book_download_failed_storage">The phone could not save the file. Check the free space and try again.</string>
     <string name="book_download_hint">Not on this phone yet. Download it to read offline.</string>
+    <string name="book_downloading_percent">Downloading to this phone… %1$d%%</string>
     <string name="book_downloading_to_phone">Downloading to this phone…</string>
-    <string name="book_download_paused">Download paused</string>
     <plurals name="book_editions_count">
         <item quantity="one">%1$d edition</item>
         <item quantity="other">%1$d editions</item>
     </plurals>
-    <string name="book_favourite_no">Not a favourite</string>
     <string name="book_favourite_yes">Favourite</string>
     <string name="book_loading">Opening the book…</string>
     <string name="book_meta_join">%1$s · %2$s</string>
@@ -202,9 +205,6 @@
     <string name="book_note_not_placed">Not placed in this book</string>
     <string name="book_notes_heading">Highlights and notes</string>
     <string name="book_not_on_this_phone">Not on this phone yet</string>
-    <string name="book_not_rated">Not rated</string>
-    <string name="book_on_this_phone">On this phone</string>
-    <string name="book_on_this_phone_size">On this phone · %1$s</string>
     <string name="book_other_editions">Other editions</string>
     <string name="book_rating_value">%1$d of 5</string>
     <string name="book_reader_not_ready">This book is ready on this phone. The reader opens here in the next update.</string>
@@ -247,6 +247,7 @@
     <string name="library_filter_on_phone">On this phone</string>
     <string name="library_filter_reading">Reading</string>
     <string name="library_filters_and_sort">Filters, sort and collections</string>
+    <string name="library_filters_title">Filters</string>
     <string name="library_loading">Loading your library…</string>
     <string name="library_no_matches_body">Try another search or clear the filters to see every book.</string>
     <string name="library_no_matches_title">No books match</string>
@@ -259,6 +260,10 @@
     <string name="library_sort_label">Sort</string>
     <string name="library_sort_recent">Recent</string>
     <string name="library_sort_title">Title</string>
+    <plurals name="library_show_books">
+        <item quantity="one">Show %1$d book</item>
+        <item quantity="other">Show %1$d books</item>
+    </plurals>
     <string name="library_status_finished">Finished</string>
     <string name="library_status_label">Reading status</string>
     <string name="library_status_reading">Reading</string>
@@ -267,9 +272,15 @@
 
     <string name="notes_clear_search">Clear search</string>
     <string name="notes_deleted">Note deleted</string>
-    <string name="notes_delete_note">Delete highlight or note</string>
+    <string name="notes_delete_action">Delete</string>
+    <string name="notes_edit_action">Edit</string>
+    <string name="notes_copy">Copy</string>
+    <string name="notes_copy_done">Note copied</string>
+    <string name="notes_more_actions">More actions</string>
+    <string name="notes_share">Share</string>
+    <string name="notes_share_title">Share note</string>
+    <string name="notes_restore_failed">The note could not be restored. It is no longer on this phone.</string>
     <string name="notes_edit_label">Note</string>
-    <string name="notes_edit_note">Edit note</string>
     <string name="notes_edit_title">Edit note</string>
     <string name="notes_empty_body">Highlight a passage or write a note while reading. Everything you keep appears here, even offline.</string>
     <string name="notes_empty_title">No highlights or notes yet</string>

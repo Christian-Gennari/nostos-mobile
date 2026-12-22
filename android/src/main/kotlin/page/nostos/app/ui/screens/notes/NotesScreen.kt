@@ -1,7 +1,13 @@
 package page.nostos.app.ui.screens.notes
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,18 +19,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -46,11 +60,15 @@ import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
+import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.app.ui.util.mentionedTopicKeys
+import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.PlacedState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,6 +89,7 @@ fun NotesScreen(
     onOpenLibrary: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTopic: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val editing = state.editing
@@ -185,7 +204,9 @@ fun NotesScreen(
                             ) { entry ->
                                 NoteRow(
                                     entry = entry,
+                                    topicIdsByName = state.topicIdsByName,
                                     onOpen = { onOpenNote(entry.annotation.bookId, entry.annotation.id) },
+                                    onOpenTopic = onOpenTopic,
                                     onEdit = { onEditNote(entry.annotation.id) },
                                     onDelete = { onDeleteNote(entry.annotation.id) },
                                 )
@@ -194,8 +215,8 @@ fun NotesScreen(
                     }
                 }
             }
-            state.undo?.let {
-                UndoBar(onUndo = onUndoDelete)
+            state.undo?.let { deleted ->
+                UndoBar(deleted = deleted, onUndo = onUndoDelete)
             }
         }
     }
@@ -296,101 +317,171 @@ private fun NotesGroupHeader(
     LineDivider()
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun NoteRow(
     entry: NoteEntry,
+    topicIdsByName: Map<String, String>,
     onOpen: () -> Unit,
+    onOpenTopic: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val annotation = entry.annotation
+    val context = LocalContext.current
+    var menuOpen by remember { mutableStateOf(false) }
     val openLabel =
         stringResource(
             R.string.notes_open_in_book,
             entry.bookTitle ?: stringResource(R.string.notes_unknown_book),
         )
+    val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
+    val visibleTopics = entry.topics.filterNot { topicNameKey(it.name) in mentioned }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(
-                        onClickLabel = openLabel,
-                        role = Role.Button,
-                        onClick = onOpen,
-                    ).semantics { role = Role.Button },
-        ) {
-            val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
-            if (quote != null) {
-                MarkedText(
-                    text = quote,
-                    style = MaterialTheme.typography.titleLarge,
-                    pen = highlightPen(annotation.highlightColour),
-                )
-            }
-            if (annotation.content.isNotBlank()) {
-                Text(
-                    text = annotation.content,
-                    modifier =
-                        Modifier.padding(
-                            top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall,
-                        ),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (quote != null) colors.muted else colors.text,
-                )
-            }
-            val passages =
-                listOfNotNull(
-                    annotation.passageTitle?.takeIf { it.isNotBlank() },
-                    if (annotation.placedState == PlacedState.NotPlaced) {
-                        stringResource(R.string.book_note_not_placed)
-                    } else {
-                        null
-                    },
-                )
-            if (entry.topics.isNotEmpty() || passages.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                ) {
-                    entry.topics.forEach { topic -> TopicLabel(topic.name) }
-                    passages.forEach { passage ->
-                        Text(
-                            text = passage,
-                            style = NostosType.detailMuted,
-                            color = colors.lightText,
-                        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .combinedClickable(
+                            onClickLabel = openLabel,
+                            role = Role.Button,
+                            onClick = onOpen,
+                            onLongClick = { menuOpen = true },
+                        ).semantics { role = Role.Button },
+            ) {
+                val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
+                if (quote != null) {
+                    MarkedText(
+                        text = quote,
+                        style = MaterialTheme.typography.titleLarge,
+                        pen = highlightPen(annotation.highlightColour),
+                    )
+                }
+                if (annotation.content.isNotBlank()) {
+                    TopicLinkedText(
+                        text = annotation.content,
+                        modifier =
+                            Modifier.padding(
+                                top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall,
+                            ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (quote != null) colors.muted else colors.text,
+                        onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
+                    )
+                }
+                val passages =
+                    listOfNotNull(
+                        annotation.passageTitle?.takeIf { it.isNotBlank() },
+                        if (annotation.placedState == PlacedState.NotPlaced) {
+                            stringResource(R.string.book_note_not_placed)
+                        } else {
+                            null
+                        },
+                    )
+                if (visibleTopics.isNotEmpty() || passages.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = NostosSpacing.small),
+                        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    ) {
+                        visibleTopics.forEach { topic -> TopicLabel(topic.name) }
+                        passages.forEach { passage ->
+                            Text(
+                                text = passage,
+                                style = NostosType.detailMuted,
+                                color = colors.lightText,
+                            )
+                        }
                     }
                 }
             }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_edit),
-                contentDescription = stringResource(R.string.notes_edit_note),
-                onClick = onEdit,
-                tint = colors.muted,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_trash),
-                contentDescription = stringResource(R.string.notes_delete_note),
-                onClick = onDelete,
-                tint = colors.muted,
-            )
+            Box {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_more_vertical),
+                    contentDescription = stringResource(R.string.notes_more_actions),
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
+                    tint = colors.muted,
+                )
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.notes_edit_action)) },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.notes_copy)) },
+                        onClick = {
+                            menuOpen = false
+                            copyNoteText(context, annotation)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.notes_share)) },
+                        onClick = {
+                            menuOpen = false
+                            shareNoteText(context, annotation)
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.notes_delete_action)) },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
         }
         LineDivider()
     }
 }
 
+/** Plain text for Copy and Share: the quote and the note body, without logging or markup changes. */
+fun noteClipText(annotation: Annotation): String =
+    listOfNotNull(
+        annotation.selectedText?.takeIf { it.isNotBlank() },
+        annotation.content.takeIf { it.isNotBlank() },
+    ).joinToString("\n\n")
+
+private fun copyNoteText(
+    context: Context,
+    annotation: Annotation,
+) {
+    val text = noteClipText(annotation)
+    if (text.isEmpty()) return
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.notes_copy), text))
+    Toast.makeText(context, R.string.notes_copy_done, Toast.LENGTH_SHORT).show()
+}
+
+private fun shareNoteText(
+    context: Context,
+    annotation: Annotation,
+) {
+    val text = noteClipText(annotation)
+    if (text.isEmpty()) return
+    val send =
+        Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+    val chooser = Intent.createChooser(send, context.getString(R.string.notes_share_title))
+    runCatching { context.startActivity(chooser) }
+}
+
 @Composable
-private fun UndoBar(onUndo: () -> Unit) {
+private fun UndoBar(
+    deleted: DeletedNote,
+    onUndo: () -> Unit,
+) {
     val colors = NostosTheme.colors
     Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
         LineDivider()
@@ -403,15 +494,20 @@ private fun UndoBar(onUndo: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.notes_deleted),
+                text =
+                    stringResource(
+                        if (deleted.restoreFailed) R.string.notes_restore_failed else R.string.notes_deleted,
+                    ),
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.muted,
             )
-            NostosTextAction(
-                text = stringResource(R.string.notes_undo),
-                onClick = onUndo,
-            )
+            if (!deleted.restoreFailed) {
+                NostosTextAction(
+                    text = stringResource(R.string.notes_undo),
+                    onClick = onUndo,
+                )
+            }
         }
     }
 }
@@ -455,6 +551,7 @@ private fun NoteEditorPage(
                 MarkedText(
                     text = quote,
                     style = MaterialTheme.typography.titleLarge,
+                    pen = highlightPen(editing.highlightColour),
                 )
             }
             Spacer(Modifier.padding(top = NostosSpacing.large))

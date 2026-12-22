@@ -66,6 +66,30 @@ fun dayName(
     return name.replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
 }
 
+/** The next time the local time of day moves into another part of the day (or the next day). */
+fun nextDayPartChangeMillis(
+    nowMillis: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+): Long {
+    val zoned = Instant.ofEpochMilli(nowMillis).atZone(zone)
+    val date = zoned.toLocalDate()
+    val boundaries = listOf(0, 5, 12, 18)
+    for (hour in boundaries) {
+        val candidate =
+            date
+                .atTime(hour, 0)
+                .atZone(zone)
+                .toInstant()
+                .toEpochMilli()
+        if (candidate > nowMillis) return candidate
+    }
+    return date
+        .plusDays(1)
+        .atStartOfDay(zone)
+        .toInstant()
+        .toEpochMilli()
+}
+
 /** The month name in [locale], for example "October". */
 fun monthName(
     millis: Long,

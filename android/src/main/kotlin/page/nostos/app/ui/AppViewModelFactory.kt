@@ -70,7 +70,7 @@ class AppViewModelFactory(
                         observeHighlightsBefore = { millis ->
                             container.annotationRepository.observeCreatedBefore(millis, limit = 50)
                         },
-                        booksFlow = container.libraryRepository.observeLibrary(limit = 1000),
+                        booksFlow = container.libraryRepository.observeLibrary(),
                         highlightStore = container.dailyHighlightStore,
                         onRefresh = { container.requestSync() },
                         clock = { container.clock.nowMillis() },
@@ -83,7 +83,6 @@ class AppViewModelFactory(
                             container.libraryRepository.observeLibrary(
                                 filter = filter,
                                 sort = sort,
-                                limit = 1000,
                             )
                         },
                         observeCollections = { container.libraryRepository.observeCollections() },
@@ -111,7 +110,7 @@ class AppViewModelFactory(
                 modelClass.isAssignableFrom(NotesViewModel::class.java) -> {
                     NotesViewModel(
                         observeAnnotations = { container.annotationRepository.observeRecent(limit = 500) },
-                        observeBooks = { container.libraryRepository.observeLibrary(limit = 1000) },
+                        observeBooks = { container.libraryRepository.observeLibrary() },
                         observeTopics = { container.topicRepository.observeAll() },
                         saveNoteText = { id, content ->
                             container.runInAppScope {
@@ -136,9 +135,10 @@ class AppViewModelFactory(
                 modelClass.isAssignableFrom(SearchViewModel::class.java) -> {
                     SearchViewModel(
                         search = { query -> container.searchRepository.search(query) },
-                        observeBooks = { container.libraryRepository.observeLibrary(limit = 1000) },
+                        observeBooks = { container.libraryRepository.observeLibrary() },
                         recentStore = container.recentSearchStore,
                         savedState = savedState,
+                        observeAllTopics = { container.topicRepository.observeAll() },
                     )
                 }
 

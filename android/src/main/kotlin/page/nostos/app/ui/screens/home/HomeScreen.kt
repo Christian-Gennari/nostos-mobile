@@ -31,6 +31,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.ui.components.BookCover
@@ -42,7 +44,7 @@ import page.nostos.app.ui.components.MarkedText
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
-import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
@@ -68,8 +70,10 @@ fun HomeScreen(
     onOpenLibrary: () -> Unit,
     onOpenBook: (bookId: String, highlightId: String?) -> Unit,
     modifier: Modifier = Modifier,
+    onForeground: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onForeground() }
     PullToRefreshBox(
         isRefreshing = state.refreshing,
         onRefresh = onRefresh,
@@ -97,7 +101,7 @@ fun HomeScreen(
                         text = greetingText(state.greetingDay, state.greetingPart),
                         modifier = Modifier.weight(1f),
                     )
-                    NostosIconButton(
+                    NostosTopBarIconButton(
                         painter = painterResource(R.drawable.ic_settings),
                         contentDescription = stringResource(R.string.home_open_settings),
                         onClick = onOpenSettings,

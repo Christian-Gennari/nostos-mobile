@@ -2,7 +2,6 @@ package page.nostos.app.ui.screens.library
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,29 +17,38 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.data.LibraryView
 import page.nostos.app.ui.components.BookCover
@@ -51,7 +59,8 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
-import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.coverDescription
@@ -63,6 +72,12 @@ import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.ReadingStatus
+
+private data class ChipSpec(
+    val label: String,
+    val selected: Boolean,
+    val onClick: () -> Unit,
+)
 
 @Composable
 fun LibraryScreen(
@@ -100,7 +115,7 @@ fun LibraryScreen(
                     .toDp()
             }
         val narrowScreen = windowWidth < NostosSizes.minThreeColumnWidth
-        // At 200% text a grid cannot show full titles; rows keep every word readable.
+        // At 150% text and more a grid cannot show full titles; rows keep every word readable.
         if (state.view == LibraryView.List || largeText) {
             LazyColumn(
                 modifier = contentModifier,
@@ -116,28 +131,30 @@ fun LibraryScreen(
                 item(key = "library-header") {
                     LibraryHeader(
                         state = state,
+                        largeText = largeText,
                         onQueryChange = onQueryChange,
                         onToggleView = onToggleView,
                         onToggleOptions = onToggleOptions,
-                        onSortSelect = onSortSelect,
-                        onTypeToggle = onTypeToggle,
-                        onStatusToggle = onStatusToggle,
                         onDownloadedToggle = onDownloadedToggle,
-                        onCollectionToggle = onCollectionToggle,
+                        onStatusToggle = onStatusToggle,
+                        onTypeToggle = onTypeToggle,
                         onClearFilters = onClearFilters,
-                        onCollectionName = { id -> state.collections.firstOrNull { it.id == id }?.name },
                     )
                 }
-                libraryContentRows(state, onRetry, onSync, onClearSearchAndFilters) { book ->
-                    item(key = "book-${book.id}") {
+                libraryContentRows(
+                    state,
+                    onRetry,
+                    onSync,
+                    onClearSearchAndFilters,
+                    bookContent = { book ->
                         LibraryListRow(
                             book = book,
                             showDivider = true,
                             largeText = largeText,
                             onClick = { onOpenBook(book.id) },
                         )
-                    }
-                }
+                    },
+                )
             }
         } else {
             LazyVerticalGrid(
@@ -156,29 +173,41 @@ fun LibraryScreen(
                 item(key = "library-header", span = { GridItemSpan(maxLineSpan) }) {
                     LibraryHeader(
                         state = state,
+                        largeText = largeText,
                         onQueryChange = onQueryChange,
                         onToggleView = onToggleView,
                         onToggleOptions = onToggleOptions,
-                        onSortSelect = onSortSelect,
-                        onTypeToggle = onTypeToggle,
-                        onStatusToggle = onStatusToggle,
                         onDownloadedToggle = onDownloadedToggle,
-                        onCollectionToggle = onCollectionToggle,
+                        onStatusToggle = onStatusToggle,
+                        onTypeToggle = onTypeToggle,
                         onClearFilters = onClearFilters,
-                        onCollectionName = { id -> state.collections.firstOrNull { it.id == id }?.name },
                     )
                 }
-                libraryGridContent(state, onRetry, onSync, onClearSearchAndFilters) { book ->
-                    item(key = "book-${book.id}") {
+                libraryGridContent(
+                    state,
+                    onRetry,
+                    onSync,
+                    onClearSearchAndFilters,
+                    bookContent = { book ->
                         LibraryGridTile(
                             book = book,
-                            allowTwoLines = narrowScreen,
                             onClick = { onOpenBook(book.id) },
                         )
-                    }
-                }
+                    },
+                )
             }
         }
+    }
+    if (state.optionsOpen) {
+        LibraryFilterSheet(
+            state = state,
+            onDismiss = onToggleOptions,
+            onSortSelect = onSortSelect,
+            onTypeToggle = onTypeToggle,
+            onStatusToggle = onStatusToggle,
+            onCollectionToggle = onCollectionToggle,
+            onClearFilters = onClearFilters,
+        )
     }
 }
 
@@ -187,7 +216,7 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.libraryGridConte
     onRetry: () -> Unit,
     onSync: () -> Unit,
     onClearSearchAndFilters: () -> Unit,
-    bookItem: androidx.compose.foundation.lazy.grid.LazyGridScope.(BookSummary) -> Unit,
+    bookContent: @Composable androidx.compose.foundation.lazy.grid.LazyGridItemScope.(BookSummary) -> Unit,
 ) {
     when {
         state.error -> {
@@ -231,7 +260,12 @@ private fun androidx.compose.foundation.lazy.grid.LazyGridScope.libraryGridConte
         }
 
         else -> {
-            state.books.forEach { book -> bookItem(book) }
+            items(
+                count = state.books.size,
+                key = { index -> "book-${state.books[index].id}" },
+            ) { index ->
+                bookContent(state.books[index])
+            }
         }
     }
 }
@@ -241,7 +275,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.libraryContentRows(
     onRetry: () -> Unit,
     onSync: () -> Unit,
     onClearSearchAndFilters: () -> Unit,
-    bookItem: androidx.compose.foundation.lazy.LazyListScope.(BookSummary) -> Unit,
+    bookContent: @Composable androidx.compose.foundation.lazy.LazyItemScope.(BookSummary) -> Unit,
 ) {
     when {
         state.error -> {
@@ -281,7 +315,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.libraryContentRows(
         }
 
         else -> {
-            state.books.forEach { book -> bookItem(book) }
+            items(
+                count = state.books.size,
+                key = { index -> "book-${state.books[index].id}" },
+            ) { index ->
+                bookContent(state.books[index])
+            }
         }
     }
 }
@@ -313,47 +352,44 @@ private fun LibraryError(onRetry: () -> Unit) {
 @Composable
 private fun LibraryHeader(
     state: LibraryUiState,
+    largeText: Boolean,
     onQueryChange: (String) -> Unit,
     onToggleView: () -> Unit,
     onToggleOptions: () -> Unit,
-    onSortSelect: (LibrarySort) -> Unit,
-    onTypeToggle: (BookType) -> Unit,
-    onStatusToggle: (ReadingStatus) -> Unit,
     onDownloadedToggle: () -> Unit,
-    onCollectionToggle: (String) -> Unit,
+    onStatusToggle: (ReadingStatus) -> Unit,
+    onTypeToggle: (BookType) -> Unit,
     onClearFilters: () -> Unit,
-    onCollectionName: (String) -> String?,
 ) {
-    val colors = NostosTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScreenTitle(
-                text = stringResource(R.string.nav_library),
-                modifier = Modifier.weight(1f),
-            )
-            NostosIconButton(
-                painter =
-                    painterResource(
-                        if (state.view == LibraryView.Grid) R.drawable.ic_list else R.drawable.ic_grid,
-                    ),
-                contentDescription =
-                    stringResource(
-                        if (state.view == LibraryView.Grid) {
-                            R.string.library_show_list
-                        } else {
-                            R.string.library_show_grid
-                        },
-                    ),
-                onClick = onToggleView,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_filter),
-                contentDescription = stringResource(R.string.library_filters_and_sort),
-                onClick = onToggleOptions,
-            )
+        if (largeText) {
+            ScreenTitle(text = stringResource(R.string.nav_library))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LibraryHeaderIcons(
+                    state = state,
+                    onToggleView = onToggleView,
+                    onToggleOptions = onToggleOptions,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScreenTitle(
+                    text = stringResource(R.string.nav_library),
+                    modifier = Modifier.weight(1f),
+                )
+                LibraryHeaderIcons(
+                    state = state,
+                    onToggleView = onToggleView,
+                    onToggleOptions = onToggleOptions,
+                )
+            }
         }
         Spacer(Modifier.height(NostosSpacing.medium))
         SearchField(
@@ -362,169 +398,293 @@ private fun LibraryHeader(
             placeholder = stringResource(R.string.library_search_placeholder),
         )
         Spacer(Modifier.height(NostosSpacing.small))
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NostosChip(
-                label = stringResource(R.string.library_filter_all),
-                selected = !state.hasActiveFilters && state.filter.collectionId == null,
-                onClick = onClearFilters,
+        val chips =
+            listOf(
+                ChipSpec(
+                    label = stringResource(R.string.library_filter_all),
+                    selected = !state.hasActiveFilters,
+                    onClick = onClearFilters,
+                ),
+                ChipSpec(
+                    label = stringResource(R.string.library_filter_on_phone),
+                    selected = state.filter.downloaded == true,
+                    onClick = onDownloadedToggle,
+                ),
+                ChipSpec(
+                    label = stringResource(R.string.library_filter_reading),
+                    selected = state.filter.status == ReadingStatus.Reading,
+                    onClick = { onStatusToggle(ReadingStatus.Reading) },
+                ),
+                ChipSpec(
+                    label = stringResource(R.string.library_filter_audiobooks),
+                    selected = state.filter.type == BookType.Audiobook,
+                    onClick = { onTypeToggle(BookType.Audiobook) },
+                ),
             )
-            state.filter.collectionId?.let { id ->
-                val name = onCollectionName(id) ?: id
-                NostosChip(
-                    label = name,
-                    selected = true,
-                    onClick = { onCollectionToggle(id) },
-                )
-            }
-            NostosChip(
-                label = stringResource(R.string.library_filter_on_phone),
-                selected = state.filter.downloaded == true,
-                onClick = onDownloadedToggle,
-            )
-            NostosChip(
-                label = stringResource(R.string.library_filter_reading),
-                selected = state.filter.status == ReadingStatus.Reading,
-                onClick = { onStatusToggle(ReadingStatus.Reading) },
-            )
-            NostosChip(
-                label = stringResource(R.string.library_filter_audiobooks),
-                selected = state.filter.type == BookType.Audiobook,
-                onClick = { onTypeToggle(BookType.Audiobook) },
-            )
-        }
-        if (state.optionsOpen) {
-            LibraryOptions(
-                state = state,
-                onSortSelect = onSortSelect,
-                onTypeToggle = onTypeToggle,
-                onStatusToggle = onStatusToggle,
-                onDownloadedToggle = onDownloadedToggle,
-                onCollectionToggle = onCollectionToggle,
-                onClearFilters = onClearFilters,
-            )
-        }
+        LibraryChipRow(chips = chips, key = state.filter)
         Spacer(Modifier.height(NostosSpacing.small))
     }
 }
 
 @Composable
-private fun LibraryOptions(
+private fun LibraryHeaderIcons(
     state: LibraryUiState,
+    onToggleView: () -> Unit,
+    onToggleOptions: () -> Unit,
+) {
+    NostosTopBarIconButton(
+        painter =
+            painterResource(
+                if (state.view == LibraryView.Grid) R.drawable.ic_list else R.drawable.ic_grid,
+            ),
+        contentDescription =
+            stringResource(
+                if (state.view == LibraryView.Grid) {
+                    R.string.library_show_list
+                } else {
+                    R.string.library_show_grid
+                },
+            ),
+        onClick = onToggleView,
+    )
+    NostosTopBarIconButton(
+        painter = painterResource(R.drawable.ic_filter),
+        contentDescription = stringResource(R.string.library_filters_and_sort),
+        onClick = onToggleOptions,
+        showBadge = state.hasActiveFilters,
+    )
+}
+
+@Composable
+private fun LibraryChipRow(
+    chips: List<ChipSpec>,
+    key: Any?,
+    bleedMargin: Dp = NostosSpacing.screen,
+) {
+    val listState = rememberLazyListState()
+    val fontScale = LocalDensity.current.fontScale
+    val selectedIndex = chips.indexOfLast { it.selected }
+    LaunchedEffect(selectedIndex, key, fontScale) {
+        if (selectedIndex >= 0) {
+            listState.requestScrollToItem(selectedIndex)
+        }
+    }
+    val rowModifier =
+        if (bleedMargin > 0.dp) {
+            Modifier.fillMaxWidth().bleedHorizontal(bleedMargin)
+        } else {
+            Modifier.fillMaxWidth()
+        }
+    LazyRow(
+        state = listState,
+        modifier = rowModifier,
+        contentPadding = PaddingValues(horizontal = NostosSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(chips.size, key = { index -> "chip-$index-${chips[index].label}" }) { index ->
+            val chip = chips[index]
+            NostosChip(
+                label = chip.label,
+                selected = chip.selected,
+                onClick = chip.onClick,
+            )
+        }
+    }
+}
+
+private fun Modifier.bleedHorizontal(margin: Dp): Modifier =
+    layout { measurable, constraints ->
+        val extra = margin.roundToPx()
+        val parentWidth = constraints.maxWidth
+        if (parentWidth == Constraints.Infinity) {
+            val placeable = measurable.measure(constraints)
+            return@layout layout(placeable.width, placeable.height) {
+                placeable.place(0, 0)
+            }
+        }
+        val expandedWidth = parentWidth + extra * 2
+        val placeable =
+            measurable.measure(
+                Constraints(
+                    minWidth = expandedWidth,
+                    maxWidth = expandedWidth,
+                    minHeight = constraints.minHeight,
+                    maxHeight = constraints.maxHeight,
+                ),
+            )
+        layout(parentWidth, placeable.height) {
+            placeable.place(-extra, 0)
+        }
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LibraryFilterSheet(
+    state: LibraryUiState,
+    onDismiss: () -> Unit,
     onSortSelect: (LibrarySort) -> Unit,
     onTypeToggle: (BookType) -> Unit,
     onStatusToggle: (ReadingStatus) -> Unit,
-    onDownloadedToggle: () -> Unit,
     onCollectionToggle: (String) -> Unit,
     onClearFilters: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
-        OptionRow(title = stringResource(R.string.library_sort_label)) {
-            LibrarySort.entries.forEach { sort ->
-                NostosChip(
-                    label = sortLabel(sort),
-                    selected = state.sort == sort,
-                    onClick = { onSortSelect(sort) },
-                )
-            }
-        }
-        OptionRow(title = stringResource(R.string.library_type_label)) {
-            NostosChip(
-                label = stringResource(R.string.library_filter_all),
-                selected = state.filter.type == null,
-                onClick = { state.filter.type?.let(onTypeToggle) },
-            )
-            BookType.entries.forEach { type ->
-                NostosChip(
-                    label = typeLabel(type),
-                    selected = state.filter.type == type,
-                    onClick = { onTypeToggle(type) },
-                )
-            }
-        }
-        OptionRow(title = stringResource(R.string.library_status_label)) {
-            NostosChip(
-                label = stringResource(R.string.library_filter_all),
-                selected = state.filter.status == null,
-                onClick = { state.filter.status?.let(onStatusToggle) },
-            )
-            ReadingStatus.entries.forEach { status ->
-                NostosChip(
-                    label = statusLabel(status),
-                    selected = state.filter.status == status,
-                    onClick = { onStatusToggle(status) },
-                )
-            }
-        }
-        Spacer(Modifier.height(NostosSpacing.small))
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        contentColor = colors.text,
+    ) {
+        LibraryFilterSheetContent(
+            state = state,
+            onDismiss = onDismiss,
+            onSortSelect = onSortSelect,
+            onTypeToggle = onTypeToggle,
+            onStatusToggle = onStatusToggle,
+            onCollectionToggle = onCollectionToggle,
+            onClearFilters = onClearFilters,
+        )
+    }
+}
+
+/** The filter sheet body, also rendered directly in large-text previews. */
+@Composable
+internal fun LibraryFilterSheetContent(
+    state: LibraryUiState,
+    onDismiss: () -> Unit,
+    onSortSelect: (LibrarySort) -> Unit,
+    onTypeToggle: (BookType) -> Unit,
+    onStatusToggle: (ReadingStatus) -> Unit,
+    onCollectionToggle: (String) -> Unit,
+    onClearFilters: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .testTag("library-filter-sheet")
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = NostosSpacing.xScreen),
+    ) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                    .padding(horizontal = NostosSpacing.screen),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
         ) {
-            NostosChip(
-                label = stringResource(R.string.library_filter_on_phone),
-                selected = state.filter.downloaded == true,
-                onClick = onDownloadedToggle,
+            Text(
+                text = stringResource(R.string.library_filters_title),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
             )
-            if (state.hasActiveFilters) {
-                NostosChip(
-                    label = stringResource(R.string.library_clear_filters),
-                    selected = false,
-                    onClick = onClearFilters,
-                )
-            }
+            NostosTextAction(
+                text = stringResource(R.string.library_clear_filters),
+                onClick = onClearFilters,
+                enabled = state.hasActiveFilters,
+            )
+        }
+        SheetOptionRow(title = stringResource(R.string.library_sort_label)) {
+            val chips =
+                LibrarySort.entries.map { sort ->
+                    ChipSpec(
+                        label = sortLabel(sort),
+                        selected = state.sort == sort,
+                        onClick = { onSortSelect(sort) },
+                    )
+                }
+            LibraryChipRow(chips = chips, key = state.sort, bleedMargin = 0.dp)
+        }
+        SheetOptionRow(title = stringResource(R.string.library_type_label)) {
+            val chips =
+                listOf(
+                    ChipSpec(
+                        label = stringResource(R.string.library_filter_all),
+                        selected = state.filter.type == null,
+                        onClick = { state.filter.type?.let(onTypeToggle) },
+                    ),
+                ) +
+                    BookType.entries.map { type ->
+                        ChipSpec(
+                            label = typeLabel(type),
+                            selected = state.filter.type == type,
+                            onClick = { onTypeToggle(type) },
+                        )
+                    }
+            LibraryChipRow(chips = chips, key = state.filter.type, bleedMargin = 0.dp)
+        }
+        SheetOptionRow(title = stringResource(R.string.library_status_label)) {
+            val chips =
+                listOf(
+                    ChipSpec(
+                        label = stringResource(R.string.library_filter_all),
+                        selected = state.filter.status == null,
+                        onClick = { state.filter.status?.let(onStatusToggle) },
+                    ),
+                ) +
+                    ReadingStatus.entries.map { status ->
+                        ChipSpec(
+                            label = statusLabel(status),
+                            selected = state.filter.status == status,
+                            onClick = { onStatusToggle(status) },
+                        )
+                    }
+            LibraryChipRow(chips = chips, key = state.filter.status, bleedMargin = 0.dp)
         }
         if (state.collections.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.library_collections_label),
-                modifier = Modifier.padding(top = NostosSpacing.medium),
+                modifier =
+                    Modifier
+                        .padding(horizontal = NostosSpacing.screen)
+                        .padding(top = NostosSpacing.medium, bottom = NostosSpacing.small),
                 style = NostosType.sectionLabel,
                 color = colors.text,
             )
-            state.collections.forEach { node ->
-                CollectionRow(
-                    node = node,
-                    selected = state.filter.collectionId == node.id,
-                    onClick = { onCollectionToggle(node.id) },
-                )
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NostosSpacing.screen),
+            ) {
+                state.collections.forEach { node ->
+                    CollectionRow(
+                        node = node,
+                        selected = state.filter.collectionId == node.id,
+                        onClick = { onCollectionToggle(node.id) },
+                    )
+                }
             }
         }
+        Spacer(Modifier.height(NostosSpacing.large))
+        NostosButton(
+            text = pluralStringResource(R.plurals.library_show_books, state.books.size, state.books.size),
+            onClick = onDismiss,
+            modifier = Modifier.padding(horizontal = NostosSpacing.screen),
+        )
     }
 }
 
 @Composable
-private fun OptionRow(
+private fun SheetOptionRow(
     title: String,
     content: @Composable () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
         Text(
             text = title,
+            modifier = Modifier.padding(horizontal = NostosSpacing.screen),
             style = NostosType.sectionLabel,
             color = colors.text,
         )
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            content()
-        }
+        Spacer(Modifier.height(NostosSpacing.small))
+        content()
     }
 }
 
@@ -574,7 +734,6 @@ private fun CollectionRow(
 @Composable
 private fun LibraryGridTile(
     book: BookSummary,
-    allowTwoLines: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
@@ -603,17 +762,17 @@ private fun LibraryGridTile(
             modifier = Modifier.padding(top = NostosSpacing.small),
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
-            maxLines = if (allowTwoLines) 2 else 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Row(
             modifier = Modifier.padding(top = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (book.readingStatus == ReadingStatus.Finished) {
+            if (book.downloaded) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check_circle),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.library_filter_on_phone),
                     modifier = Modifier.size(NostosSizes.iconTiny),
                     tint = colors.lightText,
                 )
@@ -623,7 +782,7 @@ private fun LibraryGridTile(
                 text = book.author.orEmpty(),
                 style = NostosType.detailMuted,
                 color = colors.lightText,
-                maxLines = if (allowTwoLines) 2 else 1,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -676,30 +835,33 @@ private fun LibraryListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!book.author.isNullOrBlank()) {
-                    Text(
-                        text = book.author.orEmpty(),
+                    Row(
                         modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                        maxLines = if (largeText) Int.MAX_VALUE else 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (book.downloaded) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_check_circle),
+                                contentDescription = stringResource(R.string.library_filter_on_phone),
+                                modifier = Modifier.size(NostosSizes.iconTiny),
+                                tint = colors.lightText,
+                            )
+                            Spacer(Modifier.width(NostosSpacing.xSmall))
+                        }
+                        Text(
+                            text = book.author.orEmpty(),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                            maxLines = if (largeText) Int.MAX_VALUE else 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text(
                     text = listProgressLabel(book),
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
                     color = colors.lightText,
-                )
-            }
-            if (!largeText) {
-                Icon(
-                    painter =
-                        painterResource(
-                            if (book.type == BookType.Audiobook) R.drawable.ic_headphones else R.drawable.ic_book,
-                        ),
-                    contentDescription = null,
-                    tint = colors.lightText,
                 )
             }
         }
@@ -709,6 +871,9 @@ private fun LibraryListRow(
 
 @Composable
 private fun listProgressLabel(book: BookSummary): String {
+    if (book.readingStatus == ReadingStatus.Finished) {
+        return stringResource(R.string.library_status_finished)
+    }
     if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
         return stringResource(R.string.home_progress_not_started)
     }

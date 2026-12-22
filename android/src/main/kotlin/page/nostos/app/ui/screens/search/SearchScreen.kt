@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,11 +45,13 @@ import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SearchMarkedText
+import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.Topic
 
@@ -226,6 +229,8 @@ fun SearchScreen(
                             SearchNoteRow(
                                 note = note,
                                 query = state.query,
+                                topicIdsByName = state.allTopicIdsByName,
+                                onOpenTopic = onOpenTopic,
                                 onClick = {
                                     onRecordSearch()
                                     onOpenNote(note.hit.bookId, note.hit.id)
@@ -269,7 +274,10 @@ private fun SearchPrompt() {
         Icon(
             painter = painterResource(R.drawable.ic_search),
             contentDescription = null,
-            modifier = Modifier.size(NostosSizes.emptyMarkSize),
+            modifier =
+                Modifier
+                    .offset(x = -NostosSizes.searchMarkInset)
+                    .size(NostosSizes.emptyMarkSize),
             tint = colors.lightText,
         )
         Text(
@@ -376,6 +384,8 @@ private fun SearchBookRow(
 private fun SearchNoteRow(
     note: SearchNoteResult,
     query: String,
+    topicIdsByName: Map<String, String>,
+    onOpenTopic: (String) -> Unit,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
@@ -406,12 +416,13 @@ private fun SearchNoteRow(
             )
         }
         if (content != null) {
-            SearchMarkedText(
+            TopicLinkedText(
                 text = content,
-                query = query,
                 modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall),
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (quote != null) colors.muted else colors.text,
+                query = query,
+                onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
             )
         }
         val bookTitle = note.bookTitle

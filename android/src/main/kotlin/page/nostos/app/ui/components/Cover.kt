@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -23,7 +25,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -91,7 +92,7 @@ fun BookCover(
             modifier = Modifier.matchParentSize(),
         )
         if (coverVersion != null && provider != null && coverVersion.isNotBlank()) {
-            val widthPx = maxWidth.value.toInt().coerceAtLeast(1)
+            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtLeast(1) }
             provider.CoverImage(
                 bookId = bookId,
                 coverVersion = coverVersion,
@@ -124,6 +125,12 @@ private fun CoverPlaceholder(
                 style = NostosType.coverMonogram,
                 color = colors.muted,
                 textAlign = TextAlign.Center,
+                autoSize =
+                    TextAutoSize.StepBased(
+                        minFontSize = NostosSizes.coverMonogramMinFontSize,
+                        maxFontSize = NostosSizes.coverMonogramMaxFontSize,
+                        stepSize = NostosSizes.coverFontStep,
+                    ),
             )
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -133,7 +140,12 @@ private fun CoverPlaceholder(
                     color = colors.muted,
                     textAlign = TextAlign.Center,
                     maxLines = 4,
-                    overflow = TextOverflow.Ellipsis,
+                    autoSize =
+                        TextAutoSize.StepBased(
+                            minFontSize = NostosSizes.coverTitleMinFontSize,
+                            maxFontSize = NostosSizes.coverTitleMaxFontSize,
+                            stepSize = NostosSizes.coverFontStep,
+                        ),
                 )
                 if (!author.isNullOrBlank()) {
                     Text(
@@ -143,7 +155,12 @@ private fun CoverPlaceholder(
                         color = colors.lightText,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        autoSize =
+                            TextAutoSize.StepBased(
+                                minFontSize = NostosSizes.coverAuthorMinFontSize,
+                                maxFontSize = NostosSizes.coverAuthorMaxFontSize,
+                                stepSize = NostosSizes.coverFontStep,
+                            ),
                     )
                 }
             }
