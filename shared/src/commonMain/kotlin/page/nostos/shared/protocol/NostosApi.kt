@@ -22,9 +22,16 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.toByteArray
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
 import page.nostos.shared.util.IsoTime
@@ -247,16 +254,23 @@ class NostosApi(
                         } else {
                             parseRangeLength(contentRange)
                         }
-                    consume(
+                    val rawBody = response.bodyAsChannel()
+                    val bodyResponse =
                         BookFileResponse(
                             status = status,
                             etag = response.headers[HttpHeaders.ETag],
                             totalLength = total,
                             contentLength = contentLength,
                             contentRange = contentRange,
-                            body = response.bodyAsChannel(),
-                        ),
-                    )
+                            body = rawBody,
+                        )
+                    if (contentLength != null && response.headers[HttpHeaders.ContentEncoding] == null) {
+                        streamExactLengthBody(rawBody, contentLength) { wrapped ->
+                            consume(bodyResponse.copy(body = wrapped))
+                        }
+                    } else {
+                        consume(bodyResponse)
+                    }
                 }
         }
     }
@@ -401,5 +415,52 @@ class NostosApi(
                 "library",
                 "collections",
             )
+    }
+}
+
+/**
+ * Streams [raw] to [consume] through a [ByteChannel] and fails with an
+ * [IOException] when the body ends before its declared `Content-Length`.
+ * This also turns a cut connection into a failure instead of a short body
+ * that looks like a complete download.
+ */
+private suspend fun streamExactLengthBody(
+    raw: ByteReadChannel,
+    expectedBytes: Long,
+    consume: suspend (ByteReadChannel) -> Unit,
+) {
+    val channel = ByteChannel(autoFlush = true)
+    coroutineScope {
+        val pump =
+            launch {
+                val buffer = ByteArray(8192)
+                var total = 0L
+                try {
+                    while (true) {
+                        val read = raw.readAvailable(buffer, 0, buffer.size)
+                        if (read < 0) break
+                        if (read == 0) continue
+                        channel.writeFully(buffer, 0, read)
+                        total += read
+                    }
+                    if (total < expectedBytes) {
+                        throw IOException("response body ended after $total of $expectedBytes bytes")
+                    }
+                    channel.flushAndClose()
+                } catch (cancellation: CancellationException) {
+                    if (!currentCoroutineContext().isActive) throw cancellation
+                    val failure = IOException("response body read failed", cancellation)
+                    channel.cancel(failure)
+                    throw failure
+                } catch (failure: Throwable) {
+                    channel.cancel(failure)
+                    throw failure
+                }
+            }
+        try {
+            consume(channel)
+        } finally {
+            pump.cancel()
+        }
     }
 }
