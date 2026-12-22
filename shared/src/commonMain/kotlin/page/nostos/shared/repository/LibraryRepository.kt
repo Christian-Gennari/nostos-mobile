@@ -29,11 +29,14 @@ class LibraryRepository(
             HomeDesk(current = summaries.firstOrNull(), open = summaries.drop(1))
         }
 
-    /** The library grid, light rows only, filtered and sorted in SQL. */
+    /**
+     * The library grid, light rows only, filtered and sorted in SQL. A
+     * `limit` of zero or less returns every matching book.
+     */
     fun observeLibrary(
         filter: LibraryFilter = LibraryFilter(),
         sort: LibrarySort = LibrarySort.Recent,
-        limit: Int = 1000,
+        limit: Int = -1,
         offset: Int = 0,
     ): Flow<List<BookSummary>> =
         db
@@ -44,7 +47,7 @@ class LibraryRepository(
                 status = filter.status?.wire,
                 downloaded = filter.downloaded?.let { if (it) 1 else 0 },
                 sort = sort.name.uppercase(),
-                limit = limit.coerceIn(1, 1000),
+                limit = if (limit <= 0) -1 else limit,
                 offset = offset.coerceAtLeast(0),
             ).map { rows -> rows.map { it.toSummary() } }
 
@@ -89,4 +92,13 @@ class LibraryRepository(
             db.localFileDao().upsert(info.toEntity())
         }
     }
+
+    /**
+     * Marks downloads that were running when the app stopped as failed, so
+     * they never stay "running" after a restart.
+     */
+    suspend fun resetInterruptedDownloads(nowMillis: Long): Int =
+        db.writeTransaction {
+            db.localFileDao().failRunning(LocalFileFailureReasons.INTERRUPTED, nowMillis)
+        }
 }

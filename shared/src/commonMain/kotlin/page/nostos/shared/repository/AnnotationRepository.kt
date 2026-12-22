@@ -10,6 +10,7 @@ import page.nostos.shared.store.effectiveNowMillis
 import page.nostos.shared.store.enqueue
 import page.nostos.shared.store.replaceAnnotationIndex
 import page.nostos.shared.store.toAnnotation
+import page.nostos.shared.store.topicMentionNames
 import page.nostos.shared.store.wirePlacedStateFor
 import page.nostos.shared.store.writeTransaction
 import page.nostos.shared.util.LocalClock
@@ -26,6 +27,15 @@ class AnnotationRepository(
     private val clock: LocalClock = LocalClock.System,
     private val random: Random = Random.Default,
 ) {
+    /**
+     * How long a local delete waits before it is pushed, so an undo can bring
+     * the note back before the server sees the tombstone. The Notes screen
+     * offers Undo for less than this window.
+     */
+    companion object {
+        const val UNDO_WINDOW_MILLIS = 10_000L
+    }
+
     /** Recent annotations across books, newest edit first. */
     fun observeRecent(
         limit: Int = 100,
@@ -149,6 +159,22 @@ class AnnotationRepository(
         }
 
     /**
+     * How long until the first queued local delete leaves its undo window, or
+     * null when no delete waits. Zero means a delete may be sent now. Uses the
+     * same adjusted clock that stamped the tombstone.
+     */
+    suspend fun nextDeferredDeleteDelayMillis(): Long? {
+        val now = db.effectiveNowMillis(clock)
+        return db
+            .outboxDao()
+            .forKind(OutboxKinds.ANNOTATION)
+            .mapNotNull { entry ->
+                val deletedAt = db.annotationDao().get(entry.entityId)?.deletedAtMillis ?: return@mapNotNull null
+                (deletedAt + UNDO_WINDOW_MILLIS - now).coerceAtLeast(0L)
+            }.minOrNull()
+    }
+
+    /**
      * Replaces the note text of a live annotation, keeping the quote, anchor,
      * colour and topics, and queues it for sync in the same transaction.
      * Returns false when the annotation is gone or deleted.
@@ -163,9 +189,37 @@ class AnnotationRepository(
             if (existing.content == content) return@writeTransaction true
             val now = db.effectiveNowMillis(clock)
             val updated = existing.copy(content = content, updatedAtMillis = now)
+            val oldMentions = topicMentionNames(existing.content)
+            val newMentions = topicMentionNames(content)
+            val currentLinks = db.annotationDao().topicsOf(id).map { it.topicId }
+            val linkedTopics =
+                if (currentLinks.isEmpty()) {
+                    emptyMap()
+                } else {
+                    db.topicDao().getByIds(currentLinks).associateBy { it.id }
+                }
+            val keptLinks =
+                currentLinks
+                    .filter { topicId ->
+                        val normalized = linkedTopics[topicId]?.normalizedName
+                        // Drop a topic that left the text; keep links that never
+                        // came from the text at all.
+                        if (normalized == null || normalized !in oldMentions) {
+                            true
+                        } else {
+                            normalized in newMentions
+                        }
+                    }.toMutableList()
+            // A mention of a topic this phone knows is linked at once. Unknown
+            // names wait for the server to create and link the topic.
+            for (name in newMentions) {
+                if (keptLinks.any { topicId -> linkedTopics[topicId]?.normalizedName == name }) continue
+                val known = db.topicDao().getByNormalizedName(name) ?: continue
+                if (known.id !in keptLinks) keptLinks += known.id
+            }
             db.annotationDao().replaceAnnotationIndex(
                 updated,
-                db.annotationDao().topicsOf(id).map { it.topicId },
+                keptLinks,
                 db.searchDao(),
             )
             db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)

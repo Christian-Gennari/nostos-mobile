@@ -65,6 +65,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -94,6 +95,7 @@ internal interface BookDao {
         status: String?,
         downloaded: Int?,
         sort: String,
+        /** A negative limit returns every matching row. */
         limit: Int,
         offset: Int,
     ): Flow<List<BookSummaryRow>>
@@ -101,6 +103,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -114,6 +117,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -374,6 +378,18 @@ internal interface LocalFileDao {
 
     @Query("DELETE FROM local_files WHERE bookId = :bookId")
     suspend fun delete(bookId: String)
+
+    @Query(
+        """
+        UPDATE local_files
+        SET state = 'FAILED', failureReason = :reason, bytes = 0, updatedAtMillis = :updatedAtMillis
+        WHERE state = 'RUNNING'
+        """,
+    )
+    suspend fun failRunning(
+        reason: String,
+        updatedAtMillis: Long,
+    ): Int
 }
 
 @Dao
@@ -463,6 +479,7 @@ internal interface SearchDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b

@@ -7,7 +7,9 @@ import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryFilter
+import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.LocalFileFailureReasons
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.PlacedState
@@ -320,7 +322,13 @@ class StoreAndRepositoriesTest {
             )
             assertTrue(device.annotations.updateContent(noteId, "A clearer note about attention"))
             assertEquals("A clearer note about attention", device.annotations.get(noteId)!!.content)
-            assertEquals(listOf(topicId), device.annotations.get(noteId)!!.topicIds)
+            // The old text held the server-added [[Attention]] mention; editing it out removes the link.
+            assertTrue(
+                device.annotations
+                    .get(noteId)!!
+                    .topicIds
+                    .isEmpty(),
+            )
             assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
             assertNotNull(server.notesSnapshot().firstOrNull { it.id == noteId })
             assertTrue(
@@ -722,6 +730,164 @@ class StoreAndRepositoriesTest {
                     .first()
                     .single()
                     .readingStatus,
+            )
+            device.close()
+        }
+
+    @Test
+    fun updateContentRemovesLeftMentionsLinksKnownAddedNamesAndKeepsUnrelatedLinks(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val book =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000301",
+                        title = "Topic Book",
+                        author = "Author",
+                    ),
+                )
+            val device = createTestDevice(server, clock)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            val travel = device.topics.save(TopicDraft(name = "Travel"))
+            val truth = device.topics.save(TopicDraft(name = "Truth"))
+            val memory = device.topics.save(TopicDraft(name = "Memory"))
+            val noteId =
+                device.annotations.save(
+                    AnnotationDraft(
+                        bookId = book.id,
+                        selectedText = "A quote",
+                        content = "[[travel]] and [[truth]]",
+                        cfiRange = "epubcfi(/6/2!/4/2,/1:0,/1:5)",
+                    ),
+                )
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            assertEquals(
+                setOf(travel, truth),
+                device.annotations
+                    .get(noteId)!!
+                    .topicIds
+                    .toSet(),
+            )
+
+            assertTrue(device.annotations.updateContent(noteId, "[[truth]]"))
+            assertEquals(listOf(truth), device.annotations.get(noteId)!!.topicIds)
+            assertFalse(
+                device.annotations
+                    .get(noteId)!!
+                    .topicIds
+                    .contains(travel),
+            )
+
+            // A known added name links at once; an unknown name waits for the server.
+            assertTrue(device.annotations.updateContent(noteId, "[[truth]] and [[memory]] and [[Nowhere]]"))
+            assertEquals(
+                setOf(truth, memory),
+                device.annotations
+                    .get(noteId)!!
+                    .topicIds
+                    .toSet(),
+            )
+            assertFalse(
+                device.annotations
+                    .get(noteId)!!
+                    .topicIds
+                    .contains("Nowhere"),
+            )
+
+            // A link that was never in the text stays after an edit.
+            val plainId =
+                device.annotations.save(
+                    AnnotationDraft(
+                        bookId = book.id,
+                        selectedText = "Another quote",
+                        content = "Plain text",
+                        topicIds = listOf(memory),
+                    ),
+                )
+            assertTrue(device.annotations.updateContent(plainId, "Changed text"))
+            assertEquals(listOf(memory), device.annotations.get(plainId)!!.topicIds)
+            device.close()
+        }
+
+    @Test
+    fun interruptedDownloadsBecomeFailedAtStartAndFinishedFilesStayDone(): Unit =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            val library = LibraryRepository(db)
+            library.saveLocalFile(
+                LocalFileInfo(
+                    bookId = "book-running",
+                    state = LocalFileState.Running,
+                    bytes = 5,
+                    totalBytes = 10,
+                    updatedAtMillis = 1,
+                ),
+            )
+            library.saveLocalFile(
+                LocalFileInfo(
+                    bookId = "book-done",
+                    state = LocalFileState.Done,
+                    bytes = 10,
+                    totalBytes = 10,
+                    updatedAtMillis = 1,
+                ),
+            )
+            assertEquals(1, library.resetInterruptedDownloads(nowMillis = 1234))
+            val failed = library.observeLocalFile("book-running").first()!!
+            assertEquals(LocalFileState.Failed, failed.state)
+            assertEquals(LocalFileFailureReasons.INTERRUPTED, failed.failureReason)
+            assertEquals(0L, failed.bytes)
+            assertEquals(1234L, failed.updatedAtMillis)
+            assertEquals(LocalFileState.Done, library.observeLocalFile("book-done").first()!!.state)
+            db.close()
+        }
+
+    @Test
+    fun librarySummaryMarksOnlyFilesDownloadedOnThisPhone(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val first =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000401",
+                        title = "First Book",
+                        hasFile = true,
+                    ),
+                )
+            val second =
+                server.addBook(
+                    FakeBook(
+                        id = "019b6f3e-4444-7000-8000-000000000402",
+                        title = "Second Book",
+                        hasFile = true,
+                    ),
+                )
+            val device = createTestDevice(server, clock)
+            assertIs<page.nostos.shared.sync.SyncResult.Success>(device.engine.syncNow())
+            device.library.saveLocalFile(
+                LocalFileInfo(
+                    bookId = first.id,
+                    state = LocalFileState.Done,
+                    bytes = 100,
+                    totalBytes = 100,
+                    updatedAtMillis = 2,
+                ),
+            )
+            val all =
+                device.library
+                    .observeLibrary()
+                    .first()
+                    .associateBy { it.id }
+            assertTrue(all.getValue(first.id).downloaded)
+            assertFalse(all.getValue(second.id).downloaded)
+            assertEquals(
+                listOf(first.id),
+                device.library
+                    .observeLibrary(LibraryFilter(downloaded = true))
+                    .first()
+                    .map { it.id },
             )
             device.close()
         }

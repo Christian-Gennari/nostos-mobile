@@ -31,6 +31,7 @@ import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
+import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.store.AccountStates
@@ -716,7 +717,16 @@ class SyncEngine(
     }
 
     private suspend fun syncAnnotationsStep(): Int {
-        val sent = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
+        val effectiveNow = db.effectiveNowMillis(clock)
+        val queued = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
+        // A local delete waits for its undo window before the server hears of
+        // it; the outbox entry stays so a later sync sends it. Other notes are
+        // pushed normally.
+        val sent =
+            queued.filter { entry ->
+                val deletedAt = db.annotationDao().get(entry.entityId)?.deletedAtMillis
+                deletedAt == null || effectiveNow >= deletedAt + AnnotationRepository.UNDO_WINDOW_MILLIS
+            }
         val sentGenerations = sent.associate { it.entityId to it.generation }
         val sentContents = mutableMapOf<String, String>()
         val dtos =

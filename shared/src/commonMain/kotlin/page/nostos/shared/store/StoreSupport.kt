@@ -61,6 +61,17 @@ internal fun isValidTopicName(name: String): Boolean {
 
 internal fun normalizeTopicName(name: String): String = normalizeNfc(name.trim()).uppercase()
 
+private val topicMentionRegex = Regex("\\[\\[((?:(?!\\[\\[|\\]\\]|\\r|\\n|\\|)[^\\r\\n|])*)\\]\\]")
+
+/** Normalised names of the `[[topic]]` mentions in [text], ignoring invalid names. */
+internal fun topicMentionNames(text: String): Set<String> =
+    topicMentionRegex
+        .findAll(text)
+        .map { it.groupValues[1].trim() }
+        .filter { it.isNotEmpty() && isValidTopicName(it) }
+        .map { normalizeTopicName(it) }
+        .toSet()
+
 internal fun annotationSearchText(annotation: AnnotationEntity): String =
     listOfNotNull(
         annotation.passageTitle,
@@ -188,6 +199,7 @@ internal fun BookSummaryRow.toSummary(): BookSummary =
         series = series,
         coverVersion = coverVersion,
         hasFile = hasFile,
+        downloaded = downloaded,
         readingStatus = ReadingStatus.fromWire(readingStatus),
         progressPercent = progressPercent,
         location = location,
@@ -206,6 +218,7 @@ internal fun BookSearchRow.toSummary(): BookSummary =
         series = series,
         coverVersion = coverVersion,
         hasFile = hasFile,
+        downloaded = downloaded,
         readingStatus = ReadingStatus.fromWire(readingStatus),
         progressPercent = progressPercent,
         location = location,
@@ -251,6 +264,7 @@ internal fun BookEntity.toSummary(): BookSummary =
         series = series,
         coverVersion = coverVersion,
         hasFile = hasFile,
+        downloaded = false,
         readingStatus = ReadingStatus.fromWire(readingStatus),
         progressPercent = progressPercent,
         location = location,
