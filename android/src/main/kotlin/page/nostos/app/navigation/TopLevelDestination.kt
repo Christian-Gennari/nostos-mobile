@@ -11,10 +11,23 @@ enum class TopLevelDestination(
     val route: Any,
     @StringRes val label: Int,
     @DrawableRes val icon: Int,
+    @DrawableRes val selectedIcon: Int,
     val matches: (NavDestination) -> Boolean,
 ) {
-    Home(HomeRoute, R.string.nav_home, R.drawable.ic_home, { it.hasRoute<HomeRoute>() }),
-    Library(LibraryRoute, R.string.nav_library, R.drawable.ic_library, { it.hasRoute<LibraryRoute>() }),
-    Notes(NotesRoute, R.string.nav_notes, R.drawable.ic_notes, { it.hasRoute<NotesRoute>() }),
-    Search(SearchRoute, R.string.nav_search, R.drawable.ic_search, { it.hasRoute<SearchRoute>() }),
+    Home(HomeRoute, R.string.nav_home, R.drawable.ic_home, R.drawable.ic_home_filled, { it.hasRoute<HomeRoute>() }),
+    Library(
+        LibraryRoute,
+        R.string.nav_library,
+        R.drawable.ic_library,
+        R.drawable.ic_library_filled,
+        { it.hasRoute<LibraryRoute>() },
+    ),
+    Notes(NotesRoute, R.string.nav_notes, R.drawable.ic_notes, R.drawable.ic_notes_filled, { it.hasRoute<NotesRoute>() }),
+    Search(
+        SearchRoute,
+        R.string.nav_search,
+        R.drawable.ic_search,
+        R.drawable.ic_search_filled,
+        { it.hasRoute<SearchRoute>() },
+    ),
 }
