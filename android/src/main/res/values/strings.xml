@@ -11,4 +11,151 @@
     <string name="library_empty">Your books and collections will gather here.</string>
     <string name="notes_empty">Highlights and notes you keep will appear here.</string>
     <string name="search_empty">Search your books, notes and topics, even offline.</string>
+
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_try_again">Try again</string>
+    <string name="action_connect_again">Connect again</string>
+    <string name="action_go_home">Go to Home</string>
+
+    <!-- Connect -->
+    <string name="connect_cloud">Connect to Nostos Cloud</string>
+    <string name="connect_use_own">Use my own server</string>
+    <string name="connect_server_address_label">Server address</string>
+    <string name="connect_server_address_placeholder">https://books.example.com</string>
+    <string name="connect_continue">Continue</string>
+    <string name="connect_checking">Checking the server…</string>
+    <string name="connect_notice_signed_out">Signed out by the server. Your notes and changes stay on this phone. Connect again to keep syncing.</string>
+    <string name="connect_notice_key_lost">Your sign-in could not be read on this phone. Your notes and changes stay here. Connect again to keep syncing.</string>
+    <string name="connect_http_warning_title">This server uses plain HTTP</string>
+    <string name="connect_http_warning_body">Anyone on your network can read what this phone sends to %1$s, including your library and notes. Use HTTPS if the server supports it.</string>
+    <string name="connect_http_continue">Continue with HTTP</string>
+    <string name="connect_remove_title">Remove local data?</string>
+    <string name="connect_remove_body">%1$s is a different server. Connecting to it removes the books, notes and changes saved on this phone.</string>
+    <string name="connect_remove_confirm">Remove and continue</string>
+
+    <string name="error_address_blank">Enter a server address.</string>
+    <string name="error_address_scheme">Use an address that starts with https:// or http://.</string>
+    <string name="error_address_userinfo">Do not include a user name or password in the address.</string>
+    <string name="error_address_host">That server address is not valid. Check the host name.</string>
+    <string name="error_address_port">The port must be a number from 1 to 65535.</string>
+    <string name="error_address_public_http">Plain HTTP only works for private network addresses. Use HTTPS for %1$s.</string>
+
+    <string name="error_not_found_title">Server not found</string>
+    <string name="error_not_found_body">Check the server address and that the server is running, then try again.</string>
+    <string name="error_offline_title">No connection</string>
+    <string name="error_offline_body">Check your connection and the server address, then try again.</string>
+    <string name="error_timeout_title">The server took too long</string>
+    <string name="error_timeout_body">The server did not answer in time. Check your connection and try again.</string>
+    <string name="error_not_nostos_title">Not a Nostos server</string>
+    <string name="error_not_nostos_body">That address answered, but not like a Nostos server. Check the address and try again.</string>
+    <string name="error_too_old_title">The server is too old</string>
+    <string name="error_too_old_body">This server has no phone connection (/mobile/v1). Update Nostos on the server and try again.</string>
+    <string name="error_untrusted_cert_title">The certificate is not trusted</string>
+    <string name="error_untrusted_cert_body">This phone does not trust the server\'s certificate. Check that the server\'s certificate is valid. There is no option to ignore it.</string>
+    <string name="error_rate_limited_title">Too many attempts</string>
+    <plurals name="error_rate_limited_body">
+        <item quantity="one">The server asked us to wait. Try again in %1$d second.</item>
+        <item quantity="other">The server asked us to wait. Try again in %1$d seconds.</item>
+    </plurals>
+    <string name="error_rate_limited_body_soon">The server asked us to wait a moment. Try again shortly.</string>
+    <string name="error_expired_title">The code has expired</string>
+    <string name="error_expired_body">Pairing codes only work for a short time. Get a new code and try again.</string>
+    <string name="error_denied_title">Pairing was denied</string>
+    <string name="error_denied_body">The approval for this phone was denied. Get a new code to try again.</string>
+    <string name="error_local_title">Something went wrong on this phone</string>
+    <string name="error_local_body">Your notes and changes are still on this phone. Try again.</string>
+    <string name="error_server_title">The server had a problem</string>
+    <string name="error_server_body">The server could not complete the request. Try again in a moment.</string>
+    <string name="error_forbidden_title">This phone is not allowed</string>
+    <string name="error_forbidden_body">The server refused this phone for that request. Connect again or check the server settings.</string>
+    <string name="error_malformed_title">Unexpected answer</string>
+    <string name="error_malformed_body">The server sent an answer this app could not read. Check the server address and try again.</string>
+    <string name="error_unauthorised_title">This phone is signed out</string>
+    <string name="error_unauthorised_body">Connect again to keep syncing your notes and changes.</string>
+    <string name="error_insecure_title">Plain HTTP is not allowed</string>
+    <string name="error_insecure_body">%1$s is not on a private network. Use HTTPS for that address.</string>
+
+    <!-- Pairing -->
+    <string name="pairing_title">Connect this phone</string>
+    <string name="pairing_description">Choose the name this server shows for your phone.</string>
+    <string name="pairing_phone_name_label">Phone name</string>
+    <string name="pairing_phone_name_empty">Enter a name for this phone.</string>
+    <string name="pairing_phone_name_long">The name can have at most 80 characters.</string>
+    <string name="pairing_get_code">Get pairing code</string>
+    <string name="pairing_getting_code">Getting a code…</string>
+    <string name="pairing_code_label">Pairing code</string>
+    <string name="pairing_code_description">Pairing code %1$s</string>
+    <string name="pairing_open_again">Open the page again</string>
+    <string name="pairing_other_device">Approve on another device instead</string>
+    <string name="pairing_other_device_help">On another device, open %1$s and enter the code above.</string>
+    <string name="pairing_waiting">Waiting for approval…</string>
+    <string name="pairing_instructions">Approve this phone on the page in your browser, or open it again below.</string>
+    <string name="pairing_http_note">Connected over plain HTTP on your local network.</string>
+    <string name="pairing_new_code">Get a new code</string>
+    <string name="pairing_check_again">Check again</string>
+
+    <!-- First sync -->
+    <string name="sync_progress_title">Getting your library</string>
+    <string name="sync_progress_starting">Fetching your library…</string>
+    <plurals name="sync_progress_books_known">
+        <item quantity="one">Fetching your library, %1$,d of %2$,d book</item>
+        <item quantity="other">Fetching your library, %1$,d of %2$,d books</item>
+    </plurals>
+    <plurals name="sync_progress_books_count">
+        <item quantity="one">Fetching your library, %1$,d book</item>
+        <item quantity="other">Fetching your library, %1$,d books</item>
+    </plurals>
+    <string name="sync_progress_done">Your library is ready.</string>
+    <string name="sync_progress_progress_description">Sync progress</string>
+    <string name="sync_running">Syncing…</string>
+
+    <!-- Home -->
+    <string name="home_open_settings">Open settings</string>
+    <string name="home_signed_out_notice">Signed out by the server. Your notes and changes stay on this phone.</string>
+    <string name="home_key_lost_notice">Your sign-in could not be read on this phone. Your notes and changes stay here.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_account">Account</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_device_name">Phone name</string>
+    <string name="settings_account_state">Account</string>
+    <string name="settings_signed_in">Signed in</string>
+    <string name="settings_signed_out">Signed out by the server</string>
+    <string name="settings_last_sync">Last sync</string>
+    <string name="settings_never">Never</string>
+    <string name="settings_today_at">Today at %1$s</string>
+    <string name="settings_waiting">Waiting to sync</string>
+    <plurals name="settings_pending_changes">
+        <item quantity="one">%1$d change</item>
+        <item quantity="other">%1$d changes</item>
+    </plurals>
+    <string name="settings_not_connected">Not connected</string>
+    <string name="settings_not_set">Not set</string>
+    <string name="settings_all_synced">Everything is synced</string>
+    <string name="settings_section_sync">Sync</string>
+    <string name="settings_sync_now">Sync now</string>
+    <string name="settings_syncing">Syncing…</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_paper">Paper</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_selected">Selected</string>
+    <string name="settings_section_unpair">Unpair</string>
+    <string name="settings_unpair">Unpair this phone</string>
+    <string name="settings_unpair_confirm_title">Unpair this phone?</string>
+    <string name="settings_unpair_confirm_body">This removes the books, notes, changes, token and keys stored on this phone. Your data on the server is not changed.</string>
+    <string name="settings_unpair_action">Unpair</string>
+    <string name="settings_unpair_sync_title">Some changes are not synced yet</string>
+    <plurals name="settings_unpair_sync_body">
+        <item quantity="one">%1$d change is still waiting to sync. Sync it first, or unpair and lose it from this phone.</item>
+        <item quantity="other">%1$d changes are still waiting to sync. Sync them first, or unpair and lose them from this phone.</item>
+    </plurals>
+    <string name="settings_sync_first">Sync first</string>
+    <string name="settings_unpair_anyway">Unpair anyway</string>
+    <string name="settings_unpair_syncing">Syncing before unpairing…</string>
+    <string name="settings_unpairing">Unpairing…</string>
+    <string name="settings_unpair_sync_failed">Your changes are still on this phone.</string>
 </resources>

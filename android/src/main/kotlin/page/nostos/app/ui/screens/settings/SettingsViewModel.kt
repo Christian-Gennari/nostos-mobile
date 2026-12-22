@@ -1,0 +1,200 @@
+package page.nostos.app.ui.screens.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import page.nostos.app.LaunchState
+import page.nostos.app.ReconnectReason
+import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.repository.AccountInfo
+import page.nostos.shared.sync.SyncStatus
+
+sealed interface UnpairPrompt {
+    data object Confirm : UnpairPrompt
+
+    data class PendingChanges(
+        val count: Int,
+    ) : UnpairPrompt
+
+    data object Syncing : UnpairPrompt
+
+    data class SyncFailed(
+        val error: NostosError,
+        val count: Int,
+    ) : UnpairPrompt
+
+    data object Unpairing : UnpairPrompt
+}
+
+/** One immutable state for the Settings screen. */
+data class SettingsUiState(
+    val account: AccountInfo? = null,
+    val pendingChanges: Int = 0,
+    val syncing: Boolean = false,
+    val lastSyncError: NostosError? = null,
+    val reconnect: ReconnectReason? = null,
+    val theme: ThemeMode = ThemeMode.System,
+    val prompt: UnpairPrompt? = null,
+)
+
+sealed interface SettingsEvent {
+    data object Unpaired : SettingsEvent
+}
+
+class SettingsViewModel(
+    accountFlow: Flow<AccountInfo?>,
+    pendingFlow: Flow<Int>,
+    syncStatusFlow: StateFlow<SyncStatus>,
+    private val launchStateFlow: StateFlow<LaunchState>,
+    private val themeFlow: StateFlow<ThemeMode>,
+    private val onSyncNow: () -> Unit,
+    private val onThemeSelect: (ThemeMode) -> Unit,
+    private val onUnpair: suspend () -> Unit,
+) : ViewModel() {
+    private val prompt = MutableStateFlow<UnpairPrompt?>(null)
+    private val mutableEvents = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<SettingsEvent> = mutableEvents.asSharedFlow()
+
+    private var awaitingUnpairSync = false
+    private var sawSyncRunning = false
+    private var latestPending = 0
+    private var latestStatus = syncStatusFlow.value
+
+    val state: StateFlow<SettingsUiState> =
+        combine(
+            accountFlow,
+            pendingFlow,
+            syncStatusFlow,
+            launchStateFlow,
+            prompt,
+        ) { account, pending, status, launch, promptNow ->
+            SettingsUiState(
+                account = account,
+                pendingChanges = pending,
+                syncing = status.running,
+                lastSyncError = status.lastError,
+                reconnect = (launch as? LaunchState.Home)?.reconnect,
+                theme = themeFlow.value,
+                prompt = promptNow,
+            )
+        }.combine(themeFlow) { settingsState, theme ->
+            settingsState.copy(theme = theme)
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue =
+                SettingsUiState(
+                    theme = themeFlow.value,
+                    reconnect = (launchStateFlow.value as? LaunchState.Home)?.reconnect,
+                    syncing = syncStatusFlow.value.running,
+                    lastSyncError = syncStatusFlow.value.lastError,
+                    prompt = prompt.value,
+                ),
+        )
+
+    init {
+        viewModelScope.launch {
+            combine(syncStatusFlow, pendingFlow) { status, pending -> status to pending }
+                .collect { (status, pending) ->
+                    latestStatus = status
+                    latestPending = pending
+                    if (!awaitingUnpairSync) return@collect
+                    if (status.running) {
+                        sawSyncRunning = true
+                    } else if (sawSyncRunning) {
+                        finishSyncBeforeUnpair(status, pending)
+                    }
+                }
+        }
+    }
+
+    fun syncNow() {
+        onSyncNow()
+    }
+
+    fun selectTheme(mode: ThemeMode) {
+        onThemeSelect(mode)
+    }
+
+    fun unpairClicked() {
+        if (prompt.value is UnpairPrompt.Unpairing) return
+        prompt.value =
+            if (latestPending > 0) {
+                UnpairPrompt.PendingChanges(latestPending)
+            } else {
+                UnpairPrompt.Confirm
+            }
+    }
+
+    fun cancelUnpair() {
+        if (prompt.value == UnpairPrompt.Unpairing) return
+        awaitingUnpairSync = false
+        sawSyncRunning = false
+        prompt.value = null
+    }
+
+    fun syncFirstClicked() {
+        if (prompt.value !is UnpairPrompt.PendingChanges && prompt.value !is UnpairPrompt.SyncFailed) return
+        val launch = launchStateFlow.value
+        if (launch !is LaunchState.Home || launch.reconnect != null) {
+            prompt.value = UnpairPrompt.SyncFailed(NostosError.Unauthorised, latestPending)
+            return
+        }
+        awaitingUnpairSync = true
+        sawSyncRunning = false
+        prompt.value = UnpairPrompt.Syncing
+        onSyncNow()
+    }
+
+    fun unpairAnywayClicked() {
+        if (prompt.value == UnpairPrompt.Unpairing) return
+        awaitingUnpairSync = false
+        sawSyncRunning = false
+        prompt.value = UnpairPrompt.Unpairing
+        performUnpair()
+    }
+
+    private fun finishSyncBeforeUnpair(
+        status: SyncStatus,
+        pending: Int,
+    ) {
+        if (!awaitingUnpairSync) return
+        awaitingUnpairSync = false
+        sawSyncRunning = false
+        if (pending == 0 && status.lastError == null) {
+            prompt.value = UnpairPrompt.Unpairing
+            performUnpair()
+        } else {
+            prompt.value =
+                UnpairPrompt.SyncFailed(
+                    error = status.lastError ?: NostosError.LocalFailure(),
+                    count = pending,
+                )
+        }
+    }
+
+    private fun performUnpair() {
+        viewModelScope.launch {
+            try {
+                onUnpair()
+                mutableEvents.emit(SettingsEvent.Unpaired)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                awaitingUnpairSync = false
+                prompt.value = UnpairPrompt.SyncFailed(NostosError.LocalFailure(error), latestPending)
+            }
+        }
+    }
+}
