@@ -1,0 +1,415 @@
+package page.nostos.shared.protocol
+
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.accept
+import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
+import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
+import io.ktor.serialization.kotlinx.json.json
+import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.CancellationException
+import kotlinx.io.IOException
+import kotlinx.serialization.SerializationException
+import page.nostos.shared.util.IsoTime
+import page.nostos.shared.util.LocalClock
+
+/** A streamed book file answer, open while [NostosApi.streamBookFile] runs. */
+data class BookFileResponse(
+    /** 200 for the whole file, 206 for the requested range. */
+    val status: Int,
+    /** The entity tag to send back in the next `If-Range` header. */
+    val etag: String?,
+    /** The full file length when the server reported it. */
+    val totalLength: Long?,
+    /** The bytes in this answer. */
+    val contentLength: Long?,
+    val contentRange: String?,
+    /** The body channel; valid until the consume block returns. */
+    val body: ByteReadChannel,
+)
+
+/**
+ * Client for the paired phone protocol (`/mobile/v1`).
+ *
+ * The HTTP engine is injected: OkHttp on Android and a fake engine in tests.
+ * The bearer token comes from [tokenProvider] and is never logged. Every
+ * failure is a [NostosError].
+ */
+class NostosApi(
+    baseUrl: String,
+    engine: HttpClientEngine,
+    private val tokenProvider: suspend () -> String? = { null },
+    private val clock: LocalClock = LocalClock.System,
+    requestTimeoutMillis: Long = 30_000,
+    connectTimeoutMillis: Long = 10_000,
+    socketTimeoutMillis: Long = 30_000,
+) {
+    private val base = baseUrl.trimEnd('/')
+
+    private val client =
+        HttpClient(engine) {
+            expectSuccess = false
+            install(ContentNegotiation) {
+                json(NostosJson)
+            }
+            install(HttpTimeout) {
+                this.requestTimeoutMillis = requestTimeoutMillis
+                this.connectTimeoutMillis = connectTimeoutMillis
+                this.socketTimeoutMillis = socketTimeoutMillis
+            }
+        }
+
+    /** Closes the HTTP client and its engine. */
+    fun close() {
+        client.close()
+    }
+
+    /**
+     * Reads the server capabilities and checks that the server speaks
+     * protocol 1 with every feature this app needs.
+     *
+     * @throws NostosError.NotANostosServer when the answer is not a Nostos capabilities body.
+     * @throws NostosError.ServerTooOld when the protocol or a required feature is missing.
+     */
+    suspend fun capabilities(): CapabilitiesResponse =
+        call {
+            val response = client.get(url("/mobile/v1/capabilities"))
+            val status = response.status.value
+            if (status == 404 || status == 405) throw NostosError.NotANostosServer
+            checkStatus(response)
+            val text =
+                try {
+                    response.bodyAsText()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Throwable) {
+                    throw NostosError.MalformedAnswer(failure)
+                }
+            val parsed =
+                try {
+                    NostosJson.decodeFromString(CapabilitiesResponse.serializer(), text)
+                } catch (failure: Throwable) {
+                    throw NostosError.NotANostosServer
+                }
+            if (parsed.protocol.isBlank()) throw NostosError.NotANostosServer
+            if (parsed.protocol != PROTOCOL_VERSION) {
+                throw NostosError.ServerTooOld(protocol = parsed.protocol)
+            }
+            val missing = REQUIRED_FEATURES - parsed.features.toSet()
+            if (missing.isNotEmpty()) {
+                throw NostosError.ServerTooOld(protocol = parsed.protocol, missingFeatures = missing)
+            }
+            parsed
+        }
+
+    /** Starts pairing and returns the pair id, code and expiry. */
+    suspend fun startPairing(
+        deviceName: String,
+        devicePublicKey: String,
+    ): PairStartResponse =
+        call {
+            val response =
+                client.post(url("/mobile/v1/pair/start")) {
+                    contentType(ContentType.Application.Json)
+                    accept(ContentType.Application.Json)
+                    setBody(PairStartRequest(deviceName, devicePublicKey))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Polls a pairing for its status and, once approved, its token. */
+    suspend fun pollPairing(pairId: String): PairPollResponse =
+        call {
+            val response = client.get(url("/mobile/v1/pair/${pairId.encodeURLPathPart()}"))
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads the current library snapshot revision. */
+    suspend fun libraryRevision(): String =
+        call {
+            val response = authenticatedGet("/mobile/v1/library/revision")
+            checkStatus(response)
+            readJson<LibraryRevisionResponse>(response).revision
+        }
+
+    /** Reads one page of the library snapshot, ordered by book id. */
+    suspend fun libraryPage(
+        after: String? = null,
+        limit: Int = DEFAULT_LIBRARY_PAGE_LIMIT,
+    ): LibraryPageResponse =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/library") {
+                    if (after != null) parameter("after", after)
+                    parameter("limit", limit)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads the complete collection list with its revision. */
+    suspend fun collections(): CollectionsResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/collections")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Pushes local topic changes and pulls the full topic list. */
+    suspend fun syncTopics(request: TopicsSyncRequest): TopicsSyncResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/topics/sync") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Pushes local annotation changes and pulls changes since the cursor. */
+    suspend fun syncAnnotations(request: AnnotationsSyncRequest): AnnotationsSyncResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/annotations/sync") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Pushes local progress entries and pulls progress since the cursor. */
+    suspend fun syncProgress(request: ProgressSyncRequest): ProgressSyncResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/progress/sync") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
+     * Opens a book file stream, optionally resuming at [rangeStart] bytes. When
+     * [ifRange] is the entity tag from the saved part and the file changed on the
+     * server, the server answers 200 with the whole file instead of 206; the
+     * caller must then restart from byte zero.
+     */
+    suspend fun streamBookFile(
+        bookId: String,
+        rangeStart: Long? = null,
+        ifRange: String? = null,
+        consume: suspend (BookFileResponse) -> Unit,
+    ) {
+        call {
+            val token = tokenOrFail()
+            client
+                .prepareGet(url("/mobile/v1/books/${bookId.encodeURLPathPart()}/file")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Application.OctetStream)
+                    if (rangeStart != null) header(HttpHeaders.Range, "bytes=$rangeStart-")
+                    if (ifRange != null) header(HttpHeaders.IfRange, ifRange)
+                    timeout {
+                        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    }
+                }.execute { response ->
+                    val status = response.status.value
+                    checkStatus(response)
+                    if (status != 200 && status != 206) throw NostosError.ServerError(status)
+                    val contentRange = response.headers[HttpHeaders.ContentRange]
+                    val headerLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+                    val total = headerLength ?: parseTotalLength(contentRange)
+                    val contentLength =
+                        if (status == 200) {
+                            headerLength
+                        } else {
+                            parseRangeLength(contentRange)
+                        }
+                    consume(
+                        BookFileResponse(
+                            status = status,
+                            etag = response.headers[HttpHeaders.ETag],
+                            totalLength = total,
+                            contentLength = contentLength,
+                            contentRange = contentRange,
+                            body = response.bodyAsChannel(),
+                        ),
+                    )
+                }
+        }
+    }
+
+    /** Downloads a cover, optionally as a thumbnail of [width] pixels. */
+    suspend fun fetchCover(
+        bookId: String,
+        width: Int? = null,
+    ): ByteArray =
+        call {
+            val token = tokenOrFail()
+            val response =
+                client.get(url("/mobile/v1/books/${bookId.encodeURLPathPart()}/cover")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    if (width != null) parameter("width", width)
+                }
+            checkStatus(response)
+            try {
+                response.body<ByteArray>()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                throw NostosError.MalformedAnswer(failure)
+            }
+        }
+
+    private suspend fun authenticatedGet(
+        path: String,
+        configure: HttpRequestBuilder.() -> Unit = {},
+    ): HttpResponse {
+        val token = tokenOrFail()
+        return client.get(url(path)) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            accept(ContentType.Application.Json)
+            configure()
+        }
+    }
+
+    private suspend fun authenticatedPost(
+        path: String,
+        configure: HttpRequestBuilder.() -> Unit,
+    ): HttpResponse {
+        val token = tokenOrFail()
+        return client.post(url(path)) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            accept(ContentType.Application.Json)
+            configure()
+        }
+    }
+
+    private suspend fun tokenOrFail(): String = tokenProvider() ?: throw NostosError.Unauthorised
+
+    private fun url(path: String): String = base + path
+
+    private fun checkStatus(response: HttpResponse) {
+        val status = response.status.value
+        when {
+            status in 200..299 -> {
+                Unit
+            }
+
+            status == 401 -> {
+                throw NostosError.Unauthorised
+            }
+
+            status == 403 -> {
+                throw NostosError.Forbidden
+            }
+
+            status == 429 -> {
+                val retryAfter =
+                    IsoTime.parseRetryAfterSeconds(
+                        response.headers[HttpHeaders.RetryAfter],
+                        clock.nowMillis(),
+                    )
+                throw NostosError.RateLimited(retryAfterSeconds = retryAfter)
+            }
+
+            else -> {
+                throw NostosError.ServerError(status)
+            }
+        }
+    }
+
+    private suspend inline fun <reified T> readJson(response: HttpResponse): T =
+        try {
+            response.body<T>()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: NostosError) {
+            throw error
+        } catch (failure: Throwable) {
+            if (failure is IOException) throw wrapFailure(failure)
+            if (isMalformed(failure)) throw NostosError.MalformedAnswer(failure)
+            throw wrapFailure(failure)
+        }
+
+    private suspend fun <T> call(block: suspend () -> T): T =
+        try {
+            block()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: NostosError) {
+            throw error
+        } catch (failure: Throwable) {
+            if (isMalformed(failure)) throw NostosError.MalformedAnswer(failure)
+            throw wrapFailure(failure)
+        }
+
+    private fun isMalformed(failure: Throwable): Boolean =
+        failure is SerializationException ||
+            generateSequence(failure) { it.cause }
+                .take(6)
+                .any {
+                    val name = it::class.simpleName.orEmpty()
+                    name.contains("Json") || name.contains("Transformation")
+                }
+
+    private fun parseTotalLength(contentRange: String?): Long? {
+        val text = contentRange ?: return null
+        val slash = text.lastIndexOf('/')
+        if (slash < 0 || slash == text.lastIndex) return null
+        return text.substring(slash + 1).trim().toLongOrNull()
+    }
+
+    private fun parseRangeLength(contentRange: String?): Long? {
+        val text = contentRange ?: return null
+        if (!text.startsWith("bytes ")) return null
+        val range = text.substring(6).substringBefore('/')
+        val dash = range.indexOf('-')
+        if (dash <= 0) return null
+        val start = range.substring(0, dash).trim().toLongOrNull() ?: return null
+        val end = range.substring(dash + 1).trim().toLongOrNull() ?: return null
+        return if (end >= start) end - start + 1 else null
+    }
+
+    companion object {
+        /** The only protocol version this app speaks. */
+        const val PROTOCOL_VERSION = "1"
+
+        /** The largest page the library route accepts. */
+        const val MAX_LIBRARY_PAGE_LIMIT = 200
+
+        /** The page size the app asks for. */
+        const val DEFAULT_LIBRARY_PAGE_LIMIT = 200
+
+        /** Features a server must list before the app can sync with it. */
+        val REQUIRED_FEATURES: Set<String> =
+            setOf(
+                "pairing",
+                "topics",
+                "annotations",
+                "progress",
+                "files",
+                "library",
+                "collections",
+            )
+    }
+}
