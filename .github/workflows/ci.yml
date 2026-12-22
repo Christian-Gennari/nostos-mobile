@@ -16,7 +16,8 @@ jobs:
   check:
     name: Build, lint and test
     # Private repository: a self-hosted runner must never serve a public repo.
-    # When the repository becomes public, change this one line to ubuntu-latest.
+    # When the repository becomes public, change this line to ubuntu-latest, and
+    # drop the omenhub paths in `env` and the `lg` wrapper below.
     runs-on: [self-hosted, linux, x64, nostos-mobile]
     timeout-minutes: 40
     env:
@@ -30,7 +31,9 @@ jobs:
 
       - name: Build, lint and test
         # lg is called by absolute path because the runner service has no login shell PATH.
-        run: /home/dev/.local/bin/lg run --mem 4G -- ./gradlew check :android:assembleDebug
+        # No daemon: the machine and its Gradle home are shared, and `gradlew --stop`
+        # would also stop builds that other people and agents are running.
+        run: /home/dev/.local/bin/lg run --mem 4G -- ./gradlew --no-daemon check :android:assembleDebug
 
       - name: Upload debug APK
         if: ${{ !cancelled() }}
@@ -50,7 +53,3 @@ jobs:
             shared/build/reports/
             shared/build/test-results/
           retention-days: 7
-
-      - name: Stop Gradle daemons
-        if: always()
-        run: ./gradlew --stop
