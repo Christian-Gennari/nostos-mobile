@@ -5,12 +5,14 @@ import coil3.ImageLoader
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +41,7 @@ import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
 import page.nostos.app.data.buildAppOkHttpClient
+import page.nostos.app.data.safeBookFileName
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
@@ -51,6 +54,7 @@ import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.LibraryRepository
+import page.nostos.shared.repository.LocalFileFailureReasons
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.OpenBooks
@@ -116,7 +120,11 @@ class AppContainer(
     },
 ) {
     private val appContext = context.applicationContext
-    private val okHttpClient: OkHttpClient = buildAppOkHttpClient { runBlocking { tokenStore.load() } }
+    private val okHttpClient: OkHttpClient =
+        buildAppOkHttpClient(
+            tokenProvider = { runBlocking { tokenStore.load() } },
+            originProvider = { sessionStore.state.value?.origin },
+        )
     private val engineProvider: () -> HttpClientEngine = engineFactory ?: { androidHttpEngine(okHttpClient) }
     private val scheduler = schedulerFactory(appContext)
     private val networkWatcher = networkWatcherFactory(appContext) { onNetworkReturned() }
@@ -173,7 +181,10 @@ class AppContainer(
         private set
 
     private var editTriggerJob: Job? = null
+    private var tombstoneWakeJob: Job? = null
     private var statusJob: Job? = null
+    private val downloadLock = Any()
+    private val activeDownloads = mutableMapOf<String, Job>()
     private val initMutex = Mutex()
     private val graphMutex = Mutex()
     private var observersStarted = false
@@ -199,6 +210,7 @@ class AppContainer(
     suspend fun initialize() {
         initMutex.withLock {
             if (initialized) return
+            runCatching { libraryRepository.resetInterruptedDownloads(clock.nowMillis()) }
             val session = sessionStore.load()
             if (session == null) {
                 mutableLaunchState.value = LaunchState.Connect
@@ -256,6 +268,7 @@ class AppContainer(
 
     private fun bindRepositories() {
         editTriggerJob?.cancel()
+        tombstoneWakeJob?.cancel()
         libraryRepository = LibraryRepository(database)
         annotationRepository = AnnotationRepository(database, clock)
         topicRepository = TopicRepository(database, clock)
@@ -268,8 +281,27 @@ class AppContainer(
                     .observePendingChanges()
                     .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
                     .collect { pending ->
-                        if (pending > 0) requestSync()
+                        if (pending > 0) {
+                            requestSync()
+                            scheduleDeferredDeleteWake()
+                        }
                     }
+            }
+    }
+
+    /** Wakes the sync engine when the undo window of a queued delete ends. */
+    private fun scheduleDeferredDeleteWake() {
+        tombstoneWakeJob?.cancel()
+        tombstoneWakeJob =
+            scope.launch {
+                val delayMillis = annotationRepository.nextDeferredDeleteDelayMillis() ?: return@launch
+                // An expired window is sent by the sync already requested; only a
+                // future window needs a wake-up.
+                if (delayMillis <= 0) return@launch
+                delay(delayMillis)
+                val home = mutableLaunchState.value as? LaunchState.Home ?: return@launch
+                if (home.reconnect != null) return@launch
+                syncEngine?.requestSync()
             }
     }
 
@@ -314,6 +346,7 @@ class AppContainer(
             scope.launch {
                 newEngine.status.collect { status ->
                     mutableSyncStatus.value = status
+                    if (!status.running) scheduleDeferredDeleteWake()
                 }
             }
     }
@@ -325,6 +358,8 @@ class AppContainer(
     private suspend fun stopGraph() {
         statusJob?.cancelAndJoin()
         statusJob = null
+        tombstoneWakeJob?.cancel()
+        tombstoneWakeJob = null
         val oldEngine = syncEngine
         syncEngine = null
         engineOrigin = null
@@ -359,7 +394,26 @@ class AppContainer(
      */
     suspend fun <T> runInAppScope(block: suspend () -> T): T = scope.async { block() }.await()
 
-    fun requestBookDownload(bookId: String): Job = scope.launch { downloadBookFile(bookId) }
+    /** Starts one download per book; a second tap while it runs returns the same job. */
+    fun requestBookDownload(bookId: String): Job =
+        synchronized(downloadLock) {
+            val active = activeDownloads[bookId]
+            if (active?.isActive == true) return active
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    val self = coroutineContext[Job]
+                    try {
+                        downloadBookFile(bookId)
+                    } finally {
+                        synchronized(downloadLock) {
+                            if (activeDownloads[bookId] === self) activeDownloads.remove(bookId)
+                        }
+                    }
+                }
+            activeDownloads[bookId] = job
+            job.start()
+            job
+        }
 
     /**
      * Downloads one book file in the application scope and records its state
@@ -372,28 +426,27 @@ class AppContainer(
             val detail = libraryRepository.observeBookDetail(bookId).first() ?: return@runInAppScope false
             val book = detail.book
             if (!book.hasFile) return@runInAppScope false
+            val fileName = safeBookFileName(bookId, book.format) ?: return@runInAppScope false
             val directory = File(appContext.filesDir, BOOK_FILES_DIR).apply { mkdirs() }
-            val extension =
-                book.format
-                    ?.trim()
-                    ?.lowercase()
-                    ?.takeIf { it.isNotEmpty() } ?: "book"
-            val target = File(directory, "$bookId.$extension")
+            val target = File(directory, fileName)
             val temporary = File(directory, "$bookId.part")
-            var totalBytes: Long? = null
+            val version = detail.localFile?.version
+            val knownTotal = detail.localFile?.totalBytes
+            var totalBytes: Long? = knownTotal
+            var bytes = 0L
+            var lastPercent = -1
             val now = clock.nowMillis()
             libraryRepository.saveLocalFile(
                 LocalFileInfo(
                     bookId = bookId,
                     state = LocalFileState.Running,
                     bytes = temporary.length().coerceAtLeast(0),
-                    totalBytes = detail.localFile?.totalBytes,
-                    version = detail.localFile?.version,
+                    totalBytes = knownTotal,
+                    version = version,
                     updatedAtMillis = now,
                 ),
             )
             try {
-                var bytes = 0L
                 temporary.outputStream().use { output ->
                     client.streamBookFile(bookId) { response ->
                         totalBytes = response.totalLength
@@ -404,6 +457,23 @@ class AppContainer(
                             if (read == 0) continue
                             output.write(buffer, 0, read)
                             bytes += read
+                            val total = totalBytes
+                            if (total != null && total > 0) {
+                                val percent = ((bytes * 100L) / total).toInt().coerceIn(0, 100)
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    libraryRepository.saveLocalFile(
+                                        LocalFileInfo(
+                                            bookId = bookId,
+                                            state = LocalFileState.Running,
+                                            bytes = bytes,
+                                            totalBytes = total,
+                                            version = version,
+                                            updatedAtMillis = clock.nowMillis(),
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -418,6 +488,7 @@ class AppContainer(
                         state = LocalFileState.Done,
                         bytes = bytes,
                         totalBytes = totalBytes ?: bytes,
+                        version = version,
                         localPath = target.absolutePath,
                         updatedAtMillis = clock.nowMillis(),
                     ),
@@ -433,12 +504,32 @@ class AppContainer(
                         bookId = bookId,
                         state = LocalFileState.Failed,
                         bytes = 0,
-                        totalBytes = totalBytes,
-                        failureReason = error::class.simpleName,
+                        totalBytes = totalBytes ?: knownTotal,
+                        version = version,
+                        failureReason = downloadFailureReason(error),
                         updatedAtMillis = clock.nowMillis(),
                     ),
                 )
                 false
+            }
+        }
+
+    private fun downloadFailureReason(error: Throwable): String =
+        when (error) {
+            is NostosError.Offline, is NostosError.Timeout, is NostosError.NotFound -> {
+                LocalFileFailureReasons.OFFLINE
+            }
+
+            is NostosError.ServerError, is NostosError.RateLimited -> {
+                LocalFileFailureReasons.SERVER
+            }
+
+            is java.io.IOException -> {
+                LocalFileFailureReasons.STORAGE
+            }
+
+            else -> {
+                LocalFileFailureReasons.OTHER
             }
         }
 

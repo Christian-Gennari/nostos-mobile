@@ -1,5 +1,6 @@
 package page.nostos.app.data
 
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -12,23 +13,26 @@ import java.net.URLEncoder
  * The app's one OkHttp client. Ktor and Coil share it, so covers use the
  * same authenticated transport and the same address rules as the API.
  */
-fun buildAppOkHttpClient(tokenProvider: () -> String?): OkHttpClient =
+fun buildAppOkHttpClient(
+    tokenProvider: () -> String?,
+    originProvider: () -> String?,
+): OkHttpClient =
     OkHttpClient
         .Builder()
         .followRedirects(false)
         .followSslRedirects(false)
-        .addInterceptor(AppAuthInterceptor(tokenProvider))
+        .addInterceptor(AppAuthInterceptor(tokenProvider, originProvider))
         .build()
 
 private class AppAuthInterceptor(
     private val tokenProvider: () -> String?,
+    private val originProvider: () -> String?,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val url = request.url
         if (!isAllowedNetworkAddress(url.scheme, url.host)) throw IOException("Blocked cleartext request")
-        val needsToken = url.encodedPath.startsWith("/mobile/v1/")
-        val token = if (needsToken) tokenProvider() else null
+        val token = tokenForRequest(url, originProvider(), tokenProvider(), request.header("Authorization"))
         val authorized =
             if (token != null) {
                 request.newBuilder().header("Authorization", "Bearer $token").build()
@@ -37,6 +41,42 @@ private class AppAuthInterceptor(
             }
         return chain.proceed(authorized)
     }
+}
+
+/**
+ * The saved token for one request, or null. A token goes only on `/mobile/v1/`
+ * paths of the current session's origin (scheme, host and port), and never
+ * over an Authorization header that the caller already set.
+ */
+internal fun tokenForRequest(
+    url: HttpUrl,
+    sessionOrigin: String?,
+    token: String?,
+    existingAuthorization: String?,
+): String? {
+    if (token == null) return null
+    if (existingAuthorization != null) return null
+    if (!url.encodedPath.startsWith("/mobile/v1/")) return null
+    val origin = sessionOrigin?.toHttpUrlOrNull() ?: return null
+    if (url.scheme != origin.scheme || url.host != origin.host || url.port != origin.port) return null
+    return token
+}
+
+/** The fixed cover request widths in pixels, so one cached image serves every screen. */
+internal val COVER_REQUEST_WIDTHS = listOf(240, 480, 960)
+
+/** The fixed request width that covers [widthPx]. */
+internal fun coverRequestWidth(widthPx: Int): Int {
+    val wanted = widthPx.coerceAtLeast(1)
+    return COVER_REQUEST_WIDTHS.firstOrNull { it >= wanted } ?: COVER_REQUEST_WIDTHS.last()
+}
+
+/** Other cached sizes to show at once while the right width loads, closest first. */
+internal fun fallbackCoverWidths(widthPx: Int): List<Int> {
+    val target = coverRequestWidth(widthPx)
+    return COVER_REQUEST_WIDTHS
+        .filter { it != target }
+        .sortedBy { kotlin.math.abs(it - target) }
 }
 
 /** The cover URL for one book at one pixel width. */
