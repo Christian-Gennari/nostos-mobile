@@ -1,0 +1,72 @@
+package page.nostos.app
+
+import android.app.Application
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = Application::class)
+class ManifestAndResourcesTest {
+    private val context: Application = RuntimeEnvironment.getApplication()
+
+    @Test
+    fun mainManifestDeclaresOnlyInternetAndNetworkState() {
+        val manifest = File("src/main/AndroidManifest.xml")
+        assertTrue("manifest at ${manifest.absolutePath}", manifest.isFile)
+        val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(manifest)
+        val permissions = document.getElementsByTagName("uses-permission")
+        val names = mutableListOf<String>()
+        for (index in 0 until permissions.length) {
+            val element = permissions.item(index) as Element
+            names += element.getAttribute("android:name")
+        }
+        assertEquals(
+            listOf("android.permission.INTERNET", "android.permission.ACCESS_NETWORK_STATE").sorted(),
+            names.sorted(),
+        )
+    }
+
+    @Test
+    fun nostosPairedLinkResolvesToMainActivityInSingleTask() {
+        val intent =
+            Intent(Intent.ACTION_VIEW, Uri.parse("nostos://paired?denied=1&extra=ignored")).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                setPackage(context.packageName)
+            }
+        val resolved = context.packageManager.resolveActivity(intent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)
+        assertNotNull("nostos://paired must resolve", resolved)
+        val activityInfo = resolved!!.activityInfo
+        assertTrue(activityInfo.name.endsWith("MainActivity"))
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TASK, activityInfo.launchMode)
+    }
+
+    @Test
+    fun networkSecurityConfigResourceIsPresent() {
+        val parser = context.resources.getXml(R.xml.network_security_config)
+        try {
+            var sawBaseConfig = false
+            while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "base-config") {
+                    sawBaseConfig = true
+                    assertEquals("true", parser.getAttributeValue(null, "cleartextTrafficPermitted"))
+                }
+            }
+            assertTrue("base-config must exist", sawBaseConfig)
+        } finally {
+            parser.close()
+        }
+    }
+}
