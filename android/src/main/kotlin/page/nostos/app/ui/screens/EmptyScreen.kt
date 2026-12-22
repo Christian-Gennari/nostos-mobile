@@ -21,12 +21,12 @@ internal fun EmptyScreen(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(NostosSpacing.screen),
+                .padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.screen),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineMedium,
+            style = MaterialTheme.typography.headlineLarge,
             color = NostosTheme.colors.text,
         )
         Text(

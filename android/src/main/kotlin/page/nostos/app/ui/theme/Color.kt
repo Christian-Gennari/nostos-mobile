@@ -15,7 +15,7 @@ data class NostosColors(
     val surfaceAlt: Color,
     val text: Color,
     val muted: Color,
-    val textLight: Color,
+    val lightText: Color,
     val border: Color,
     val primary: Color,
 )
@@ -28,9 +28,23 @@ internal val LightNostosColors =
         surfaceAlt = Color(0xFFF3F3F4),
         text = Color(0xFF121316),
         muted = Color(0xFF4A4D54),
-        textLight = Color(0xFF6A6B6F),
+        lightText = Color(0xFF6A6B6F),
         border = Color(0xFFE5E7EB),
         primary = Color(0xFF121316),
+    )
+
+/** Paper is for the reader only. */
+internal val PaperNostosColors =
+    NostosColors(
+        isLight = true,
+        background = Color(0xFFFBF5EB),
+        surface = Color(0xFFFEFBF5),
+        surfaceAlt = Color(0xFFF1E8DA),
+        text = Color(0xFF2B2118),
+        muted = Color(0xFF574A3E),
+        lightText = Color(0xFF716558),
+        border = Color(0xFFE6DFD3),
+        primary = Color(0xFF2B2118),
     )
 
 internal val DarkNostosColors =
@@ -41,7 +55,7 @@ internal val DarkNostosColors =
         surfaceAlt = Color(0xFF181A20),
         text = Color(0xFFF0F1F4),
         muted = Color(0xFFC4C7D0),
-        textLight = Color(0xFF8B909F),
+        lightText = Color(0xFF8B909F),
         border = Color(0xFF2A2D37),
         primary = Color(0xFF8FBFAE),
     )
