@@ -37,7 +37,9 @@ and invite testers from Nostos users.
 **Payments.** Google allows an app where people sign in to use something they
 paid for elsewhere, as long as nothing is sold in the app
 ([Google](https://support.google.com/googleplay/android-developer/answer/10281818)).
-So the app has no prices, no upgrade button and no link to checkout. Read the
+So the app has no prices, no upgrade button and no link to checkout.
+Pages that the app opens count too. The Cloud pairing and sign-in pages must not
+lead to a checkout when they are opened from the app. Read the
 policy again before submission, because it changes often.
 
 **Submission also needs:** a demo server and pairing instructions for the

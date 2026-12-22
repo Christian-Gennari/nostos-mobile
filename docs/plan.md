@@ -29,7 +29,7 @@ All four need native code at the centre, not at the edge.
 | --- | --- | --- |
 | Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, imports, backups, server settings |
 | EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages | Live read-along sentence sync |
-| PDF | Read, zoom, contents, page notes | Text highlights, unless spike 0.4 shows a good route |
+| PDF | Read, zoom, contents, page notes | Text highlights, unless the PDF spike (#7) shows a good route |
 | Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books | Handwriting recognition |
 | Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
@@ -41,6 +41,8 @@ All four need native code at the centre, not at the edge.
 A milestone is done when its gate passes on a real phone, not only on an emulator.
 
 ### 0. Proof
+
+Tracked in [#1](https://github.com/Christian-Gennari/nostos-mobile/issues/1).
 
 Remove the risks that could change the stack. The code of a spike may be thrown away.
 
@@ -56,6 +58,8 @@ If this fails, stop and choose the reader again before milestone 1.
 
 ### 1. Read
 
+Tracked in [#9](https://github.com/Christian-Gennari/nostos-mobile/issues/9).
+
 Pairing, library, downloads, EPUB and PDF readers, highlights, notes, sync.
 
 **Gate:** download a book, turn on airplane mode, restart the app, read a
@@ -63,6 +67,8 @@ chapter, highlight a passage, kill the app. Nothing is lost. Reconnect, and the
 position and the highlight are on the web with no prompt.
 
 ### 2. Listen
+
+Tracked in [#19](https://github.com/Christian-Gennari/nostos-mobile/issues/19).
 
 Audiobook player with background play, media controls, chapters, sleep timer,
 clips and offline tracks.
@@ -73,12 +79,16 @@ place by more than 5 seconds.
 
 ### 3. Keep and find again
 
+Tracked in [#25](https://github.com/Christian-Gennari/nostos-mobile/issues/25).
+
 Notes, topics, offline search, share target, photo quote, To read list.
 
 **Gate:** from the home screen, a sentence in a paper book is a saved quote with
 book and page in under 20 seconds, with no connection.
 
 ### 4. Polish and launch
+
+Tracked in [#31](https://github.com/Christian-Gennari/nostos-mobile/issues/31).
 
 Design pass on every screen, accessibility, tablets and foldables, home-screen
 widget, performance budget, store listing, closed test, Google Play.
@@ -87,6 +97,8 @@ widget, performance budget, store listing, closed test, Google Play.
 run, and the app is live on Google Play.
 
 ### 5. iOS
+
+Tracked in [#40](https://github.com/Christian-Gennari/nostos-mobile/issues/40).
 
 Starts only after Android 1.0 is live. It reuses the shared core and adds a
 SwiftUI interface with the Readium Swift toolkit.

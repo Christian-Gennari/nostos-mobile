@@ -8,7 +8,7 @@
 | Shared code | Kotlin Multiplatform module with no UI | Sync and storage are the hard parts, and iOS can reuse them |
 | UI on iOS, later | SwiftUI | The reader is native on each platform anyway, so shared UI would save little |
 | EPUB engine | Readium Kotlin toolkit (3.4.0 at the time of writing, BSD-3-Clause) | Maintained, with pagination, search, highlights and text-to-speech, and a Swift sibling for iOS |
-| PDF engine | Readium with the PDFium adapter | Same reader interface as EPUB. Highlights depend on spike 0.4 |
+| PDF engine | Readium with the PDFium adapter | Same reader interface as EPUB. Highlights depend on the PDF spike (#7) |
 | Audio | Media3 with a `MediaSessionService` | Handles background play, lock screen, headset, Bluetooth and Android Auto |
 | Local data | Room (multiplatform) with SQLite full-text search | Offline search and safe local writes |
 | Network | Ktor and kotlinx.serialization | Multiplatform |
