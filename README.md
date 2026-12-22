@@ -27,6 +27,18 @@ Planning. There is no app to install yet.
 
 Work is tracked in this repository's issues, grouped by milestone.
 
+## Build
+
+You need JDK 17 and Android SDK platform 37.2 with build-tools 37.0.0.
+
+```sh
+export JAVA_HOME=/home/dev/.jdks/temurin-17 ANDROID_HOME=/home/dev/Android/Sdk
+./gradlew :shared:jvmTest
+./gradlew check :android:assembleDebug
+$ANDROID_HOME/build-tools/37.0.0/aapt2 dump badging android/build/outputs/apk/debug/android-debug.apk | head
+./gradlew --stop
+```
+
 ## License
 
 GPL-3.0-or-later. The Nostos name and logo are covered by the

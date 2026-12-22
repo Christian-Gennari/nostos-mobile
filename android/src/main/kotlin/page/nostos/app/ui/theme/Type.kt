@@ -1,0 +1,117 @@
+package page.nostos.app.ui.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import page.nostos.app.R
+
+/** Hanken Grotesk for the interface. */
+private val HankenGrotesk =
+    FontFamily(
+        Font(R.font.hanken_grotesk_regular, FontWeight.Normal),
+        Font(R.font.hanken_grotesk_medium, FontWeight.Medium),
+        Font(R.font.hanken_grotesk_semibold, FontWeight.SemiBold),
+    )
+
+/** Newsreader for reading and titles. */
+private val Newsreader =
+    FontFamily(
+        Font(R.font.newsreader_regular, FontWeight.Normal),
+        Font(R.font.newsreader_medium, FontWeight.Medium),
+        Font(R.font.newsreader_semibold, FontWeight.SemiBold),
+    )
+
+// Sizes come from the token table in docs/design.md.
+private val ScreenTitle =
+    TextStyle(
+        fontFamily = Newsreader,
+        fontWeight = FontWeight.Medium,
+        fontSize = 32.sp,
+        lineHeight = 36.sp,
+    )
+
+private val BookTitle =
+    TextStyle(
+        fontFamily = Newsreader,
+        fontWeight = FontWeight.Medium,
+        fontSize = 28.sp,
+        lineHeight = 32.sp,
+    )
+
+private val SectionTitle =
+    TextStyle(
+        fontFamily = Newsreader,
+        fontWeight = FontWeight.Medium,
+        fontSize = 23.sp,
+        lineHeight = 26.sp,
+    )
+
+private val Quote =
+    TextStyle(
+        fontFamily = Newsreader,
+        fontWeight = FontWeight.Normal,
+        fontSize = 19.sp,
+        lineHeight = 28.5.sp,
+    )
+
+private val Body =
+    TextStyle(
+        fontFamily = HankenGrotesk,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+    )
+
+private val Button =
+    TextStyle(
+        fontFamily = HankenGrotesk,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+    )
+
+private val RowTitle =
+    TextStyle(
+        fontFamily = HankenGrotesk,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+    )
+
+private val Detail =
+    TextStyle(
+        fontFamily = HankenGrotesk,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+    )
+
+private val NavLabel =
+    TextStyle(
+        fontFamily = HankenGrotesk,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
+
+internal val NostosTypography =
+    Typography(
+        displayLarge = ScreenTitle,
+        displayMedium = BookTitle,
+        displaySmall = SectionTitle,
+        headlineLarge = ScreenTitle,
+        headlineMedium = BookTitle,
+        headlineSmall = SectionTitle,
+        titleLarge = Quote,
+        titleMedium = RowTitle,
+        titleSmall = RowTitle,
+        bodyLarge = Body,
+        bodyMedium = Detail,
+        bodySmall = Detail,
+        labelLarge = Button,
+        labelMedium = NavLabel,
+        labelSmall = Detail,
+    )

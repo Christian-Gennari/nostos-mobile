@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window colour before Compose draws. Keep in step with ui/theme/Color.kt. -->
+    <color name="window_background">#FBFBFC</color>
+    <!-- The launcher background, from brand/app-icon-maskable.svg. -->
+    <color name="ic_launcher_background">#293E32</color>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nostos</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_search">Search</string>
+
+    <string name="home_empty">When you start reading, your current book waits here.</string>
+    <string name="library_empty">Your books and collections will gather here.</string>
+    <string name="notes_empty">Highlights and notes you keep will appear here.</string>
+    <string name="search_empty">Search your books, notes and topics, even offline.</string>
+</resources>
