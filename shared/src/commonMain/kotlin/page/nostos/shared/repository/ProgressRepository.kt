@@ -21,7 +21,7 @@ import page.nostos.shared.util.LocalClock
 class ProgressRepository(
     private val db: NostosDatabase,
     private val clock: LocalClock = LocalClock.System,
-    private val openBooks: OpenBooks = OpenBooks(),
+    val openBooks: OpenBooks = OpenBooks(),
 ) {
     /** Marks the book as open in the reader; a sync will offer new positions. */
     fun openBook(bookId: String) {

@@ -6,6 +6,7 @@ import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
 import androidx.room.migration.Migration
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -94,8 +95,10 @@ expect object NostosDatabaseConstructor : RoomDatabaseConstructor<NostosDatabase
     override fun initialize(): NostosDatabase
 }
 
-internal fun RoomDatabase.Builder<NostosDatabase>.configureNostosDatabase(): RoomDatabase.Builder<NostosDatabase> =
-    setDriver(BundledSQLiteDriver())
+internal fun RoomDatabase.Builder<NostosDatabase>.configureNostosDatabase(
+    driver: SQLiteDriver = BundledSQLiteDriver(),
+): RoomDatabase.Builder<NostosDatabase> =
+    setDriver(driver)
         .addMigrations(*NostosDatabase.MIGRATIONS)
 
 /** Runs [block] in one immediate write transaction; a failure rolls everything back. */

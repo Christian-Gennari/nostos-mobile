@@ -70,6 +70,10 @@ data class SyncStatus(
     val retryAttempt: Int = 0,
     val nextRetryAtMillis: Long? = null,
     val pendingOutbox: Int = 0,
+    /** Books seen so far in the current library snapshot pass. */
+    val libraryBooksFetched: Int = 0,
+    /** The whole library count once every page has answered; null while pages remain. */
+    val libraryBooksTotal: Int? = null,
 )
 
 /** The outcome of one sync request. */
@@ -143,7 +147,7 @@ class SyncEngine(
     private val random: Random = Random.Default,
     private val scope: kotlinx.coroutines.CoroutineScope? = null,
     private val sleeper: suspend (Long) -> Unit = { delay(it) },
-    private val openBooks: OpenBooks = OpenBooks(),
+    val openBooks: OpenBooks = OpenBooks(),
 ) {
     private data class WorkerState(
         /** A round waits to run, or a request arrived while a round ran. */
@@ -349,7 +353,13 @@ class SyncEngine(
     }
 
     private suspend fun runRound(): SyncResult {
-        mutableStatus.update { it.copy(running = true) }
+        mutableStatus.update {
+            it.copy(
+                running = true,
+                libraryBooksFetched = 0,
+                libraryBooksTotal = null,
+            )
+        }
         try {
             val session = sessionStore.load()
             val account = db.serverAccountDao().get()
@@ -994,6 +1004,7 @@ class SyncEngine(
     }
 
     private suspend fun fetchLibrarySnapshot(): FetchedLibrarySnapshot? {
+        mutableStatus.update { it.copy(libraryBooksFetched = 0, libraryBooksTotal = null) }
         val limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT
         val cachedPages = db.libraryPageDao().getAll().associateBy { it.afterKey to it.pageLimit }
         val localBookIds = db.bookDao().allIds().toSet()
@@ -1064,8 +1075,12 @@ class SyncEngine(
                 }
             if (firstRevision == null) firstRevision = pageRevision
             lastRevision = pageRevision
+            val fetchedBooks = fetched.sumOf { it.bookIds.size }
+            mutableStatus.update { it.copy(libraryBooksFetched = fetchedBooks) }
             if (after == null) break
         }
+        val totalBooks = fetched.sumOf { it.bookIds.size }
+        mutableStatus.update { it.copy(libraryBooksTotal = totalBooks) }
         // A different set of page keys means the page chain changed.
         if (visited != pagesBefore.keys) chainChanged = true
         if (firstRevision != lastRevision) return null

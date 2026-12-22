@@ -10,10 +10,15 @@ sealed class NostosError(
     message: String,
     cause: Throwable? = null,
 ) : Exception(message, cause) {
-    /** The device has no usable connection or the name does not resolve. */
+    /** The device has no usable connection. */
     class Offline(
         cause: Throwable? = null,
     ) : NostosError("offline", cause)
+
+    /** The host name could not be found. */
+    class NotFound(
+        cause: Throwable? = null,
+    ) : NostosError("not found", cause)
 
     /** The request or connection timed out. */
     class Timeout(
@@ -75,6 +80,7 @@ internal fun wrapFailure(cause: Throwable?): NostosError {
     val chain = generateSequence(cause) { it.cause }.take(8).toList()
     val names = chain.map { it::class.simpleName.orEmpty() }
     if (names.any { it.contains("Timeout", ignoreCase = true) }) return NostosError.Timeout(cause)
+    if (names.any { it.contains("UnknownHost", ignoreCase = true) }) return NostosError.NotFound(cause)
     val certificateProblem =
         names.any {
             it.contains("Certificate", ignoreCase = true) ||

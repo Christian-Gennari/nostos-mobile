@@ -124,6 +124,9 @@ class NostosApiTest {
             val offline = apiWith { throw kotlinx.io.IOException("connection refused") }
             assertIs<NostosError.Offline>(assertFailsWith<NostosError> { offline.libraryRevision() })
 
+            val notFound = apiWith { throw java.net.UnknownHostException("nostos.invalid") }
+            assertIs<NostosError.NotFound>(assertFailsWith<NostosError> { notFound.libraryRevision() })
+
             val timeout = apiWith { request -> throw HttpRequestTimeoutException(request.url.toString(), 10L, null) }
             assertIs<NostosError.Timeout>(assertFailsWith<NostosError> { timeout.libraryRevision() })
 
@@ -416,6 +419,37 @@ class NostosApiTest {
             val plainServer =
                 apiWith { throw javax.net.ssl.SSLException("Unrecognized SSL message, plaintext connection?") }
             assertIs<NostosError.Offline>(assertFailsWith<NostosError> { plainServer.capabilities() })
+        }
+
+    @Test
+    fun redirectToPrivateHttpIsFollowed(): Unit =
+        runBlocking {
+            val hosts = mutableListOf<String>()
+            val api =
+                NostosApi(
+                    baseUrl = "https://192.168.1.20:5099",
+                    engine =
+                        MockEngine { request ->
+                            hosts += "${request.url.protocol.name}://${request.url.host}"
+                            if (request.url.protocol.name == "https") {
+                                respond(
+                                    "",
+                                    HttpStatusCode.Found,
+                                    headersOf(HttpHeaders.Location, "http://192.168.1.21:5099/mobile/v1/capabilities"),
+                                )
+                            } else {
+                                respond(
+                                    fixture("capabilities.json"),
+                                    HttpStatusCode.OK,
+                                    headersOf(HttpHeaders.ContentType, "application/json"),
+                                )
+                            }
+                        },
+                    tokenProvider = { "token" },
+                    clock = MutableClock(),
+                )
+            assertEquals("1", api.capabilities().protocol)
+            assertEquals(listOf("https://192.168.1.20", "http://192.168.1.21"), hosts)
         }
 
     @Test
