@@ -1,0 +1,117 @@
+{
+  "generatedBy": "tools/pdf-harness/run.cjs",
+  "seed": 20261222,
+  "environment": {
+    "browser": "160.0.8195.19",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+    "pdfjsVersion": "6.5.1534",
+    "ngxExtendedPdfViewer": "32.1.4",
+    "cssScale": 1.3333333333333333,
+    "rectRules": "Mirror of Nostos.Frontend/src/app/reader/pdf-reader/pdf-annotation-manager.ts captureHighlight()/mergeLineRects()/roundRect() in web/pdf-rects.js, checked against the real class for every highlight"
+  },
+  "fixtures": {
+    "01-911-commission-report": {
+      "file": "01-911-commission-report.pdf",
+      "sha256": "657d41475eb3a9a5e3e87a6c7c51ac1dfbe1af7566d1abff7bf7286e7e1c0e1b",
+      "pages": 585,
+      "scannedPages": [
+        20,
+        60,
+        100,
+        150,
+        200,
+        260,
+        320,
+        400,
+        500,
+        550
+      ],
+      "highlightCount": 24,
+      "categoryCounts": {
+        "across-lines": 8,
+        "hyphen-line-end": 5,
+        "single-line": 11
+      },
+      "pageCounts": {
+        "20": 1,
+        "60": 1,
+        "100": 1,
+        "150": 5,
+        "200": 2,
+        "320": 2,
+        "400": 4,
+        "500": 4,
+        "550": 4
+      },
+      "rectParity": {
+        "checked": 24,
+        "exact": 24
+      }
+    },
+    "02-sidewalk-by-design": {
+      "file": "02-sidewalk-by-design.pdf",
+      "sha256": "b698e420c082e6179ed357654882bdf7aa279071aa670f959226a2a8c0998d07",
+      "pages": 10,
+      "scannedPages": [
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "highlightCount": 24,
+      "categoryCounts": {
+        "across-lines": 5,
+        "second-column": 8,
+        "hyphen-line-end": 6,
+        "single-line": 5
+      },
+      "pageCounts": {
+        "2": 3,
+        "3": 4,
+        "4": 2,
+        "5": 3,
+        "6": 5,
+        "7": 5,
+        "8": 1,
+        "9": 1
+      },
+      "rectParity": {
+        "checked": 24,
+        "exact": 24
+      }
+    },
+    "03-synthetic-rotated-crop": {
+      "file": "03-synthetic-rotated-crop.pdf",
+      "sha256": "19bc849e6f4657b543fa6a55104ceec67c6a04126630df6f293108871c3cb68a",
+      "pages": 4,
+      "scannedPages": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "highlightCount": 22,
+      "categoryCounts": {
+        "single-line": 6,
+        "across-lines": 4,
+        "hyphen-line-end": 2,
+        "rotated-single-line": 6,
+        "rotated-across-line": 4
+      },
+      "pageCounts": {
+        "1": 7,
+        "2": 5,
+        "3": 5,
+        "4": 5
+      },
+      "rectParity": {
+        "checked": 22,
+        "exact": 22
+      }
+    }
+  }
+}

@@ -1,0 +1,406 @@
+{
+  "generatedBy": "tools/pdf-harness/run.cjs",
+  "seed": 20261224,
+  "fixture": "03-synthetic-rotated-crop.pdf",
+  "fixtureSha256": "19bc849e6f4657b543fa6a55104ceec67c6a04126630df6f293108871c3cb68a",
+  "engine": {
+    "browser": "160.0.8195.19",
+    "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+    "pdfjsVersion": "6.5.1534",
+    "ngxExtendedPdfViewer": "32.1.4",
+    "cssScale": 1.3333333333333333,
+    "rectRules": "Mirror of Nostos.Frontend/src/app/reader/pdf-reader/pdf-annotation-manager.ts captureHighlight()/mergeLineRects()/roundRect() in web/pdf-rects.js, checked against the real class for every highlight"
+  },
+  "highlights": [
+    {
+      "id": "03-synthetic-rotated-crop-01",
+      "pageNumber": 1,
+      "category": "single-line",
+      "selectedText": "The reading room",
+      "rects": [
+        {
+          "left": 0.11759,
+          "top": 0.10285,
+          "width": 0.15476,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-02",
+      "pageNumber": 1,
+      "category": "single-line",
+      "selectedText": "The ferry",
+      "rects": [
+        {
+          "left": 0.11759,
+          "top": 0.19374,
+          "width": 0.07845,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-03",
+      "pageNumber": 1,
+      "category": "single-line",
+      "selectedText": "national",
+      "rects": [
+        {
+          "left": 0.11759,
+          "top": 0.21644,
+          "width": 0.06867,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-04",
+      "pageNumber": 1,
+      "category": "across-lines",
+      "selectedText": "paper.\nThe ferry",
+      "rects": [
+        {
+          "left": 0.46292,
+          "top": 0.17094,
+          "width": 0.05468,
+          "height": 0.0161
+        },
+        {
+          "left": 0.11759,
+          "top": 0.19374,
+          "width": 0.07845,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-05",
+      "pageNumber": 1,
+      "category": "across-lines",
+      "selectedText": "the house.\nAnnotations",
+      "rects": [
+        {
+          "left": 0.39656,
+          "top": 0.14825,
+          "width": 0.09158,
+          "height": 0.0161
+        },
+        {
+          "left": 0.11759,
+          "top": 0.17094,
+          "width": 0.10384,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-06",
+      "pageNumber": 1,
+      "category": "hyphen-line-end",
+      "selectedText": "inter-\nnational passengers",
+      "rects": [
+        {
+          "left": 0.38351,
+          "top": 0.19374,
+          "width": 0.04467,
+          "height": 0.0161
+        },
+        {
+          "left": 0.11759,
+          "top": 0.21644,
+          "width": 0.17548,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-07",
+      "pageNumber": 1,
+      "category": "hyphen-line-end",
+      "selectedText": "inter-\nnational",
+      "rects": [
+        {
+          "left": 0.38351,
+          "top": 0.19374,
+          "width": 0.04467,
+          "height": 0.0161
+        },
+        {
+          "left": 0.11759,
+          "top": 0.21644,
+          "width": 0.06867,
+          "height": 0.0161
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-08",
+      "pageNumber": 2,
+      "category": "single-line",
+      "selectedText": "origin.",
+      "rects": [
+        {
+          "left": 0.43039,
+          "top": 0.07888,
+          "width": 0.06985,
+          "height": 0.02214
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-09",
+      "pageNumber": 2,
+      "category": "single-line",
+      "selectedText": "CropBox changes the",
+      "rects": [
+        {
+          "left": 0.11254,
+          "top": 0.07888,
+          "width": 0.24659,
+          "height": 0.02214
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-10",
+      "pageNumber": 2,
+      "category": "single-line",
+      "selectedText": "the inner",
+      "rects": [
+        {
+          "left": 0.30357,
+          "top": 0.01638,
+          "width": 0.09977,
+          "height": 0.02214
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-11",
+      "pageNumber": 2,
+      "category": "across-lines",
+      "selectedText": "inner rectangle.\nThe",
+      "rects": [
+        {
+          "left": 0.34633,
+          "top": 0.01638,
+          "width": 0.17673,
+          "height": 0.02214
+        },
+        {
+          "left": 0,
+          "top": 0.04759,
+          "width": 0.04419,
+          "height": 0.02214
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-12",
+      "pageNumber": 2,
+      "category": "across-lines",
+      "selectedText": "deliberate text.\nA",
+      "rects": [
+        {
+          "left": 0.27931,
+          "top": 0.04759,
+          "width": 0.16817,
+          "height": 0.02214
+        },
+        {
+          "left": 0,
+          "top": 0.07888,
+          "width": 0.0157,
+          "height": 0.02214
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-13",
+      "pageNumber": 3,
+      "category": "rotated-single-line",
+      "selectedText": "by ninety",
+      "rects": [
+        {
+          "left": 0.96578,
+          "top": 0.30385,
+          "width": 0.01968,
+          "height": 0.08895
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-14",
+      "pageNumber": 3,
+      "category": "rotated-single-line",
+      "selectedText": "Rotated pages",
+      "rects": [
+        {
+          "left": 0.96578,
+          "top": 0.06669,
+          "width": 0.01968,
+          "height": 0.14454
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-15",
+      "pageNumber": 3,
+      "category": "rotated-single-line",
+      "selectedText": "vertical column",
+      "rects": [
+        {
+          "left": 0.93799,
+          "top": 0.27912,
+          "width": 0.01968,
+          "height": 0.14821
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-16",
+      "pageNumber": 3,
+      "category": "rotated-across-line",
+      "selectedText": "degrees.\nEach",
+      "rects": [
+        {
+          "left": 0.96578,
+          "top": 0.39896,
+          "width": 0.01968,
+          "height": 0.0865
+        },
+        {
+          "left": 0.93799,
+          "top": 0.06669,
+          "width": 0.01968,
+          "height": 0.05065
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-17",
+      "pageNumber": 3,
+      "category": "rotated-across-line",
+      "selectedText": "glyphs.\nSelection",
+      "rects": [
+        {
+          "left": 0.93799,
+          "top": 0.45819,
+          "width": 0.01968,
+          "height": 0.07041
+        },
+        {
+          "left": 0.91019,
+          "top": 0.06669,
+          "width": 0.01968,
+          "height": 0.09142
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-18",
+      "pageNumber": 4,
+      "category": "rotated-single-line",
+      "selectedText": "Words keep",
+      "rects": [
+        {
+          "left": 0.01536,
+          "top": 0.8376,
+          "width": 0.02083,
+          "height": 0.12671
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-19",
+      "pageNumber": 4,
+      "category": "rotated-single-line",
+      "selectedText": "around.",
+      "rects": [
+        {
+          "left": -0.01402,
+          "top": 0.54344,
+          "width": 0.02083,
+          "height": 0.08077
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-20",
+      "pageNumber": 4,
+      "category": "rotated-single-line",
+      "selectedText": "rotated line.",
+      "rects": [
+        {
+          "left": 0.01536,
+          "top": 0.48657,
+          "width": 0.02083,
+          "height": 0.12452
+        }
+      ],
+      "lineCount": 1
+    },
+    {
+      "id": "03-synthetic-rotated-crop-21",
+      "pageNumber": 4,
+      "category": "rotated-across-line",
+      "selectedText": "around.\nWords",
+      "rects": [
+        {
+          "left": -0.01402,
+          "top": 0.54344,
+          "width": 0.02083,
+          "height": 0.08077
+        },
+        {
+          "left": 0.01536,
+          "top": 0.89589,
+          "width": 0.02083,
+          "height": 0.06841
+        }
+      ],
+      "lineCount": 2
+    },
+    {
+      "id": "03-synthetic-rotated-crop-22",
+      "pageNumber": 4,
+      "category": "rotated-across-line",
+      "selectedText": "around.\nWords keep",
+      "rects": [
+        {
+          "left": -0.01402,
+          "top": 0.54344,
+          "width": 0.02083,
+          "height": 0.08077
+        },
+        {
+          "left": 0.01536,
+          "top": 0.8376,
+          "width": 0.02083,
+          "height": 0.12671
+        }
+      ],
+      "lineCount": 2
+    }
+  ]
+}
