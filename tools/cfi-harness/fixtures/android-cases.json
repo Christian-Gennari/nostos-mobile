@@ -1,0 +1,72 @@
+{
+  "generatedBy": "tools/cfi-harness/run.cjs",
+  "epubjsVersion": "0.3.93",
+  "fixture": "02-divine-comedy.epub",
+  "fixtureSha256": "a50d128be59fc421023908c4d682c8dfbcd2557576ae7bc4b6218feb9cc813bd",
+  "cases": [
+    {
+      "fixture": "02-divine-comedy.epub",
+      "category": "single",
+      "chapterHref": "text/endnotes-1.xhtml",
+      "spineIndex": 7,
+      "spineBase": "/6/16",
+      "cfi": "epubcfi(/6/16!/4/2[endnotes]/4/424[note-212]/2/2,/1:0,/1:7)",
+      "quote": {
+        "text": "Cronica",
+        "before": "Latini, Dante’s friend and teacher. Villani thus speaks of him, ",
+        "after": ", VIII 10:﻿—\n\t\t\t\t\t\n\t\t\t\t\t\t“In this year 1294 died in Florence a w"
+      },
+      "expectedTextSha256": "1752097a217566e01e4c80adb86d33fdb5305afcd0774a24224997e4657d8a55",
+      "expectedNormalizedSha256": "1752097a217566e01e4c80adb86d33fdb5305afcd0774a24224997e4657d8a55",
+      "expectedTextLength": 7
+    },
+    {
+      "fixture": "02-divine-comedy.epub",
+      "category": "across-inline",
+      "chapterHref": "text/endnotes-1.xhtml",
+      "spineIndex": 7,
+      "spineBase": "/6/16",
+      "cfi": "epubcfi(/6/16!/4/2[endnotes]/4/640[note-320]/4/4,/6/1:0,/7:28)",
+      "quote": {
+        "text": "Carroccio was a great disgrace, and b",
+        "before": "ently a chaplain also attended it to the field. The loss of the ",
+        "after": "etokened utter discomfiture; it was given to the most distinguis"
+      },
+      "expectedTextSha256": "5e865559571578fdde60b703208f299f987c99db545bb66ab22dc30d23a87d7e",
+      "expectedNormalizedSha256": "5e865559571578fdde60b703208f299f987c99db545bb66ab22dc30d23a87d7e",
+      "expectedTextLength": 37
+    },
+    {
+      "fixture": "02-divine-comedy.epub",
+      "category": "paragraph-start",
+      "chapterHref": "text/endnotes-1.xhtml",
+      "spineIndex": 7,
+      "spineBase": "/6/16",
+      "cfi": "epubcfi(/6/16!/4/2[endnotes]/4/424[note-212]/4/2,/1:0,/1:8)",
+      "quote": {
+        "text": "“In this",
+        "before": "er. Villani thus speaks of him, Cronica, VIII 10:﻿—\n\t\t\t\t\t\n\t\t\t\t\t\t",
+        "after": " year 1294 died in Florence a worthy citizen, whose name was Ser"
+      },
+      "expectedTextSha256": "3499be38a54d51b8cbbd7468514bd2d50ad5bbc5b2cc9ea38ad990c664434547",
+      "expectedNormalizedSha256": "3499be38a54d51b8cbbd7468514bd2d50ad5bbc5b2cc9ea38ad990c664434547",
+      "expectedTextLength": 8
+    },
+    {
+      "fixture": "02-divine-comedy.epub",
+      "category": "footnote",
+      "chapterHref": "text/endnotes-1.xhtml",
+      "spineIndex": 7,
+      "spineBase": "/6/16",
+      "cfi": "epubcfi(/6/16!/4/2[endnotes]/4/38[note-19]/2,/1:37,/1:60)",
+      "quote": {
+        "text": "e to grow up to manhood",
+        "before": "’s time. ↩︎\n\t\t\t\t\n\t\t\t\t\n\t\t\t\t\tBorn under Julius Caesar, but too lat",
+        "after": " during his Imperial reign. He flourished later under Augustus. "
+      },
+      "expectedTextSha256": "b8ae856fc8f3b16938b23d593f9b82ddbcedd9ebed75d94e9637e8d1a06f85a0",
+      "expectedNormalizedSha256": "b8ae856fc8f3b16938b23d593f9b82ddbcedd9ebed75d94e9637e8d1a06f85a0",
+      "expectedTextLength": 23
+    }
+  ]
+}

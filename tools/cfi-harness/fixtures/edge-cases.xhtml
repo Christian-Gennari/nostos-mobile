@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en" xml:lang="en">
+	<head>
+		<title>Edge cases: soft hyphens, non-BMP characters and repeated sentences</title>
+		<style type="text/css">
+			body { font-family: serif; }
+		</style>
+	</head>
+	<body id="edge-body" epub:type="bodymatter">
+		<section id="edge-root" epub:type="chapter">
+			<h1 id="edge-title" epub:type="title">Edge cases</h1>
+			<p id="soft-1">The co&#xAD;oper&#xAD;a&#xAD;tion of the hy&#xAD;phen&#xAD;ated press was re&#xAD;marked up&#xAD;on by ev&#xAD;ery read&#xAD;er in the print shop.</p>
+			<p id="soft-2">A soft hy&#xAD;phen sits be&#xAD;tween syl&#xAD;la&#xAD;bles: in&#xAD;ter&#xAD;na&#xAD;tion&#xAD;al, ex&#xAD;tra&#xAD;or&#xAD;di&#xAD;nar&#xAD;y, and un&#xAD;der&#xAD;stand&#xAD;ing.</p>
+			<p id="astral-1">The astral glyphs 𝔘, 😀, 𐐷 and 𠀀 mark the margin of the old ledger.</p>
+			<p id="astral-2">Another line carries 𝔘 and 😀 beside the word 𐐷, followed by ordinary letters.</p>
+			<p id="inline-1">Before <em id="em-1">nested <strong id="strong-1">deep <a id="link-1" href="#note-1" epub:type="noteref">link</a> text</strong> tail</em> after the inline run.</p>
+			<p id="inline-2">A <i>quiet</i> phrase with <b>bold <span id="span-1">nested words</span></b> and <small>small print</small> follows here.</p>
+			<p id="inline-3">The <abbr id="abbr-1" title="examples">examples</abbr> show <q>quoted <em>words</em></q> inside a sentence with an ordinary ending.</p>
+			<p id="boundary-start-1">First words of a paragraph begin with an ordinary sentence that runs to its final stop.</p>
+			<p id="boundary-end-1">A second paragraph starts plainly and finishes with words that lie at the very end of the block.</p>
+			<p id="boundary-start-2"><span id="lead-span">Leading span text</span> continues after the span and ends near the middle of the page.</p>
+			<p id="boundary-end-2">Some opening text then closes with <em id="trail-em">an emphasized ending</em>.</p>
+			<p id="repeat-1">The lantern burns at midnight and the watch answers once. The signal fires at dawn and fades by noon. Every traveller knows the road.</p>
+			<p id="repeat-2">A different opening marks the second watch. The signal fires at dawn and fades by noon. Another closing follows here.</p>
+			<p id="repeat-3">When the bells are quiet the square is empty. The signal fires at dawn and fades by noon. The keeper locks the gate.</p>
+			<p id="repeat-4">The same long context before the repeated line stays exactly here for sixty four characters or more. The signal fires at dawn and fades by noon. The same long context after the repeated line stays exactly here for sixty four characters or more.</p>
+			<p id="repeat-5">The same long context before the repeated line stays exactly here for sixty four characters or more. The signal fires at dawn and fades by noon. The same long context after the repeated line stays exactly here for sixty four characters or more.</p>
+			<p id="rtl-1" lang="ar" dir="rtl">نص عربي قصير للاختبار مع מילים בעברית וסוף משפט.</p>
+			<p id="rtl-2" lang="he" dir="rtl">שורה עברית קצרה עם מילים אחדות ועוד מילה בסוף.</p>
+			<p id="mixed-1">Plain prose with <em>emphasis</em>, <strong>strength</strong>, <a href="#note-1">a note link</a>, and a final clause that keeps going for a while.</p>
+			<p id="mixed-2">Another prose line has <span id="outer-span">outer <span id="inner-span">inner</span> outer</span> markup and ends normally.</p>
+			<p id="astral-3">Mixed 𝔘 with co&#xAD;oper&#xAD;a&#xAD;tion and <em>😀 emoji</em> inside one sentence.</p>
+			<aside id="note-1" epub:type="footnote">
+				<p id="note-p1">A short foot&#xAD;note with <i>italics</i> and a soft hy&#xAD;phen appears at the bottom of the page.</p>
+			</aside>
+			<aside id="note-2" epub:type="footnote">
+				<p id="note-p2">A second note mentions 𝔘 and 𐐷 inside the note text for testing.</p>
+			</aside>
+		</section>
+	</body>
+</html>
