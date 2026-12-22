@@ -169,7 +169,7 @@ class PdfSpikeActivity : FragmentActivity() {
                 )
             val json = parseJsonObject(response)
             if (json != null && json.optBoolean("ready")) {
-                val env = awaitEval(active, "PdfSpike.init()")
+                val env = awaitEval(active, "PdfSpike.init({ bundle: 'legacy' })")
                 if (env.optString("pdfjsVersion").isEmpty()) error("pdf.js version missing")
                 webEnvironment = env
                 return

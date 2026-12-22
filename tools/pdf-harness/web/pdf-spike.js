@@ -7,7 +7,9 @@
  *
  * It uses the exact pdf.js build that Nostos.Frontend ships through
  * ngx-extended-pdf-viewer 32.1.4 (viewer-6.5.1534.min.mjs /
- * pdf.worker-6.5.1534.min.mjs) and our mirror of the web rect rules in
+ * pdf.worker-6.5.1534.min.mjs), or the legacy build of the same version
+ * (`init({ bundle: 'legacy' })`, the `-es5` files, compiled for Chrome 80 and
+ * later) that a phone's older WebView needs, and our mirror of the web rect rules in
  * pdf-rects.js (checked against the real PdfAnnotationManager by run.cjs).
  */
 (function () {
@@ -15,6 +17,7 @@
 
   var CSS_SCALE = 96 / 72; // pdf.js PixelsPerInch.PDF_TO_CSS_UNITS
   var PDF = null;
+  var pdfWorker = null;
   var pdfDoc = null;
   var manager = null;
   var vendorBase = null;
@@ -65,15 +68,16 @@
     if (!manager) {
       manager = new globalThis.NostosPdfAnnotation.PdfAnnotationManager();
     }
+    var suffix = options.bundle === 'legacy' ? '-es5.mjs' : '.min.mjs';
     if (!globalThis.pdfjsLib) {
-      await import(new URL('viewer-6.5.1534.min.mjs', vendorBase).href);
+      await import(new URL('viewer-6.5.1534' + suffix, vendorBase).href);
     }
     PDF = globalThis.pdfjsLib;
     if (!PDF || typeof PDF.getDocument !== 'function') {
       throw new Error('pdf.js viewer module did not set globalThis.pdfjsLib');
     }
     PDF.GlobalWorkerOptions.workerSrc = new URL(
-      'pdf.worker-6.5.1534.min.mjs',
+      'pdf.worker-6.5.1534' + suffix,
       vendorBase
     ).href;
     return {
@@ -93,8 +97,16 @@
 
   async function openDocument(source) {
     if (!PDF) await init();
+    if (!pdfWorker) {
+      // The fork starts its worker through an Angular service. Without that
+      // service it silently runs everything on the main thread, so hand it a port.
+      pdfWorker = new PDF.PDFWorker({
+        port: new Worker(PDF.GlobalWorkerOptions.workerSrc, { type: 'module' }),
+      });
+    }
     var params = {
       standardFontDataUrl: new URL('standard_fonts/', vendorBase).href,
+      worker: pdfWorker,
     };
     if (source && source.url) {
       params.url = source.url;

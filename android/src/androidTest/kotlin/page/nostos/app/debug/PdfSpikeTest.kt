@@ -30,9 +30,17 @@ class PdfSpikeTest {
             val loaded = raw
             assertTrue("PdfSpikeActivity did not finish in time", loaded != null)
             val result = JSONObject(loaded ?: "{}")
-            println("PDF_SPIKE_TEST " + result.toString())
-            assertTrue("PDF spike failed: $result", result.optBoolean("ok"))
             val routes = result.getJSONObject("routes")
+            // One line per route and fixture: logcat cuts a line at about 4,000 characters.
+            println("PDF_SPIKE_TEST environment " + result.opt("webViewEnvironment"))
+            for (route in routes.keys()) {
+                val fixtures = routes.getJSONObject(route)
+                for (id in fixtures.keys()) {
+                    val fixture = JSONObject(fixtures.getJSONObject(id).toString()).apply { remove("byPage") }
+                    println("PDF_SPIKE_TEST $route $id $fixture")
+                }
+            }
+            assertTrue("PDF spike failed, see the PDF_SPIKE_TEST lines", result.optBoolean("ok"))
             val web = routes.getJSONObject("webview")
             val pdfium = routes.getJSONObject("pdfium")
             val ids =
