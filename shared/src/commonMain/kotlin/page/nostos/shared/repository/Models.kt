@@ -48,6 +48,15 @@ enum class PlacedState {
     NotPlaced,
 }
 
+/** Why a local book file download failed; stored in `local_files.failureReason`. */
+object LocalFileFailureReasons {
+    const val INTERRUPTED = "interrupted"
+    const val OFFLINE = "offline"
+    const val SERVER = "server"
+    const val STORAGE = "storage"
+    const val OTHER = "other"
+}
+
 /** Download state of a book file on this device. */
 enum class LocalFileState {
     None,
@@ -63,6 +72,7 @@ enum class LibrarySort {
     Title,
     Author,
     Recent,
+    Added,
 }
 
 /** Filters of the library grid; null members do not filter. */
@@ -82,7 +92,10 @@ data class BookSummary(
     val author: String?,
     val series: String?,
     val coverVersion: String?,
+    /** Whether a book file exists on the server. */
     val hasFile: Boolean,
+    /** Whether a book file is downloaded on this phone. */
+    val downloaded: Boolean = false,
     val readingStatus: ReadingStatus,
     val progressPercent: Double,
     val location: String?,
@@ -238,6 +251,7 @@ data class AnnotationSearchHit(
     val content: String,
     val passageTitle: String?,
     val updatedAtMillis: Long,
+    val highlightColour: String? = null,
 )
 
 /** What the offline search found. */

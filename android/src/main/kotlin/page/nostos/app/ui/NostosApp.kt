@@ -4,6 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +27,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -39,8 +49,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import page.nostos.app.AppContainer
 import page.nostos.app.LaunchState
+import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.ConnectRoute
 import page.nostos.app.navigation.HomeRoute
 import page.nostos.app.navigation.LibraryRoute
@@ -50,16 +62,30 @@ import page.nostos.app.navigation.SearchRoute
 import page.nostos.app.navigation.SettingsRoute
 import page.nostos.app.navigation.SyncProgressRoute
 import page.nostos.app.navigation.TopLevelDestination
-import page.nostos.app.ui.screens.EmptyScreen
+import page.nostos.app.ui.components.CoverSharedTransition
+import page.nostos.app.ui.components.LocalCoverImageProvider
+import page.nostos.app.ui.components.LocalCoverSharedTransition
+import page.nostos.app.ui.components.LocalReducedMotion
+import page.nostos.app.ui.components.SCREEN_FADE_IN_MILLIS
+import page.nostos.app.ui.components.SCREEN_FADE_OUT_MILLIS
+import page.nostos.app.ui.components.rememberReducedMotion
+import page.nostos.app.ui.screens.book.BookScreen
+import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectEvent
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectViewModel
 import page.nostos.app.ui.screens.home.HomeScreen
 import page.nostos.app.ui.screens.home.HomeViewModel
+import page.nostos.app.ui.screens.library.LibraryScreen
+import page.nostos.app.ui.screens.library.LibraryViewModel
+import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.pairing.PairingEvent
 import page.nostos.app.ui.screens.pairing.PairingScreen
 import page.nostos.app.ui.screens.pairing.PairingViewModel
 import page.nostos.app.ui.screens.pairing.openPairingPage
+import page.nostos.app.ui.screens.search.SearchScreen
+import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsEvent
 import page.nostos.app.ui.screens.settings.SettingsScreen
 import page.nostos.app.ui.screens.settings.SettingsViewModel
@@ -67,6 +93,7 @@ import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
 import android.graphics.Color as AndroidColor
@@ -76,6 +103,7 @@ fun NostosApp(container: AppContainer) {
     val themeMode by container.themeStore.themeMode.collectAsStateWithLifecycle()
     val launchState by container.launchState.collectAsStateWithLifecycle()
     val dark = themeMode.isDark()
+    val reducedMotion = rememberReducedMotion()
     val view = LocalView.current
     SideEffect {
         val activity = view.context as? ComponentActivity
@@ -90,27 +118,34 @@ fun NostosApp(container: AppContainer) {
         }
     }
     NostosTheme(themeMode = themeMode) {
-        when (val state = launchState) {
-            LaunchState.Loading -> {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .background(NostosTheme.colors.background),
-                )
-            }
+        CompositionLocalProvider(
+            LocalCoverImageProvider provides container.coverImageProvider,
+            LocalReducedMotion provides reducedMotion,
+        ) {
+            when (val state = launchState) {
+                LaunchState.Loading -> {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .background(NostosTheme.colors.background),
+                    )
+                }
 
-            else -> {
-                AppNavHost(container = container, launchState = state)
+                else -> {
+                    AppNavHost(container = container, launchState = state, reducedMotion = reducedMotion)
+                }
             }
         }
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AppNavHost(
     container: AppContainer,
     launchState: LaunchState,
+    reducedMotion: Boolean,
 ) {
     val navController = rememberNavController()
     val factory = remember(container) { AppViewModelFactory(container) }
@@ -141,172 +176,291 @@ private fun AppNavHost(
             navController.navigate(ConnectRoute)
         }
     }
-
-    Scaffold(
-        containerColor = NostosTheme.colors.background,
-        bottomBar = {
-            if (showBottomBar) {
-                NostosBottomBar(
-                    currentDestination = currentDestination,
-                    onSelect = navController::navigateToTopLevel,
-                )
+    val navigateToLibrary = {
+        navController.navigate(LibraryRoute) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
             }
-        },
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
-            modifier = Modifier.padding(innerPadding),
-        ) {
-            composable<ConnectRoute> {
-                val viewModel: ConnectViewModel = viewModel(factory = factory)
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                LaunchedEffect(viewModel) {
-                    viewModel.events.collect { event ->
-                        when (event) {
-                            is ConnectEvent.OpenPairing -> {
-                                navController.navigate(
-                                    PairingRoute(
-                                        originUrl = event.originUrl,
-                                        replaceLocalData = event.replaceLocalData,
-                                        httpOnly = event.httpOnly,
-                                    ),
-                                )
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    SharedTransitionLayout {
+        val sharedTransitionScope = this
+        Scaffold(
+            containerColor = NostosTheme.colors.background,
+            bottomBar = {
+                if (showBottomBar) {
+                    NostosBottomBar(
+                        currentDestination = currentDestination,
+                        onSelect = navController::navigateToTopLevel,
+                    )
+                }
+            },
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = startDestination,
+                modifier = Modifier.padding(innerPadding),
+                enterTransition = {
+                    if (reducedMotion) EnterTransition.None else fadeIn(tween(SCREEN_FADE_IN_MILLIS))
+                },
+                exitTransition = {
+                    if (reducedMotion) ExitTransition.None else fadeOut(tween(SCREEN_FADE_OUT_MILLIS))
+                },
+                popEnterTransition = {
+                    if (reducedMotion) EnterTransition.None else fadeIn(tween(SCREEN_FADE_IN_MILLIS))
+                },
+                popExitTransition = {
+                    if (reducedMotion) ExitTransition.None else fadeOut(tween(SCREEN_FADE_OUT_MILLIS))
+                },
+            ) {
+                composable<ConnectRoute> {
+                    val viewModel: ConnectViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(viewModel) {
+                        viewModel.events.collect { event ->
+                            when (event) {
+                                is ConnectEvent.OpenPairing -> {
+                                    navController.navigate(
+                                        PairingRoute(
+                                            originUrl = event.originUrl,
+                                            replaceLocalData = event.replaceLocalData,
+                                            httpOnly = event.httpOnly,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     }
+                    ConnectScreen(
+                        state = state,
+                        onConnectCloud = viewModel::connectCloud,
+                        onToggleOwnServer = viewModel::toggleOwnServer,
+                        onAddressChange = viewModel::updateAddress,
+                        onSubmitOwnServer = viewModel::submitAddress,
+                        onContinueHttp = viewModel::confirmHttp,
+                        onCancelHttp = viewModel::cancelHttp,
+                        onConfirmRemoveData = viewModel::confirmRemoveData,
+                        onCancelRemoveData = viewModel::cancelRemoveData,
+                    )
                 }
-                ConnectScreen(
-                    state = state,
-                    onConnectCloud = viewModel::connectCloud,
-                    onToggleOwnServer = viewModel::toggleOwnServer,
-                    onAddressChange = viewModel::updateAddress,
-                    onSubmitOwnServer = viewModel::submitAddress,
-                    onContinueHttp = viewModel::confirmHttp,
-                    onCancelHttp = viewModel::cancelHttp,
-                    onConfirmRemoveData = viewModel::confirmRemoveData,
-                    onCancelRemoveData = viewModel::cancelRemoveData,
-                )
-            }
 
-            composable<PairingRoute> {
-                val context = LocalContext.current
-                val viewModel: PairingViewModel = viewModel(factory = factory)
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                LaunchedEffect(viewModel) {
-                    viewModel.events.collect { event ->
-                        when (event) {
-                            is PairingEvent.OpenPage -> {
-                                openPairingPage(context, event.url)
-                            }
+                composable<PairingRoute> {
+                    val context = LocalContext.current
+                    val viewModel: PairingViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(viewModel) {
+                        viewModel.events.collect { event ->
+                            when (event) {
+                                is PairingEvent.OpenPage -> {
+                                    openPairingPage(context, event.url)
+                                }
 
-                            PairingEvent.Approved -> {
-                                navController.navigate(SyncProgressRoute) {
-                                    if (startedOnConnect) {
-                                        popUpTo<ConnectRoute> { inclusive = true }
-                                    } else {
-                                        popUpTo<HomeRoute>()
+                                PairingEvent.Approved -> {
+                                    navController.navigate(SyncProgressRoute) {
+                                        if (startedOnConnect) {
+                                            popUpTo<ConnectRoute> { inclusive = true }
+                                        } else {
+                                            popUpTo<HomeRoute>()
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                        viewModel.onHostResumed()
+                    }
+                    PairingScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onDeviceNameChange = viewModel::updateDeviceName,
+                        onGetCode = viewModel::startPairing,
+                        onOpenPageAgain = viewModel::openPageAgain,
+                        onToggleOtherDevice = viewModel::toggleOtherDevice,
+                        onCheckAgain = viewModel::checkNow,
+                        onRetryAccountCheck = viewModel::retryAccountCheck,
+                        onRemoveDataAndContinue = viewModel::removeDataAndContinue,
+                        onCancelAnotherAccount = viewModel::cancelAnotherAccount,
+                        onUseAnotherServer = {
+                            navController.navigate(ConnectRoute) { launchSingleTop = true }
+                        },
+                    )
                 }
-                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                    viewModel.onHostResumed()
+
+                composable<SyncProgressRoute> {
+                    val viewModel: SyncProgressViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    SyncProgressScreen(
+                        state = state,
+                        onGoHome = {
+                            navController.navigate(HomeRoute) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onRetry = viewModel::retry,
+                    )
                 }
-                PairingScreen(
-                    state = state,
-                    onBack = { navController.popBackStack() },
-                    onDeviceNameChange = viewModel::updateDeviceName,
-                    onGetCode = viewModel::startPairing,
-                    onOpenPageAgain = viewModel::openPageAgain,
-                    onToggleOtherDevice = viewModel::toggleOtherDevice,
-                    onCheckAgain = viewModel::checkNow,
-                    onRetryAccountCheck = viewModel::retryAccountCheck,
-                    onRemoveDataAndContinue = viewModel::removeDataAndContinue,
-                    onCancelAnotherAccount = viewModel::cancelAnotherAccount,
-                    onUseAnotherServer = {
-                        navController.navigate(ConnectRoute) { launchSingleTop = true }
-                    },
-                )
-            }
 
-            composable<SyncProgressRoute> {
-                val viewModel: SyncProgressViewModel = viewModel(factory = factory)
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                SyncProgressScreen(
-                    state = state,
-                    onGoHome = {
-                        navController.navigate(HomeRoute) {
-                            popUpTo(navController.graph.id) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                    onRetry = viewModel::retry,
-                )
-            }
+                composable<HomeRoute> {
+                    WithCoverTransition(sharedTransitionScope, this) {
+                        val viewModel: HomeViewModel = viewModel(factory = factory)
+                        val state by viewModel.state.collectAsStateWithLifecycle()
+                        HomeScreen(
+                            state = state,
+                            onOpenSettings = { navController.navigate(SettingsRoute) },
+                            onConnectAgain = navigateConnectAgain,
+                            onRefresh = viewModel::refresh,
+                            onOpenLibrary = navigateToLibrary,
+                            onOpenBook = { bookId, highlightId ->
+                                navController.navigate(BookRoute(bookId, highlightId))
+                            },
+                            onForeground = viewModel::onAppForeground,
+                        )
+                    }
+                }
 
-            composable<HomeRoute> {
-                val viewModel: HomeViewModel = viewModel(factory = factory)
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                HomeScreen(
-                    state = state,
-                    onOpenSettings = { navController.navigate(SettingsRoute) },
-                    onConnectAgain = navigateConnectAgain,
-                    onRefresh = viewModel::refresh,
-                )
-            }
+                composable<LibraryRoute> {
+                    WithCoverTransition(sharedTransitionScope, this) {
+                        val viewModel: LibraryViewModel = viewModel(factory = factory)
+                        val state by viewModel.state.collectAsStateWithLifecycle()
+                        LibraryScreen(
+                            state = state,
+                            onQueryChange = viewModel::updateQuery,
+                            onToggleView = viewModel::toggleView,
+                            onToggleOptions = viewModel::toggleOptions,
+                            onSortSelect = viewModel::setSort,
+                            onTypeToggle = viewModel::toggleType,
+                            onStatusToggle = viewModel::toggleStatus,
+                            onDownloadedToggle = viewModel::toggleDownloaded,
+                            onCollectionToggle = viewModel::toggleCollection,
+                            onClearFilters = viewModel::clearFilters,
+                            onClearSearchAndFilters = viewModel::clearSearchAndFilters,
+                            onSync = viewModel::sync,
+                            onRetry = viewModel::retry,
+                            onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                        )
+                    }
+                }
 
-            composable<LibraryRoute> {
-                EmptyScreen(
-                    title = stringResource(page.nostos.app.R.string.nav_library),
-                    message = stringResource(page.nostos.app.R.string.library_empty),
-                )
-            }
+                composable<BookRoute> { entry ->
+                    val route = entry.toRoute<BookRoute>()
+                    val bookFactory = remember(container, route) { AppViewModelFactory(container, bookRoute = route) }
+                    WithCoverTransition(sharedTransitionScope, this) {
+                        val viewModel: BookViewModel = viewModel(factory = bookFactory)
+                        val state by viewModel.state.collectAsStateWithLifecycle()
+                        BookScreen(
+                            state = state,
+                            onBack = { navController.popBackStack() },
+                            onRetry = viewModel::retry,
+                            onDownload = viewModel::download,
+                            onRead = viewModel::read,
+                            onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                            onOpenTopic = { topicId ->
+                                navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
+                            },
+                        )
+                    }
+                }
 
-            composable<NotesRoute> {
-                EmptyScreen(
-                    title = stringResource(page.nostos.app.R.string.nav_notes),
-                    message = stringResource(page.nostos.app.R.string.notes_empty),
-                )
-            }
+                composable<NotesRoute> { entry ->
+                    val route = entry.toRoute<NotesRoute>()
+                    val notesFactory =
+                        remember(container, route) { AppViewModelFactory(container, notesTopicId = route.topicId) }
+                    val viewModel: NotesViewModel = viewModel(factory = notesFactory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    NotesScreen(
+                        state = state,
+                        onQueryChange = viewModel::updateQuery,
+                        onGroupingSelect = viewModel::setGrouping,
+                        onClearTopicFocus = viewModel::clearTopicFocus,
+                        onOpenNote = { bookId, annotationId ->
+                            navController.navigate(BookRoute(bookId, annotationId))
+                        },
+                        onEditNote = viewModel::beginEdit,
+                        onDeleteNote = viewModel::delete,
+                        onUndoDelete = viewModel::undoDelete,
+                        onEditTextChange = viewModel::updateEditText,
+                        onSaveEdit = viewModel::saveEdit,
+                        onCancelEdit = viewModel::cancelEdit,
+                        onClearSearchAndTopic = {
+                            viewModel.updateQuery("")
+                            viewModel.clearTopicFocus()
+                        },
+                        onOpenLibrary = navigateToLibrary,
+                        onRetry = viewModel::retry,
+                        onOpenTopic = viewModel::openTopic,
+                    )
+                }
 
-            composable<SearchRoute> {
-                EmptyScreen(
-                    title = stringResource(page.nostos.app.R.string.nav_search),
-                    message = stringResource(page.nostos.app.R.string.search_empty),
-                )
-            }
+                composable<SearchRoute> { entry ->
+                    WithCoverTransition(sharedTransitionScope, this) {
+                        val viewModel: SearchViewModel = viewModel(factory = factory)
+                        val state by viewModel.state.collectAsStateWithLifecycle()
+                        SearchScreen(
+                            state = state,
+                            onQueryChange = viewModel::updateQuery,
+                            onSubmitSearch = viewModel::recordSearch,
+                            onRecordSearch = viewModel::recordSearch,
+                            onClearRecent = viewModel::clearRecentSearches,
+                            onRetry = viewModel::retry,
+                            onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                            onOpenNote = { bookId, annotationId ->
+                                navController.navigate(BookRoute(bookId, annotationId))
+                            },
+                            onOpenTopic = { topicId ->
+                                navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
+                            },
+                        )
+                    }
+                }
 
-            composable<SettingsRoute> {
-                val viewModel: SettingsViewModel = viewModel(factory = factory)
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                LaunchedEffect(viewModel) {
-                    viewModel.events.collect { event ->
-                        when (event) {
-                            SettingsEvent.Unpaired -> {
-                                navController.navigate(ConnectRoute) {
-                                    popUpTo(navController.graph.id) { inclusive = true }
-                                    launchSingleTop = true
+                composable<SettingsRoute> {
+                    val viewModel: SettingsViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(viewModel) {
+                        viewModel.events.collect { event ->
+                            when (event) {
+                                SettingsEvent.Unpaired -> {
+                                    navController.navigate(ConnectRoute) {
+                                        popUpTo(navController.graph.id) { inclusive = true }
+                                        launchSingleTop = true
+                                    }
                                 }
                             }
                         }
                     }
+                    SettingsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onConnectAgain = navigateConnectAgain,
+                        onSyncNow = viewModel::syncNow,
+                        onThemeSelect = viewModel::selectTheme,
+                        onUnpairClicked = viewModel::unpairClicked,
+                        onCancelUnpair = viewModel::cancelUnpair,
+                        onSyncFirst = viewModel::syncFirstClicked,
+                        onUnpairAnyway = viewModel::unpairAnywayClicked,
+                    )
                 }
-                SettingsScreen(
-                    state = state,
-                    onBack = { navController.popBackStack() },
-                    onConnectAgain = navigateConnectAgain,
-                    onSyncNow = viewModel::syncNow,
-                    onThemeSelect = viewModel::selectTheme,
-                    onUnpairClicked = viewModel::unpairClicked,
-                    onCancelUnpair = viewModel::cancelUnpair,
-                    onSyncFirst = viewModel::syncFirstClicked,
-                    onUnpairAnyway = viewModel::unpairAnywayClicked,
-                )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun WithCoverTransition(
+    sharedTransitionScope: SharedTransitionScope,
+    visibility: AnimatedVisibilityScope,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalCoverSharedTransition provides CoverSharedTransition(sharedTransitionScope, visibility),
+    ) {
+        content()
     }
 }
 
@@ -319,7 +473,7 @@ private fun NostosBottomBar(
     Column {
         HorizontalDivider(thickness = NostosSpacing.hairline, color = colors.border)
         NavigationBar(
-            containerColor = colors.surface,
+            containerColor = colors.dockSurface,
             contentColor = colors.text,
         ) {
             TopLevelDestination.entries.forEach { destination ->
@@ -336,14 +490,14 @@ private fun NostosBottomBar(
                     label = {
                         Text(
                             text = stringResource(destination.label),
-                            style = MaterialTheme.typography.labelMedium,
+                            style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
                         )
                     },
                     colors =
                         NavigationBarItemDefaults.colors(
                             selectedIconColor = colors.text,
                             selectedTextColor = colors.text,
-                            indicatorColor = colors.surfaceAlt,
+                            indicatorColor = colors.dockPill,
                             unselectedIconColor = colors.muted,
                             unselectedTextColor = colors.muted,
                         ),

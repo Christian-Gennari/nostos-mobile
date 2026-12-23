@@ -1,33 +1,50 @@
 package page.nostos.app
 
 import android.content.Context
+import coil3.ImageLoader
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import okhttp3.OkHttpClient
 import page.nostos.app.data.AndroidDeviceNameProvider
 import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
+import page.nostos.app.data.DailyHighlightStore
 import page.nostos.app.data.DeviceNameProvider
+import page.nostos.app.data.LibraryChoicesStore
 import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
+import page.nostos.app.data.RecentSearchStore
+import page.nostos.app.data.SharedPrefsDailyHighlightStore
+import page.nostos.app.data.SharedPrefsLibraryChoicesStore
+import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.data.buildAppOkHttpClient
+import page.nostos.app.data.safeBookFileName
+import page.nostos.app.ui.components.CoilCoverImageProvider
+import page.nostos.app.ui.components.CoverImageProvider
+import page.nostos.app.ui.components.buildCoverImageLoader
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.auth.SessionStore
@@ -37,6 +54,9 @@ import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.LibraryRepository
+import page.nostos.shared.repository.LocalFileFailureReasons
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
 import page.nostos.shared.repository.SearchRepository
@@ -85,8 +105,8 @@ class AppContainer(
     val themeStore: ThemeStore = ThemeStore(context),
     private val pairingKeyManager: AndroidPairingKeyManager = AndroidPairingKeyManager(context),
     private val deviceNameProvider: DeviceNameProvider = AndroidDeviceNameProvider(context),
-    private val engineFactory: () -> HttpClientEngine = { androidHttpEngine() },
-    private val clock: LocalClock = LocalClock.System,
+    private val engineFactory: (() -> HttpClientEngine)? = null,
+    val clock: LocalClock = LocalClock.System,
     private val databaseName: String = DATABASE_NAME,
     private val openDatabase: (Context, String) -> NostosDatabase = { context, name ->
         openNostosDatabase(context, name)
@@ -100,13 +120,38 @@ class AppContainer(
     },
 ) {
     private val appContext = context.applicationContext
+    private val okHttpClient: OkHttpClient =
+        buildAppOkHttpClient(
+            tokenProvider = { runBlocking { tokenStore.load() } },
+            originProvider = { sessionStore.state.value?.origin },
+        )
+    private val engineProvider: () -> HttpClientEngine = engineFactory ?: { androidHttpEngine(okHttpClient) }
     private val scheduler = schedulerFactory(appContext)
     private val networkWatcher = networkWatcherFactory(appContext) { onNetworkReturned() }
+
+    /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
+    private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }
+    val coverImageProvider: CoverImageProvider by lazy {
+        CoilCoverImageProvider(
+            context = appContext,
+            imageLoader = coverImageLoader,
+            originProvider = { sessionStore.state.value?.origin },
+        )
+    }
+
+    /** The local library view, sort and filter choices. */
+    val libraryChoicesStore: LibraryChoicesStore = SharedPrefsLibraryChoicesStore(appContext)
+
+    /** Recent searches stay on this phone only. */
+    val recentSearchStore: RecentSearchStore = SharedPrefsRecentSearchStore(appContext)
+
+    /** The highlight the desk shows for the whole day. */
+    val dailyHighlightStore: DailyHighlightStore = SharedPrefsDailyHighlightStore(appContext)
 
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
 
-    val pairingGateway: PairingGateway = gatewayFactory(engineFactory, clock)
+    val pairingGateway: PairingGateway = gatewayFactory(engineProvider, clock)
 
     val deviceNames: DeviceNameProvider = deviceNameProvider
 
@@ -136,7 +181,10 @@ class AppContainer(
         private set
 
     private var editTriggerJob: Job? = null
+    private var tombstoneWakeJob: Job? = null
     private var statusJob: Job? = null
+    private val downloadLock = Any()
+    private val activeDownloads = mutableMapOf<String, Job>()
     private val initMutex = Mutex()
     private val graphMutex = Mutex()
     private var observersStarted = false
@@ -162,6 +210,7 @@ class AppContainer(
     suspend fun initialize() {
         initMutex.withLock {
             if (initialized) return
+            runCatching { libraryRepository.resetInterruptedDownloads(clock.nowMillis()) }
             val session = sessionStore.load()
             if (session == null) {
                 mutableLaunchState.value = LaunchState.Connect
@@ -219,6 +268,7 @@ class AppContainer(
 
     private fun bindRepositories() {
         editTriggerJob?.cancel()
+        tombstoneWakeJob?.cancel()
         libraryRepository = LibraryRepository(database)
         annotationRepository = AnnotationRepository(database, clock)
         topicRepository = TopicRepository(database, clock)
@@ -231,8 +281,27 @@ class AppContainer(
                     .observePendingChanges()
                     .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
                     .collect { pending ->
-                        if (pending > 0) requestSync()
+                        if (pending > 0) {
+                            requestSync()
+                            scheduleDeferredDeleteWake()
+                        }
                     }
+            }
+    }
+
+    /** Wakes the sync engine when the undo window of a queued delete ends. */
+    private fun scheduleDeferredDeleteWake() {
+        tombstoneWakeJob?.cancel()
+        tombstoneWakeJob =
+            scope.launch {
+                val delayMillis = annotationRepository.nextDeferredDeleteDelayMillis() ?: return@launch
+                // An expired window is sent by the sync already requested; only a
+                // future window needs a wake-up.
+                if (delayMillis <= 0) return@launch
+                delay(delayMillis)
+                val home = mutableLaunchState.value as? LaunchState.Home ?: return@launch
+                if (home.reconnect != null) return@launch
+                syncEngine?.requestSync()
             }
     }
 
@@ -253,7 +322,7 @@ class AppContainer(
         val newApi =
             NostosApi(
                 baseUrl = normalised,
-                engine = engineFactory(),
+                engine = engineProvider(),
                 tokenProvider = { tokenStore.load() },
                 clock = clock,
             )
@@ -277,6 +346,7 @@ class AppContainer(
             scope.launch {
                 newEngine.status.collect { status ->
                     mutableSyncStatus.value = status
+                    if (!status.running) scheduleDeferredDeleteWake()
                 }
             }
     }
@@ -288,6 +358,8 @@ class AppContainer(
     private suspend fun stopGraph() {
         statusJob?.cancelAndJoin()
         statusJob = null
+        tombstoneWakeJob?.cancel()
+        tombstoneWakeJob = null
         val oldEngine = syncEngine
         syncEngine = null
         engineOrigin = null
@@ -315,6 +387,151 @@ class AppContainer(
 
     /** Number of local changes waiting in the outbox. */
     suspend fun pendingChangesCount(): Int = runCatching { accountRepository.observePendingChanges().first() }.getOrDefault(0)
+
+    /**
+     * Runs durable local writes in the application scope, so a rotation or
+     * a closed screen never cancels a change halfway through.
+     */
+    suspend fun <T> runInAppScope(block: suspend () -> T): T = scope.async { block() }.await()
+
+    /** Starts one download per book; a second tap while it runs returns the same job. */
+    fun requestBookDownload(bookId: String): Job =
+        synchronized(downloadLock) {
+            val active = activeDownloads[bookId]
+            if (active?.isActive == true) return active
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    val self = coroutineContext[Job]
+                    try {
+                        downloadBookFile(bookId)
+                    } finally {
+                        synchronized(downloadLock) {
+                            if (activeDownloads[bookId] === self) activeDownloads.remove(bookId)
+                        }
+                    }
+                }
+            activeDownloads[bookId] = job
+            job.start()
+            job
+        }
+
+    /**
+     * Downloads one book file in the application scope and records its state
+     * on this phone. The full download queue and notifications arrive with
+     * the downloads task; this keeps the book page's Download button real.
+     */
+    suspend fun downloadBookFile(bookId: String): Boolean =
+        runInAppScope {
+            val client = api ?: return@runInAppScope false
+            val detail = libraryRepository.observeBookDetail(bookId).first() ?: return@runInAppScope false
+            val book = detail.book
+            if (!book.hasFile) return@runInAppScope false
+            val fileName = safeBookFileName(bookId, book.format) ?: return@runInAppScope false
+            val directory = File(appContext.filesDir, BOOK_FILES_DIR).apply { mkdirs() }
+            val target = File(directory, fileName)
+            val temporary = File(directory, "$bookId.part")
+            val version = detail.localFile?.version
+            val knownTotal = detail.localFile?.totalBytes
+            var totalBytes: Long? = knownTotal
+            var bytes = 0L
+            var lastPercent = -1
+            val now = clock.nowMillis()
+            libraryRepository.saveLocalFile(
+                LocalFileInfo(
+                    bookId = bookId,
+                    state = LocalFileState.Running,
+                    bytes = temporary.length().coerceAtLeast(0),
+                    totalBytes = knownTotal,
+                    version = version,
+                    updatedAtMillis = now,
+                ),
+            )
+            try {
+                temporary.outputStream().use { output ->
+                    client.streamBookFile(bookId) { response ->
+                        totalBytes = response.totalLength
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                        while (true) {
+                            val read = response.body.readAvailable(buffer, 0, buffer.size)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            output.write(buffer, 0, read)
+                            bytes += read
+                            val total = totalBytes
+                            if (total != null && total > 0) {
+                                val percent = ((bytes * 100L) / total).toInt().coerceIn(0, 100)
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    libraryRepository.saveLocalFile(
+                                        LocalFileInfo(
+                                            bookId = bookId,
+                                            state = LocalFileState.Running,
+                                            bytes = bytes,
+                                            totalBytes = total,
+                                            version = version,
+                                            updatedAtMillis = clock.nowMillis(),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (target.exists()) target.delete()
+                if (!temporary.renameTo(target)) {
+                    temporary.copyTo(target, overwrite = true)
+                    temporary.delete()
+                }
+                libraryRepository.saveLocalFile(
+                    LocalFileInfo(
+                        bookId = bookId,
+                        state = LocalFileState.Done,
+                        bytes = bytes,
+                        totalBytes = totalBytes ?: bytes,
+                        version = version,
+                        localPath = target.absolutePath,
+                        updatedAtMillis = clock.nowMillis(),
+                    ),
+                )
+                true
+            } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                temporary.delete()
+                throw cancellation
+            } catch (error: Throwable) {
+                temporary.delete()
+                libraryRepository.saveLocalFile(
+                    LocalFileInfo(
+                        bookId = bookId,
+                        state = LocalFileState.Failed,
+                        bytes = 0,
+                        totalBytes = totalBytes ?: knownTotal,
+                        version = version,
+                        failureReason = downloadFailureReason(error),
+                        updatedAtMillis = clock.nowMillis(),
+                    ),
+                )
+                false
+            }
+        }
+
+    private fun downloadFailureReason(error: Throwable): String =
+        when (error) {
+            is NostosError.Offline, is NostosError.Timeout, is NostosError.NotFound -> {
+                LocalFileFailureReasons.OFFLINE
+            }
+
+            is NostosError.ServerError, is NostosError.RateLimited -> {
+                LocalFileFailureReasons.SERVER
+            }
+
+            is java.io.IOException -> {
+                LocalFileFailureReasons.STORAGE
+            }
+
+            else -> {
+                LocalFileFailureReasons.OTHER
+            }
+        }
 
     /** The app came to the foreground: sync once when paired and signed in. */
     fun onAppOpened() {
@@ -461,5 +678,6 @@ class AppContainer(
         const val DATABASE_NAME = "nostos.db"
         const val BOOK_FILES_DIR = "books"
         const val EDIT_SYNC_DEBOUNCE_MILLIS = 2_000L
+        const val DOWNLOAD_BUFFER_BYTES = 16 * 1024
     }
 }

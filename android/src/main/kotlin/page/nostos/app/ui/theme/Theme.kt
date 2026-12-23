@@ -75,11 +75,11 @@ private fun NostosColors.toColorScheme(): ColorScheme {
     val scheme = if (isLight) lightColorScheme() else darkColorScheme()
     return scheme.copy(
         primary = primary,
-        onPrimary = surface,
+        onPrimary = onPrimary,
         primaryContainer = surfaceAlt,
         onPrimaryContainer = text,
         secondary = text,
-        onSecondary = surface,
+        onSecondary = onPrimary,
         secondaryContainer = surfaceAlt,
         onSecondaryContainer = text,
         tertiary = text,

@@ -31,6 +31,7 @@ import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
+import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.store.AccountStates
@@ -716,7 +717,16 @@ class SyncEngine(
     }
 
     private suspend fun syncAnnotationsStep(): Int {
-        val sent = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
+        val effectiveNow = db.effectiveNowMillis(clock)
+        val queued = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
+        // A local delete waits for its undo window before the server hears of
+        // it; the outbox entry stays so a later sync sends it. Other notes are
+        // pushed normally.
+        val sent =
+            queued.filter { entry ->
+                val deletedAt = db.annotationDao().get(entry.entityId)?.deletedAtMillis
+                deletedAt == null || effectiveNow >= deletedAt + AnnotationRepository.UNDO_WINDOW_MILLIS
+            }
         val sentGenerations = sent.associate { it.entityId to it.generation }
         val sentContents = mutableMapOf<String, String>()
         val dtos =
@@ -1192,6 +1202,11 @@ class SyncEngine(
             for (chunk in modifiedIds.toList().chunked(400)) {
                 db.progressDao().getByIds(chunk).forEach { progressByBook[it.bookId] = it }
             }
+            // Keep when a book first entered this phone; new books start now.
+            val addedAtByBook = mutableMapOf<String, Long>()
+            for (chunk in modifiedIds.toList().chunked(400)) {
+                db.bookDao().addedAtByIds(chunk).forEach { addedAtByBook[it.id] = it.addedAtMillis }
+            }
 
             when (val collections = snapshot.collections) {
                 is CollectionsResult.Modified -> {
@@ -1260,7 +1275,9 @@ class SyncEngine(
                                 existingProgress
                             }
                         }
-                    dto.toEntity(localProgress = mergedProgress)
+                    dto.toEntity(localProgress = mergedProgress).copy(
+                        addedAtMillis = addedAtByBook[dto.id]?.takeIf { it > 0L } ?: localNow,
+                    )
                 }
             if (entities.isNotEmpty()) {
                 db.bookDao().upsertAll(entities)

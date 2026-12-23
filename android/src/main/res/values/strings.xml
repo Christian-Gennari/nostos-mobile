@@ -7,10 +7,6 @@
     <string name="nav_notes">Notes</string>
     <string name="nav_search">Search</string>
 
-    <string name="home_empty">When you start reading, your current book waits here.</string>
-    <string name="library_empty">Your books and collections will gather here.</string>
-    <string name="notes_empty">Highlights and notes you keep will appear here.</string>
-    <string name="search_empty">Search your books, notes and topics, even offline.</string>
 
     <string name="action_back">Back</string>
     <string name="action_cancel">Cancel</string>
@@ -116,7 +112,6 @@
         <item quantity="one">Fetching your library, %1$,d book</item>
         <item quantity="other">Fetching your library, %1$,d books</item>
     </plurals>
-    <string name="sync_progress_done">Your library is ready.</string>
     <string name="sync_progress_progress_description">Sync progress</string>
     <string name="sync_running">Syncing…</string>
 
@@ -167,4 +162,162 @@
     <string name="settings_unpair_syncing">Syncing before unpairing…</string>
     <string name="settings_unpairing">Unpairing…</string>
     <string name="settings_unpair_sync_failed">Your changes are still on this phone.</string>
+
+    <!-- Home desk, Library, Book page, Notes and Search -->
+    <string name="action_clear_search">Clear search</string>
+    <string name="action_open_library">Open Library</string>
+    <string name="action_save">Save</string>
+
+    <string name="book_about_heading">About this book</string>
+    <string name="book_action_download">Download</string>
+    <string name="book_action_downloading">Downloading…</string>
+    <string name="book_action_downloading_percent">Downloading… %1$d%%</string>
+    <string name="book_action_read">Read</string>
+    <string name="book_collections_heading">Collections</string>
+    <string name="book_detail_format">Format</string>
+    <string name="book_detail_language">Language</string>
+    <string name="book_detail_rating">Rating</string>
+    <string name="book_detail_reading_status">Reading status</string>
+    <string name="book_detail_series">Series</string>
+    <string name="book_details_heading">Details</string>
+    <string name="book_less">Less</string>
+    <string name="book_more">More</string>
+    <string name="book_progress_read">%1$d%% read</string>
+    <string name="book_download_failed_interrupted">The download stopped when the app closed. Try again.</string>
+    <string name="book_download_failed_offline">The phone could not reach the server. Check your connection and try again.</string>
+    <string name="book_download_failed_other">The download did not finish. Try again.</string>
+    <string name="book_download_failed_server">The server could not send the book file. Try again.</string>
+    <string name="book_download_failed_storage">The phone could not save the file. Check the free space and try again.</string>
+    <string name="book_download_hint">Not on this phone yet. Download it to read offline.</string>
+    <string name="book_downloading_percent">Downloading to this phone… %1$d%%</string>
+    <string name="book_downloading_to_phone">Downloading to this phone…</string>
+    <plurals name="book_editions_count">
+        <item quantity="one">%1$d edition</item>
+        <item quantity="other">%1$d editions</item>
+    </plurals>
+    <string name="book_favourite_yes">Favourite</string>
+    <string name="book_loading">Opening the book…</string>
+    <string name="book_meta_join">%1$s · %2$s</string>
+    <string name="book_missing_body">It may have left your library. Go back and choose another book.</string>
+    <string name="book_missing_title">This book is not on this phone</string>
+    <string name="book_no_file">There is no book file on the server for this title.</string>
+    <string name="book_no_notes">Highlight a passage or write a note while reading. It will appear here.</string>
+    <string name="book_note_not_placed">Not placed in this book</string>
+    <string name="book_notes_heading">Highlights and notes</string>
+    <string name="book_not_on_this_phone">Not on this phone yet</string>
+    <string name="book_other_editions">Other editions</string>
+    <string name="book_rating_value">%1$d of 5</string>
+    <string name="book_reader_not_ready">This book is ready on this phone. The reader opens here in the next update.</string>
+    <string name="book_series_volume">%1$s · Volume %2$s</string>
+    <string name="book_type_audiobook">Audiobook</string>
+    <string name="book_type_ebook">Ebook</string>
+    <string name="book_type_physical">Paper book</string>
+    <string name="book_unknown_title">Unknown book</string>
+    <string name="book_volume_only">Volume %1$s</string>
+    <string name="cover_description">Cover of %1$s by %2$s</string>
+    <string name="cover_description_title">Cover of %1$s</string>
+
+    <string name="home_continue">Continue</string>
+    <string name="home_first_run_body">Your books will gather here after a sync. Open your library to look around.</string>
+    <string name="home_first_run_title">Your desk is waiting</string>
+    <string name="home_greeting_afternoon">%1$s afternoon</string>
+    <string name="home_greeting_evening">%1$s evening</string>
+    <string name="home_greeting_morning">%1$s morning</string>
+    <string name="home_greeting_night">%1$s night</string>
+    <string name="home_highlight_meta">— %1$s, %2$s</string>
+    <string name="home_highlight_meta_book_only">— %1$s</string>
+    <string name="home_highlight_meta_no_author_passage">— %1$s · %2$s</string>
+    <string name="home_highlight_meta_with_passage">— %1$s, %2$s · %3$s</string>
+    <string name="home_kept_in_month">You kept this in %1$s</string>
+    <string name="home_loading">Loading your desk…</string>
+    <string name="home_nothing_open_body">Choose a book from your library and start reading. It will wait here.</string>
+    <string name="home_nothing_open_title">Nothing open right now</string>
+    <string name="home_open_book">Open %1$s</string>
+    <string name="home_open_highlight">Open %1$s at this highlight</string>
+    <string name="home_open_progress">%1$s · %2$d%%</string>
+    <string name="home_progress_not_started">Not started</string>
+    <string name="home_progress_read">%1$d%% read</string>
+
+    <string name="library_clear_filters">Clear filters</string>
+    <string name="library_clear_search_and_filters">Clear search and filters</string>
+    <string name="library_collections_label">Collections</string>
+    <string name="library_empty_body">Books you add in Nostos arrive here after a sync. Sync now to fetch them.</string>
+    <string name="library_empty_title">Your library is empty</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_audiobooks">Audiobooks</string>
+    <string name="library_filter_on_phone">On this phone</string>
+    <string name="library_filter_reading">Reading</string>
+    <string name="library_filters_and_sort">Filters, sort and collections</string>
+    <string name="library_filters_title">Filters</string>
+    <string name="library_loading">Loading your library…</string>
+    <string name="library_no_matches_body">Try another search or clear the filters to see every book.</string>
+    <string name="library_no_matches_title">No books match</string>
+    <string name="library_open_book">Open %1$s</string>
+    <string name="library_search_placeholder">Search…</string>
+    <string name="library_show_grid">Show as grid</string>
+    <string name="library_show_list">Show as list</string>
+    <string name="library_sort_added">Added</string>
+    <string name="library_sort_author">Author</string>
+    <string name="library_sort_label">Sort</string>
+    <string name="library_sort_recent">Recent</string>
+    <string name="library_sort_title">Title</string>
+    <plurals name="library_show_books">
+        <item quantity="one">Show %1$d book</item>
+        <item quantity="other">Show %1$d books</item>
+    </plurals>
+    <string name="library_status_finished">Finished</string>
+    <string name="library_status_label">Reading status</string>
+    <string name="library_status_reading">Reading</string>
+    <string name="library_status_unread">Unread</string>
+    <string name="library_type_label">Type</string>
+
+    <string name="notes_clear_search">Clear search</string>
+    <string name="notes_deleted">Note deleted</string>
+    <string name="notes_delete_action">Delete</string>
+    <string name="notes_edit_action">Edit</string>
+    <string name="notes_copy">Copy</string>
+    <string name="notes_copy_done">Note copied</string>
+    <string name="notes_more_actions">More actions</string>
+    <string name="notes_share">Share</string>
+    <string name="notes_share_title">Share note</string>
+    <string name="notes_restore_failed">The note could not be restored. It is no longer on this phone.</string>
+    <string name="notes_edit_label">Note</string>
+    <string name="notes_edit_title">Edit note</string>
+    <string name="notes_empty_body">Highlight a passage or write a note while reading. Everything you keep appears here, even offline.</string>
+    <string name="notes_empty_title">No highlights or notes yet</string>
+    <string name="notes_group_by_book">By book</string>
+    <string name="notes_group_by_topic">By topic</string>
+    <string name="notes_loading">Loading your notes…</string>
+    <string name="notes_no_matches_body">Try another word or clear the search to see all your notes.</string>
+    <string name="notes_no_matches_title">No notes match</string>
+    <string name="notes_no_topic">No topic</string>
+    <string name="notes_open_in_book">Open in %1$s</string>
+    <string name="notes_save_failed">The note could not be saved. Try again.</string>
+    <string name="notes_search_placeholder">Search…</string>
+    <string name="notes_show_all_notes">Show all notes</string>
+    <string name="notes_topic_focus">Notes about %1$s</string>
+    <string name="notes_undo">Undo</string>
+    <string name="notes_unknown_book">Unknown book</string>
+
+    <string name="search_clear">Clear search</string>
+    <string name="search_group_books">Books</string>
+    <string name="search_group_notes">Notes</string>
+    <string name="search_group_topics">Topics</string>
+    <string name="search_loading">Searching…</string>
+    <string name="search_no_matches_body">No books, notes or topics match “%1$s”. Try a shorter word or check the spelling.</string>
+    <string name="search_no_matches_title">Nothing found</string>
+    <string name="search_note_detail">%1$s · %2$s</string>
+    <string name="search_open_topic">Open notes about %1$s</string>
+    <string name="search_placeholder">Search…</string>
+    <string name="search_prompt_body">Type a few letters to search your books, notes and topics. It works offline.</string>
+    <string name="search_prompt_title">Find anything you kept</string>
+    <string name="search_recent_clear">Clear</string>
+    <string name="search_recent_heading">Recent searches</string>
+
+    <string name="sync_progress_done_body">Your books are on this phone.</string>
+    <plurals name="sync_progress_done_books">
+        <item quantity="one">%1$,d book is on this phone.</item>
+        <item quantity="other">%1$,d books are on this phone.</item>
+    </plurals>
+    <string name="sync_progress_done_title">Your library is ready</string>
 </resources>

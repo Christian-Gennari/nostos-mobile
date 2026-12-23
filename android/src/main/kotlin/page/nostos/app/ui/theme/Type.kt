@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import page.nostos.app.R
 
@@ -31,6 +32,7 @@ private val ScreenTitle =
         fontWeight = FontWeight.Medium,
         fontSize = 32.sp,
         lineHeight = 36.sp,
+        letterSpacing = (-0.01).em,
     )
 
 private val BookTitle =
@@ -39,6 +41,7 @@ private val BookTitle =
         fontWeight = FontWeight.Medium,
         fontSize = 28.sp,
         lineHeight = 32.sp,
+        letterSpacing = (-0.01).em,
     )
 
 private val SectionTitle =
@@ -47,6 +50,7 @@ private val SectionTitle =
         fontWeight = FontWeight.Medium,
         fontSize = 23.sp,
         lineHeight = 26.sp,
+        letterSpacing = (-0.01).em,
     )
 
 private val Quote =
@@ -96,6 +100,76 @@ private val NavLabel =
         fontSize = 12.sp,
         lineHeight = 16.sp,
     )
+
+/** Additional type tokens from docs/design.md that Material's scale lacks. */
+object NostosType {
+    /** Typographic book cover placeholder title. */
+    val coverTitle: TextStyle =
+        TextStyle(
+            fontFamily = Newsreader,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 17.sp,
+        )
+    val coverAuthor: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+        )
+    val coverMonogram: TextStyle =
+        TextStyle(
+            fontFamily = Newsreader,
+            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
+            lineHeight = 20.sp,
+        )
+    val sectionLabel: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        )
+    val gridTitle: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+        )
+    val chipLabel: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+        )
+    val navLabelSelected: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+        )
+    val detailMuted: TextStyle =
+        TextStyle(
+            fontFamily = HankenGrotesk,
+            fontWeight = FontWeight.Normal,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+
+    /** Newsreader prose for book descriptions, matching the web app's synopsis typography. */
+    val readingBody: TextStyle =
+        TextStyle(
+            fontFamily = Newsreader,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 26.sp,
+        )
+}
 
 internal val NostosTypography =
     Typography(

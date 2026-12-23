@@ -20,6 +20,7 @@ import page.nostos.shared.protocol.NostosJson
 import page.nostos.shared.protocol.ProgressEntryDto
 import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.TopicDraft
@@ -311,6 +312,7 @@ class CoreFixesTest {
             )
             assertNull(device.annotations.get(unsentNote))
             assertNotNull(device.database.outboxDao().get(OutboxKinds.ANNOTATION, unsentNote))
+            clock.advance(AnnotationRepository.UNDO_WINDOW_MILLIS)
             syncOk(device)
             assertNull(device.database.annotationDao().get(unsentNote))
             assertNull(device.database.outboxDao().get(OutboxKinds.ANNOTATION, unsentNote))
@@ -340,6 +342,7 @@ class CoreFixesTest {
                     ?.deletedAtMillis,
                 "delete after lost create keeps a tombstone",
             )
+            clock.advance(AnnotationRepository.UNDO_WINDOW_MILLIS)
             syncOk(device)
             assertNull(device.database.annotationDao().get(lostCreateNote))
             assertTrue(server.notesSnapshot().none { it.id == lostCreateNote })
@@ -982,5 +985,124 @@ class CoreFixesTest {
             } finally {
                 api.close()
             }
+        }
+
+    @Test
+    fun deletedNoteWaitsForUndoWindowAndUndoKeepsItOnBothSides(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            server.addBook(FakeBook(id = bookId, title = "Undo Book"))
+            val device = createTestDevice(server, clock)
+            syncOk(device)
+            val id =
+                device.annotations.save(
+                    AnnotationDraft(
+                        bookId = bookId,
+                        selectedText = "A kept quote",
+                        content = "A kept note",
+                    ),
+                )
+            syncOk(device)
+            assertTrue(server.notesSnapshot().any { it.id == id })
+
+            assertTrue(device.annotations.delete(id))
+            assertEquals(10_000L, AnnotationRepository.UNDO_WINDOW_MILLIS)
+            assertEquals(10_000L, device.annotations.nextDeferredDeleteDelayMillis())
+            assertEquals(1, device.database.outboxDao().count(), "the tombstone stays in the outbox")
+
+            clock.advance(3_000)
+            syncOk(device)
+            assertTrue(server.notesSnapshot().any { it.id == id }, "server still has the note at 3 s")
+            assertTrue(server.noteTombstonesSnapshot().none { it.noteId == id })
+            assertNull(device.annotations.get(id))
+            assertEquals(1, device.database.outboxDao().count(), "the tombstone is still waiting")
+            assertEquals(7_000L, device.annotations.nextDeferredDeleteDelayMillis())
+
+            assertTrue(device.annotations.restore(id))
+            syncOk(device)
+            assertTrue(server.notesSnapshot().any { it.id == id }, "the restored note is live on the server")
+            assertTrue(server.noteTombstonesSnapshot().none { it.noteId == id })
+            val restored = device.annotations.get(id)!!
+            assertEquals("A kept note", restored.content)
+            assertEquals(0, device.database.outboxDao().count())
+            device.close()
+        }
+
+    @Test
+    fun deletedNoteWithoutUndoSyncsAfterTheWindowAndSurvivesRestart(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            server.addBook(FakeBook(id = bookId, title = "Undo Book"))
+            val device = createTestDevice(server, clock)
+            syncOk(device)
+            val id =
+                device.annotations.save(
+                    AnnotationDraft(
+                        bookId = bookId,
+                        selectedText = "A quote",
+                        content = "A note to remove",
+                    ),
+                )
+            syncOk(device)
+            assertTrue(device.annotations.delete(id))
+            assertEquals(1, device.database.outboxDao().count(), "sign-out checks count the tombstone")
+            clock.advance(11_000)
+
+            // A new engine on the same database behaves like a fresh process.
+            val restarted =
+                SyncEngine(
+                    db = device.database,
+                    api = device.api,
+                    tokenStore = device.tokenStore,
+                    sessionStore = device.sessionStore,
+                    clock = clock,
+                )
+            assertIs<SyncResult.Success>(restarted.syncNow())
+            assertTrue(server.notesSnapshot().none { it.id == id }, "the server removed the note")
+            assertTrue(server.noteTombstonesSnapshot().any { it.noteId == id })
+            assertNull(device.annotations.get(id))
+            assertEquals(0, device.database.outboxDao().count())
+            device.close()
+        }
+
+    @Test
+    fun deleteDuringInFlightSyncKeepsTombstoneForUndo(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            server.addBook(FakeBook(id = bookId, title = "In Flight Book"))
+            val device = createTestDevice(server, clock)
+            syncOk(device)
+            val id =
+                device.annotations.save(
+                    AnnotationDraft(bookId = bookId, selectedText = "Quote", content = "In flight note"),
+                )
+            syncOk(device)
+
+            val inFlight = CompletableDeferred<Unit>()
+            val gate = CompletableDeferred<Unit>()
+            var blockOnce = true
+            server.beforeHandle = { request ->
+                if (blockOnce && request.path == "/mobile/v1/annotations/sync") {
+                    blockOnce = false
+                    inFlight.complete(Unit)
+                    gate.await()
+                }
+            }
+            val job = async(Dispatchers.Default) { device.engine.syncNow() }
+            withTimeout(5_000) { inFlight.await() }
+            assertTrue(device.annotations.delete(id))
+            gate.complete(Unit)
+            assertIs<SyncResult.Success>(withTimeout(5_000) { job.await() })
+            server.beforeHandle = null
+
+            assertTrue(server.notesSnapshot().any { it.id == id }, "the in-flight sync did not delete the note")
+            assertEquals(1, device.database.outboxDao().count(), "the new tombstone outbox entry survives")
+            assertTrue(device.annotations.restore(id), "undo still works after an in-flight sync")
+            syncOk(device)
+            assertTrue(server.notesSnapshot().any { it.id == id })
+            device.close()
         }
 }

@@ -48,6 +48,7 @@ import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.auth.SessionStore
 import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.sync.SyncResult
 import page.nostos.shared.util.LocalClock
 import java.io.File
@@ -67,6 +68,14 @@ class AppContainerTest {
 
         @Volatile
         var unauthorized = false
+
+        /** JSON array body for the library page. */
+        @Volatile
+        var libraryBooksJson = "[]"
+
+        /** Hold a file download open until completed. */
+        @Volatile
+        var fileGate: CompletableDeferred<Unit>? = null
 
         /** Optional hook to block or inspect the mock transport before it answers. */
         var beforeAnswer: (suspend (path: String) -> Unit)? = null
@@ -135,13 +144,22 @@ class AppContainerTest {
 
                     path == "/mobile/v1/library" -> {
                         respond(
-                            """{"revision":"rev-1","books":[],"next":null}""",
+                            """{"revision":"rev-1","books":$libraryBooksJson,"next":null}""",
                             HttpStatusCode.OK,
                             Headers.build {
                                 append(HttpHeaders.ContentType, "application/json")
                                 append(HttpHeaders.ETag, "\"tag-1\"")
                                 append("X-Nostos-Revision", "rev-1")
                             },
+                        )
+                    }
+
+                    path.startsWith("/mobile/v1/books/") && path.endsWith("/file") -> {
+                        fileGate?.await()
+                        respond(
+                            "book bytes".toByteArray(),
+                            HttpStatusCode.OK,
+                            headersOf(HttpHeaders.ContentType, "application/octet-stream"),
                         )
                     }
 
@@ -275,6 +293,53 @@ class AppContainerTest {
         action()
         waiter.await()
     }
+
+    @Test
+    fun doubleTapDownloadsOnceAndWritesASafeFileName(): Unit =
+        runBlocking {
+            val bookId = "019b6f3e-4444-7000-8000-000000000101"
+            val server =
+                FakeServer().apply {
+                    libraryBooksJson =
+                        """[{"id":"$bookId","work_id":"$bookId","type":"ebook","title":"Safe Book","author":"A. Author","format":"epub","has_file":true}]"""
+                    fileGate = CompletableDeferred()
+                }
+            val kit = createKit(session = pairedSession(), token = "tok-1", server = server)
+            try {
+                kit.container.initialize()
+                kit.container.requestSync()
+                awaitSyncSuccess(kit)
+                assertNotNull(
+                    kit.container.libraryRepository
+                        .observeBookDetail(bookId)
+                        .first(),
+                )
+
+                val fileRequested =
+                    async(start = CoroutineStart.UNDISPATCHED) {
+                        withTimeout(10_000) {
+                            kit.server.requestFlow.first { it.second.endsWith("/$bookId/file") }
+                        }
+                    }
+                val first = kit.container.requestBookDownload(bookId)
+                val second = kit.container.requestBookDownload(bookId)
+                assertSame(first, second)
+                withTimeout(10_000) { fileRequested.await() }
+                kit.server.fileGate?.complete(Unit)
+                withTimeout(10_000) { first.join() }
+                withTimeout(10_000) { second.join() }
+
+                assertEquals(1, kit.server.requests.count { it.second.endsWith("/$bookId/file") })
+                val file =
+                    kit.container.libraryRepository
+                        .observeLocalFile(bookId)
+                        .first()!!
+                assertEquals(LocalFileState.Done, file.state)
+                assertTrue(File(File(context.filesDir, AppContainer.BOOK_FILES_DIR), "$bookId.epub").isFile)
+            } finally {
+                kit.scope.cancel()
+            }
+        }
 
     @Test
     fun freshInstallOpensOnConnect(): Unit =

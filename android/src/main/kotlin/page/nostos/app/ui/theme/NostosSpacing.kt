@@ -18,10 +18,76 @@ object NostosSpacing {
 /** Component and layout tokens, so screens carry no sizes of their own. */
 object NostosSizes {
     val buttonHeight = 50.dp
-    val corner = 12.dp
+    val buttonCompactHeight = 48.dp
+    val buttonCompactWidth = 120.dp
+    val corner = 8.dp
     val touchTarget = 48.dp
+    val iconMedium = 22.dp
+    val iconSmall = 18.dp
+    val iconTiny = 14.dp
+    val emptyMarkSize = 48.dp
+    val topBarHeight = 52.dp
+
+    /** Shifts a trailing 48 dp icon target so its glyph ends at the content margin. */
+    val topBarIconInset = (touchTarget - iconMedium) / 2f
+
+    /** Shifts the brand mark so its drawn left edge sits on the text's left edge. */
+    val emptyMarkInset = 13.dp
+    val searchMarkInset = 7.dp
+    val badgeSize = 8.dp
+    val badgeContainer = 28.dp
     val progressTrack = 4.dp
     val contentMaxWidth = 560.dp
     val connectTopGap = 240.dp
     val codeLetterSpacing = 2.sp
+
+    // Covers keep the 2:3 shape and 6 dp radius (--radius-lg) from the web app.
+    const val COVER_ASPECT = 2f / 3f
+    val coverCorner = 6.dp
+    val coverElevation = 3.dp
+    val coverPlaceholderPadding = 6.dp
+    val coverCompactWidth = 64.dp
+    val coverTitleMinFontSize = 4.sp
+    val coverTitleMaxFontSize = 14.sp
+    val coverAuthorMinFontSize = 6.sp
+    val coverAuthorMaxFontSize = 11.sp
+    val coverMonogramMinFontSize = 8.sp
+    val coverMonogramMaxFontSize = 18.sp
+    val coverFontStep = 1.sp
+    val homeCoverWidth = 92.dp
+    val rowCoverWidth = 40.dp
+    val bookCoverWidth = 124.dp
+
+    // Library grid, chips and list rows.
+    val gridGap = 6.dp
+    val gridRowGap = 16.dp
+    val chipHeight = 36.dp
+    val chipPaddingHorizontal = 14.dp
+    val chipGap = 8.dp
+    val chipTouchPadding = 6.dp
+    val collectionIndent = 16.dp
+    val searchFieldHeight = 50.dp
+    val rowGap = 14.dp
+    val rowVertical = 11.dp
+    val listRowVertical = 8.dp
+    val undoBarGap = 12.dp
+    val progressLineWidth = 2.dp
+    val noteEditorMinHeight = 120.dp
+    val sectionGap = 24.dp
+    val smallGap = 4.dp
+    val mediumGap = 8.dp
+    val largeGap = 16.dp
+    val xLargeGap = 20.dp
+    val topicLabelPaddingHorizontal = 10.dp
+    val topicLabelPaddingVertical = 2.dp
+
+    // Square left accent rail for highlighted quotes (.nostos-accent-rail).
+    val quoteRailWidth = 3.dp
+    val quoteRailPaddingStart = 14.dp
+    val quoteRailPaddingVertical = 2.dp
+
+    // Adaptive layout thresholds for small screens and large text.
+    val heroMinRowWidth = 300.dp
+    const val LARGE_TEXT_SCALE = 1.5f
+    val minThreeColumnWidth = 340.dp
 }

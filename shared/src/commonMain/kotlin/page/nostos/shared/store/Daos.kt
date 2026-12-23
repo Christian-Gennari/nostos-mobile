@@ -47,6 +47,12 @@ internal interface BookDao {
     @Query("SELECT id FROM books")
     suspend fun allIds(): List<String>
 
+    @Query("SELECT id, addedAtMillis FROM books WHERE id IN (:ids)")
+    suspend fun addedAtByIds(ids: List<String>): List<BookAddedAtRow>
+
+    @Query("SELECT COUNT(*) FROM books")
+    fun observeCount(): Flow<Int>
+
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
@@ -59,6 +65,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -76,6 +83,7 @@ internal interface BookDao {
             CASE WHEN :sort = 'TITLE' THEN b.title END COLLATE NOCASE ASC,
             CASE WHEN :sort = 'AUTHOR' THEN b.author END COLLATE NOCASE ASC,
             CASE WHEN :sort = 'RECENT' THEN b.lastReadAtMillis END DESC,
+            CASE WHEN :sort = 'ADDED' THEN b.addedAtMillis END DESC,
             b.title COLLATE NOCASE ASC,
             b.id ASC
         LIMIT :limit OFFSET :offset
@@ -87,6 +95,7 @@ internal interface BookDao {
         status: String?,
         downloaded: Int?,
         sort: String,
+        /** A negative limit returns every matching row. */
         limit: Int,
         offset: Int,
     ): Flow<List<BookSummaryRow>>
@@ -94,6 +103,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -107,6 +117,7 @@ internal interface BookDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -240,6 +251,20 @@ internal interface AnnotationDao {
     @Query(
         """
         SELECT * FROM annotations
+        WHERE deletedAtMillis IS NULL AND createdAtMillis < :beforeMillis
+        ORDER BY createdAtMillis DESC, id ASC
+        LIMIT :limit
+        """,
+    )
+    fun observeCreatedBefore(
+        beforeMillis: Long,
+        limit: Int,
+    ): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM annotations
         WHERE bookId = :bookId AND deletedAtMillis IS NULL
         ORDER BY createdAtMillis ASC, id ASC
         LIMIT :limit OFFSET :offset
@@ -353,6 +378,18 @@ internal interface LocalFileDao {
 
     @Query("DELETE FROM local_files WHERE bookId = :bookId")
     suspend fun delete(bookId: String)
+
+    @Query(
+        """
+        UPDATE local_files
+        SET state = 'FAILED', failureReason = :reason, bytes = 0, updatedAtMillis = :updatedAtMillis
+        WHERE state = 'RUNNING'
+        """,
+    )
+    suspend fun failRunning(
+        reason: String,
+        updatedAtMillis: Long,
+    ): Int
 }
 
 @Dao
@@ -442,6 +479,7 @@ internal interface SearchDao {
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
         FROM books b
@@ -475,8 +513,8 @@ internal interface SearchDao {
 
     @Query(
         """
-        SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.passageTitle,
-               a.createdAtMillis, a.updatedAtMillis
+        SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.highlightColour,
+               a.passageTitle, a.createdAtMillis, a.updatedAtMillis
         FROM annotations a
         WHERE a.deletedAtMillis IS NULL
           AND a.id IN (SELECT annotationId FROM annotations_fts WHERE annotations_fts MATCH :match)
@@ -522,6 +560,7 @@ internal data class AnnotationSearchRow(
     val kind: String,
     val selectedText: String?,
     val content: String,
+    val highlightColour: String?,
     val passageTitle: String?,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,

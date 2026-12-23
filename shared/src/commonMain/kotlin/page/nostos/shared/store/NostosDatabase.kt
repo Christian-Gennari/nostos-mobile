@@ -39,7 +39,7 @@ import page.nostos.shared.store.AccountStates as States
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @ConstructedBy(NostosDatabaseConstructor::class)
@@ -82,10 +82,20 @@ abstract class NostosDatabase : RoomDatabase() {
 
     companion object {
         /** Schema version written into the exported schema JSON. */
-        const val VERSION: Int = 1
+        const val VERSION: Int = 2
 
-        /** Migrations applied when opening the database. Empty until version 2. */
-        val MIGRATIONS: Array<Migration> = emptyArray()
+        /** Adds the local added-at order for the library. */
+        val MIGRATION_1_2: Migration =
+            object : Migration(1, 2) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    connection
+                        .prepare("ALTER TABLE `books` ADD COLUMN `addedAtMillis` INTEGER NOT NULL DEFAULT 0")
+                        .use { statement -> statement.step() }
+                }
+            }
+
+        /** Migrations applied when opening an older database. */
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
     }
 }
 

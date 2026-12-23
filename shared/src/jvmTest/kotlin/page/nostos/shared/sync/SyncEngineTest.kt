@@ -14,6 +14,7 @@ import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.store.AccountStates
@@ -320,6 +321,7 @@ class SyncEngineTest {
             // Delete on one phone, then a stale edit on the other: delete wins.
             clock.advance(2000)
             assertTrue(a.annotations.delete(id))
+            clock.advance(AnnotationRepository.UNDO_WINDOW_MILLIS)
             syncOk(a)
             clock.advance(2000)
             b.annotations.save(
@@ -438,6 +440,7 @@ class SyncEngineTest {
                 // Delete on phone A.
                 clock.advance(2000)
                 assertTrue(a.annotations.delete(noteId))
+                clock.advance(AnnotationRepository.UNDO_WINDOW_MILLIS)
                 syncWithRetries(a)
 
                 // Edit after the delete on phone B, then create a new note on phone A.
@@ -506,6 +509,7 @@ class SyncEngineTest {
                     )
                 a.engine.syncNow()
                 assertTrue(a.annotations.delete(deletedId))
+                clock.advance(AnnotationRepository.UNDO_WINDOW_MILLIS)
                 syncWithRetries(a)
                 clock.advance(2000)
                 syncWithRetries(b)

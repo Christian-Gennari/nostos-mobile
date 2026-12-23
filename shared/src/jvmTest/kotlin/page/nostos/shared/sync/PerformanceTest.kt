@@ -200,4 +200,64 @@ class PerformanceTest {
             }
             device.close()
         }
+
+    @Test
+    fun threeThousandBooksAreNeverTruncatedAndListsStayFast(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            for (bookIndex in 0 until 3000) {
+                server.addBook(
+                    FakeBook(
+                        id = bookId(bookIndex),
+                        title = "Large Library Book ${bookIndex.toString().padStart(4, '0')}",
+                        author = "Author ${bookIndex % 41}",
+                        hasFile = bookIndex % 2 == 0,
+                    ),
+                )
+            }
+            clock.advance(60_000)
+            val device = createTestDevice(server, clock)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+
+            assertEquals(
+                3000,
+                device.library
+                    .observeLibrary()
+                    .first()
+                    .size,
+            )
+            assertEquals(
+                3000,
+                device.library
+                    .observeLibrary()
+                    .first()
+                    .map { it.id }
+                    .distinct()
+                    .size,
+            )
+            assertEquals(
+                3000,
+                device.library
+                    .observeLibrary(sort = LibrarySort.Title)
+                    .first()
+                    .size,
+            )
+            val times = mutableListOf<Long>()
+            repeat(5) {
+                val start = System.nanoTime()
+                assertEquals(
+                    3000,
+                    device.library
+                        .observeLibrary()
+                        .first()
+                        .size,
+                )
+                times += (System.nanoTime() - start) / 1_000_000
+            }
+            val best = times.min()
+            println("List query time for 3,000 books: $times ms (best $best)")
+            assertTrue(best < 200, "3,000-book library took $best ms, expected below 200 ms")
+            device.close()
+        }
 }

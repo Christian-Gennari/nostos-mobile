@@ -13,12 +13,18 @@ internal data class BookSummaryRow(
     val series: String?,
     val coverVersion: String?,
     val hasFile: Boolean,
+    val downloaded: Boolean,
     val readingStatus: String,
     val progressPercent: Double,
     val location: String?,
     val lastReadAtMillis: Long?,
     val favourite: Boolean,
     val rating: Int,
+)
+
+internal data class BookAddedAtRow(
+    val id: String,
+    val addedAtMillis: Long,
 )
 
 internal data class AnnotationWithTopics(
@@ -36,6 +42,7 @@ internal data class BookSearchRow(
     val series: String?,
     val coverVersion: String?,
     val hasFile: Boolean,
+    val downloaded: Boolean,
     val readingStatus: String,
     val progressPercent: Double,
     val location: String?,
