@@ -91,7 +91,20 @@ class BookViewModelTest {
             moby.read()
             runCurrent()
             assertEquals(1, reads)
-            assertTrue(moby.state.value.readNotice)
+            assertFalse(moby.state.value.readNotice)
+
+            val pdf =
+                viewModel(
+                    detail =
+                        SampleData.mobyDetail.copy(
+                            book = SampleData.mobyBook.copy(format = "pdf"),
+                        ),
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { pdf.state.collect {} }
+            runCurrent()
+            pdf.read()
+            runCurrent()
+            assertTrue(pdf.state.value.readNotice)
 
             val running =
                 viewModel(

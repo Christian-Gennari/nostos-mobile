@@ -33,10 +33,17 @@ android {
     }
 
     sourceSets {
-        getByName("debug") {
-            // The debug activity loads the single copy of the CFI script and the
-            // fixtures that the Playwright harness also uses. Neither is in release.
+        getByName("main") {
+            // The production reader injects nostos-cfi.js into every chapter, so the
+            // single copy of the script from reader/cfi is bundled in every build.
             assets.directories.add(rootProject.file("reader/cfi").path)
+            // The bundled Newsreader faces are also served to the EPUB web views.
+            assets.directories.add("src/main/res/font")
+        }
+
+        getByName("debug") {
+            // The debug activity loads the CFI fixtures that the Playwright harness
+            // also uses. They are not in release.
             assets.directories.add(rootProject.file("tools/cfi-harness/fixtures").path)
             // Spike #7: the PDF fixtures, web reference highlights and the
             // pdf.js harness assets the debug PDF activity serves to WebView.
@@ -107,15 +114,14 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
+    implementation(libs.readium.shared)
+    implementation(libs.readium.streamer)
+    implementation(libs.readium.navigator)
+    implementation(libs.androidx.fragment.ktx)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-    debugImplementation(libs.readium.shared)
-    debugImplementation(libs.readium.streamer)
-    debugImplementation(libs.readium.navigator)
-    debugImplementation(libs.androidx.fragment.ktx)
-    debugImplementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.pdfiumandroid)
 
     androidTestImplementation(libs.androidx.test.core)

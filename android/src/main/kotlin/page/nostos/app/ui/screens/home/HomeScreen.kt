@@ -71,6 +71,7 @@ fun HomeScreen(
     onOpenBook: (bookId: String, highlightId: String?) -> Unit,
     modifier: Modifier = Modifier,
     onForeground: () -> Unit = {},
+    onContinue: (BookSummary) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onForeground() }
@@ -204,7 +205,7 @@ fun HomeScreen(
                         Spacer(Modifier.height(NostosSpacing.small))
                         CurrentBook(
                             book = state.current,
-                            onContinue = { onOpenBook(state.current.id, null) },
+                            onContinue = { onContinue(state.current) },
                         )
                         if (state.openBooks.isNotEmpty()) {
                             Spacer(Modifier.height(NostosSpacing.large))

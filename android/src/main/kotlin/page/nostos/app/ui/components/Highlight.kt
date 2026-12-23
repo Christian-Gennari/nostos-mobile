@@ -24,7 +24,7 @@ fun highlightPen(name: String?): Color {
     val colors = NostosTheme.colors
     return when (name?.trim()?.lowercase()) {
         "amber", "yellow" -> colors.pens.amber
-        "blue" -> colors.pens.blue
+        "blue", "sky" -> colors.pens.blue
         "rose", "pink", "red" -> colors.pens.rose
         "sage", "green" -> colors.pens.sage
         else -> colors.border

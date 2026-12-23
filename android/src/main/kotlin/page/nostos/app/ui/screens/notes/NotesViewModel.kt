@@ -38,6 +38,8 @@ data class NoteEntry(
     val bookTitle: String?,
     val author: String?,
     val topics: List<NoteTopic>,
+    val bookDownloaded: Boolean = false,
+    val bookFormat: String? = null,
 )
 
 /** A group of notes in newest-first order. A null title falls back to a UI label. */
@@ -178,6 +180,8 @@ class NotesViewModel(
                         annotation.topicIds.mapNotNull { topicId ->
                             topics[topicId]?.let { NoteTopic(it.id, it.name) }
                         },
+                    bookDownloaded = book?.downloaded == true,
+                    bookFormat = book?.format,
                 )
             }
     }

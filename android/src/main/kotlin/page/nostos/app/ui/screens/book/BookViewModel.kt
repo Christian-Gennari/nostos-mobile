@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.Annotation
@@ -180,7 +181,12 @@ class BookViewModel(
     }
 
     fun read() {
-        readNotice.value = true
+        val format =
+            content.value
+                ?.detail
+                ?.book
+                ?.format
+        readNotice.value = !ReaderLauncher.isSupportedEpub(format)
         onRead()
     }
 

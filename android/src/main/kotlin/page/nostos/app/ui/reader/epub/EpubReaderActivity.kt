@@ -1,0 +1,947 @@
+@file:OptIn(ExperimentalReadiumApi::class)
+
+package page.nostos.app.ui.reader.epub
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalView
+import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.readium.r2.navigator.DecorableNavigator
+import org.readium.r2.navigator.Decoration
+import org.readium.r2.navigator.HyperlinkNavigator
+import org.readium.r2.navigator.Selection
+import org.readium.r2.navigator.epub.EpubNavigatorFactory
+import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.input.InputListener
+import org.readium.r2.navigator.input.TapEvent
+import org.readium.r2.navigator.preferences.FontFamily
+import org.readium.r2.shared.ExperimentalReadiumApi
+import org.readium.r2.shared.publication.Link
+import org.readium.r2.shared.publication.Locator
+import org.readium.r2.shared.publication.Publication
+import org.readium.r2.shared.publication.services.content.Content
+import org.readium.r2.shared.util.AbsoluteUrl
+import org.readium.r2.shared.util.Url
+import org.readium.r2.shared.util.asset.AssetRetriever
+import org.readium.r2.shared.util.getOrElse
+import org.readium.r2.shared.util.http.DefaultHttpClient
+import org.readium.r2.shared.util.mediatype.MediaType
+import org.readium.r2.shared.util.toUrl
+import org.readium.r2.streamer.PublicationOpener
+import org.readium.r2.streamer.parser.DefaultPublicationParser
+import page.nostos.app.NostosApplication
+import page.nostos.app.R
+import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.ui.reader.EpubReaderActions
+import page.nostos.app.ui.reader.EpubReaderOverlay
+import page.nostos.app.ui.reader.PixelBounds
+import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.reader.ReaderTheme
+import page.nostos.app.ui.reader.ReadingStartMath
+import page.nostos.app.ui.reader.pageTurnForVolumeKey
+import page.nostos.app.ui.reader.themeMode
+import page.nostos.app.ui.reader.toEpubPreferences
+import page.nostos.app.ui.theme.AmberPen
+import page.nostos.app.ui.theme.BluePen
+import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.RosePen
+import page.nostos.app.ui.theme.SagePen
+import page.nostos.app.ui.util.simpleHtmlToText
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.PlacedState
+import page.nostos.shared.repository.ProgressState
+import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.Topic
+import java.io.File
+import java.util.Locale
+import android.graphics.Color as AndroidColor
+
+/**
+ * Production EPUB reader host. Readium's reflowable `EpubNavigatorFragment`
+ * fills the screen underneath a Compose overlay with Nostos chrome.
+ */
+class EpubReaderActivity : FragmentActivity() {
+    private var fragmentContainerId = 0
+    private var composeView: ComposeView? = null
+    private var publication: Publication? = null
+    private var navigator: EpubNavigatorFragment? = null
+    private var scriptText: String? = null
+    private var opening = false
+    private var locatorJob: Job? = null
+
+    private val controllerMutex = Mutex()
+    private var currentAnnotations: List<Annotation> = emptyList()
+    private val resolvedLocators = mutableMapOf<String, Locator>()
+    private val resolvedSignatures = mutableMapOf<String, String>()
+    private var injectedHref: String? = null
+    private var currentChapterIndex = -1
+    private var currentSpineBase: String? = null
+    private var pendingAnchor: PendingAnchorTarget? = null
+    private var pendingProgression: Double? = null
+    private var pendingProgressionChapter: Int = -1
+    private var suppressSaves = false
+
+    private val viewModel: EpubReaderViewModel by lazy {
+        val container = (application as NostosApplication).container
+        val bookId = intent.getStringExtra(ReaderLauncher.EXTRA_BOOK_ID).orEmpty()
+        val annotationId = intent.getStringExtra(ReaderLauncher.EXTRA_ANNOTATION_ID)
+        val factory =
+            viewModelFactory {
+                initializer {
+                    EpubReaderViewModel(
+                        bookId = bookId,
+                        initialAnnotationId = annotationId,
+                        preferencesStore = container.readerPreferencesStore,
+                        observeBookDetail = container.libraryRepository::observeBookDetail,
+                        observeAnnotations = container.annotationRepository::observeForBook,
+                        observeTopics = container.topicRepository::observeAll,
+                        observeProgress = container.progressRepository::observe,
+                        getProgress = { id -> container.progressRepository.get(id) },
+                        saveProgress = { id, locator, percent ->
+                            container.runInAppScope {
+                                container.progressRepository.save(id, locator, percent)
+                            }
+                        },
+                        acceptRemote = { id ->
+                            container.runInAppScope { container.progressRepository.acceptRemote(id) }
+                        },
+                        dismissRemote = { id ->
+                            container.runInAppScope { container.progressRepository.dismissRemote(id) }
+                        },
+                        saveAnnotation = { draft ->
+                            container.runInAppScope { container.annotationRepository.save(draft) }
+                        },
+                        deleteAnnotationRow = { id ->
+                            container.runInAppScope { container.annotationRepository.delete(id) }
+                        },
+                        setPlacedState = { id, state ->
+                            container.runInAppScope {
+                                container.annotationRepository.setPlacedState(id, state)
+                            }
+                        },
+                        searchPublication = { query ->
+                            val current = publication
+                            if (current == null) {
+                                emptyList()
+                            } else {
+                                ReaderPublicationSupport.search(current, query)
+                            }
+                        },
+                        openBook = { id -> container.progressRepository.openBook(id) },
+                        closeBook = { id -> container.progressRepository.closeBook(id) },
+                        scheduleSync = { container.scheduleSync() },
+                    )
+                }
+            }
+        ViewModelProvider(this, factory)[EpubReaderViewModel::class.java]
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val initialTheme =
+            (application as NostosApplication)
+                .container
+                .readerPreferencesStore
+                .load()
+                .theme
+        val dark = initialTheme == ReaderTheme.Dark
+        enableEdgeToEdge(
+            statusBarStyle = systemBarStyle(dark),
+            navigationBarStyle = systemBarStyle(dark),
+        )
+        super.onCreate(savedInstanceState)
+        if (intent.getStringExtra(ReaderLauncher.EXTRA_BOOK_ID).isNullOrBlank()) {
+            finish()
+            return
+        }
+        fragmentContainerId = android.view.View.generateViewId()
+        val root = FrameLayout(this)
+        val fragmentContainer =
+            FrameLayout(this).apply {
+                id = fragmentContainerId
+            }
+        root.addView(
+            fragmentContainer,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        val overlay = ComposeView(this)
+        composeView = overlay
+        root.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        setContentView(root)
+        val actions = buildActions()
+        overlay.setContent {
+            val state by viewModel.state.collectAsStateWithLifecycle()
+            val themeMode = state.preferences.theme.themeMode()
+            val darkMode = state.preferences.theme == ReaderTheme.Dark
+            val view = LocalView.current
+            SideEffect {
+                val activity = view.context as? FragmentActivity
+                if (activity != null) {
+                    activity.enableEdgeToEdge(
+                        statusBarStyle = systemBarStyle(darkMode),
+                        navigationBarStyle = systemBarStyle(darkMode),
+                    )
+                    WindowCompat.getInsetsController(activity.window, view).isAppearanceLightStatusBars = !darkMode
+                }
+            }
+            NostosTheme(themeMode = themeMode) {
+                EpubReaderOverlay(
+                    state = state,
+                    actions = remember { actions },
+                )
+            }
+        }
+        observeViewModel()
+    }
+
+    private fun systemBarStyle(dark: Boolean): SystemBarStyle =
+        if (dark) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
+
+    private fun buildActions(): EpubReaderActions =
+        EpubReaderActions(
+            onBack = { handleBack() },
+            onOpenSheet = viewModel::openSheet,
+            onCloseSheet = viewModel::closeSheet,
+            onTocClick = viewModel::openTocEntry,
+            onSearchQueryChange = viewModel::updateSearchQuery,
+            onSearchSubmit = viewModel::submitSearch,
+            onSearchResultClick = viewModel::openSearchResult,
+            onRemoteJump = viewModel::jumpToRemoteOffer,
+            onRemoteDismiss = viewModel::dismissRemoteOffer,
+            onPenSelect = viewModel::selectPen,
+            onSaveHighlight = { viewModel.saveHighlight() },
+            onSavePassage = { viewModel.savePassage() },
+            onAddNote = viewModel::beginNoteFromSelection,
+            onCopySelection = { copySelection() },
+            onDismissSelection = viewModel::dismissSelection,
+            onNoteContentChange = viewModel::updateNoteDraft,
+            onNoteTopicSuggestion = viewModel::applyNoteTopicSuggestion,
+            onSaveNote = viewModel::saveNoteDraft,
+            onCancelNote = viewModel::cancelNoteDraft,
+            onAnnotationClick = viewModel::jumpToAnnotation,
+            onEditorContentChange = viewModel::updateAnnotationEditorContent,
+            onEditorRecolor = viewModel::recolorAnnotation,
+            onEditorTopicSuggestion = viewModel::applyAnnotationEditorTopicSuggestion,
+            onEditorSave = viewModel::saveAnnotationEditor,
+            onEditorDelete = viewModel::deleteAnnotationEditor,
+            onEditorDismiss = viewModel::dismissAnnotationEditor,
+            onFootnoteDismiss = viewModel::dismissFootnote,
+            onImageDismiss = viewModel::dismissImage,
+            onThemeSelect = viewModel::setTheme,
+            onPageModeSelect = viewModel::setPageMode,
+            onTypefaceSelect = viewModel::setTypeface,
+            onFontSizeStep = viewModel::stepFontSize,
+            onLineHeightStep = viewModel::stepLineHeight,
+            onMarginsStep = viewModel::stepMargins,
+            onVolumeKeysChange = viewModel::setVolumeKeysTurnPages,
+        )
+
+    private fun handleBack() {
+        val state = viewModel.state.value
+        when {
+            state.imageInspect != null -> viewModel.dismissImage()
+            state.footnoteText != null -> viewModel.dismissFootnote()
+            state.annotationEditor != null -> viewModel.dismissAnnotationEditor()
+            state.noteDraft != null -> viewModel.cancelNoteDraft()
+            state.selection != null -> viewModel.dismissSelection()
+            state.sheet != ReaderSheet.None -> viewModel.closeSheet()
+            else -> finish()
+        }
+    }
+
+    private fun copySelection() {
+        val text =
+            viewModel.state.value.selection
+                ?.text
+                ?.takeIf { it.isNotBlank() } ?: return
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(getString(R.string.notes_copy), text))
+        Toast.makeText(this, R.string.notes_copy_done, Toast.LENGTH_SHORT).show()
+        viewModel.dismissSelection()
+    }
+
+    private fun observeViewModel() {
+        lifecycleScope.launch {
+            viewModel.state
+                .map { it.preferences }
+                .distinctUntilChanged()
+                .collect { preferences ->
+                    navigator?.submitPreferences(preferences.toEpubPreferences())
+                }
+        }
+        lifecycleScope.launch {
+            viewModel.state
+                .map { it.navigation }
+                .distinctUntilChanged()
+                .collect { request ->
+                    if (request != null) {
+                        navigateTo(request)
+                        viewModel.navigationHandled(request.id)
+                    }
+                }
+        }
+        lifecycleScope.launch {
+            var previous: ReaderSelection? = null
+            viewModel.state
+                .map { it.selection }
+                .distinctUntilChanged()
+                .collect { current ->
+                    if (previous != null && current == null) {
+                        navigator?.clearSelection()
+                    }
+                    previous = current
+                }
+        }
+        lifecycleScope.launch {
+            viewModel.state
+                .map { it.annotations }
+                .distinctUntilChanged()
+                .collect { annotations ->
+                    currentAnnotations = annotations
+                    val nav = navigator ?: return@collect
+                    lifecycleScope.launch {
+                        controllerMutex.withLock {
+                            reconcileDecorationsLocked(nav)
+                        }
+                    }
+                }
+        }
+        lifecycleScope.launch {
+            val ready =
+                viewModel.state
+                    .filter { state ->
+                        !state.error &&
+                            !state.loading &&
+                            state.localPath != null &&
+                            state.startPosition is EpubStartPosition.Ready
+                    }.first()
+            openReader(ready)
+        }
+    }
+
+    private suspend fun openReader(state: EpubReaderUiState) {
+        if (opening || publication != null) return
+        opening = true
+        try {
+            val path = state.localPath ?: return
+            val file = File(path)
+            val pub = withContext(Dispatchers.IO) { openPublication(file) }
+            publication = pub
+            scriptText =
+                withContext(Dispatchers.IO) {
+                    assets.open("nostos-cfi.js").bufferedReader().use { it.readText() }
+                }
+            val start = state.startPosition as EpubStartPosition.Ready
+            val resolved = ReaderStartResolver.resolve(pub, start)
+            pendingAnchor = resolved.pendingAnchor
+            pendingProgression = resolved.pendingProgression
+            pendingProgressionChapter =
+                if (pendingProgression != null) {
+                    ReaderPublicationSupport.readingOrderIndexForHref(
+                        pub,
+                        resolved.initialLocator?.href?.toString(),
+                    )
+                } else {
+                    -1
+                }
+            suppressSaves = resolved.pendingAnchor != null || pendingProgression != null
+            currentAnnotations = viewModel.state.value.annotations
+            viewModel.setTableOfContents(ReaderPublicationSupport.flattenToc(pub.tableOfContents, pub))
+            val factory = EpubNavigatorFactory(publication = pub)
+            supportFragmentManager.fragmentFactory =
+                factory.createFragmentFactory(
+                    initialLocator = resolved.initialLocator,
+                    initialPreferences = state.preferences.toEpubPreferences(),
+                    listener = navigatorListener,
+                    paginationListener =
+                        object : EpubNavigatorFragment.PaginationListener {
+                            override fun onPageLoaded() = Unit
+                        },
+                    configuration = navigatorConfiguration(),
+                )
+            supportFragmentManager
+                .beginTransaction()
+                .add(fragmentContainerId, EpubNavigatorFragment::class.java, null, NAVIGATOR_TAG)
+                .commitNow()
+            val nav = supportFragmentManager.findFragmentByTag(NAVIGATOR_TAG) as EpubNavigatorFragment
+            navigator = nav
+            nav.addInputListener(readerInputListener)
+            nav.addDecorationListener(HIGHLIGHT_GROUP, highlightDecorationListener)
+            nav.submitPreferences(
+                viewModel.state.value.preferences
+                    .toEpubPreferences(),
+            )
+            locatorJob =
+                lifecycleScope.launch {
+                    nav.currentLocator.collect { locator ->
+                        try {
+                            handleLocator(nav, locator)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            // A single failed chapter load must not stop the reader.
+                        }
+                    }
+                }
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            viewModel.onOpenFailed()
+        } finally {
+            opening = false
+        }
+    }
+
+    private suspend fun openPublication(file: File): Publication {
+        val httpClient = DefaultHttpClient()
+        val assetRetriever = AssetRetriever(applicationContext.contentResolver, httpClient)
+        val opener =
+            PublicationOpener(
+                DefaultPublicationParser(
+                    applicationContext,
+                    httpClient,
+                    assetRetriever,
+                    null,
+                ),
+            )
+        val asset =
+            assetRetriever.retrieve(file.toUrl(isDirectory = false)).getOrElse {
+                error("Could not retrieve book file")
+            }
+        return opener.open(asset, allowUserInteraction = false).getOrElse {
+            error("Could not open book file")
+        }
+    }
+
+    private fun navigatorConfiguration(): EpubNavigatorFragment.Configuration =
+        EpubNavigatorFragment
+            .Configuration(
+                servedAssets = listOf("newsreader_regular.ttf", "hanken_grotesk_regular.ttf"),
+                disablePageTurnsWhileScrolling = false,
+                selectionActionModeCallback =
+                    NostosSelectionActionModeCallback(
+                        onSelectionModeStarted = { captureSelection() },
+                        onSelectionModeEnded = {
+                            val state = viewModel.state.value
+                            if (state.selection != null && !state.savingSelection) {
+                                viewModel.dismissSelection()
+                            }
+                        },
+                    ),
+                shouldApplyInsetsPadding = true,
+            ).apply {
+                addFontFamilyDeclaration(FontFamily("Newsreader")) {
+                    addFontFace { addSource("newsreader_regular.ttf") }
+                }
+                addFontFamilyDeclaration(FontFamily("Literata")) {
+                    addFontFace { addSource("newsreader_regular.ttf") }
+                }
+                addFontFamilyDeclaration(FontFamily("Inter")) {
+                    addFontFace { addSource("hanken_grotesk_regular.ttf") }
+                }
+            }
+
+    private val navigatorListener =
+        object : EpubNavigatorFragment.Listener {
+            override fun onExternalLinkActivated(url: AbsoluteUrl) {
+                val intent = Intent(Intent.ACTION_VIEW, url.toString().toUri())
+                runCatching { startActivity(intent) }
+            }
+
+            override fun shouldFollowInternalLink(
+                link: Link,
+                context: HyperlinkNavigator.LinkContext?,
+            ): Boolean {
+                if (context is HyperlinkNavigator.FootnoteContext) {
+                    val note = simpleHtmlToText(context.noteContent).ifBlank { context.noteContent }
+                    viewModel.showFootnote(note)
+                    return false
+                }
+                return true
+            }
+        }
+
+    private val readerInputListener =
+        object : InputListener {
+            override fun onTap(event: TapEvent): Boolean {
+                val element = event.targetElement?.content
+                if (element is Content.ImageElement) {
+                    inspectImage(element)
+                    return true
+                }
+                viewModel.toggleChrome()
+                return true
+            }
+        }
+
+    private val highlightDecorationListener =
+        object : DecorableNavigator.Listener {
+            override fun onDecorationActivated(event: DecorableNavigator.OnActivatedEvent): Boolean {
+                if (event.group != HIGHLIGHT_GROUP) return false
+                viewModel.openAnnotationEditor(event.decoration.id)
+                return true
+            }
+        }
+
+    private fun inspectImage(element: Content.ImageElement) {
+        val link = element.embeddedLink
+        viewModel.showImage(
+            ReaderImageInspect(
+                title = link.title,
+                caption = element.caption?.takeIf { it.isNotBlank() } ?: element.text,
+            ),
+        )
+        lifecycleScope.launch {
+            val bytes =
+                try {
+                    val pub = publication ?: return@launch
+                    pub.get(link)?.read()?.getOrNull()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            viewModel.updateImageBytes(bytes)
+        }
+    }
+
+    private fun captureSelection() {
+        lifecycleScope.launch {
+            val nav = navigator ?: return@launch
+            val pub = publication ?: return@launch
+            val selection =
+                try {
+                    nav.currentSelection()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                } ?: return@launch
+            val href = selection.locator.href.toString()
+            val index = ReaderPublicationSupport.readingOrderIndexForHref(pub, href)
+            if (index < 0) return@launch
+            val spineBase = EpubCfiBridge.spineBase(index)
+            val json =
+                parseJsonObject(
+                    nav.evaluateJavascript(EpubCfiBridge.selectionCaptureScript(spineBase)),
+                ) ?: return@launch
+            if (!json.optBoolean("found")) return@launch
+            val cfi = json.optString("cfi")
+            val text =
+                json.optString("text").ifBlank {
+                    selection.locator.text.highlight
+                        .orEmpty()
+                }
+            if (cfi.isBlank() || text.isBlank()) return@launch
+            val rect =
+                selection.rect?.let { bounds ->
+                    PixelBounds(bounds.left, bounds.top, bounds.right, bounds.bottom)
+                }
+            val chapterTitle = chapterTitleFor(href)
+            viewModel.onSelectionCaptured(
+                ReaderSelection(
+                    cfi = cfi,
+                    text = text,
+                    before = json.optString("before"),
+                    after = json.optString("after"),
+                    rect = rect,
+                    chapterHref = href,
+                    chapterTitle = chapterTitle,
+                    passageTitle = selection.locator.title?.takeIf { it.isNotBlank() } ?: chapterTitle,
+                ),
+            )
+        }
+    }
+
+    private suspend fun handleLocator(
+        nav: EpubNavigatorFragment,
+        locator: Locator,
+    ) {
+        controllerMutex.withLock {
+            val pub = publication ?: return
+            val href = locator.href.toString()
+            val normalized = EpubCfiBridge.normalizeHref(href)
+            val chapterChanged =
+                injectedHref == null || EpubCfiBridge.normalizeHref(injectedHref) != normalized
+            if (chapterChanged) {
+                injectScriptIntoChapter(nav)
+                val index = ReaderPublicationSupport.readingOrderIndexForHref(pub, href)
+                injectedHref = href
+                currentChapterIndex = index
+                currentSpineBase = if (index >= 0) EpubCfiBridge.spineBase(index) else null
+            }
+            val progression = pendingProgression
+            if (progression != null && currentChapterIndex == pendingProgressionChapter) {
+                pendingProgression = null
+                nav.evaluateJavascript(
+                    "(function(){ if (window.readium && window.readium.scrollToPosition) { window.readium.scrollToPosition($progression); } })()",
+                )
+                delay(PROGRESSION_SETTLE_MILLIS)
+                suppressSaves = false
+            }
+            var anchorOutcome: Boolean? = null
+            val target = pendingAnchor
+            val spineBase = currentSpineBase
+            if (target != null && spineBase != null && currentChapterIndex >= 0) {
+                val targetIndex = EpubCfiBridge.parseSpineIndex(target.cfi) ?: currentChapterIndex
+                if (targetIndex == currentChapterIndex) {
+                    pendingAnchor = null
+                    val resolved = processAnchorLocked(nav, target, spineBase)
+                    suppressSaves = false
+                    anchorOutcome = resolved
+                }
+            }
+            reconcileDecorationsLocked(nav)
+            if (suppressSaves) return
+            if (anchorOutcome == true) return
+            val script = currentSpineBase?.let { EpubCfiBridge.pointCfiScript(it) }
+            val json =
+                if (script != null) {
+                    parseJsonObject(nav.evaluateJavascript(script))
+                } else {
+                    null
+                }
+            val cfi =
+                if (json?.optBoolean("found") == true) {
+                    json.optString("cfi").takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
+            val percent = progressPercent(pub, locator)
+            viewModel.onLocationChanged(cfi, percent, href)
+        }
+    }
+
+    private suspend fun injectScriptIntoChapter(nav: EpubNavigatorFragment) {
+        val script = scriptText ?: return
+        nav.evaluateJavascript(script)
+        var ready = parseJsonObject(nav.evaluateJavascript(EpubCfiBridge.READY_SCRIPT))?.optBoolean("hasScript") == true
+        if (!ready) {
+            delay(SCRIPT_RETRY_MILLIS)
+            nav.evaluateJavascript(script)
+            ready = parseJsonObject(nav.evaluateJavascript(EpubCfiBridge.READY_SCRIPT))?.optBoolean("hasScript") == true
+        }
+        if (!ready) return
+    }
+
+    private suspend fun processAnchorLocked(
+        nav: EpubNavigatorFragment,
+        target: PendingAnchorTarget,
+        spineBase: String,
+    ): Boolean {
+        val script =
+            EpubCfiBridge.selectAnchorScript(
+                spineBase = spineBase,
+                cfi = target.cfi,
+                text = target.quoteText,
+                before = target.quoteBefore,
+                after = target.quoteAfter,
+            )
+        val json = parseJsonObject(nav.evaluateJavascript(script)) ?: return false
+        if (!json.optBoolean("found")) return false
+        val selection =
+            try {
+                nav.currentSelection()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            } ?: return false
+        nav.go(selection.locator, animated = false)
+        nav.clearSelection()
+        return true
+    }
+
+    private suspend fun reconcileDecorationsLocked(nav: EpubNavigatorFragment) {
+        val pub = publication ?: return
+        val annotations = currentAnnotations
+        val annotationsById = annotations.associateBy { it.id }
+        val placed = mutableSetOf<String>()
+        val unplaced = mutableSetOf<String>()
+        val chapterCount = pub.readingOrder.size
+        for (annotation in annotations) {
+            val cfi = annotation.cfiRange?.takeIf { it.isNotBlank() }
+            val spineIndex = EpubCfiBridge.parseSpineIndex(cfi)
+            if (cfi == null || spineIndex == null || spineIndex !in 0 until chapterCount) {
+                unplaced += annotation.id
+            }
+        }
+        val index = currentChapterIndex
+        val spineBase = currentSpineBase
+        if (index in 0 until chapterCount && spineBase != null && injectedHref != null) {
+            val link = pub.readingOrder[index]
+            val chapterTitle = chapterTitleFor(injectedHref)
+            for (annotation in annotations) {
+                if (annotation.id in unplaced) continue
+                if (EpubCfiBridge.parseSpineIndex(annotation.cfiRange) != index) continue
+                val signature =
+                    (annotation.cfiRange.orEmpty() + "|" + annotation.selectedText.orEmpty())
+                val cached = resolvedLocators[annotation.id]
+                if (cached == null || resolvedSignatures[annotation.id] != signature) {
+                    val script =
+                        EpubCfiBridge.resolveAnchorScript(
+                            spineBase = spineBase,
+                            cfi = annotation.cfiRange,
+                            text = annotation.selectedText,
+                            before = annotation.contextBefore,
+                            after = annotation.contextAfter,
+                        )
+                    val json = parseJsonObject(nav.evaluateJavascript(script))
+                    val found = json?.optBoolean("found") == true
+                    val actualText = json?.optString("text")?.takeIf { it.isNotBlank() }
+                    if (found && actualText != null) {
+                        val locator =
+                            Locator(
+                                href = link.url(),
+                                mediaType = link.mediaType ?: MediaType.XHTML,
+                                title = chapterTitle,
+                                locations = Locator.Locations(),
+                                text =
+                                    Locator.Text(
+                                        before = json.optString("before").takeIf { it.isNotEmpty() },
+                                        highlight = actualText,
+                                        after = json.optString("after").takeIf { it.isNotEmpty() },
+                                    ),
+                            )
+                        resolvedLocators[annotation.id] = locator
+                        resolvedSignatures[annotation.id] = signature
+                    } else {
+                        resolvedLocators.remove(annotation.id)
+                        resolvedSignatures.remove(annotation.id)
+                        unplaced += annotation.id
+                    }
+                }
+                if (annotation.id in resolvedLocators) placed += annotation.id
+            }
+        }
+        val liveIds = annotationsById.keys
+        resolvedLocators.keys.retainAll(liveIds)
+        resolvedSignatures.keys.retainAll(liveIds)
+        val decorations =
+            resolvedLocators.mapNotNull { (id, locator) ->
+                val annotation = annotationsById[id] ?: return@mapNotNull null
+                Decoration(
+                    id = id,
+                    locator = locator,
+                    style = Decoration.Style.Highlight(tint = penTint(annotation.highlightColour)),
+                )
+            }
+        nav.applyDecorations(decorations, HIGHLIGHT_GROUP)
+        if (placed.isNotEmpty() || unplaced.isNotEmpty()) {
+            viewModel.applyPlacementResults(placedIds = placed, unplacedIds = unplaced)
+        }
+    }
+
+    private fun penTint(name: String?): Int =
+        when (name?.trim()?.lowercase(Locale.ROOT)) {
+            "amber", "yellow" -> AmberPen
+            "sky", "blue" -> BluePen
+            "rose", "pink", "red" -> RosePen
+            else -> SagePen
+        }.toArgb()
+
+    private fun navigateTo(request: ReaderNavigationRequest) {
+        val nav = navigator ?: return
+        val pub = publication ?: return
+        if (request.locator != null) {
+            nav.go(request.locator, animated = false)
+            return
+        }
+        val locatorString = request.locatorString?.trim()?.takeIf { it.isNotEmpty() }
+        val cfiSpine = EpubCfiBridge.parseSpineIndex(locatorString)
+        if (EpubCfiBridge.isCfi(locatorString) && cfiSpine != null && cfiSpine in pub.readingOrder.indices) {
+            pendingAnchor =
+                PendingAnchorTarget(
+                    cfi = locatorString,
+                    quoteText = request.quoteText,
+                    quoteBefore = request.quoteBefore,
+                    quoteAfter = request.quoteAfter,
+                )
+            suppressSaves = true
+            val currentIndex = currentChapterIndex
+            if (currentIndex == cfiSpine && injectedHref != null) {
+                lifecycleScope.launch {
+                    controllerMutex.withLock {
+                        val spineBase = currentSpineBase ?: return@withLock
+                        val target = pendingAnchor ?: return@withLock
+                        pendingAnchor = null
+                        processAnchorLocked(nav, target, spineBase)
+                        suppressSaves = false
+                    }
+                }
+            } else {
+                pub.locatorFromLink(pub.readingOrder[cfiSpine])?.let { nav.go(it, animated = false) }
+            }
+            return
+        }
+        if (!locatorString.isNullOrBlank() && !EpubCfiBridge.isCfi(locatorString)) {
+            val parsed = runCatching { Locator.fromJSON(JSONObject(locatorString)) }.getOrNull()
+            if (parsed != null) {
+                nav.go(parsed, animated = false)
+                return
+            }
+        }
+        val href = request.href ?: request.locator?.href?.toString()
+        if (href != null && !EpubCfiBridge.isCfi(locatorString)) {
+            val index = ReaderPublicationSupport.readingOrderIndexForHref(pub, href)
+            if (index in pub.readingOrder.indices) {
+                pub.locatorFromLink(pub.readingOrder[index])?.let { nav.go(it, animated = false) }
+                return
+            }
+        }
+        val percent = request.percent
+        if (percent != null) {
+            val position = ReadingStartMath.chapterPositionForPercent(pub.readingOrder.size, percent)
+            if (position != null) {
+                val base = pub.locatorFromLink(pub.readingOrder[position.chapterIndex]) ?: return
+                val located =
+                    base.copy(
+                        locations =
+                            base.locations.copy(
+                                progression = position.withinChapter.coerceIn(0.0, 1.0),
+                            ),
+                    )
+                nav.go(located, animated = false)
+            }
+        }
+    }
+
+    private fun progressPercent(
+        pub: Publication,
+        locator: Locator,
+    ): Double {
+        locator.locations.totalProgression?.let { total -> return (total * 100.0).coerceIn(0.0, 100.0) }
+        val count = pub.readingOrder.size
+        if (count <= 0) return 0.0
+        val index =
+            ReaderPublicationSupport
+                .readingOrderIndexForHref(pub, locator.href.toString())
+                .coerceAtLeast(0)
+        val within = (locator.locations.progression ?: 0.0).coerceIn(0.0, 1.0)
+        return (((index + within) / count) * 100.0).coerceIn(0.0, 100.0)
+    }
+
+    private fun chapterTitleFor(href: String?): String? {
+        val wanted = EpubCfiBridge.normalizeHref(href)
+        if (wanted.isEmpty()) return null
+        viewModel.state.value.toc
+            .firstOrNull { EpubCfiBridge.normalizeHref(it.href) == wanted }
+            ?.title
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+        return publication
+            ?.readingOrder
+            ?.firstOrNull { link ->
+                EpubCfiBridge.normalizeHref(link.url().toString()) == wanted
+            }?.title
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    private fun parseJsonObject(raw: String?): JSONObject? {
+        if (raw.isNullOrBlank() || raw == "null") return null
+        return runCatching { JSONObject(raw) }.getOrNull()
+    }
+
+    override fun onKeyDown(
+        keyCode: Int,
+        event: KeyEvent?,
+    ): Boolean {
+        val state = viewModel.state.value
+        val editing =
+            state.noteDraft != null ||
+                state.annotationEditor != null ||
+                state.selection != null ||
+                state.sheet != ReaderSheet.None
+        val turn = pageTurnForVolumeKey(keyCode, state.preferences.volumeKeysTurnPages && !editing)
+        if (turn != null) {
+            val nav = navigator
+            if (nav != null) {
+                val handled =
+                    when (turn) {
+                        page.nostos.app.ui.reader.ReaderPageTurn.Previous -> nav.goBackward()
+                        page.nostos.app.ui.reader.ReaderPageTurn.Next -> nav.goForward()
+                    }
+                if (handled) return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        viewModel.flushPosition()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.flushPosition()
+    }
+
+    override fun onDestroy() {
+        locatorJob?.cancel()
+        locatorJob = null
+        navigator?.removeInputListener(readerInputListener)
+        navigator?.removeDecorationListener(highlightDecorationListener)
+        navigator = null
+        publication?.close()
+        publication = null
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val NAVIGATOR_TAG = "nostos-epub-navigator"
+        const val HIGHLIGHT_GROUP = "nostos-highlights"
+        const val SCRIPT_RETRY_MILLIS = 80L
+        const val PROGRESSION_SETTLE_MILLIS = 80L
+    }
+}
