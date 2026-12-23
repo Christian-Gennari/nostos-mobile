@@ -325,8 +325,8 @@ private fun AppNavHost(
                             },
                             onForeground = viewModel::onAppForeground,
                             onContinue = { book ->
-                                if (book.downloaded && ReaderLauncher.isSupportedEpub(book.format)) {
-                                    ReaderLauncher.open(context, book.id)
+                                if (book.downloaded && ReaderLauncher.isSupportedFormat(book.format)) {
+                                    ReaderLauncher.open(context, book.id, format = book.format)
                                 } else {
                                     navController.navigate(BookRoute(book.id, null))
                                 }
@@ -395,8 +395,8 @@ private fun AppNavHost(
                             onDownload = viewModel::download,
                             onRead = {
                                 val book = state.detail?.book
-                                if (book != null && ReaderLauncher.isSupportedEpub(book.format)) {
-                                    ReaderLauncher.open(context, book.id)
+                                if (book != null && ReaderLauncher.isSupportedFormat(book.format)) {
+                                    ReaderLauncher.open(context, book.id, format = book.format)
                                 } else {
                                     viewModel.read()
                                 }
@@ -428,9 +428,14 @@ private fun AppNavHost(
                         onGroupingSelect = viewModel::setGrouping,
                         onClearTopicFocus = viewModel::clearTopicFocus,
                         onOpenNote = { bookId, annotationId ->
-                            val entry = state.groups.flatMap { it.notes }.firstOrNull { it.annotation.id == annotationId }
-                            if (entry != null && entry.bookDownloaded && ReaderLauncher.isSupportedEpub(entry.bookFormat)) {
-                                ReaderLauncher.open(context, bookId, annotationId)
+                            val entry =
+                                state.groups.flatMap { it.notes }.firstOrNull { it.annotation.id == annotationId }
+                            val canOpenReader =
+                                entry != null &&
+                                    entry.bookDownloaded &&
+                                    ReaderLauncher.isSupportedFormat(entry.bookFormat)
+                            if (canOpenReader) {
+                                ReaderLauncher.open(context, bookId, annotationId, format = entry.bookFormat)
                             } else {
                                 navController.navigate(BookRoute(bookId, annotationId))
                             }
