@@ -1,5 +1,6 @@
 package page.nostos.app.ui.reader.epub
 
+import android.app.Application
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,7 +40,7 @@ import page.nostos.shared.repository.Topic
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = Application::class)
 class EpubReaderViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()

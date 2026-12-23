@@ -1,0 +1,271 @@
+package page.nostos.app.ui.reader.pdf
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import page.nostos.app.AppContainer
+import page.nostos.app.NostosApplication
+import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.ThemeMode
+import java.io.File
+
+/**
+ * Dedicated PDF reader host: edge-to-edge Compose chrome around a local-only
+ * WebView running the legacy pdf.js build that the Nostos web app ships.
+ */
+class PdfReaderActivity :
+    ComponentActivity(),
+    PdfReaderBridgeHost {
+    private val container: AppContainer
+        get() = (application as NostosApplication).container
+
+    private val bookId: String by lazy { intent.getStringExtra(EXTRA_BOOK_ID).orEmpty() }
+
+    private val webViewMajor: Int? by lazy { PdfWebViewVersion.currentMajor(this) }
+
+    private val viewModel: PdfReaderViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return createViewModel() as T
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            val themeMode by container.themeStore.themeMode.collectAsStateWithLifecycle()
+            NostosTheme(themeMode = themeMode) {
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val colors = NostosTheme.colors
+                val context = LocalContext.current
+                val bridge = remember { PdfReaderBridge(this@PdfReaderActivity) }
+                var webController by remember { mutableStateOf<PdfWebController?>(null) }
+                val pdfPath = state.pdfPath
+                val server =
+                    remember(pdfPath) {
+                        pdfPath?.let { path ->
+                            PdfAssetServer.fromAssets(context.assets, File(path))
+                        }
+                    }
+                val actions =
+                    remember(viewModel) {
+                        PdfReaderActions(
+                            back = { finish() },
+                            openContents = viewModel::openContents,
+                            closeContents = viewModel::closeContents,
+                            openNotes = viewModel::openNotes,
+                            closeNotes = viewModel::closeNotes,
+                            openGoToPage = viewModel::openGoToPage,
+                            closeGoToPage = viewModel::closeGoToPage,
+                            updateGoToPageInput = viewModel::updateGoToPageInput,
+                            confirmGoToPage = viewModel::confirmGoToPage,
+                            goToPage = { page -> viewModel.goToPage(page) },
+                            openNoteFromNotes = viewModel::openNotesEntry,
+                            editNoteFromNotes = viewModel::editNoteFromNotes,
+                            openPageNoteEditor = viewModel::openPageNoteEditor,
+                            selectSelectionPen = viewModel::selectSelectionPen,
+                            saveSelectionPassage = viewModel::saveSelectionPassage,
+                            addNoteToSelection = viewModel::openEditorForSelection,
+                            cancelSelection = viewModel::cancelSelection,
+                            dismissNotice = viewModel::dismissNotice,
+                            selectEditorColour = viewModel::selectEditorColour,
+                            editorTextChange = viewModel::updateEditorText,
+                            editorInsertTopic = viewModel::editorInsertTopic,
+                            saveEditor = viewModel::saveEditor,
+                            dismissEditor = viewModel::dismissEditor,
+                            deleteEditorAnnotation = viewModel::deleteEditorAnnotation,
+                            toggleDarkReading = viewModel::toggleDarkReading,
+                            toggleSinglePage = viewModel::toggleSinglePage,
+                            jumpRemote = viewModel::jumpToRemote,
+                            dismissRemote = viewModel::dismissRemote,
+                            retryWeb = viewModel::retryWeb,
+                            zoomIn = {},
+                            zoomOut = {},
+                            fitWidth = {},
+                            consumeJump = viewModel::consumeJump,
+                        )
+                    }
+                val controller =
+                    remember(webController, actions) {
+                        actions.copy(
+                            zoomIn = { webController?.zoomIn() },
+                            zoomOut = { webController?.zoomOut() },
+                            fitWidth = { webController?.fitWidth() },
+                        )
+                    }
+                PdfReaderScreen(
+                    state = state,
+                    webViewSupported = PdfWebViewVersion.isSupported(webViewMajor),
+                    webViewMajor = webViewMajor,
+                    actions = controller,
+                    webController = webController,
+                    modifier = Modifier.fillMaxSize(),
+                    webContent = { modifier ->
+                        val assetServer = server
+                        if (assetServer != null && state.contentReady && !state.unavailable) {
+                            PdfWebView(
+                                server = assetServer,
+                                bridge = bridge,
+                                backgroundColor = colors.background.toArgb(),
+                                onController = { webController = it },
+                                onError = viewModel::onWebError,
+                                modifier = modifier,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        lifecycleScope.launch {
+            viewModel.flushPosition()
+        }
+    }
+
+    override fun initialStateJson(): String = viewModel.initialStateJson()
+
+    override fun onDocumentReady(numPages: Int) {
+        viewModel.onDocumentReady(numPages)
+    }
+
+    override fun onOutline(json: String) {
+        viewModel.onOutline(json)
+    }
+
+    override fun onPositionChanged(
+        pageNumber: Int,
+        yPercent: Double,
+        numPages: Int,
+    ) {
+        viewModel.onPositionChanged(pageNumber, yPercent, numPages)
+    }
+
+    override fun onSelectionChanged(payload: String) {
+        viewModel.onSelectionChanged(payload)
+    }
+
+    override fun onSelectionCleared() {
+        viewModel.onSelectionCleared()
+    }
+
+    override fun onCrossPageSelection() {
+        viewModel.onCrossPageSelection()
+    }
+
+    override fun onHighlightTapped(id: String) {
+        viewModel.openEditorForHighlight(id)
+    }
+
+    override fun onError(message: String) {
+        viewModel.onWebError()
+    }
+
+    private fun createViewModel(): PdfReaderViewModel {
+        val initialPage = intent.getIntExtra(EXTRA_INITIAL_PAGE, 0).takeIf { it > 0 }
+        val initialNoteId =
+            intent
+                .getStringExtra(EXTRA_INITIAL_NOTE_ID)
+                ?.takeIf { it.isNotBlank() }
+        val id = bookId
+        return PdfReaderViewModel(
+            bookId = id,
+            initialPage = initialPage,
+            initialNoteId = initialNoteId,
+            initialDark = initialDark(),
+            observeBookDetail = { book -> container.libraryRepository.observeBookDetail(book) },
+            observeAnnotations = { book -> container.annotationRepository.observeForBook(book) },
+            observeTopics = { container.topicRepository.observeAll() },
+            observeProgress = { book -> container.progressRepository.observe(book) },
+            getProgress = { book ->
+                container.runInAppScope { container.progressRepository.get(book) }
+            },
+            saveProgress = { book, locator, percent ->
+                container.runInAppScope {
+                    container.progressRepository.save(book, locator, percent)
+                }
+            },
+            acceptRemotePosition = { book ->
+                container.runInAppScope {
+                    container.progressRepository.acceptRemote(book)
+                }
+            },
+            dismissRemotePosition = { book ->
+                container.runInAppScope {
+                    container.progressRepository.dismissRemote(book)
+                }
+            },
+            saveAnnotation = { draft ->
+                container.runInAppScope {
+                    container.annotationRepository.save(draft)
+                }
+            },
+            deleteAnnotation = { annotationId ->
+                container.runInAppScope {
+                    container.annotationRepository.delete(annotationId)
+                }
+            },
+            openBook = { container.progressRepository.openBook(id) },
+            closeBook = { container.progressRepository.closeBook(id) },
+            scheduleSync = { container.scheduleSync() },
+        )
+    }
+
+    private fun initialDark(): Boolean =
+        when (container.themeStore.themeMode.value) {
+            ThemeMode.Dark -> {
+                true
+            }
+
+            ThemeMode.Light, ThemeMode.Paper -> {
+                false
+            }
+
+            ThemeMode.System -> {
+                (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                    Configuration.UI_MODE_NIGHT_YES
+            }
+        }
+
+    companion object {
+        private const val EXTRA_BOOK_ID = "page.nostos.app.extra.PDF_BOOK_ID"
+        private const val EXTRA_INITIAL_PAGE = "page.nostos.app.extra.PDF_INITIAL_PAGE"
+        private const val EXTRA_INITIAL_NOTE_ID = "page.nostos.app.extra.PDF_INITIAL_NOTE_ID"
+
+        /** Opens the local PDF reader for [bookId], optionally at a page or saved note. */
+        fun createIntent(
+            context: Context,
+            bookId: String,
+            initialPage: Int? = null,
+            initialNoteId: String? = null,
+        ): Intent =
+            Intent(context, PdfReaderActivity::class.java).apply {
+                putExtra(EXTRA_BOOK_ID, bookId)
+                if (initialPage != null) putExtra(EXTRA_INITIAL_PAGE, initialPage)
+                if (!initialNoteId.isNullOrBlank()) putExtra(EXTRA_INITIAL_NOTE_ID, initialNoteId)
+            }
+    }
+}

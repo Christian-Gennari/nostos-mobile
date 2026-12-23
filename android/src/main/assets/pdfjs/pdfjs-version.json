@@ -1,0 +1,8 @@
+{
+  "ngxExtendedPdfViewer": "32.1.4",
+  "pdfjs": "6.5.1534",
+  "upstreamPdfjs": "6.5.438",
+  "bundle": "legacy-es5",
+  "minimumWebViewMajor": 80,
+  "licence": "Apache-2.0"
+}

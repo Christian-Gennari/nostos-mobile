@@ -1,0 +1,257 @@
+/*
+ * Local PDF reader shell styles for the bundled pdf.js 6.5.1534 legacy build.
+ * The .textLayer layout rules follow pdf.js 6.5.1534 and work on Chrome 80+
+ * (no CSS :is(), inset or other newer selectors).
+ */
+:root {
+  --highlight-amber: #ffda00;
+  --highlight-amber-hover: #f0cc00;
+  --highlight-sage: #b7e4cf;
+  --highlight-sage-hover: #a3d9c2;
+  --highlight-blue: #bcd9f2;
+  --highlight-blue-hover: #a6cbea;
+  --highlight-rose: #f7c6d9;
+  --highlight-rose-hover: #f2b0c9;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #e9e9ee;
+  transition: background-color 180ms ease;
+}
+
+#scroller {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: #e9e9ee;
+  transition: background-color 180ms ease;
+}
+
+#scroller.single-page {
+  scroll-snap-type: y mandatory;
+}
+
+#scroller.single-page .page {
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+
+#pages {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-direction: column;
+  flex-direction: column;
+  -webkit-align-items: center;
+  align-items: center;
+  min-width: 100%;
+  width: -webkit-max-content;
+  width: max-content;
+  padding: 12px 0 24px;
+  box-sizing: border-box;
+}
+
+.page {
+  position: relative;
+  overflow: visible;
+  direction: ltr;
+  background: #ffffff;
+  box-sizing: content-box;
+  margin: 0 0 12px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --scale-factor: 1;
+  --user-unit: 1;
+  --total-scale-factor: 1;
+  transition: background-color 180ms ease;
+}
+
+.page .canvasWrapper {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  width: 100%;
+  height: 100%;
+}
+
+.page canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transition: filter 180ms ease;
+}
+
+.textLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  text-align: initial;
+  overflow: hidden;
+  overflow: clip;
+  opacity: 1;
+  line-height: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  caret-color: CanvasText;
+  z-index: 0;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+/* Same rotation rules as pdf.js 6.5.1534 and ngx-extended-pdf-viewer 32.1.4. */
+.textLayer[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+
+.textLayer[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+
+.textLayer[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
+.textLayer span,
+.textLayer br {
+  color: #0000;
+  position: absolute;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0% 0%;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+.textLayer span.markedContent {
+  top: 0;
+  height: 0;
+}
+
+.textLayer span[role="img"] {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+.textLayer br::selection {
+  background: #0000;
+}
+
+.textLayer ::selection {
+  background: #0000ff40;
+  color: #0000;
+}
+
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  top: 100%;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 0;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.textLayer.selecting .endOfContent {
+  top: 0;
+}
+
+/* Saved highlights, drawn from stored fractional rectangles. */
+.custom-highlight-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+  transition: mix-blend-mode 180ms ease;
+}
+
+.highlight-group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.4;
+  mix-blend-mode: multiply;
+  transition: opacity 180ms ease, mix-blend-mode 180ms ease;
+}
+
+.highlight-box {
+  position: absolute;
+  background-color: var(--hl, var(--highlight-amber));
+  opacity: 1;
+}
+
+.highlight-note-rule {
+  position: absolute;
+  height: 0;
+  border-top: 2px dotted #2563eb;
+  pointer-events: none;
+}
+
+/* Dark reading mode: invert the page canvas only, keeping highlight pens coloured. */
+body.dark-reading,
+body.dark-reading #scroller {
+  background: #121318;
+}
+
+body.dark-reading .page {
+  background: #1a1c22;
+}
+
+body.dark-reading .page canvas {
+  filter: invert(0.92) hue-rotate(180deg) brightness(0.95) contrast(0.92) sepia(0.12);
+}
+
+body.dark-reading .highlight-group {
+  mix-blend-mode: screen;
+  opacity: 0.55;
+}
+
+body.dark-reading .textLayer ::selection {
+  background: #4a7dff66;
+}
+
+body.dark-reading .highlight-note-rule {
+  border-top-color: #93c5fd;
+}

@@ -1,0 +1,208 @@
+package page.nostos.app.ui.reader.pdf
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import org.json.JSONObject
+
+/** Commands sent from Compose chrome into the local PDF page. */
+interface PdfWebController {
+    fun goToPosition(
+        pageNumber: Int,
+        yPercent: Double,
+    )
+
+    fun setHighlights(json: String)
+
+    fun setDark(enabled: Boolean)
+
+    fun setSinglePage(enabled: Boolean)
+
+    fun clearSelection()
+
+    fun zoomIn()
+
+    fun zoomOut()
+
+    fun fitWidth()
+
+    fun reload()
+}
+
+private class WebViewPdfController(
+    private val webView: WebView,
+) : PdfWebController {
+    override fun goToPosition(
+        pageNumber: Int,
+        yPercent: Double,
+    ) {
+        val y = if (yPercent.isFinite()) yPercent.coerceIn(0.0, 1.0) else 0.0
+        call("goToPosition($pageNumber, $y)")
+    }
+
+    override fun setHighlights(json: String) {
+        call("setHighlights(${JSONObject.quote(json)})")
+    }
+
+    override fun setDark(enabled: Boolean) {
+        call("setDark($enabled)")
+    }
+
+    override fun setSinglePage(enabled: Boolean) {
+        call("setSinglePage($enabled)")
+    }
+
+    override fun clearSelection() {
+        call("clearSelection()")
+    }
+
+    override fun zoomIn() {
+        call("zoomIn()")
+    }
+
+    override fun zoomOut() {
+        call("zoomOut()")
+    }
+
+    override fun fitWidth() {
+        call("fitWidth()")
+    }
+
+    override fun reload() {
+        webView.reload()
+    }
+
+    private fun call(method: String) {
+        webView.evaluateJavascript("window.NostosPdfReader && window.NostosPdfReader.$method", null)
+    }
+}
+
+// onRenderProcessGone is implemented below; lint does not match Kotlin
+// overrides inside a private class.
+@SuppressLint("MissingOnRenderProcessGone")
+private class PdfReaderWebViewClient(
+    private val server: PdfAssetServer,
+    private val onError: () -> Unit,
+) : WebViewClient() {
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse = server.respond(request.url, request.requestHeaders)
+
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean = !server.isLocalUrl(request.url)
+
+    override fun onReceivedError(
+        view: WebView,
+        request: WebResourceRequest,
+        error: WebResourceError,
+    ) {
+        if (request.isForMainFrame) onError()
+    }
+
+    override fun onReceivedHttpError(
+        view: WebView,
+        request: WebResourceRequest,
+        errorResponse: WebResourceResponse,
+    ) {
+        if (request.isForMainFrame) onError()
+    }
+
+    override fun onRenderProcessGone(
+        view: WebView,
+        detail: RenderProcessGoneDetail,
+    ): Boolean {
+        onError()
+        return true
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun createPdfWebView(
+    context: Context,
+    server: PdfAssetServer,
+    bridge: PdfReaderBridge,
+    backgroundColor: Int,
+    onError: () -> Unit,
+): WebView {
+    val webView = WebView(context)
+    webView.setBackgroundColor(backgroundColor)
+    webView.isVerticalScrollBarEnabled = false
+    webView.isHorizontalScrollBarEnabled = false
+    val settings = webView.settings
+    settings.javaScriptEnabled = true
+    settings.domStorageEnabled = false
+    settings.blockNetworkLoads = true
+    settings.blockNetworkImage = true
+    settings.allowFileAccess = false
+    settings.allowContentAccess = false
+    settings.javaScriptCanOpenWindowsAutomatically = false
+    settings.setSupportMultipleWindows(false)
+    settings.builtInZoomControls = false
+    settings.displayZoomControls = false
+    settings.setSupportZoom(false)
+    settings.mediaPlaybackRequiresUserGesture = true
+    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+    settings.cacheMode = WebSettings.LOAD_NO_CACHE
+    webView.addJavascriptInterface(bridge, BRIDGE_NAME)
+    webView.webViewClient = PdfReaderWebViewClient(server, onError)
+    webView.webChromeClient =
+        object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean = true
+        }
+    webView.loadUrl(PdfAssetServer.READER_URL)
+    return webView
+}
+
+/** Hosts the local-only WebView for the PDF reader page. */
+@Composable
+fun PdfWebView(
+    server: PdfAssetServer,
+    bridge: PdfReaderBridge,
+    backgroundColor: Int,
+    onController: (PdfWebController) -> Unit,
+    onError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val webView =
+        remember(server, bridge, context) {
+            createPdfWebView(context, server, bridge, backgroundColor, onError)
+        }
+    val controller = remember(webView) { WebViewPdfController(webView) }
+    LaunchedEffect(controller) {
+        onController(controller)
+    }
+    AndroidView(
+        factory = { webView },
+        modifier = modifier.fillMaxSize(),
+    )
+    DisposableEffect(webView) {
+        onDispose {
+            webView.stopLoading()
+            (webView.parent as? ViewGroup)?.removeView(webView)
+            webView.destroy()
+        }
+    }
+}
+
+private const val BRIDGE_NAME = "NostosPdfBridge"

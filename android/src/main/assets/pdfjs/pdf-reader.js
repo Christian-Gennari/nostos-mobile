@@ -1,0 +1,1073 @@
+/*
+ * Nostos local PDF reader shell.
+ *
+ * Runs the exact pdf.js fork build the web app ships (ngx-extended-pdf-viewer
+ * 32.1.4, pdf.js 6.5.1534 legacy -es5 build for WebView >= 80). The Kotlin
+ * side serves only local files under https://appassets.androidplatform.net/.
+ * Highlight rectangles follow the web app's PdfAnnotationManager rules in
+ * pdf-rects.js; display text is always taken from saved notes, never derived
+ * from rectangles here.
+ */
+(function () {
+  'use strict';
+
+  var BASE = new URL('./', document.baseURI).href;
+  var VIEWER_FILE = 'viewer-6.5.1534-es5.mjs';
+  var WORKER_FILE = 'pdf.worker-6.5.1534-es5.mjs';
+  var MIN_ZOOM = 0.5;
+  var MAX_ZOOM = 5;
+  var ZOOM_STEP = 1.2;
+  var MAX_CANVAS = 6;
+  var PAGE_GAP = 12;
+  var PAGE_PAD_TOP = 12;
+  var DEFAULT_BOOK_URL = '/book.pdf';
+
+  var PDF = null;
+  var pdfDoc = null;
+  var pdfWorker = null;
+  var manager = null;
+  var annotations = [];
+  var annotationsOverridden = false;
+  var pageSizes = new Map();
+  var pageSizePromises = new Map();
+  var pageEls = new Map();
+  var pageLayouts = {};
+  var rendered = new Map();
+  var pendingRender = new Set();
+  var renderTokens = new Map();
+  var renderTasks = new Map();
+  var wantedPages = [];
+
+  var scroller = null;
+  var pagesContainer = null;
+  var numPages = 0;
+  var ready = false;
+  var baseScale = 1;
+  var zoom = 1;
+  var generation = 1;
+  var dark = false;
+  var singlePage = false;
+  var currentPage = 1;
+  var lastReported = { pageNumber: 1, yPercent: 0 };
+  var pendingJump = null;
+  var renderBusy = false;
+  var scrollRaf = 0;
+  var reportTimer = 0;
+  var selectionTimer = 0;
+  var selectionPayloadText = '';
+  var crossPageText = '';
+  var ignoringSelection = false;
+  var pinch = null;
+  var touchTap = null;
+  var lastTap = null;
+  var pendingZoomPreview = null;
+  var zoomPreviewRaf = 0;
+
+  function callBridge(name, args) {
+    var bridge = window.NostosPdfBridge;
+    if (!bridge || typeof bridge[name] !== 'function') return null;
+    try {
+      return bridge[name].apply(bridge, args || []);
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function reportError(err) {
+    var message = String((err && err.message) || err || 'Unknown error');
+    if (message.length > 180) message = message.slice(0, 180);
+    callBridge('onError', [message]);
+  }
+
+  function clearNode(node) {
+    while (node && node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function clamp(value, min, max) {
+    if (!Number.isFinite(value)) return min;
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function round5(value) {
+    return Number((Math.round(value * 100000) / 100000).toFixed(5));
+  }
+
+  function loadScriptModule() {
+    if (globalThis.pdfjsLib) {
+      PDF = globalThis.pdfjsLib;
+      return Promise.resolve();
+    }
+    return import(new URL(VIEWER_FILE, BASE).href).then(function () {
+      PDF = globalThis.pdfjsLib;
+      if (!PDF || typeof PDF.getDocument !== 'function') {
+        throw new Error('pdf.js viewer module did not load');
+      }
+    });
+  }
+
+  function startWorker() {
+    if (pdfWorker) return;
+    var workerUrl = new URL(WORKER_FILE, BASE).href;
+    PDF.GlobalWorkerOptions.workerSrc = workerUrl;
+    // The legacy build needs a worker passed explicitly through PDFWorker.
+    var moduleWorker = new Worker(workerUrl, { type: 'module' });
+    pdfWorker = new PDF.PDFWorker({ port: moduleWorker });
+  }
+
+  function readInitialState() {
+    var raw = callBridge('getInitialState', []);
+    if (typeof raw === 'string' && raw.length > 0) {
+      try {
+        return JSON.parse(raw);
+      } catch (err) {
+        // Fall through to defaults if the bridge supplied malformed JSON.
+      }
+    }
+    if (raw && typeof raw === 'object') return raw;
+    return {
+      bookUrl: DEFAULT_BOOK_URL,
+      initialPage: 1,
+      initialYPercent: 0,
+      dark: false,
+      singlePage: false,
+      highlights: [],
+    };
+  }
+
+  function applyAlgebraicStates() {
+    if (!document.body) return;
+    if (dark) document.body.classList.add('dark-reading');
+    else document.body.classList.remove('dark-reading');
+  }
+
+  function applySinglePageState() {
+    if (!scroller) return;
+    if (singlePage) scroller.classList.add('single-page');
+    else scroller.classList.remove('single-page');
+  }
+
+  function pageScale() {
+    return baseScale * zoom;
+  }
+
+  function defaultSize() {
+    var first = pageSizes.get(1);
+    if (first) return first;
+    return { width: 612, height: 792 };
+  }
+
+  function ensurePageSize(pageNumber) {
+    if (pageSizes.has(pageNumber)) {
+      return Promise.resolve(pageSizes.get(pageNumber));
+    }
+    var existing = pageSizePromises.get(pageNumber);
+    if (existing) return existing;
+    var promise = pdfDoc
+      .getPage(pageNumber)
+      .then(function (page) {
+        var viewport = page.getViewport({ scale: 1 });
+        var size = {
+          width: viewport.width,
+          height: viewport.height,
+          rotation: viewport.rotation || 0,
+        };
+        setPageSize(pageNumber, size);
+        return size;
+      })
+      .catch(function (err) {
+        pageSizePromises.delete(pageNumber);
+        throw err;
+      });
+    pageSizePromises.set(pageNumber, promise);
+    return promise;
+  }
+
+  function setPageSize(pageNumber, size) {
+    var old = pageSizes.get(pageNumber);
+    if (
+      old &&
+      Math.abs(old.width - size.width) < 0.01 &&
+      Math.abs(old.height - size.height) < 0.01
+    ) {
+      return;
+    }
+    pageSizes.set(pageNumber, size);
+    if (!ready || !pageLayouts[pageNumber]) return;
+    var position = getPosition();
+    var beforeTop = pageLayouts[position.pageNumber]
+      ? pageLayouts[position.pageNumber].top
+      : 0;
+    layoutAllPages();
+    var afterTop = pageLayouts[position.pageNumber]
+      ? pageLayouts[position.pageNumber].top
+      : 0;
+    if (Math.abs(afterTop - beforeTop) > 0.5) {
+      scrollToPosition(position.pageNumber, position.yPercent);
+    }
+  }
+
+  function createPageSkeleton() {
+    pagesContainer = document.getElementById('pages');
+    scroller = document.getElementById('scroller');
+    clearNode(pagesContainer);
+    pageEls.clear();
+    pageLayouts = {};
+    for (var pageNumber = 1; pageNumber <= numPages; pageNumber++) {
+      var pageEl = document.createElement('div');
+      pageEl.className = 'page';
+      pageEl.setAttribute('data-page-number', String(pageNumber));
+      pagesContainer.appendChild(pageEl);
+      pageEls.set(pageNumber, pageEl);
+    }
+  }
+
+  function layoutAllPages() {
+    var scale = pageScale();
+    var y = PAGE_PAD_TOP;
+    for (var pageNumber = 1; pageNumber <= numPages; pageNumber++) {
+      var el = pageEls.get(pageNumber);
+      if (!el) continue;
+      var size = pageSizes.get(pageNumber) || defaultSize();
+      var width = size.width * scale;
+      var height = size.height * scale;
+      el.style.width = width + 'px';
+      el.style.height = height + 'px';
+      el.style.setProperty('--scale-factor', String(scale));
+      el.style.setProperty('--user-unit', '1');
+      el.style.setProperty('--total-scale-factor', String(scale));
+      pageLayouts[pageNumber] = {
+        top: y,
+        height: height,
+        width: width,
+      };
+      y += height + PAGE_GAP;
+    }
+  }
+
+  function readingOffset() {
+    var height = scroller ? scroller.clientHeight : window.innerHeight;
+    return Math.min(height * 0.2, 120);
+  }
+
+  function pageAtPoint(point) {
+    if (numPages <= 0) return 1;
+    if (point < pageLayouts[1].top) return 1;
+    var lo = 1;
+    var hi = numPages;
+    var found = numPages;
+    while (lo <= hi) {
+      var mid = Math.floor((lo + hi) / 2);
+      var layout = pageLayouts[mid];
+      if (!layout) break;
+      if (point < layout.top) {
+        hi = mid - 1;
+      } else if (point >= layout.top + layout.height + PAGE_GAP) {
+        lo = mid + 1;
+      } else {
+        found = mid;
+        break;
+      }
+    }
+    return clamp(found, 1, numPages);
+  }
+
+  function getPosition() {
+    if (!scroller || numPages <= 0) {
+      return { pageNumber: 1, yPercent: 0 };
+    }
+    var point = scroller.scrollTop + readingOffset();
+    var pageNumber = pageAtPoint(point);
+    var layout = pageLayouts[pageNumber];
+    var yPercent = 0;
+    if (layout && layout.height > 0) {
+      yPercent = clamp((scroller.scrollTop - layout.top) / layout.height, 0, 1);
+    }
+    return { pageNumber: pageNumber, yPercent: yPercent };
+  }
+
+  function scrollToPosition(pageNumber, yPercent) {
+    if (!scroller) return;
+    var page = clamp(Math.round(Number(pageNumber) || 1), 1, Math.max(1, numPages));
+    var layout = pageLayouts[page];
+    if (!layout) return;
+    var y = clamp(Number(yPercent) || 0, 0, 1);
+    var top = layout.top + layout.height * y;
+    scroller.scrollTop = Math.max(0, top);
+  }
+
+  function highlightsForPage(pageNumber) {
+    var list = [];
+    for (var i = 0; i < annotations.length; i++) {
+      var h = annotations[i];
+      if (!h || h.pageNumber !== pageNumber) continue;
+      if (!h.rects || h.rects.length === 0) continue;
+      list.push({
+        id: h.id,
+        pageNumber: h.pageNumber,
+        rects: h.rects,
+        colour: h.colour || 'sage',
+        noted: !!h.noted,
+      });
+    }
+    return list;
+  }
+
+  function paintPage(pageNumber) {
+    var entry = rendered.get(pageNumber);
+    if (!entry || !entry.textDiv) return;
+    manager.paint(entry.textDiv, highlightsForPage(pageNumber), 'sage');
+  }
+
+  function repaintAllRendered() {
+    rendered.forEach(function (entry, pageNumber) {
+      if (entry.textDiv) paintPage(pageNumber);
+    });
+  }
+
+  function bumpToken(pageNumber) {
+    var token = (renderTokens.get(pageNumber) || 0) + 1;
+    renderTokens.set(pageNumber, token);
+    return token;
+  }
+
+  function cancelRenderTask(pageNumber) {
+    var task = renderTasks.get(pageNumber);
+    if (!task) return;
+    renderTasks.delete(pageNumber);
+    if (task.textLayer && typeof task.textLayer.cancel === 'function') {
+      try {
+        task.textLayer.cancel();
+      } catch (err) {
+        // Ignore cancel races.
+      }
+    }
+    if (task.renderTask) {
+      try {
+        task.renderTask.cancel();
+      } catch (err) {
+        // Ignore cancel races.
+      }
+    }
+  }
+
+  function evictPage(pageNumber) {
+    bumpToken(pageNumber);
+    cancelRenderTask(pageNumber);
+    pendingRender.delete(pageNumber);
+    rendered.delete(pageNumber);
+    var el = pageEls.get(pageNumber);
+    if (el) {
+      clearNode(el);
+    }
+  }
+
+  function evictAllRendered() {
+    var pages = [];
+    rendered.forEach(function (entry, pageNumber) {
+      pages.push(pageNumber);
+    });
+    pages.forEach(evictPage);
+    pendingRender.forEach(function (pageNumber) {
+      evictPage(pageNumber);
+    });
+    pendingRender.clear();
+    renderTasks.forEach(function (task, pageNumber) {
+      bumpToken(pageNumber);
+      cancelRenderTask(pageNumber);
+    });
+  }
+
+  function updateRenderedSizesForZoom() {
+    rendered.forEach(function (entry, pageNumber) {
+      var layout = pageLayouts[pageNumber];
+      if (!layout) return;
+      entry.pageEl.style.setProperty('--scale-factor', String(pageScale()));
+      entry.pageEl.style.setProperty('--user-unit', '1');
+      entry.pageEl.style.setProperty('--total-scale-factor', String(pageScale()));
+    });
+  }
+
+  function visibleRange() {
+    var top = scroller.scrollTop;
+    var height = scroller.clientHeight || window.innerHeight;
+    var buffer = height * 0.75;
+    return {
+      top: top,
+      bottom: top + height,
+      lo: top - buffer,
+      hi: top + height + buffer,
+    };
+  }
+
+  function distanceFromViewportCenter(pageNumber, top, height) {
+    var layout = pageLayouts[pageNumber];
+    if (!layout) return Number.MAX_VALUE;
+    var pageCenter = layout.top + layout.height / 2;
+    return Math.abs(pageCenter - (top + height / 2));
+  }
+
+  function updateVisiblePages() {
+    if (!ready || !scroller || numPages <= 0) return;
+    var range = visibleRange();
+    var viewHeight = scroller.clientHeight || window.innerHeight;
+    var farLo = range.lo - viewHeight * 1.5;
+    var farHi = range.hi + viewHeight * 1.5;
+
+    var toEvict = [];
+    rendered.forEach(function (entry, pageNumber) {
+      var layout = pageLayouts[pageNumber];
+      if (
+        !layout ||
+        layout.top + layout.height < farLo ||
+        layout.top > farHi ||
+        entry.generation !== generation
+      ) {
+        toEvict.push(pageNumber);
+      }
+    });
+    toEvict.forEach(evictPage);
+
+    var wanted = [];
+    for (var pageNumber = 1; pageNumber <= numPages; pageNumber++) {
+      var layout = pageLayouts[pageNumber];
+      if (!layout) continue;
+      if (layout.top + layout.height >= range.lo && layout.top <= range.hi) {
+        wanted.push(pageNumber);
+      }
+    }
+    wanted.sort(function (a, b) {
+      return (
+        distanceFromViewportCenter(a, range.top, viewHeight) -
+        distanceFromViewportCenter(b, range.top, viewHeight)
+      );
+    });
+    wantedPages = wanted.slice(0, MAX_CANVAS);
+
+    while (rendered.size > MAX_CANVAS) {
+      var farthest = -1;
+      var farthestDistance = -1;
+      rendered.forEach(function (entry, pageNumber) {
+        if (!wantedPages.includes(pageNumber)) {
+          var d = distanceFromViewportCenter(pageNumber, range.top, viewHeight);
+          if (d > farthestDistance) {
+            farthestDistance = d;
+            farthest = pageNumber;
+          }
+        }
+      });
+      if (farthest < 0) break;
+      evictPage(farthest);
+    }
+    pumpRenderQueue();
+  }
+
+  function pickNextPageToRender() {
+    for (var i = 0; i < wantedPages.length; i++) {
+      var pageNumber = wantedPages[i];
+      var entry = rendered.get(pageNumber);
+      if (entry && entry.generation === generation) continue;
+      if (pendingRender.has(pageNumber)) continue;
+      if (rendered.size + pendingRender.size >= MAX_CANVAS) break;
+      return pageNumber;
+    }
+    return null;
+  }
+
+  function pumpRenderQueue() {
+    if (renderBusy || !ready) return;
+    var next = pickNextPageToRender();
+    if (next === null) return;
+    renderBusy = true;
+    var finish = function () {
+      renderBusy = false;
+      pumpRenderQueue();
+    };
+    renderPage(next).then(finish, function (err) {
+      if (!isCancellation(err)) reportError(err);
+      finish();
+    });
+  }
+
+  function isCancellation(err) {
+    return !!(err && (err.name === 'RenderingCancelledException' || err.name === 'AbortException'));
+  }
+
+  function renderPage(pageNumber) {
+    var token = bumpToken(pageNumber);
+    var renderGeneration = generation;
+    pendingRender.add(pageNumber);
+    var pageEl = pageEls.get(pageNumber);
+    if (!pageEl) {
+      pendingRender.delete(pageNumber);
+      return Promise.resolve();
+    }
+    return ensurePageSize(pageNumber)
+      .then(function () {
+        if (token !== renderTokens.get(pageNumber) || renderGeneration !== generation) return null;
+        return pdfDoc.getPage(pageNumber).then(function (page) {
+          if (token !== renderTokens.get(pageNumber) || renderGeneration !== generation) return null;
+          if (!wantedPages.includes(pageNumber)) return null;
+          var scale = pageScale();
+          var viewport = page.getViewport({ scale: scale });
+          var ratio = Math.min(2, window.devicePixelRatio || 1);
+
+          pageEl.style.width = viewport.width + 'px';
+          pageEl.style.height = viewport.height + 'px';
+          pageEl.style.setProperty('--scale-factor', String(scale));
+          pageEl.style.setProperty('--user-unit', '1');
+          pageEl.style.setProperty('--total-scale-factor', String(scale));
+          clearNode(pageEl);
+
+          var wrapper = document.createElement('div');
+          wrapper.className = 'canvasWrapper';
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
+          canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
+          wrapper.appendChild(canvas);
+          pageEl.appendChild(wrapper);
+
+          var textDiv = document.createElement('div');
+          textDiv.className = 'textLayer';
+          textDiv.tabIndex = 0;
+          pageEl.appendChild(textDiv);
+
+          var context = canvas.getContext('2d');
+          var renderTask = page.render({
+            canvasContext: context,
+            viewport: viewport,
+            transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
+          });
+          var textLayer = new PDF.TextLayer({
+            textContentSource: page.streamTextContent({
+              includeMarkedContent: true,
+              disableNormalization: true,
+            }),
+            container: textDiv,
+            viewport: viewport,
+          });
+          renderTasks.set(pageNumber, { renderTask: renderTask, textLayer: textLayer });
+          return Promise.all([renderTask.promise, textLayer.render()]).then(function () {
+            if (token !== renderTokens.get(pageNumber) || renderGeneration !== generation) return;
+            renderTasks.delete(pageNumber);
+            var endOfContent = document.createElement('div');
+            endOfContent.className = 'endOfContent';
+            textDiv.appendChild(endOfContent);
+            rendered.set(pageNumber, {
+              pageEl: pageEl,
+              textDiv: textDiv,
+              canvas: canvas,
+              textLayer: textLayer,
+              generation: renderGeneration,
+            });
+            paintPage(pageNumber);
+          });
+        });
+      })
+      .catch(function (err) {
+        if (!isCancellation(err)) throw err;
+      })
+      .then(
+        function () {
+          pendingRender.delete(pageNumber);
+        },
+        function (err) {
+          pendingRender.delete(pageNumber);
+          throw err;
+        },
+      );
+  }
+
+  function scheduleReport(delay) {
+    if (reportTimer) clearTimeout(reportTimer);
+    reportTimer = setTimeout(function () {
+      reportTimer = 0;
+      reportPosition();
+    }, delay);
+  }
+
+  function reportPosition() {
+    if (!ready || !scroller || numPages <= 0) return;
+    var pos = getPosition();
+    currentPage = pos.pageNumber;
+    var y = round5(pos.yPercent);
+    if (
+      pos.pageNumber === lastReported.pageNumber &&
+      Math.abs(y - lastReported.yPercent) < 0.001
+    ) {
+      return;
+    }
+    lastReported = { pageNumber: pos.pageNumber, yPercent: y };
+    callBridge('onPositionChanged', [pos.pageNumber, y, numPages]);
+  }
+
+  function onScroll() {
+    if (scrollRaf) return;
+    scrollRaf = window.requestAnimationFrame(function () {
+      scrollRaf = 0;
+      updateVisiblePages();
+      scheduleReport(120);
+    });
+  }
+
+  function scheduleSelectionCheck(delay) {
+    if (selectionTimer) clearTimeout(selectionTimer);
+    selectionTimer = setTimeout(function () {
+      selectionTimer = 0;
+      checkSelection();
+    }, delay);
+  }
+
+  function checkSelection() {
+    if (ignoringSelection) return;
+    var selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      selectionPayloadText = '';
+      crossPageText = '';
+      callBridge('onSelectionCleared', []);
+      return;
+    }
+    var range = selection.getRangeAt(0);
+    if (!range || selection.toString().trim().length === 0) {
+      selectionPayloadText = '';
+      crossPageText = '';
+      callBridge('onSelectionCleared', []);
+      return;
+    }
+    var captured = manager.captureHighlight(true);
+    if (!captured) return;
+    if (captured.status === 'cross-page') {
+      if (crossPageText !== captured.selectedText) {
+        crossPageText = captured.selectedText;
+        selectionPayloadText = '';
+        callBridge('onCrossPageSelection', []);
+      }
+      return;
+    }
+    if (captured.status !== 'captured') return;
+    if (!captured.rects || captured.rects.length === 0) return;
+    var bounds = range.getBoundingClientRect();
+    var centerY = bounds.top + bounds.height / 2;
+    var preferTop = centerY > (window.innerHeight || document.documentElement.clientHeight) * 0.5;
+    var payload = {
+      pageNumber: captured.pageNumber,
+      rects: captured.rects,
+      selectedText: captured.selectedText,
+      preferTop: preferTop,
+    };
+    var serialized = JSON.stringify(payload);
+    if (serialized === selectionPayloadText) return;
+    selectionPayloadText = serialized;
+    crossPageText = '';
+    callBridge('onSelectionChanged', [serialized]);
+  }
+
+  function clearSelection() {
+    ignoringSelection = true;
+    try {
+      var selection = window.getSelection();
+      if (selection) selection.removeAllRanges();
+    } catch (err) {
+      // Ignore selection errors.
+    }
+    selectionPayloadText = '';
+    crossPageText = '';
+    window.setTimeout(function () {
+      ignoringSelection = false;
+    }, 60);
+  }
+
+  function onScrollerClick(event) {
+    var selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
+    var x = event.clientX;
+    var y = event.clientY;
+    var foundId = null;
+    rendered.forEach(function (entry, pageNumber) {
+      if (foundId) return;
+      var box = entry.textDiv.getBoundingClientRect();
+      if (x < box.left || x > box.right || y < box.top || y > box.bottom) return;
+      var hits = manager.hitTest(entry.textDiv, highlightsForPage(pageNumber), x, y);
+      if (hits.length > 0) foundId = hits[0].identifier;
+    });
+    if (foundId) callBridge('onHighlightTapped', [foundId]);
+  }
+
+  function setZoomValue(newZoom) {
+    zoom = round5(clamp(newZoom, MIN_ZOOM, MAX_ZOOM));
+    layoutAllPages();
+  }
+
+  function previewZoom(newZoom) {
+    pendingZoomPreview = newZoom;
+    if (zoomPreviewRaf) return;
+    zoomPreviewRaf = window.requestAnimationFrame(function () {
+      zoomPreviewRaf = 0;
+      if (pendingZoomPreview === null) return;
+      var target = pendingZoomPreview;
+      pendingZoomPreview = null;
+      var position = getPosition();
+      setZoomValue(target);
+      scrollToPosition(position.pageNumber, position.yPercent);
+      updateRenderedSizesForZoom();
+    });
+  }
+
+  function commitZoom() {
+    if (pendingZoomPreview !== null) {
+      var target = pendingZoomPreview;
+      pendingZoomPreview = null;
+      var pos = getPosition();
+      setZoomValue(target);
+      scrollToPosition(pos.pageNumber, pos.yPercent);
+    }
+    generation++;
+    evictAllRendered();
+    layoutAllPages();
+    updateVisiblePages();
+    scheduleReport(0);
+  }
+
+  function applyZoom(newZoom) {
+    var target = clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
+    if (Math.abs(target - zoom) < 0.001) return;
+    var position = getPosition();
+    zoom = round5(target);
+    generation++;
+    evictAllRendered();
+    layoutAllPages();
+    scrollToPosition(position.pageNumber, position.yPercent);
+    updateVisiblePages();
+    scheduleReport(0);
+  }
+
+  function zoomIn() {
+    applyZoom(zoom * ZOOM_STEP);
+  }
+
+  function zoomOut() {
+    applyZoom(zoom / ZOOM_STEP);
+  }
+
+  function fitWidth() {
+    if (scroller) scroller.scrollLeft = 0;
+    applyZoom(1);
+  }
+
+  function toggleDoubleTapZoom() {
+    var selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
+    applyZoom(zoom > 1.05 ? 1 : 2);
+  }
+
+  function touchDistance(touches) {
+    var dx = touches[0].clientX - touches[1].clientX;
+    var dy = touches[0].clientY - touches[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function installGestures() {
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    scroller.addEventListener('click', onScrollerClick);
+    scroller.addEventListener(
+      'touchstart',
+      function (event) {
+        if (event.touches.length === 2) {
+          pinch = { distance: touchDistance(event.touches), zoom: zoom };
+          touchTap = null;
+          lastTap = null;
+        } else if (event.touches.length === 1) {
+          touchTap = {
+            x: event.touches[0].clientX,
+            y: event.touches[0].clientY,
+            time: Date.now(),
+            moved: false,
+          };
+        }
+      },
+      { passive: true },
+    );
+    scroller.addEventListener(
+      'touchmove',
+      function (event) {
+        if (event.touches.length === 2 && pinch) {
+          if (pinch.distance > 0) {
+            previewZoom(pinch.zoom * (touchDistance(event.touches) / pinch.distance));
+          }
+          if (event.cancelable) event.preventDefault();
+        } else if (event.touches.length === 1 && touchTap) {
+          var dx = event.touches[0].clientX - touchTap.x;
+          var dy = event.touches[0].clientY - touchTap.y;
+          if (Math.abs(dx) > 10 || Math.abs(dy) > 10) touchTap.moved = true;
+        }
+      },
+      { passive: false },
+    );
+    scroller.addEventListener(
+      'touchend',
+      function (event) {
+        if (pinch) {
+          if (event.touches.length === 0) {
+            pinch = null;
+            commitZoom();
+          }
+          touchTap = null;
+          return;
+        }
+        if (
+          touchTap &&
+          !touchTap.moved &&
+          event.changedTouches.length === 1 &&
+          Date.now() - touchTap.time < 300
+        ) {
+          var now = Date.now();
+          var x = event.changedTouches[0].clientX;
+          var y = event.changedTouches[0].clientY;
+          if (
+            lastTap &&
+            now - lastTap.time < 320 &&
+            Math.abs(lastTap.x - x) < 30 &&
+            Math.abs(lastTap.y - y) < 30
+          ) {
+            lastTap = null;
+            toggleDoubleTapZoom();
+          } else {
+            lastTap = { x: x, y: y, time: now };
+          }
+        }
+        touchTap = null;
+      },
+      { passive: true },
+    );
+    scroller.addEventListener('touchend', function () {
+      scheduleReport(250);
+    });
+    document.addEventListener('selectionchange', function () {
+      scheduleSelectionCheck(180);
+    });
+    scroller.addEventListener('mouseup', function () {
+      scheduleSelectionCheck(60);
+    });
+    scroller.addEventListener('touchend', function () {
+      scheduleSelectionCheck(220);
+    });
+    window.addEventListener('resize', onResize);
+  }
+
+  function onResize() {
+    if (!ready || !scroller) return;
+    var first = pageSizes.get(1);
+    if (!first) return;
+    var width = scroller.clientWidth || window.innerWidth;
+    if (!width) return;
+    var newBase = width / first.width;
+    if (Math.abs(newBase - baseScale) < 0.0001) return;
+    var pos = getPosition();
+    baseScale = newBase;
+    generation++;
+    evictAllRendered();
+    layoutAllPages();
+    scrollToPosition(pos.pageNumber, pos.yPercent);
+    updateVisiblePages();
+    scheduleReport(0);
+  }
+
+  function flattenOutline(items, depth, out) {
+    if (!items || !items.length) return Promise.resolve(out);
+    var chain = Promise.resolve();
+    items.forEach(function (item) {
+      chain = chain.then(function () {
+        var pageNumber = 1;
+        var destPromise = Promise.resolve(item && item.dest);
+        return destPromise
+          .then(function (dest) {
+            if (typeof dest === 'string') {
+              return pdfDoc.getDestination(dest).catch(function () {
+                return null;
+              });
+            }
+            return dest;
+          })
+          .then(function (dest) {
+            if (Array.isArray(dest) && dest.length > 0 && dest[0]) {
+              return pdfDoc.getPageIndex(dest[0]).then(function (index) {
+                pageNumber = Number(index) + 1;
+              });
+            }
+          })
+          .catch(function () {
+            pageNumber = 1;
+          })
+          .then(function () {
+            var title = item && item.title ? String(item.title).trim() : '';
+            if (title) out.push({ title: title, pageNumber: pageNumber, depth: depth });
+            if (item && item.items && item.items.length) {
+              return flattenOutline(item.items, depth + 1, out);
+            }
+          });
+      });
+    });
+    return chain.then(function () {
+      return out;
+    });
+  }
+
+  function loadOutline() {
+    if (!pdfDoc || typeof pdfDoc.getOutline !== 'function') {
+      callBridge('onOutline', ['[]']);
+      return Promise.resolve();
+    }
+    return pdfDoc
+      .getOutline()
+      .then(function (outline) {
+        return flattenOutline(outline || [], 0, []);
+      })
+      .then(function (items) {
+        callBridge('onOutline', [JSON.stringify(items)]);
+      })
+      .catch(function () {
+        callBridge('onOutline', ['[]']);
+      });
+  }
+
+  function goToPosition(pageNumber, yPercent) {
+    var requestedPage = Math.max(1, Math.round(Number(pageNumber) || 1));
+    var y = clamp(Number(yPercent) || 0, 0, 1);
+    if (!ready) {
+      pendingJump = { pageNumber: requestedPage, yPercent: y };
+      return;
+    }
+    var page = clamp(requestedPage, 1, Math.max(1, numPages));
+    if (!pageSizes.has(page)) {
+      ensurePageSize(page)
+        .then(function () {
+          layoutAllPages();
+          scrollToPosition(page, y);
+          updateVisiblePages();
+          scheduleReport(0);
+        })
+        .catch(reportError);
+      return;
+    }
+    scrollToPosition(page, y);
+    updateVisiblePages();
+    scheduleReport(0);
+  }
+
+  function setHighlights(value) {
+    var parsed = value;
+    if (typeof value === 'string') {
+      try {
+        parsed = JSON.parse(value);
+      } catch (err) {
+        parsed = [];
+      }
+    }
+    annotations = Array.isArray(parsed) ? parsed : [];
+    annotationsOverridden = true;
+    repaintAllRendered();
+  }
+
+  function setDark(value) {
+    dark = !!value;
+    applyAlgebraicStates();
+  }
+
+  function setSinglePage(value) {
+    singlePage = !!value;
+    applySinglePageState();
+  }
+
+  function boot() {
+    var initial = readInitialState();
+    manager = new globalThis.NostosPdfAnnotation.PdfAnnotationManager();
+    var initialAnnotations = Array.isArray(initial.highlights) ? initial.highlights : [];
+    if (!annotationsOverridden) annotations = initialAnnotations;
+    dark = initial.dark === true ? true : initial.dark === false ? false : dark;
+    singlePage = !!initial.singlePage;
+    applyAlgebraicStates();
+
+    scroller = document.getElementById('scroller');
+    pagesContainer = document.getElementById('pages');
+    installGestures();
+    applySinglePageState();
+
+    var initialPage = Math.max(1, Math.round(Number(initial.initialPage) || 1));
+    var initialY = clamp(Number(initial.initialYPercent) || 0, 0, 1);
+    var bookUrl = initial.bookUrl || DEFAULT_BOOK_URL;
+
+    return loadScriptModule()
+      .then(function () {
+        startWorker();
+        var params = {
+          url: new URL(bookUrl, location.href).href,
+          worker: pdfWorker,
+          cMapUrl: new URL('cmaps/', BASE).href,
+          cMapPacked: true,
+          standardFontDataUrl: new URL('standard_fonts/', BASE).href,
+          wasmUrl: new URL('wasm/', BASE).href,
+        };
+        return PDF.getDocument(params).promise;
+      })
+      .then(function (doc) {
+        pdfDoc = doc;
+        numPages = doc.numPages;
+        if (!numPages || numPages < 1) throw new Error('The PDF has no pages');
+        initialPage = clamp(initialPage, 1, numPages);
+        var jumpPage = pendingJump ? clamp(pendingJump.pageNumber, 1, numPages) : null;
+        return Promise.all([
+          ensurePageSize(1),
+          initialPage !== 1 ? ensurePageSize(initialPage) : null,
+          jumpPage && jumpPage !== 1 && jumpPage !== initialPage ? ensurePageSize(jumpPage) : null,
+        ]);
+      })
+      .then(function () {
+        var width = scroller.clientWidth || window.innerWidth || 360;
+        baseScale = width / defaultSize().width;
+        createPageSkeleton();
+        layoutAllPages();
+        var jump = pendingJump || { pageNumber: initialPage, yPercent: initialY };
+        jump.pageNumber = clamp(jump.pageNumber, 1, numPages);
+        pendingJump = null;
+        scrollToPosition(jump.pageNumber, jump.yPercent);
+        ready = true;
+        lastReported = { pageNumber: 0, yPercent: -1 };
+        currentPage = jump.pageNumber;
+        updateVisiblePages();
+        callBridge('onDocumentReady', [numPages]);
+        scheduleReport(0);
+        loadOutline();
+      })
+      .catch(reportError);
+  }
+
+  globalThis.NostosPdfReader = {
+    goToPosition: goToPosition,
+    setHighlights: setHighlights,
+    setDark: setDark,
+    setSinglePage: setSinglePage,
+    clearSelection: clearSelection,
+    zoomIn: zoomIn,
+    zoomOut: zoomOut,
+    fitWidth: fitWidth,
+    getState: function () {
+      return {
+        ready: ready,
+        pageNumber: currentPage,
+        numPages: numPages,
+        zoom: zoom,
+        dark: dark,
+        singlePage: singlePage,
+        rendered: rendered.size,
+        pending: pendingRender.size,
+      };
+    },
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () {
+      boot();
+    });
+  } else {
+    boot();
+  }
+})();

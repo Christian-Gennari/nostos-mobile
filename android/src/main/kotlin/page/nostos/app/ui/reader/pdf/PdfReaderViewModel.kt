@@ -1,0 +1,987 @@
+package page.nostos.app.ui.reader.pdf
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.ProgressState
+import page.nostos.shared.repository.Topic
+import kotlin.math.abs
+import kotlin.math.floor
+
+/** Which note editor the PDF reader has open. */
+enum class PdfEditorMode {
+    NewHighlight,
+    PageNote,
+    EditHighlight,
+}
+
+/** A transient message shown over the PDF page. */
+enum class PdfReaderNotice {
+    CrossPageSelection,
+    SaveFailed,
+}
+
+/** A pending jump into the WebView, consumed once the controller applies it. */
+data class PdfJump(
+    val pageNumber: Int,
+    val yPercent: Double,
+    val id: Long,
+)
+
+/** A newer position from another device offered as a quiet jump. */
+data class PdfRemoteOffer(
+    val pageNumber: Int,
+    val yPercent: Double,
+    val percent: Double,
+)
+
+/** The note editor sheet state. */
+data class PdfEditorState(
+    val mode: PdfEditorMode,
+    val annotationId: String? = null,
+    val pageNumber: Int,
+    val selection: PdfSelection? = null,
+    val quote: String? = null,
+    val text: String = "",
+    val cursor: Int = 0,
+    val colour: String = PdfPen.DEFAULT_ID,
+    val suggestions: List<String> = emptyList(),
+    val showPens: Boolean = true,
+    val saving: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** One immutable state for the PDF reader. */
+data class PdfReaderUiState(
+    val bookId: String,
+    val title: String = "",
+    val author: String? = null,
+    val pdfPath: String? = null,
+    val contentReady: Boolean = false,
+    val unavailable: Boolean = false,
+    val webError: Boolean = false,
+    val webReady: Boolean = false,
+    val numPages: Int = 0,
+    val initialPage: Int = 1,
+    val initialYPercent: Double = 0.0,
+    val currentPage: Int = 1,
+    val currentYPercent: Double = 0.0,
+    val highlights: List<PdfHighlight> = emptyList(),
+    val topicNames: List<String> = emptyList(),
+    val outline: List<PdfOutlineEntry> = emptyList(),
+    val remoteOffer: PdfRemoteOffer? = null,
+    val selection: PdfSelection? = null,
+    val selectionPen: String = PdfPen.DEFAULT_ID,
+    val editor: PdfEditorState? = null,
+    val notice: PdfReaderNotice? = null,
+    val saving: Boolean = false,
+    val showContents: Boolean = false,
+    val showNotes: Boolean = false,
+    val showGoToPage: Boolean = false,
+    val goToPageInput: String = "",
+    val goToPageError: Boolean = false,
+    val jumpRequest: PdfJump? = null,
+    val clearSelectionSignal: Int = 0,
+    val webReloadSignal: Int = 0,
+    val darkReading: Boolean = false,
+    val singlePage: Boolean = false,
+)
+
+/**
+ * State and durable writes for the PDF reader. Every annotation write goes
+ * through [AnnotationRepository] before the UI dismisses the selection bar or
+ * editor, and requests a sync through [scheduleSync].
+ */
+class PdfReaderViewModel(
+    private val bookId: String,
+    private val initialPage: Int? = null,
+    private val initialNoteId: String? = null,
+    initialDark: Boolean = false,
+    private val observeBookDetail: (String) -> Flow<BookDetail?>,
+    private val observeAnnotations: (String) -> Flow<List<Annotation>>,
+    private val observeTopics: () -> Flow<List<Topic>>,
+    private val observeProgress: (String) -> Flow<ProgressState?>,
+    private val getProgress: suspend (String) -> ProgressState?,
+    private val saveProgress: suspend (String, String, Double) -> Unit,
+    private val acceptRemotePosition: suspend (String) -> Boolean,
+    private val dismissRemotePosition: suspend (String) -> Unit,
+    private val saveAnnotation: suspend (AnnotationDraft) -> String,
+    private val deleteAnnotation: suspend (String) -> Boolean,
+    private val openBook: () -> Unit = {},
+    private val closeBook: () -> Unit = {},
+    private val scheduleSync: () -> Unit = {},
+) : ViewModel() {
+    private val _state =
+        MutableStateFlow(
+            PdfReaderUiState(
+                bookId = bookId,
+                initialPage = initialPage?.takeIf { it > 0 } ?: 1,
+                currentPage = initialPage?.takeIf { it > 0 } ?: 1,
+                darkReading = initialDark,
+            ),
+        )
+    val state: StateFlow<PdfReaderUiState> = _state.asStateFlow()
+
+    private var detail: BookDetail? = null
+    private var annotations: List<Annotation> = emptyList()
+    private var topics: List<Topic> = emptyList()
+    private var storedProgress: ProgressState? = null
+    private var annotationsLoaded = false
+    private var storedProgressLoaded = false
+    private var initialResolved = false
+    private var firstPositionReport = true
+    private var pendingPosition: PdfPosition? = null
+    private var pendingPercent: Double = 0.0
+    private var positionJob: Job? = null
+    private var lastSavedPosition: PdfPosition? = null
+    private var jumpCounter = 0L
+
+    init {
+        openBook()
+        viewModelScope.launch {
+            try {
+                observeBookDetail(bookId).collect { onBookDetail(it) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                onBookDetail(null)
+            }
+        }
+        viewModelScope.launch {
+            try {
+                observeAnnotations(bookId).collect { onAnnotations(it) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                annotationsLoaded = true
+                maybeResolveInitial()
+            }
+        }
+        viewModelScope.launch {
+            try {
+                observeTopics().collect { onTopics(it) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Topic suggestions stay empty; notes still save.
+            }
+        }
+        viewModelScope.launch {
+            try {
+                observeProgress(bookId).collect { onProgress(it) }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The remote offer is optional.
+            }
+        }
+        viewModelScope.launch {
+            val stored = runCatching { getProgress(bookId) }.getOrNull()
+            storedProgress = stored
+            storedProgressLoaded = true
+            maybeResolveInitial()
+        }
+    }
+
+    private fun onBookDetail(value: BookDetail?) {
+        detail = value
+        val localFile = value?.localFile
+        val path = localFile?.localPath?.takeIf { it.isNotBlank() }
+        val available =
+            value != null &&
+                isPdfBook(value.book, localFile) &&
+                localFile?.state == LocalFileState.Done &&
+                path != null
+        _state.update { current ->
+            current.copy(
+                title = value?.book?.title.orEmpty(),
+                author = value?.book?.author,
+                pdfPath = path,
+                unavailable = !available,
+            )
+        }
+        if (!available) return
+        maybeResolveInitial()
+    }
+
+    private fun onAnnotations(list: List<Annotation>) {
+        annotations = list
+        annotationsLoaded = true
+        val highlights =
+            list
+                .map(PdfHighlightCodec::fromAnnotation)
+                .sortedWith(
+                    compareBy<PdfHighlight>(
+                        { it.pageNumber ?: Int.MAX_VALUE },
+                        { it.createdAtMillis },
+                        { it.id },
+                    ),
+                )
+        _state.update { it.copy(highlights = highlights) }
+        maybeResolveInitial()
+    }
+
+    private fun onTopics(list: List<Topic>) {
+        topics = list
+        val names =
+            list
+                .map { it.name.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { topicNameKey(it) }
+                .sortedWith(String.CASE_INSENSITIVE_ORDER)
+        _state.update { current ->
+            val editor =
+                current.editor?.let { edit ->
+                    edit.copy(suggestions = topicSuggestionsFor(edit.text, edit.cursor, names))
+                }
+            current.copy(topicNames = names, editor = editor)
+        }
+    }
+
+    private fun onProgress(progress: ProgressState?) {
+        val remote = progress?.remotePosition
+        if (remote == null) {
+            _state.update { it.copy(remoteOffer = null) }
+            return
+        }
+        val position = PdfHighlightCodec.parsePosition(remote.locator)
+        if (position == null) {
+            _state.update { it.copy(remoteOffer = null) }
+            return
+        }
+        val page =
+            _state.value.numPages
+                .takeIf { it > 0 }
+                ?.let { position.pageNumber.coerceIn(1, it) }
+                ?: position.pageNumber
+        _state.update { current ->
+            current.copy(
+                remoteOffer =
+                    PdfRemoteOffer(
+                        pageNumber = page,
+                        yPercent = position.yPercent,
+                        percent = remote.percent.coerceIn(0.0, 100.0),
+                    ),
+            )
+        }
+    }
+
+    private fun maybeResolveInitial() {
+        if (initialResolved) return
+        val currentDetail = detail ?: return
+        val localFile = currentDetail.localFile
+        val path = localFile?.localPath?.takeIf { it.isNotBlank() } ?: return
+        if (!isPdfBook(currentDetail.book, localFile)) return
+        if (localFile.state != LocalFileState.Done) return
+        if (!storedProgressLoaded) return
+        if (initialNoteId != null && !annotationsLoaded) return
+
+        var page = 1
+        var y = 0.0
+        val noteModel =
+            initialNoteId
+                ?.let { id -> annotations.firstOrNull { it.id == id } }
+                ?.let(PdfHighlightCodec::fromAnnotation)
+        val notePage = noteModel?.pageNumber
+        if (notePage != null && notePage > 0) {
+            page = notePage
+            y =
+                if (noteModel.yPercent > 0.0) {
+                    noteModel.yPercent
+                } else {
+                    (noteModel.rects.minOfOrNull { it.top } ?: 0.0).coerceIn(0.0, 1.0)
+                }
+        } else if (initialPage != null && initialPage > 0) {
+            page = initialPage
+            y = 0.0
+        } else {
+            val stored = storedProgress?.let { PdfHighlightCodec.parsePosition(it.locator) }
+            if (stored != null) {
+                page = stored.pageNumber
+                y = stored.yPercent
+            }
+        }
+        initialResolved = true
+        _state.update { current ->
+            current.copy(
+                unavailable = false,
+                contentReady = true,
+                initialPage = page,
+                initialYPercent = y,
+                currentPage = page,
+                currentYPercent = y,
+                pdfPath = path,
+            )
+        }
+        lastSavedPosition = PdfPosition(page, y)
+        firstPositionReport = true
+    }
+
+    fun initialStateJson(): String {
+        val current = _state.value
+        return PdfWebPayloads.initialStateJson(
+            bookUrl = PdfAssetServer.PDF_PATH,
+            initialPage = current.initialPage,
+            initialYPercent = current.initialYPercent,
+            dark = current.darkReading,
+            singlePage = current.singlePage,
+            highlights = current.highlights,
+        )
+    }
+
+    fun onDocumentReady(numPages: Int) {
+        if (numPages <= 0) return
+        _state.update { current ->
+            current.copy(
+                webReady = true,
+                webError = false,
+                numPages = numPages,
+                initialPage = current.initialPage.coerceIn(1, numPages),
+                currentPage = current.currentPage.coerceIn(1, numPages),
+                remoteOffer =
+                    current.remoteOffer?.copy(
+                        pageNumber = current.remoteOffer.pageNumber.coerceIn(1, numPages),
+                    ),
+            )
+        }
+    }
+
+    fun onOutline(json: String) {
+        val outline = PdfHighlightCodec.parseOutline(json)
+        _state.update { it.copy(outline = outline) }
+    }
+
+    fun onWebError() {
+        _state.update { it.copy(webError = true) }
+    }
+
+    fun retryWeb() {
+        _state.update { current ->
+            current.copy(
+                webError = false,
+                webReady = false,
+                webReloadSignal = current.webReloadSignal + 1,
+                initialPage = current.currentPage,
+                initialYPercent = current.currentYPercent,
+            )
+        }
+    }
+
+    fun onPositionChanged(
+        pageNumber: Int,
+        yPercent: Double,
+        numPages: Int,
+    ) {
+        if (!initialResolved || pageNumber <= 0) return
+        val pages = if (numPages > 0) numPages else _state.value.numPages
+        val boundedPage = if (pages > 0) pageNumber.coerceIn(1, pages) else pageNumber
+        val y = if (yPercent.isFinite()) yPercent.coerceIn(0.0, 1.0) else 0.0
+        val position = PdfPosition(boundedPage, y)
+        val current = _state.value
+        _state.update { s ->
+            s.copy(
+                currentPage = boundedPage,
+                currentYPercent = y,
+                numPages = pages,
+                webReady = true,
+                webError = false,
+                initialPage = if (pages > 0) s.initialPage.coerceIn(1, pages) else s.initialPage,
+            )
+        }
+        if (firstPositionReport) {
+            firstPositionReport = false
+            val atStart =
+                position.pageNumber == current.initialPage &&
+                    abs(position.yPercent - current.initialYPercent) <= 0.005
+            if (atStart) {
+                lastSavedPosition = position
+                return
+            }
+        }
+        if (position.isSame(pendingPosition) || position.isSame(lastSavedPosition)) return
+        pendingPosition = position
+        pendingPercent = percentFor(position.pageNumber, pages)
+        positionJob?.cancel()
+        positionJob =
+            viewModelScope.launch {
+                delay(POSITION_SAVE_DELAY_MILLIS)
+                persistPendingPosition()
+            }
+    }
+
+    /** Saves any pending reading position now; called when the reader goes to the background. */
+    suspend fun flushPosition() {
+        positionJob?.cancel()
+        positionJob = null
+        persistPendingPosition()
+    }
+
+    private suspend fun persistPendingPosition() {
+        val position = pendingPosition ?: return
+        val percent = pendingPercent
+        val saved =
+            try {
+                saveProgress(bookId, position.locator(), percent)
+                true
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                false
+            }
+        if (saved) {
+            lastSavedPosition = position
+            if (pendingPosition?.isSame(position) == true) pendingPosition = null
+        }
+    }
+
+    private fun percentFor(
+        page: Int,
+        numPages: Int,
+    ): Double =
+        if (numPages > 0) {
+            floor((page.toDouble() / numPages) * 100.0).coerceIn(0.0, 100.0)
+        } else {
+            0.0
+        }
+
+    // --- Navigation ---
+
+    fun openContents() {
+        _state.update { it.copy(showContents = true, showNotes = false, showGoToPage = false) }
+    }
+
+    fun closeContents() {
+        _state.update { it.copy(showContents = false) }
+    }
+
+    fun openNotes() {
+        _state.update { it.copy(showNotes = true, showContents = false, showGoToPage = false) }
+    }
+
+    fun closeNotes() {
+        _state.update { it.copy(showNotes = false) }
+    }
+
+    fun openGoToPage() {
+        _state.update {
+            it.copy(
+                showGoToPage = true,
+                goToPageInput = it.currentPage.toString(),
+                goToPageError = false,
+                showContents = false,
+                showNotes = false,
+            )
+        }
+    }
+
+    fun closeGoToPage() {
+        _state.update { it.copy(showGoToPage = false, goToPageInput = "", goToPageError = false) }
+    }
+
+    fun updateGoToPageInput(value: String) {
+        _state.update { it.copy(goToPageInput = value, goToPageError = false) }
+    }
+
+    fun confirmGoToPage() {
+        val current = _state.value
+        val page = current.goToPageInput.trim().toIntOrNull()
+        val max = current.numPages
+        if (page == null || page < 1 || (max > 0 && page > max)) {
+            _state.update { it.copy(goToPageError = true) }
+            return
+        }
+        if (!goToPosition(page, 0.0)) {
+            _state.update { it.copy(goToPageError = true) }
+        }
+    }
+
+    fun goToPage(pageNumber: Int): Boolean = goToPosition(pageNumber, 0.0)
+
+    fun goToPosition(
+        pageNumber: Int,
+        yPercent: Double = 0.0,
+    ): Boolean {
+        val current = _state.value
+        val max = if (current.numPages > 0) current.numPages else Int.MAX_VALUE
+        if (pageNumber < 1 || pageNumber > max) return false
+        val y = if (yPercent.isFinite()) yPercent.coerceIn(0.0, 1.0) else 0.0
+        val position = PdfPosition(pageNumber, y)
+        val percent = percentFor(pageNumber, current.numPages)
+        val jump = PdfJump(pageNumber, y, ++jumpCounter)
+        _state.update {
+            it.copy(
+                currentPage = pageNumber,
+                currentYPercent = y,
+                jumpRequest = jump,
+                showContents = false,
+                showNotes = false,
+                showGoToPage = false,
+                goToPageInput = "",
+                goToPageError = false,
+            )
+        }
+        if (!initialResolved) return true
+        firstPositionReport = false
+        pendingPosition = position
+        pendingPercent = percent
+        positionJob?.cancel()
+        positionJob =
+            viewModelScope.launch {
+                persistPendingPosition()
+            }
+        return true
+    }
+
+    fun consumeJump(id: Long) {
+        _state.update { current ->
+            if (current.jumpRequest?.id == id) current.copy(jumpRequest = null) else current
+        }
+    }
+
+    fun openNotesEntry(id: String) {
+        val highlight = _state.value.highlights.firstOrNull { it.id == id } ?: return
+        val page = highlight.pageNumber ?: return
+        _state.update { it.copy(showNotes = false) }
+        goToPosition(page, highlight.jumpYPercent())
+    }
+
+    // --- Remote position ---
+
+    fun jumpToRemote() {
+        val offer = _state.value.remoteOffer ?: return
+        viewModelScope.launch {
+            val accepted =
+                try {
+                    acceptRemotePosition(bookId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (!accepted) return@launch
+            scheduleSync()
+            _state.update { it.copy(remoteOffer = null) }
+            goToPosition(offer.pageNumber, offer.yPercent)
+        }
+    }
+
+    fun dismissRemote() {
+        if (_state.value.remoteOffer == null) return
+        _state.update { it.copy(remoteOffer = null) }
+        viewModelScope.launch {
+            try {
+                dismissRemotePosition(bookId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Dismissing the offer is only a convenience.
+            }
+        }
+    }
+
+    // --- Selection and notes ---
+
+    fun onSelectionChanged(payload: String) {
+        val selection = PdfHighlightCodec.parseSelection(payload) ?: return
+        _state.update { it.copy(selection = selection, notice = null) }
+    }
+
+    fun onSelectionCleared() {
+        _state.update { current ->
+            current.copy(
+                selection = null,
+                notice =
+                    if (current.notice == PdfReaderNotice.CrossPageSelection) {
+                        null
+                    } else {
+                        current.notice
+                    },
+            )
+        }
+    }
+
+    fun onCrossPageSelection() {
+        _state.update {
+            it.copy(selection = null, notice = PdfReaderNotice.CrossPageSelection)
+        }
+    }
+
+    fun selectSelectionPen(colour: String) {
+        val pen = PdfPen.fromId(colour)
+        _state.update { it.copy(selectionPen = pen.id) }
+    }
+
+    fun cancelSelection() {
+        _state.update {
+            it.copy(
+                selection = null,
+                notice = null,
+                clearSelectionSignal = it.clearSelectionSignal + 1,
+            )
+        }
+    }
+
+    fun dismissNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    fun saveSelectionPassage() {
+        val current = _state.value
+        val selection = current.selection ?: return
+        if (current.saving) return
+        val draft =
+            pdfHighlightDraft(
+                bookId = bookId,
+                selection = selection,
+                colour = current.selectionPen,
+                content = "",
+                topicIds = emptyList(),
+            )
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true) }
+            val saved = saveDraft(draft)
+            if (saved) {
+                _state.update {
+                    it.copy(
+                        saving = false,
+                        selection = null,
+                        notice = null,
+                        clearSelectionSignal = it.clearSelectionSignal + 1,
+                    )
+                }
+            } else {
+                _state.update {
+                    it.copy(saving = false, notice = PdfReaderNotice.SaveFailed)
+                }
+            }
+        }
+    }
+
+    fun openEditorForSelection() {
+        val current = _state.value
+        val selection = current.selection ?: return
+        _state.update {
+            it.copy(
+                editor =
+                    PdfEditorState(
+                        mode = PdfEditorMode.NewHighlight,
+                        pageNumber = selection.pageNumber,
+                        selection = selection,
+                        quote = selection.selectedText,
+                        text = "",
+                        cursor = 0,
+                        colour = PdfPen.normalise(it.selectionPen),
+                        showPens = true,
+                    ),
+                notice = null,
+            )
+        }
+    }
+
+    fun openPageNoteEditor() {
+        val page = _state.value.currentPage.coerceAtLeast(1)
+        _state.update {
+            it.copy(
+                editor =
+                    PdfEditorState(
+                        mode = PdfEditorMode.PageNote,
+                        pageNumber = page,
+                        text = "",
+                        cursor = 0,
+                        colour = PdfPen.DEFAULT_ID,
+                        showPens = false,
+                    ),
+                showContents = false,
+                showNotes = false,
+                showGoToPage = false,
+                notice = null,
+            )
+        }
+    }
+
+    fun onHighlightTapped(id: String) {
+        openEditorForHighlight(id)
+    }
+
+    fun openEditorForHighlight(id: String) {
+        val current = _state.value
+        val model = current.highlights.firstOrNull { it.id == id } ?: return
+        val annotation = model.annotation
+        val showPens = !annotation.selectedText.isNullOrBlank() || model.rects.isNotEmpty()
+        val content = annotation.content
+        _state.update {
+            it.copy(
+                editor =
+                    PdfEditorState(
+                        mode = PdfEditorMode.EditHighlight,
+                        annotationId = annotation.id,
+                        pageNumber = model.pageNumber ?: it.currentPage,
+                        quote = annotation.selectedText?.takeIf { text -> text.isNotBlank() },
+                        text = content,
+                        cursor = content.length,
+                        colour = if (showPens) model.colour else PdfPen.DEFAULT_ID,
+                        suggestions = topicSuggestionsFor(content, content.length, it.topicNames),
+                        showPens = showPens,
+                    ),
+                showContents = false,
+                showNotes = false,
+                showGoToPage = false,
+                notice = null,
+            )
+        }
+    }
+
+    fun editNoteFromNotes(id: String) {
+        openEditorForHighlight(id)
+    }
+
+    fun dismissEditor() {
+        if (_state.value.editor?.saving == true) return
+        _state.update { it.copy(editor = null) }
+    }
+
+    fun updateEditorText(
+        text: String,
+        cursor: Int = text.length,
+    ) {
+        _state.update { current ->
+            val editor = current.editor ?: return@update current
+            val bounded = cursor.coerceIn(0, text.length)
+            current.copy(
+                editor =
+                    editor.copy(
+                        text = text,
+                        cursor = bounded,
+                        suggestions = topicSuggestionsFor(text, bounded, current.topicNames),
+                        failed = false,
+                    ),
+            )
+        }
+    }
+
+    fun editorInsertTopic(topicName: String) {
+        _state.update { current ->
+            val editor = current.editor ?: return@update current
+            val replaced = replaceActiveTopicMention(editor.text, editor.cursor, topicName) ?: return@update current
+            val (text, cursor) = replaced
+            current.copy(
+                editor =
+                    editor.copy(
+                        text = text,
+                        cursor = cursor,
+                        suggestions = topicSuggestionsFor(text, cursor, current.topicNames),
+                        failed = false,
+                    ),
+            )
+        }
+    }
+
+    fun selectEditorColour(colour: String) {
+        val pen = PdfPen.fromId(colour)
+        val current = _state.value
+        val editor = current.editor ?: return
+        if (!editor.showPens || editor.colour == pen.id || editor.saving) return
+        _state.update { it.copy(editor = it.editor?.copy(colour = pen.id, failed = false)) }
+        if (editor.mode != PdfEditorMode.EditHighlight) return
+        val id = editor.annotationId ?: return
+        val model = current.highlights.firstOrNull { it.id == id } ?: return
+        if (model.colour == pen.id) return
+        val draft =
+            pdfEditDraft(
+                annotation = model.annotation,
+                content = model.annotation.content,
+                colour = pen.id,
+                topicIds = model.annotation.topicIds,
+            )
+        viewModelScope.launch {
+            val saved = saveDraft(draft)
+            if (!saved) {
+                _state.update { state ->
+                    state.copy(
+                        notice = PdfReaderNotice.SaveFailed,
+                        editor = state.editor?.copy(failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveEditor() {
+        val current = _state.value
+        val editor = current.editor ?: return
+        if (editor.saving) return
+        val content = editor.text.trim()
+        val draft =
+            when (editor.mode) {
+                PdfEditorMode.NewHighlight -> {
+                    val selection = editor.selection ?: return
+                    if (content.isEmpty()) return
+                    pdfHighlightDraft(
+                        bookId = bookId,
+                        selection = selection,
+                        colour = editor.colour,
+                        content = content,
+                        topicIds = mentionedTopicIds(editor.text, topics),
+                    )
+                }
+
+                PdfEditorMode.PageNote -> {
+                    if (content.isEmpty()) return
+                    pdfPageNoteDraft(
+                        bookId = bookId,
+                        pageNumber = editor.pageNumber,
+                        content = content,
+                        topicIds = mentionedTopicIds(editor.text, topics),
+                    )
+                }
+
+                PdfEditorMode.EditHighlight -> {
+                    val id = editor.annotationId ?: return
+                    val model = current.highlights.firstOrNull { it.id == id } ?: return
+                    val annotation = model.annotation
+                    val contentChanged = content != annotation.content
+                    val topicIds =
+                        if (contentChanged) {
+                            mentionedTopicIds(
+                                content = editor.text,
+                                topics = topics,
+                                existingTopicIds = annotation.topicIds,
+                                existingContent = annotation.content,
+                            )
+                        } else {
+                            annotation.topicIds
+                        }
+                    val colour = if (editor.showPens) editor.colour else annotation.highlightColour
+                    pdfEditDraft(
+                        annotation = annotation,
+                        content = content,
+                        colour = colour,
+                        topicIds = topicIds,
+                    )
+                }
+            }
+        viewModelScope.launch {
+            _state.update { state ->
+                state.copy(editor = state.editor?.copy(saving = true, failed = false))
+            }
+            val saved = saveDraft(draft)
+            if (saved) {
+                val clearSelection = editor.mode == PdfEditorMode.NewHighlight
+                _state.update { state ->
+                    state.copy(
+                        editor = null,
+                        selection = if (clearSelection) null else state.selection,
+                        clearSelectionSignal =
+                            if (clearSelection) {
+                                state.clearSelectionSignal + 1
+                            } else {
+                                state.clearSelectionSignal
+                            },
+                        notice = null,
+                        saving = false,
+                    )
+                }
+            } else {
+                _state.update { state ->
+                    state.copy(
+                        editor = state.editor?.copy(saving = false, failed = true),
+                        notice = PdfReaderNotice.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteEditorAnnotation() {
+        val current = _state.value
+        val editor = current.editor ?: return
+        val id = editor.annotationId ?: return
+        if (editor.mode != PdfEditorMode.EditHighlight || editor.saving) return
+        viewModelScope.launch {
+            _state.update { state ->
+                state.copy(editor = state.editor?.copy(saving = true, failed = false))
+            }
+            val deleted =
+                try {
+                    val ok = deleteAnnotation(id)
+                    if (ok) scheduleSync()
+                    ok
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (deleted) {
+                _state.update { it.copy(editor = null, notice = null) }
+            } else {
+                _state.update {
+                    it.copy(
+                        editor = it.editor?.copy(saving = false, failed = true),
+                        notice = PdfReaderNotice.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun saveDraft(draft: AnnotationDraft): Boolean =
+        try {
+            saveAnnotation(draft)
+            scheduleSync()
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            false
+        }
+
+    fun toggleDarkReading() {
+        _state.update { it.copy(darkReading = !it.darkReading) }
+    }
+
+    fun toggleSinglePage() {
+        _state.update { it.copy(singlePage = !it.singlePage) }
+    }
+
+    override fun onCleared() {
+        positionJob?.cancel()
+        closeBook()
+    }
+
+    companion object {
+        const val POSITION_SAVE_DELAY_MILLIS = 500L
+    }
+}
+
+/** Whether [detail] is a downloaded PDF book that this reader can open. */
+fun isPdfDownloaded(detail: BookDetail): Boolean {
+    val localFile = detail.localFile ?: return false
+    val path = localFile.localPath ?: return false
+    return localFile.state == LocalFileState.Done &&
+        path.isNotBlank() &&
+        isPdfBook(detail.book, localFile)
+}
+
+/** Whether the book format or local file name names a PDF. */
+fun isPdfBook(
+    book: Book,
+    localFile: LocalFileInfo?,
+): Boolean {
+    if (book.format?.trim()?.equals("pdf", ignoreCase = true) == true) return true
+    return localFile?.localPath?.trim()?.endsWith(".pdf", ignoreCase = true) == true
+}

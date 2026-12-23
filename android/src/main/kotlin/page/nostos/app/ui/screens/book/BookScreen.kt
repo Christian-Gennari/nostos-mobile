@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -63,6 +64,8 @@ import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.reader.pdf.PdfReaderActivity
+import page.nostos.app.ui.reader.pdf.isPdfDownloaded
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -457,13 +460,22 @@ private fun BookAction(
     onRead: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val context = LocalContext.current
     val book = detail.book
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
             BookPrimaryAction.Read -> {
                 NostosButton(
                     text = stringResource(R.string.book_action_read),
-                    onClick = onRead,
+                    onClick = {
+                        if (isPdfDownloaded(detail)) {
+                            context.startActivity(
+                                PdfReaderActivity.createIntent(context, book.id),
+                            )
+                        } else {
+                            onRead()
+                        }
+                    },
                     leadingIcon = painterResource(R.drawable.ic_book),
                 )
                 if (state.readNotice) {
