@@ -116,11 +116,58 @@ class SearchRepositoryTest {
                     .any { it.author == "Åsa Öberg" },
             )
 
-            // With diacritics kept, ascii ang must not match ång.
+            // Folded search now finds Swedish letters from plain ASCII, with exact
+            // Swedish matches ranked first.
             val ascii = device.search.search("ang")
-            assertTrue(ascii.books.isEmpty())
-            assertTrue(ascii.topics.isEmpty())
-            assertTrue(ascii.annotations.isEmpty())
+            assertTrue(ascii.topics.any { it.name == "Ångest" })
+            val exactAngest = device.search.search("ångest")
+            assertTrue(exactAngest.topics.any { it.name == "Ångest" })
+            assertTrue(device.search.search("karlek").let { it.annotations.isEmpty() && it.topics.isEmpty() })
+
+            device.topics.save(TopicDraft(name = "Kärlek"))
+            assertEquals(
+                "Kärlek",
+                device.search
+                    .search("karlek")
+                    .topics
+                    .single()
+                    .name,
+            )
+            assertEquals(
+                "Kärlek",
+                device.search
+                    .search("kärlek")
+                    .topics
+                    .single()
+                    .name,
+            )
+            val typo = device.search.search("karlk")
+            assertTrue(typo.topics.any { it.name == "Kärlek" })
+            device.annotations.save(
+                AnnotationDraft(
+                    bookId = "019b6f3e-4444-7000-8000-000000000001",
+                    selectedText = "Call me Ishmael.",
+                    content = "Filosofi om Moby-Dick",
+                ),
+            )
+            assertTrue(
+                device.search
+                    .search("Ishmale")
+                    .annotations
+                    .any { it.selectedText == "Call me Ishmael." },
+            )
+            assertTrue(
+                device.search
+                    .search("filsofi")
+                    .annotations
+                    .any { it.content == "Filosofi om Moby-Dick" },
+            )
+            assertTrue(
+                device.search
+                    .search("moby dik")
+                    .annotations
+                    .any { it.content == "Filosofi om Moby-Dick" },
+            )
 
             device.annotations.save(
                 AnnotationDraft(

@@ -22,10 +22,12 @@ import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.SearchResults
 import page.nostos.shared.repository.Topic
 
-/** One note hit with the title of its book. */
+/** One note hit with the title and file state of its book. */
 data class SearchNoteResult(
     val hit: AnnotationSearchHit,
     val bookTitle: String?,
+    val bookDownloaded: Boolean = false,
+    val bookFormat: String? = null,
 )
 
 /** One immutable state for the Search tab. */
@@ -143,7 +145,13 @@ class SearchViewModel(
             books = active?.books.orEmpty(),
             notes =
                 active?.annotations.orEmpty().map { hit ->
-                    SearchNoteResult(hit = hit, bookTitle = booksById[hit.bookId]?.title)
+                    val book = booksById[hit.bookId]
+                    SearchNoteResult(
+                        hit = hit,
+                        bookTitle = book?.title,
+                        bookDownloaded = book?.downloaded == true,
+                        bookFormat = book?.format,
+                    )
                 },
             topics = active?.topics.orEmpty(),
             allTopicIdsByName = topicIdsByName(currentTopics),

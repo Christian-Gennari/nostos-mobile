@@ -14,6 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val container = (application as NostosApplication).container
         handleLaunchPairingIntent(intent, savedInstanceState, container.pairingReturns)
+        if (savedInstanceState == null) container.handleLaunchIntent(intent)
         setContent {
             NostosApp(container)
         }
@@ -22,7 +23,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handlePairingIntent(intent, (application as NostosApplication).container)
+        val container = (application as NostosApplication).container
+        handlePairingIntent(intent, container)
+        container.handleLaunchIntent(intent)
     }
 
     override fun onStart() {

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Nostos</string>
+    <string name="device_default_name">Android-telefon</string>
 
     <string name="nav_home">Hem</string>
     <string name="nav_library">Bibliotek</string>
@@ -162,6 +163,7 @@
     <string name="settings_unpair_syncing">Synkar innan frånkoppling…</string>
     <string name="settings_unpairing">Kopplar från…</string>
     <string name="settings_unpair_sync_failed">Dina ändringar finns kvar på den här telefonen.</string>
+    <string name="settings_sentence_join">%1$s %2$s</string>
 
     <!-- Home desk, Library, Book page, Notes and Search -->
     <string name="action_clear_search">Rensa sökningen</string>
@@ -283,6 +285,11 @@
     <string name="notes_restore_failed">Anteckningen kunde inte återställas. Den finns inte kvar på den här telefonen.</string>
     <string name="notes_edit_label">Anteckning</string>
     <string name="notes_edit_title">Redigera anteckning</string>
+    <string name="notes_colour_heading">Markeringsfärg</string>
+    <string name="notes_topic_heading">Ämnen</string>
+    <string name="notes_topic_suggestions">Lägg till ämne</string>
+    <string name="notes_topic_add">Lägg till ämnet %1$s</string>
+    <string name="notes_topic_remove">Ta bort ämnet %1$s</string>
     <string name="notes_empty_body">Markera en text eller skriv en anteckning när du läser. Allt du sparar visas här, även utan anslutning.</string>
     <string name="notes_empty_title">Inga markeringar eller anteckningar än</string>
     <string name="notes_group_by_book">Per bok</string>
@@ -295,6 +302,7 @@
     <string name="notes_save_failed">Anteckningen kunde inte sparas. Försök igen.</string>
     <string name="notes_search_placeholder">Sök…</string>
     <string name="notes_show_all_notes">Visa alla anteckningar</string>
+    <string name="notes_group_kind">· %1$s</string>
     <string name="notes_topic_focus">Anteckningar om %1$s</string>
     <string name="notes_undo">Ångra</string>
     <string name="notes_unknown_book">Okänd bok</string>
@@ -510,4 +518,20 @@
     <string name="pdf_open_page">Öppna sida %1$d</string>
     <string name="pdf_web_error_title">PDF:en öppnades inte</string>
     <string name="pdf_web_error_body">Filen kunde inte visas i den här telefonen. Försök igen.</string>
+
+    <!-- Home-screen widget and app shortcuts -->
+    <string name="widget_description">Fortsätt läsa och snabbanteckning</string>
+    <string name="widget_continue_heading">Fortsätt läsa</string>
+    <string name="widget_continue_action">Fortsätt läsa</string>
+    <string name="widget_quick_note">Snabbanteckning</string>
+    <string name="widget_progress_read">%1$d%% läst</string>
+    <string name="widget_empty_title">Inget är öppet just nu</string>
+    <string name="widget_empty_body">Välj en bok i biblioteket och börja läsa. Den väntar här sedan.</string>
+    <string name="shortcut_quick_note_short">Snabbanteckning</string>
+    <string name="shortcut_quick_note_long">Skriv en snabb anteckning</string>
+    <string name="shortcut_search_short">Sök</string>
+    <string name="shortcut_search_long">Sök i böcker, anteckningar och ämnen</string>
+    <string name="shortcut_continue_short">Fortsätt: %1$s</string>
+    <string name="shortcut_continue_long">Fortsätt läsa %1$s</string>
+    <string name="shortcut_disabled_message">Genvägen är inte tillgänglig</string>
 </resources>

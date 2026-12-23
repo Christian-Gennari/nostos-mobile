@@ -347,6 +347,75 @@ class NotesViewModelTest {
         }
 
     @Test
+    fun editsColourAndTopicsWithMentionsAndSavesThemThroughTheRepositoryPath(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeNotes()
+            val drafts = mutableListOf<NoteEditDraft>()
+            val viewModel =
+                NotesViewModel(
+                    observeAnnotations = { fake.annotations },
+                    observeBooks = { fake.books },
+                    observeTopics = { fake.topics },
+                    saveNoteText = { id, content ->
+                        drafts += NoteEditDraft(id = id, content = content)
+                        fake.save(id, content)
+                    },
+                    saveNote = { draft ->
+                        drafts += draft
+                        fake.save(draft.id, draft.content)
+                    },
+                    deleteNote = { true },
+                    restoreNote = { true },
+                    savedState = SavedStateHandle(),
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.beginEdit(SampleData.ANNOTATION_MIND)
+            runCurrent()
+            assertEquals(
+                "blue",
+                viewModel.state.value.editing
+                    ?.highlightColour,
+            )
+            assertEquals(
+                listOf("Memory"),
+                viewModel.state.value.editing
+                    ?.topics
+                    ?.map { it.name },
+            )
+
+            viewModel.updateEditColour("amber")
+            viewModel.updateEditText("Revised about silence [[Att")
+            runCurrent()
+            val mentioning = viewModel.state.value.editing!!
+            assertEquals("amber", mentioning.highlightColour)
+            assertEquals(listOf("Attention"), mentioning.topicSuggestions.map { it.name })
+
+            viewModel.applyEditTopicSuggestion(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            val completed = viewModel.state.value.editing!!
+            assertEquals("Revised about silence [[Attention]] ", completed.text)
+            assertEquals(listOf("Memory", "Attention"), completed.topics.map { it.name })
+
+            viewModel.removeEditTopic(SampleData.TOPIC_MEMORY)
+            runCurrent()
+            assertEquals(
+                listOf("Attention"),
+                viewModel.state.value.editing!!
+                    .topics
+                    .map { it.name },
+            )
+
+            viewModel.saveEdit()
+            runCurrent()
+            assertEquals(1, drafts.size)
+            assertEquals(SampleData.ANNOTATION_MIND, drafts.single().id)
+            assertEquals("amber", drafts.single().highlightColour)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), drafts.single().topicIds)
+            assertNull(viewModel.state.value.editing)
+        }
+
+    @Test
     fun clipTextJoinsTheQuoteAndTheNote() {
         val note = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }
         assertEquals(note.selectedText + "\n\n" + note.content, noteClipText(note))

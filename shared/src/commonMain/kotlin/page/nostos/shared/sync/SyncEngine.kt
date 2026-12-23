@@ -160,11 +160,16 @@ class SyncEngine(
         val worker: Job? = null,
     )
 
+    private data class SyncNowRun(
+        val inner: Job,
+        val caller: Job?,
+    )
+
     private val mutex = Mutex()
     private val lifecycleMutex = Mutex()
     private val stopMutex = Mutex()
     private val stopped = MutableStateFlow(false)
-    private val syncNowJobs = mutableSetOf<Job>()
+    private val syncNowJobs = mutableSetOf<SyncNowRun>()
     private val workerState = MutableStateFlow(WorkerState())
     private val mutableStatus = MutableStateFlow(SyncStatus())
 
@@ -223,6 +228,7 @@ class SyncEngine(
      */
     suspend fun syncNow(): SyncResult {
         if (stopped.value) return stoppedResult()
+        val callerJob = currentCoroutineContext()[Job]
         return coroutineScope {
             var result: SyncResult? = null
             val job =
@@ -230,12 +236,13 @@ class SyncEngine(
                     markPending()
                     result = mutex.withLock { drainLocked(forceFirst = true) ?: lastResult }
                 }
+            val run = SyncNowRun(inner = job, caller = callerJob)
             val accepted =
                 lifecycleMutex.withLock {
                     if (stopped.value) {
                         false
                     } else {
-                        syncNowJobs += job
+                        syncNowJobs += run
                         true
                     }
                 }
@@ -247,7 +254,7 @@ class SyncEngine(
             try {
                 job.join()
             } finally {
-                lifecycleMutex.withLock { syncNowJobs -= job }
+                lifecycleMutex.withLock { syncNowJobs -= run }
             }
             result ?: stoppedResult()
         }
@@ -266,14 +273,15 @@ class SyncEngine(
             // just before stopped became true is also cancelled and joined.
             while (true) {
                 val worker = workerState.value.worker
-                val jobs = lifecycleMutex.withLock { syncNowJobs.toList() }
-                if (worker == null && jobs.isEmpty()) break
+                val runs = lifecycleMutex.withLock { syncNowJobs.toList() }
+                if (worker == null && runs.isEmpty()) break
                 worker?.cancel()
-                jobs.forEach { it.cancel() }
+                runs.forEach { run -> run.inner.cancel() }
                 worker?.join()
                 if (worker != null) clearWorker(worker)
-                jobs.forEach { it.join() }
-                jobs.forEach { job -> lifecycleMutex.withLock { syncNowJobs -= job } }
+                runs.forEach { run -> run.inner.join() }
+                runs.forEach { run -> run.caller?.join() }
+                runs.forEach { run -> lifecycleMutex.withLock { syncNowJobs -= run } }
             }
             mutableStatus.update { it.copy(running = false) }
         }

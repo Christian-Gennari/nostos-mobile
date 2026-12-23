@@ -208,6 +208,9 @@ internal interface TopicKindDao {
 
     @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC")
     suspend fun getAll(): List<TopicKindEntity>
+
+    @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC")
+    fun observeAll(): Flow<List<TopicKindEntity>>
 }
 
 @Dao
@@ -563,7 +566,8 @@ internal interface SearchDao {
 
     @Query(
         """
-        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.subtitle, b.series, b.description,
+               b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
@@ -599,7 +603,8 @@ internal interface SearchDao {
     @Query(
         """
         SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.highlightColour,
-               a.passageTitle, a.createdAtMillis, a.updatedAtMillis
+               a.passageTitle, a.createdAtMillis, a.updatedAtMillis,
+               a.contextBefore, a.contextAfter
         FROM annotations a
         WHERE a.deletedAtMillis IS NULL
           AND a.id IN (SELECT annotationId FROM annotations_fts WHERE annotations_fts MATCH :match)
@@ -637,6 +642,34 @@ internal interface SearchDao {
         match: String,
         limit: Int,
     ): List<TopicEntity>
+
+    @Query(
+        """
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.subtitle, b.series, b.description,
+               b.coverVersion, b.format, b.hasFile,
+               EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
+               b.readingStatus, b.progressPercent, b.location,
+               b.lastReadAtMillis, b.favourite, b.rating
+        FROM books b
+        ORDER BY b.title COLLATE NOCASE ASC
+        """,
+    )
+    suspend fun allBooksForSearch(): List<BookSearchRow>
+
+    @Query(
+        """
+        SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.highlightColour,
+               a.passageTitle, a.createdAtMillis, a.updatedAtMillis,
+               a.contextBefore, a.contextAfter
+        FROM annotations a
+        WHERE a.deletedAtMillis IS NULL
+        ORDER BY a.updatedAtMillis DESC, a.id ASC
+        """,
+    )
+    suspend fun allAnnotationsForSearch(): List<AnnotationSearchRow>
+
+    @Query("SELECT * FROM topics WHERE deletedAtMillis IS NULL ORDER BY name COLLATE NOCASE ASC")
+    suspend fun allTopicsForSearch(): List<TopicEntity>
 }
 
 internal data class AnnotationSearchRow(
@@ -649,4 +682,6 @@ internal data class AnnotationSearchRow(
     val passageTitle: String?,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    val contextBefore: String? = null,
+    val contextAfter: String? = null,
 )

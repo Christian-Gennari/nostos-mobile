@@ -2,6 +2,7 @@ package page.nostos.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -35,6 +36,8 @@ import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.app.ui.theme.topicKindColor
+import page.nostos.shared.repository.TopicKind
 
 /** A scrolling, width-capped screen with the design's 24 dp side margin. */
 @Composable
@@ -167,6 +170,7 @@ fun SelectableRow(
 fun TopicLabel(
     name: String,
     modifier: Modifier = Modifier,
+    kind: TopicKind? = null,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(percent = 50)
@@ -180,11 +184,31 @@ fun TopicLabel(
                     vertical = NostosSizes.topicLabelPaddingVertical,
                 ),
     ) {
-        Text(
-            text = name,
-            style = NostosType.detailMuted,
-            color = colors.muted,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        ) {
+            if (kind != null) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(NostosSizes.badgeSize)
+                            .background(topicKindColor(kind.colorKey), RoundedCornerShape(percent = 50)),
+                )
+            }
+            Text(
+                text = name,
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+            if (kind != null && kind.name.isNotBlank()) {
+                Text(
+                    text = kind.name,
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+        }
     }
 }
 

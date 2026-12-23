@@ -11,6 +11,7 @@ import page.nostos.shared.store.isValidTopicName
 import page.nostos.shared.store.normalizeTopicName
 import page.nostos.shared.store.replaceTopicIndex
 import page.nostos.shared.store.toTopic
+import page.nostos.shared.store.toTopicKind
 import page.nostos.shared.store.writeTransaction
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.UuidV7
@@ -30,6 +31,12 @@ class TopicRepository(
 
     /** Topics that at least one live annotation uses. */
     fun observeUsed(): Flow<List<Topic>> = db.topicDao().observeUsed().map { rows -> rows.map { it.toTopic() } }
+
+    /** All topic kinds in their web sort order, for colour badges. */
+    fun observeKinds(): Flow<List<TopicKind>> = db.topicKindDao().observeAll().map { rows -> rows.map { it.toTopicKind() } }
+
+    /** One snapshot of the topic kinds. */
+    suspend fun getKinds(): List<TopicKind> = db.topicKindDao().getAll().map { it.toTopicKind() }
 
     /** One live topic, or null. */
     suspend fun get(id: String): Topic? =

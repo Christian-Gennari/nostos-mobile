@@ -17,9 +17,11 @@ import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.RemotePosition
 import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.TopicKind
 import page.nostos.shared.repository.fileFingerprintOf
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
+import page.nostos.shared.util.foldSearchText
 import page.nostos.shared.util.normalizeNfc
 
 internal fun truncateToSecond(millis: Long): Long {
@@ -75,20 +77,32 @@ internal fun topicMentionNames(text: String): Set<String> =
         .map { normalizeTopicName(it) }
         .toSet()
 
+internal fun searchIndexText(raw: String): String =
+    if (raw.isBlank()) {
+        raw
+    } else {
+        val folded = foldSearchText(raw)
+        if (folded == raw) raw else "$raw\n$folded"
+    }
+
 internal fun annotationSearchText(annotation: AnnotationEntity): String =
-    listOfNotNull(
-        annotation.passageTitle,
-        annotation.selectedText,
-        annotation.content,
-        annotation.contextBefore,
-        annotation.contextAfter,
-    ).filter { it.isNotBlank() }
-        .joinToString("\n")
+    searchIndexText(
+        listOfNotNull(
+            annotation.passageTitle,
+            annotation.selectedText,
+            annotation.content,
+            annotation.contextBefore,
+            annotation.contextAfter,
+        ).filter { it.isNotBlank() }
+            .joinToString("\n"),
+    )
 
 internal fun topicSearchText(topic: TopicEntity): String =
-    listOfNotNull(topic.name, topic.description)
-        .filter { it.isNotBlank() }
-        .joinToString("\n")
+    searchIndexText(
+        listOfNotNull(topic.name, topic.description)
+            .filter { it.isNotBlank() }
+            .joinToString("\n"),
+    )
 
 internal fun bookSearchText(
     title: String,
@@ -97,9 +111,11 @@ internal fun bookSearchText(
     series: String?,
     description: String?,
 ): String =
-    listOfNotNull(title, author, subtitle, series, description)
-        .filter { it.isNotBlank() }
-        .joinToString("\n")
+    searchIndexText(
+        listOfNotNull(title, author, subtitle, series, description)
+            .filter { it.isNotBlank() }
+            .joinToString("\n"),
+    )
 
 internal suspend fun AnnotationDao.replaceAnnotationIndex(
     entity: AnnotationEntity,
@@ -138,6 +154,25 @@ internal fun buildFtsQuery(input: String): String? {
             .toList()
     if (terms.isEmpty()) return null
     return terms.joinToString(" AND ") { "$it*" }
+}
+
+/** The raw query tokens (case-preserved for exact matches) and folded tokens. */
+internal data class SearchQueryTokens(
+    val raw: List<String>,
+    val folded: List<String>,
+)
+
+internal fun searchQueryTokens(input: String): SearchQueryTokens {
+    val terms =
+        Regex("[\\p{L}\\p{N}]+")
+            .findAll(input)
+            .map { it.value }
+            .take(12)
+            .toList()
+    return SearchQueryTokens(
+        raw = terms.map { it.lowercase() },
+        folded = terms.map { foldSearchText(it) },
+    )
 }
 
 internal fun placedStateFor(
@@ -415,6 +450,15 @@ internal fun TopicEntity.toTopic(): Topic =
         description = description,
         kindId = kindId,
         kindSource = kindSource,
+    )
+
+internal fun TopicKindEntity.toTopicKind(): TopicKind =
+    TopicKind(
+        id = id,
+        name = name,
+        normalizedName = normalizedName,
+        colorKey = colorKey,
+        sortOrder = sortOrder,
     )
 
 internal fun LocalFileInfo.toEntity(): LocalFileEntity =

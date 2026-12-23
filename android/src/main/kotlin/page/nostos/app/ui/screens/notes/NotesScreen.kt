@@ -7,6 +7,8 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,10 +23,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -42,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
@@ -62,14 +67,18 @@ import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.reader.HighlightPen
+import page.nostos.app.ui.reader.PenSelectorRow
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.app.ui.theme.topicKindColor
 import page.nostos.app.ui.util.mentionedTopicKeys
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.PlacedState
+import page.nostos.shared.repository.TopicKind
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -90,6 +99,10 @@ fun NotesScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenTopic: (String) -> Unit = {},
+    onUpdateEditColour: (String) -> Unit = {},
+    onApplyEditTopicSuggestion: (String) -> Unit = {},
+    onAddEditTopic: (String) -> Unit = {},
+    onRemoveEditTopic: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val editing = state.editing
@@ -97,6 +110,10 @@ fun NotesScreen(
         NoteEditorPage(
             editing = editing,
             onTextChange = onEditTextChange,
+            onColourChange = onUpdateEditColour,
+            onTopicSuggestion = onApplyEditTopicSuggestion,
+            onAddTopic = onAddEditTopic,
+            onRemoveTopic = onRemoveEditTopic,
             onSave = onSaveEdit,
             onCancel = onCancelEdit,
             modifier = modifier,
@@ -294,11 +311,26 @@ private fun NotesGroupHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (group.kind != null) {
+                    TopicKindDot(kind = group.kind)
+                    Spacer(Modifier.padding(end = NostosSpacing.xSmall))
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                group.kind?.let { kind ->
+                    if (kind.name.isNotBlank()) {
+                        Text(
+                            text = stringResource(R.string.notes_group_kind, kind.name),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
+                }
+            }
             if (!group.subtitle.isNullOrBlank()) {
                 Text(
                     text = group.subtitle,
@@ -315,6 +347,19 @@ private fun NotesGroupHeader(
         )
     }
     LineDivider()
+}
+
+@Composable
+private fun TopicKindDot(
+    kind: TopicKind,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier =
+            modifier
+                .size(NostosSizes.badgeSize)
+                .background(topicKindColor(kind.colorKey), RoundedCornerShape(percent = 50)),
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
@@ -387,7 +432,7 @@ private fun NoteRow(
                         verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        visibleTopics.forEach { topic -> TopicLabel(topic.name) }
+                        visibleTopics.forEach { topic -> TopicLabel(topic.name, kind = topic.kind) }
                         passages.forEach { passage ->
                             Text(
                                 text = passage,
@@ -513,15 +558,22 @@ private fun UndoBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NoteEditorPage(
     editing: NoteEditState,
     onTextChange: (String) -> Unit,
+    onColourChange: (String) -> Unit,
+    onTopicSuggestion: (String) -> Unit,
+    onAddTopic: (String) -> Unit,
+    onRemoveTopic: (String) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val openMention = editing.text.lastIndexOf("[[")
+    val hasOpenMention = openMention >= 0 && editing.text.lastIndexOf("]]") < openMention
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
@@ -556,11 +608,69 @@ private fun NoteEditorPage(
                 )
             }
             Spacer(Modifier.padding(top = NostosSpacing.large))
+            Text(
+                text = stringResource(R.string.notes_colour_heading),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+            PenSelectorRow(
+                selected = HighlightPen.fromWire(editing.highlightColour),
+                onSelect = { pen -> onColourChange(pen.wireName) },
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+            )
+            Spacer(Modifier.padding(top = NostosSpacing.medium))
             NostosMultilineField(
                 value = editing.text,
                 onValueChange = onTextChange,
                 label = stringResource(R.string.notes_edit_label),
             )
+            if (editing.topics.isNotEmpty()) {
+                Spacer(Modifier.padding(top = NostosSpacing.medium))
+                Text(
+                    text = stringResource(R.string.notes_topic_heading),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                ) {
+                    editing.topics.forEach { topic ->
+                        EditTopicChip(topic = topic, onRemove = { onRemoveTopic(topic.id) })
+                    }
+                }
+            }
+            if (editing.topicSuggestions.isNotEmpty()) {
+                Spacer(Modifier.padding(top = NostosSpacing.medium))
+                Text(
+                    text = stringResource(R.string.notes_topic_suggestions),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                ) {
+                    editing.topicSuggestions.forEach { topic ->
+                        val description = stringResource(R.string.notes_topic_add, topic.name)
+                        Box(modifier = Modifier.semantics { contentDescription = description }) {
+                            NostosChip(
+                                label = topic.name,
+                                selected = false,
+                                onClick = {
+                                    if (hasOpenMention) {
+                                        onTopicSuggestion(topic.id)
+                                    } else {
+                                        onAddTopic(topic.id)
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
             if (editing.failed) {
                 Text(
                     text = stringResource(R.string.notes_save_failed),
@@ -579,6 +689,67 @@ private fun NoteEditorPage(
                 text = stringResource(R.string.action_cancel),
                 onClick = onCancel,
                 style = NostosButtonStyle.Quiet,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditTopicChip(
+    topic: NoteTopic,
+    onRemove: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val shape = RoundedCornerShape(percent = 50)
+    val removeDescription = stringResource(R.string.notes_topic_remove, topic.name)
+    Row(
+        modifier =
+            Modifier
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = removeDescription,
+                    role = Role.Button,
+                    onClick = onRemove,
+                ).semantics {
+                    role = Role.Button
+                    contentDescription = removeDescription
+                },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .background(colors.surfaceAlt, shape)
+                    .border(NostosSpacing.hairline, colors.border, shape)
+                    .padding(
+                        start = NostosSizes.topicLabelPaddingHorizontal,
+                        end = NostosSpacing.xSmall,
+                        top = NostosSizes.topicLabelPaddingVertical,
+                        bottom = NostosSizes.topicLabelPaddingVertical,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        ) {
+            if (topic.kind != null) {
+                TopicKindDot(kind = topic.kind)
+            }
+            Text(
+                text = topic.name,
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+            topic.kind?.takeIf { it.name.isNotBlank() }?.let { kind ->
+                Text(
+                    text = kind.name,
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_close),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconTiny),
+                tint = colors.muted,
             )
         }
     }

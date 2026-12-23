@@ -11,13 +11,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.topicIdsByName
+import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
-import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.TopicKind
 import java.util.Locale
 
 /** How the Notes tab groups its entries. */
@@ -26,10 +28,11 @@ enum class NotesGrouping {
     ByTopic,
 }
 
-/** A topic chip on a note. */
+/** A topic chip on a note, with its web kind and colour key when known. */
 data class NoteTopic(
     val id: String,
     val name: String,
+    val kind: TopicKind? = null,
 )
 
 /** One note or highlight with the book and topic names it needs. */
@@ -48,6 +51,7 @@ data class NoteGroup(
     val title: String?,
     val subtitle: String?,
     val notes: List<NoteEntry>,
+    val kind: TopicKind? = null,
 )
 
 /** The note text editor sheet state. */
@@ -58,6 +62,16 @@ data class NoteEditState(
     val bookTitle: String?,
     val highlightColour: String? = null,
     val failed: Boolean = false,
+    val topics: List<NoteTopic> = emptyList(),
+    val topicSuggestions: List<NoteTopic> = emptyList(),
+)
+
+/** What the Notes editor saves in one transaction. */
+data class NoteEditDraft(
+    val id: String,
+    val content: String,
+    val topicIds: List<String> = emptyList(),
+    val highlightColour: String? = null,
 )
 
 /** The deleted note waiting for an undo. */
@@ -86,6 +100,7 @@ private data class NotesContent(
     val annotations: List<Annotation>,
     val books: List<BookSummary>,
     val topics: List<Topic>,
+    val kinds: List<TopicKind>,
 )
 
 class NotesViewModel(
@@ -97,6 +112,10 @@ class NotesViewModel(
     private val restoreNote: suspend (id: String) -> Boolean,
     private val savedState: SavedStateHandle,
     initialTopicId: String? = null,
+    private val observeTopicKinds: () -> Flow<List<TopicKind>> = { flowOf(emptyList()) },
+    private val saveNote: suspend (NoteEditDraft) -> Boolean = { draft ->
+        saveNoteText(draft.id, draft.content)
+    },
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val grouping =
@@ -133,12 +152,14 @@ class NotesViewModel(
         val quote = state.get<String>(KEY_EDIT_QUOTE)
         val bookTitle = state.get<String>(KEY_EDIT_BOOK)
         val colour = state.get<String>(KEY_EDIT_COLOUR)
+        val topics = decodeEditTopics(state.get<String>(KEY_EDIT_TOPICS))
         return NoteEditState(
             id = id,
             quote = quote,
             text = text,
             bookTitle = bookTitle,
             highlightColour = colour,
+            topics = topics,
         )
     }
 
@@ -152,7 +173,8 @@ class NotesViewModel(
                         observeAnnotations(),
                         observeBooks(),
                         observeTopics(),
-                    ) { annotations, books, topics -> NotesContent(annotations, books, topics) }
+                        observeTopicKinds(),
+                    ) { annotations, books, topics, kinds -> NotesContent(annotations, books, topics, kinds) }
                         .collect { newContent ->
                             content.value = newContent
                             error.value = false
@@ -165,9 +187,20 @@ class NotesViewModel(
             }
     }
 
+    private fun kindFor(
+        topic: Topic,
+        kindsById: Map<String, TopicKind>,
+    ): TopicKind? = topic.kindId?.let(kindsById::get)
+
+    private fun noteTopic(
+        topic: Topic,
+        kindsById: Map<String, TopicKind>,
+    ): NoteTopic = NoteTopic(id = topic.id, name = topic.name, kind = kindFor(topic, kindsById))
+
     private fun entriesFor(currentContent: NotesContent): List<NoteEntry> {
         val books = currentContent.books.associateBy { it.id }
         val topics = currentContent.topics.associateBy { it.id }
+        val kindsById = currentContent.kinds.associateBy { it.id }
         return currentContent.annotations
             .sortedWith(compareByDescending<Annotation> { it.updatedAtMillis }.thenBy { it.id })
             .map { annotation ->
@@ -178,7 +211,7 @@ class NotesViewModel(
                     author = book?.author,
                     topics =
                         annotation.topicIds.mapNotNull { topicId ->
-                            topics[topicId]?.let { NoteTopic(it.id, it.name) }
+                            topics[topicId]?.let { noteTopic(it, kindsById) }
                         },
                     bookDownloaded = book?.downloaded == true,
                     bookFormat = book?.format,
@@ -206,6 +239,8 @@ class NotesViewModel(
     private fun groupEntries(
         entries: List<NoteEntry>,
         groupingMode: NotesGrouping,
+        topicsById: Map<String, Topic>,
+        kindsById: Map<String, TopicKind>,
     ): List<NoteGroup> {
         if (entries.isEmpty()) return emptyList()
         return when (groupingMode) {
@@ -226,14 +261,19 @@ class NotesViewModel(
             NotesGrouping.ByTopic -> {
                 val groups = mutableMapOf<String, MutableList<NoteEntry>>()
                 val titles = mutableMapOf<String, String?>()
+                val kinds = mutableMapOf<String, TopicKind?>()
                 for (entry in entries) {
                     if (entry.topics.isEmpty()) {
                         groups.getOrPut(UNGROUPED_KEY) { mutableListOf() }.add(entry)
                         titles[UNGROUPED_KEY] = null
+                        kinds[UNGROUPED_KEY] = null
                     } else {
                         for (topic in entry.topics) {
-                            groups.getOrPut("topic:${topic.id}") { mutableListOf() }.add(entry)
-                            titles["topic:${topic.id}"] = topic.name
+                            val key = "topic:${topic.id}"
+                            groups.getOrPut(key) { mutableListOf() }.add(entry)
+                            titles[key] = topic.name
+                            kinds[key] =
+                                topic.kind ?: topicsById[topic.id]?.let { kindFor(it, kindsById) }
                         }
                     }
                 }
@@ -248,6 +288,7 @@ class NotesViewModel(
                                     compareByDescending<NoteEntry> { it.annotation.updatedAtMillis }
                                         .thenBy { it.annotation.id },
                                 ),
+                            kind = kinds[key],
                         )
                     }.sortedWith(compareByDescending<NoteGroup> { group -> group.notes.maxOf { it.annotation.updatedAtMillis } })
             }
@@ -266,7 +307,8 @@ class NotesViewModel(
     ): NotesUiState {
         val allEntries = currentContent?.let { entriesFor(it) }.orEmpty()
         val needle = currentQuery.trim().lowercase(Locale.ROOT)
-        val topicsByName = currentContent?.topics?.associateBy { it.id }.orEmpty()
+        val topicsById = currentContent?.topics?.associateBy { it.id }.orEmpty()
+        val kindsById = currentContent?.kinds?.associateBy { it.id }.orEmpty()
         val focused =
             allEntries.filter { entry ->
                 currentFocusTopicId == null || entry.annotation.topicIds.contains(currentFocusTopicId)
@@ -277,23 +319,25 @@ class NotesViewModel(
                 if (searched.isEmpty()) {
                     emptyList()
                 } else {
+                    val topic = topicsById[currentFocusTopicId]
                     listOf(
                         NoteGroup(
                             key = "topic:$currentFocusTopicId",
-                            title = currentFocusTopicId.let { topicsByName[it]?.name },
+                            title = currentFocusTopicId.let { topicsById[it]?.name },
                             subtitle = null,
                             notes =
                                 searched.sortedWith(
                                     compareByDescending<NoteEntry> { it.annotation.updatedAtMillis }
                                         .thenBy { it.annotation.id },
                                 ),
+                            kind = topic?.let { kindFor(it, kindsById) },
                         ),
                     )
                 }
             } else if (currentContent == null) {
                 emptyList()
             } else {
-                groupEntries(searched, currentGrouping)
+                groupEntries(searched, currentGrouping, topicsById, kindsById)
             }
         return NotesUiState(
             loaded = currentContent != null,
@@ -305,7 +349,7 @@ class NotesViewModel(
             totalNotes = allEntries.size,
             topicIdsByName = topicIdsByName(currentContent?.topics.orEmpty()),
             focusTopicId = currentFocusTopicId,
-            focusTopicName = currentFocusTopicId?.let { topicsByName[it]?.name },
+            focusTopicName = currentFocusTopicId?.let { topicsById[it]?.name },
             editing = currentEditing,
             undo = currentUndo,
         )
@@ -371,7 +415,73 @@ class NotesViewModel(
         savedState.remove<String>(KEY_FOCUS_TOPIC)
     }
 
+    private fun topicOptions(currentContent: NotesContent): List<NoteTopic> {
+        val kindsById = currentContent.kinds.associateBy { it.id }
+        return currentContent.topics.map { noteTopic(it, kindsById) }
+    }
+
+    private fun suggestionsFor(
+        currentContent: NotesContent?,
+        text: String,
+        selected: List<NoteTopic>,
+    ): List<NoteTopic> {
+        if (currentContent == null) return emptyList()
+        val selectedIds = selected.map { it.id }.toSet()
+        val available = topicOptions(currentContent).filterNot { it.id in selectedIds }
+        val mentionQuery = activeTopicMentionQuery(text)
+        if (mentionQuery == null) return available.take(MAX_SUGGESTIONS)
+        val needle = topicNameKey(mentionQuery)
+        if (needle.isEmpty()) return available.take(MAX_SUGGESTIONS)
+        return available.filter { topicNameKey(it.name).contains(needle) }.take(MAX_SUGGESTIONS)
+    }
+
+    private fun activeTopicMentionQuery(text: String): String? {
+        val open = text.lastIndexOf("[[")
+        if (open < 0) return null
+        val close = text.lastIndexOf("]]")
+        if (close > open) return null
+        return text.substring(open + 2).trim()
+    }
+
+    private fun replaceActiveMention(
+        text: String,
+        topicName: String,
+    ): String {
+        val open = text.lastIndexOf("[[")
+        if (open < 0) return "$text[[$topicName]] ".trimStart()
+        val close = text.lastIndexOf("]]")
+        if (close > open) return "$text [[$topicName]] "
+        return text.substring(0, open) + "[[$topicName]] "
+    }
+
+    private fun removeTopicMentions(
+        text: String,
+        topicName: String,
+    ): String {
+        val target = topicNameKey(topicName)
+        val regex = Regex("\\[\\[((?:(?!\\[\\[|\\]\\]|\\r|\\n|\\|)[^\\r\\n|])*)\\]\\]")
+        return regex.replace(text) { match ->
+            val name = match.groupValues[1].trim()
+            if (name.isNotEmpty() && topicNameKey(name) == target) "" else match.value
+        }
+    }
+
+    private fun saveEditingDraft(edit: NoteEditState) {
+        editing.value = edit
+        savedState[KEY_EDIT_ID] = edit.id
+        savedState[KEY_EDIT_TEXT] = edit.text
+        edit.quote?.let { savedState[KEY_EDIT_QUOTE] = it } ?: savedState.remove<String>(KEY_EDIT_QUOTE)
+        edit.bookTitle?.let { savedState[KEY_EDIT_BOOK] = it } ?: savedState.remove<String>(KEY_EDIT_BOOK)
+        edit.highlightColour?.let { savedState[KEY_EDIT_COLOUR] = it } ?: savedState.remove<String>(KEY_EDIT_COLOUR)
+        if (edit.topics.isEmpty()) {
+            savedState.remove<String>(KEY_EDIT_TOPICS)
+        } else {
+            savedState[KEY_EDIT_TOPICS] = encodeEditTopics(edit.topics)
+        }
+    }
+
     fun beginEdit(id: String) {
+        val currentContent = content.value
         val entry = findEntry(id) ?: return
         val annotation = entry.annotation
         val edit =
@@ -381,19 +491,98 @@ class NotesViewModel(
                 text = annotation.content,
                 bookTitle = entry.bookTitle,
                 highlightColour = annotation.highlightColour,
+                topics = entry.topics,
+                topicSuggestions = suggestionsFor(currentContent, annotation.content, entry.topics),
             )
-        editing.value = edit
-        savedState[KEY_EDIT_ID] = edit.id
-        savedState[KEY_EDIT_TEXT] = edit.text
-        edit.quote?.let { savedState[KEY_EDIT_QUOTE] = it } ?: savedState.remove<String>(KEY_EDIT_QUOTE)
-        edit.bookTitle?.let { savedState[KEY_EDIT_BOOK] = it } ?: savedState.remove<String>(KEY_EDIT_BOOK)
-        edit.highlightColour?.let { savedState[KEY_EDIT_COLOUR] = it } ?: savedState.remove<String>(KEY_EDIT_COLOUR)
+        saveEditingDraft(edit)
     }
 
     fun updateEditText(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(text = value, failed = false)
-        savedState[KEY_EDIT_TEXT] = value
+        val updated =
+            current.copy(
+                text = value,
+                failed = false,
+                topicSuggestions = suggestionsFor(content.value, value, current.topics),
+            )
+        saveEditingDraft(updated)
+    }
+
+    /** Changes the highlight pen of the note being edited (amber, sage, sky, rose). */
+    fun updateEditColour(value: String) {
+        val current = editing.value ?: return
+        val canonical =
+            when (value.trim().lowercase(Locale.ROOT)) {
+                "amber", "yellow" -> "amber"
+                "sage", "green" -> "sage"
+                "sky", "blue" -> "sky"
+                "rose", "pink", "red" -> "rose"
+                else -> return
+            }
+        saveEditingDraft(current.copy(highlightColour = canonical, failed = false))
+    }
+
+    /** Adds an explicit topic chip to the note being edited. */
+    fun addEditTopic(topicId: String) {
+        val current = editing.value ?: return
+        if (current.topics.any { it.id == topicId }) return
+        val currentContent = content.value ?: return
+        val topic = topicOptions(currentContent).firstOrNull { it.id == topicId } ?: return
+        val topics = current.topics + topic
+        saveEditingDraft(
+            current.copy(
+                topics = topics,
+                failed = false,
+                topicSuggestions = suggestionsFor(currentContent, current.text, topics),
+            ),
+        )
+    }
+
+    /** Removes an explicit topic chip and its `[[Topic]]` mentions from the draft. */
+    fun removeEditTopic(topicId: String) {
+        val current = editing.value ?: return
+        val topic = current.topics.firstOrNull { it.id == topicId } ?: return
+        val topics = current.topics.filterNot { it.id == topicId }
+        val text = removeTopicMentions(current.text, topic.name)
+        saveEditingDraft(
+            current.copy(
+                text = text,
+                topics = topics,
+                failed = false,
+                topicSuggestions = suggestionsFor(content.value, text, topics),
+            ),
+        )
+    }
+
+    /**
+     * Applies a topic suggestion: completes an active `[[...` mention in the
+     * text when one is open, otherwise adds an explicit topic chip.
+     */
+    fun applyEditTopicSuggestion(topicId: String) {
+        val current = editing.value ?: return
+        val currentContent = content.value ?: return
+        val topic = topicOptions(currentContent).firstOrNull { it.id == topicId } ?: return
+        val open = activeTopicMentionQuery(current.text)
+        val topics = if (current.topics.any { it.id == topicId }) current.topics else current.topics + topic
+        if (open != null) {
+            val text = replaceActiveMention(current.text, topic.name)
+            saveEditingDraft(
+                current.copy(
+                    text = text,
+                    topics = topics,
+                    failed = false,
+                    topicSuggestions = suggestionsFor(currentContent, text, topics),
+                ),
+            )
+        } else if (current.topics.none { it.id == topicId }) {
+            saveEditingDraft(
+                current.copy(
+                    topics = topics,
+                    failed = false,
+                    topicSuggestions = suggestionsFor(currentContent, current.text, topics),
+                ),
+            )
+        }
     }
 
     fun cancelEdit() {
@@ -407,7 +596,14 @@ class NotesViewModel(
         viewModelScope.launch {
             val saved =
                 try {
-                    saveNoteText(current.id, current.text)
+                    saveNote(
+                        NoteEditDraft(
+                            id = current.id,
+                            content = current.text,
+                            topicIds = current.topics.map { it.id },
+                            highlightColour = current.highlightColour,
+                        ),
+                    )
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Throwable) {
@@ -430,6 +626,7 @@ class NotesViewModel(
         savedState.remove<String>(KEY_EDIT_QUOTE)
         savedState.remove<String>(KEY_EDIT_BOOK)
         savedState.remove<String>(KEY_EDIT_COLOUR)
+        savedState.remove<String>(KEY_EDIT_TOPICS)
     }
 
     private fun findEntry(id: String): NoteEntry? {
@@ -506,8 +703,52 @@ class NotesViewModel(
         const val KEY_EDIT_QUOTE = "notes_edit_quote"
         const val KEY_EDIT_BOOK = "notes_edit_book"
         const val KEY_EDIT_COLOUR = "notes_edit_colour"
+        const val KEY_EDIT_TOPICS = "notes_edit_topics"
         const val LOADING_DELAY_MILLIS = 300L
         const val UNDO_MILLIS = 6_000L
         const val UNGROUPED_KEY = "notes:ungrouped"
+        const val MAX_SUGGESTIONS = 12
+        private const val TOPIC_FIELD_SEPARATOR = '\u001F'
+        private const val TOPIC_ROW_SEPARATOR = '\n'
+
+        private fun encodeEditTopics(topics: List<NoteTopic>): String =
+            topics.joinToString(TOPIC_ROW_SEPARATOR.toString()) { topic ->
+                listOf(
+                    topic.id,
+                    topic.name,
+                    topic.kind?.id.orEmpty(),
+                    topic.kind?.name.orEmpty(),
+                    topic.kind?.colorKey.orEmpty(),
+                    topic.kind
+                        ?.sortOrder
+                        ?.toString()
+                        .orEmpty(),
+                ).joinToString(TOPIC_FIELD_SEPARATOR.toString())
+            }
+
+        private fun decodeEditTopics(encoded: String?): List<NoteTopic> {
+            if (encoded.isNullOrEmpty()) return emptyList()
+            return encoded.split(TOPIC_ROW_SEPARATOR).mapNotNull { row ->
+                if (row.isEmpty()) return@mapNotNull null
+                val fields = row.split(TOPIC_FIELD_SEPARATOR)
+                val id = fields.getOrNull(0).orEmpty()
+                val name = fields.getOrNull(1).orEmpty()
+                if (id.isEmpty()) return@mapNotNull null
+                val kindId = fields.getOrNull(2).orEmpty()
+                val kind =
+                    if (kindId.isEmpty()) {
+                        null
+                    } else {
+                        TopicKind(
+                            id = kindId,
+                            name = fields.getOrNull(3).orEmpty(),
+                            normalizedName = fields.getOrNull(3).orEmpty().uppercase(Locale.ROOT),
+                            colorKey = fields.getOrNull(4).orEmpty(),
+                            sortOrder = fields.getOrNull(5)?.toIntOrNull() ?: 0,
+                        )
+                    }
+                NoteTopic(id = id, name = name, kind = kind)
+            }
+        }
     }
 }
