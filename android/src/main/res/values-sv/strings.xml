@@ -395,4 +395,62 @@
     <string name="reader_open_failed_body">Bokfilen kunde inte läsas i den här telefonen. Gå tillbaka och försök igen.</string>
     <string name="reader_close">Stäng</string>
 
+    <!-- Nedladdningar och lagring -->
+    <string name="settings_section_storage">Lagring</string>
+    <string name="settings_downloads_and_storage">Nedladdningar och lagring</string>
+    <string name="downloads_title">Nedladdningar och lagring</string>
+    <string name="downloads_wifi_only">Ladda ner endast via Wi-Fi</string>
+    <string name="downloads_wifi_only_hint">Vänta på Wi-Fi i stället för att använda mobil data.</string>
+    <string name="downloads_storage_heading">I den här telefonen</string>
+    <string name="downloads_summary_used">%1$s används av nedladdade böcker</string>
+    <plurals name="downloads_summary_count">
+        <item quantity="one">%1$d bok i telefonen</item>
+        <item quantity="other">%1$d böcker i telefonen</item>
+    </plurals>
+    <string name="downloads_summary_free">%1$s ledigt i telefonen</string>
+    <string name="downloads_summary_empty">Inga nedladdade böcker än.</string>
+    <string name="downloads_section_active">Nedladdningar</string>
+    <string name="downloads_section_downloaded">Nedladdade böcker</string>
+    <string name="downloads_section_collections">Samlingar</string>
+    <string name="downloads_empty_title">Inget nedladdat än</string>
+    <string name="downloads_empty_body">Ladda ner en bok eller en samling för att läsa utan anslutning.</string>
+    <string name="downloads_state_queued">I kö</string>
+    <string name="downloads_state_downloading">Laddar ner…</string>
+    <string name="downloads_state_paused">Pausad</string>
+    <string name="downloads_state_waiting_wifi">Väntar på Wi-Fi</string>
+    <string name="downloads_state_failed">Nedladdningen misslyckades</string>
+    <string name="downloads_state_needs_update">Behöver uppdateras</string>
+    <string name="downloads_progress_percent">%1$d %% · %2$s av %3$s</string>
+    <string name="downloads_progress_unknown">%1$s nedladdat</string>
+    <string name="downloads_action_pause">Pausa</string>
+    <string name="downloads_action_resume">Återuppta</string>
+    <string name="downloads_action_cancel">Avbryt nedladdning</string>
+    <string name="downloads_detail_join">%1$s · %2$s</string>
+    <string name="downloads_action_remove_download">Ta bort nedladdning</string>
+    <string name="downloads_action_download_anyway">Ladda ner via mobil data</string>
+    <string name="downloads_action_update">Uppdatera</string>
+    <string name="downloads_waiting_wifi_notice">Väntar på Wi-Fi. Du kan ladda ner via mobil data i stället.</string>
+    <string name="downloads_no_space">Det finns inte tillräckligt med utrymme i telefonen. Frigör utrymme och försök igen.</string>
+    <string name="downloads_manage_storage">Hantera lagring</string>
+    <string name="downloads_clear_all">Rensa alla nedladdningar</string>
+    <string name="downloads_clear_confirm_title">Ta bort alla nedladdningar?</string>
+    <string name="downloads_clear_confirm_body">Bokfilerna tas bort från telefonen. Ditt bibliotek, anteckningar och lässtatus finns kvar.</string>
+    <string name="downloads_clear_confirm_action">Ta bort alla</string>
+    <string name="downloads_remove_collection_confirm_title">Ta bort nedladdningar för %1$s?</string>
+    <string name="downloads_remove_collection_confirm_body">Bokfilerna i samlingen tas bort från telefonen. Dina anteckningar och lässtatus finns kvar.</string>
+    <string name="downloads_remove_collection_action">Ta bort nedladdningar</string>
+    <plurals name="downloads_collection_count">
+        <item quantity="one">%1$d nedladdad</item>
+        <item quantity="other">%1$d nedladdade</item>
+    </plurals>
+    <string name="library_open_downloads">Nedladdningar och lagring</string>
+    <string name="library_download_collection">Ladda ner samlingen</string>
+    <string name="library_remove_collection_downloads">Ta bort samlingens nedladdningar</string>
+    <string name="library_collection_downloads_heading">%1$s nedladdningar</string>
+    <string name="book_action_resume_download">Återuppta nedladdning</string>
+    <string name="book_action_waiting_wifi">Väntar på Wi-Fi</string>
+    <string name="book_download_paused">Pausad vid %1$d %%.</string>
+    <string name="book_download_paused_unknown">Nedladdningen är pausad.</string>
+    <string name="book_download_waiting_wifi">Väntar på Wi-Fi. Tryck nedan för att använda mobil data.</string>
+    <string name="book_download_remove">Ta bort nedladdning</string>
 </resources>

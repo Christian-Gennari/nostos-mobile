@@ -52,3 +52,27 @@ internal data class BookSearchRow(
     val favourite: Boolean,
     val rating: Int,
 )
+
+internal data class LocalFileWithBookRow(
+    val bookId: String,
+    val title: String?,
+    val author: String?,
+    val coverVersion: String?,
+    val type: String?,
+    val format: String?,
+    val state: String,
+    val bytes: Long,
+    val totalBytes: Long?,
+    val version: String?,
+    val etag: String?,
+    val localPath: String?,
+    val partialPath: String?,
+    val failureReason: String?,
+    val updatedAtMillis: Long,
+    val needsRefresh: Boolean,
+)
+
+internal data class BookCollectionLinkRow(
+    val collectionId: String,
+    val bookId: String,
+)

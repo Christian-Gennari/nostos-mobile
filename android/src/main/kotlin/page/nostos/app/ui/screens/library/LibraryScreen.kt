@@ -33,6 +33,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
@@ -53,6 +57,7 @@ import page.nostos.app.R
 import page.nostos.app.data.LibraryView
 import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
@@ -96,6 +101,9 @@ fun LibraryScreen(
     onRetry: () -> Unit,
     onOpenBook: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDownloads: () -> Unit = {},
+    onDownloadCollection: (String) -> Unit = {},
+    onRemoveCollectionDownloads: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -139,6 +147,9 @@ fun LibraryScreen(
                         onStatusToggle = onStatusToggle,
                         onTypeToggle = onTypeToggle,
                         onClearFilters = onClearFilters,
+                        onOpenDownloads = onOpenDownloads,
+                        onDownloadCollection = onDownloadCollection,
+                        onRemoveCollectionDownloads = onRemoveCollectionDownloads,
                     )
                 }
                 libraryContentRows(
@@ -181,6 +192,9 @@ fun LibraryScreen(
                         onStatusToggle = onStatusToggle,
                         onTypeToggle = onTypeToggle,
                         onClearFilters = onClearFilters,
+                        onOpenDownloads = onOpenDownloads,
+                        onDownloadCollection = onDownloadCollection,
+                        onRemoveCollectionDownloads = onRemoveCollectionDownloads,
                     )
                 }
                 libraryGridContent(
@@ -360,6 +374,9 @@ private fun LibraryHeader(
     onStatusToggle: (ReadingStatus) -> Unit,
     onTypeToggle: (BookType) -> Unit,
     onClearFilters: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onDownloadCollection: (String) -> Unit,
+    onRemoveCollectionDownloads: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         if (largeText) {
@@ -373,6 +390,7 @@ private fun LibraryHeader(
                     state = state,
                     onToggleView = onToggleView,
                     onToggleOptions = onToggleOptions,
+                    onOpenDownloads = onOpenDownloads,
                 )
             }
         } else {
@@ -388,6 +406,7 @@ private fun LibraryHeader(
                     state = state,
                     onToggleView = onToggleView,
                     onToggleOptions = onToggleOptions,
+                    onOpenDownloads = onOpenDownloads,
                 )
             }
         }
@@ -422,7 +441,64 @@ private fun LibraryHeader(
                 ),
             )
         LibraryChipRow(chips = chips, key = state.filter)
+        state.selectedCollection?.let { collection ->
+            CollectionDownloadActions(
+                collection = collection,
+                onDownloadCollection = onDownloadCollection,
+                onRemoveCollectionDownloads = onRemoveCollectionDownloads,
+            )
+        }
         Spacer(Modifier.height(NostosSpacing.small))
+    }
+}
+
+@Composable
+private fun CollectionDownloadActions(
+    collection: CollectionNode,
+    onDownloadCollection: (String) -> Unit,
+    onRemoveCollectionDownloads: (String) -> Unit,
+) {
+    var confirming by rememberSaveable(collection.id) { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
+        Text(
+            text = stringResource(R.string.library_collection_downloads_heading, collection.name),
+            style = NostosType.sectionLabel,
+            color = NostosTheme.colors.text,
+        )
+        Spacer(Modifier.height(NostosSpacing.xSmall))
+        if (!confirming) {
+            NostosButton(
+                text = stringResource(R.string.library_download_collection),
+                onClick = { onDownloadCollection(collection.id) },
+                style = NostosButtonStyle.Outline,
+                leadingIcon = painterResource(R.drawable.ic_download),
+                modifier = Modifier.testTag("library-download-collection"),
+            )
+            NostosTextAction(
+                text = stringResource(R.string.library_remove_collection_downloads),
+                onClick = { confirming = true },
+                modifier = Modifier.testTag("library-remove-collection-downloads"),
+            )
+        } else {
+            HelpNotice(
+                title = stringResource(R.string.downloads_remove_collection_confirm_title, collection.name),
+                body = stringResource(R.string.downloads_remove_collection_confirm_body),
+            ) {
+                NostosButton(
+                    text = stringResource(R.string.downloads_remove_collection_action),
+                    onClick = {
+                        confirming = false
+                        onRemoveCollectionDownloads(collection.id)
+                    },
+                    style = NostosButtonStyle.Outline,
+                )
+                NostosButton(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { confirming = false },
+                    style = NostosButtonStyle.Quiet,
+                )
+            }
+        }
     }
 }
 
@@ -431,6 +507,7 @@ private fun LibraryHeaderIcons(
     state: LibraryUiState,
     onToggleView: () -> Unit,
     onToggleOptions: () -> Unit,
+    onOpenDownloads: () -> Unit,
 ) {
     NostosTopBarIconButton(
         painter =
@@ -452,6 +529,11 @@ private fun LibraryHeaderIcons(
         contentDescription = stringResource(R.string.library_filters_and_sort),
         onClick = onToggleOptions,
         showBadge = state.hasActiveFilters,
+    )
+    NostosTopBarIconButton(
+        painter = painterResource(R.drawable.ic_download),
+        contentDescription = stringResource(R.string.library_open_downloads),
+        onClick = onOpenDownloads,
     )
 }
 

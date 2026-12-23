@@ -63,6 +63,14 @@ internal data class BookEntity(
     /** When this phone first wrote the book to its local library. */
     @ColumnInfo(defaultValue = "0")
     val addedAtMillis: Long = 0,
+    /** The server file entity tag attached to the last download, if any. */
+    val fileEtag: String? = null,
+    /** The server file size in bytes, if any. */
+    val fileSize: Long? = null,
+    /** The server file hash, if any. */
+    val fileHash: String? = null,
+    /** The server file updated time, if any. */
+    val fileUpdatedAt: String? = null,
 )
 
 @Entity(
@@ -185,6 +193,8 @@ internal data class LocalFileEntity(
     val localPath: String? = null,
     val failureReason: String? = null,
     val updatedAtMillis: Long = 0,
+    val partialPath: String? = null,
+    val needsRefresh: Boolean = false,
 )
 
 @Entity(
@@ -272,6 +282,7 @@ internal object LocalFileStates {
     const val QUEUED = "QUEUED"
     const val RUNNING = "RUNNING"
     const val PAUSED = "PAUSED"
+    const val WAITING_WIFI = "WAITING_WIFI"
     const val FAILED = "FAILED"
     const val DONE = "DONE"
 }

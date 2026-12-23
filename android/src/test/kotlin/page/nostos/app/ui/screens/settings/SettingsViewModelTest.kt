@@ -40,6 +40,8 @@ class SettingsViewModelTest {
         val status = MutableStateFlow(SyncStatus())
         val launch = MutableStateFlow<LaunchState>(LaunchState.Home(null))
         val theme = MutableStateFlow(ThemeMode.System)
+        val wifiOnly = MutableStateFlow(true)
+        val wifiOnlyCalls = mutableListOf<Boolean>()
         var syncNowCalls = 0
         val themeCalls = mutableListOf<ThemeMode>()
         var unpairCalls = 0
@@ -61,6 +63,11 @@ class SettingsViewModelTest {
                     theme.value = it
                 },
                 onUnpair = { onUnpair() },
+                wifiOnlyFlow = wifiOnly,
+                onWifiOnlyChange = {
+                    wifiOnlyCalls += it
+                    wifiOnly.value = it
+                },
             )
     }
 
@@ -80,6 +87,12 @@ class SettingsViewModelTest {
             )
             assertEquals(0, viewModel.state.value.pendingChanges)
             assertEquals(ThemeMode.System, viewModel.state.value.theme)
+            assertTrue(viewModel.state.value.wifiOnlyDownloads)
+
+            viewModel.setWifiOnlyDownloads(false)
+            runCurrent()
+            assertEquals(listOf(false), fixture.wifiOnlyCalls)
+            assertEquals(false, viewModel.state.value.wifiOnlyDownloads)
 
             fixture.pending.value = 3
             fixture.status.value = SyncStatus(running = false, lastError = NostosError.Offline())

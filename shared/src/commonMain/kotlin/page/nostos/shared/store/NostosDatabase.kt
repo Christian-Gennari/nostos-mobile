@@ -39,7 +39,7 @@ import page.nostos.shared.store.AccountStates as States
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @ConstructedBy(NostosDatabaseConstructor::class)
@@ -82,7 +82,7 @@ abstract class NostosDatabase : RoomDatabase() {
 
     companion object {
         /** Schema version written into the exported schema JSON. */
-        const val VERSION: Int = 2
+        const val VERSION: Int = 3
 
         /** Adds the local added-at order for the library. */
         val MIGRATION_1_2: Migration =
@@ -94,8 +94,27 @@ abstract class NostosDatabase : RoomDatabase() {
                 }
             }
 
+        /** Adds server file fingerprints and persistent download queue columns. */
+        val MIGRATION_2_3: Migration =
+            object : Migration(2, 3) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "ALTER TABLE `books` ADD COLUMN `fileEtag` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `fileSize` INTEGER",
+                            "ALTER TABLE `books` ADD COLUMN `fileHash` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `fileUpdatedAt` TEXT",
+                            "ALTER TABLE `local_files` ADD COLUMN `partialPath` TEXT",
+                            "ALTER TABLE `local_files` ADD COLUMN `needsRefresh` INTEGER NOT NULL DEFAULT 0",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
         /** Migrations applied when opening an older database. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
     }
 }
 

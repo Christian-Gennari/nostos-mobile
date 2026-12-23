@@ -57,6 +57,8 @@ class LibraryViewModelTest {
         store: InMemoryLibraryChoicesStore = InMemoryLibraryChoicesStore(),
         savedState: SavedStateHandle = SavedStateHandle(),
         onSync: () -> Unit = {},
+        onDownloadCollection: (String) -> Unit = {},
+        onRemoveCollectionDownloads: (String) -> Unit = {},
     ): LibraryViewModel =
         LibraryViewModel(
             observeLibrary = fake::observeLibrary,
@@ -65,6 +67,8 @@ class LibraryViewModelTest {
             choicesStore = store,
             savedState = savedState,
             onSync = onSync,
+            onDownloadCollection = onDownloadCollection,
+            onRemoveCollectionDownloads = onRemoveCollectionDownloads,
         )
 
     @Test
@@ -253,5 +257,43 @@ class LibraryViewModelTest {
             runCurrent()
             assertFalse(loadingVm.state.value.loading)
             assertTrue(loadingVm.state.value.loaded)
+        }
+
+    @Test
+    fun selectedCollectionExposesDownloadAndRemoveActions(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val downloads = mutableListOf<String>()
+            val removals = mutableListOf<String>()
+            val viewModel =
+                createViewModel(
+                    onDownloadCollection = { downloads += it },
+                    onRemoveCollectionDownloads = { removals += it },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertTrue(viewModel.state.value.selectedCollection == null)
+
+            viewModel.toggleCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            val selected = viewModel.state.value.selectedCollection
+            assertEquals(SampleData.COLLECTION_CLASSICS, selected?.id)
+            assertEquals("Classics", selected?.name)
+
+            viewModel.downloadSelectedCollection()
+            viewModel.downloadCollection(SampleData.COLLECTION_PHILOSOPHY)
+            viewModel.removeSelectedCollectionDownloads()
+            viewModel.removeCollectionDownloads(SampleData.COLLECTION_VICTORIAN)
+            assertEquals(
+                listOf(SampleData.COLLECTION_CLASSICS, SampleData.COLLECTION_PHILOSOPHY),
+                downloads,
+            )
+            assertEquals(
+                listOf(SampleData.COLLECTION_CLASSICS, SampleData.COLLECTION_VICTORIAN),
+                removals,
+            )
+
+            viewModel.toggleCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            assertTrue(viewModel.state.value.selectedCollection == null)
         }
 }

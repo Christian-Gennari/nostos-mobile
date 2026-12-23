@@ -35,6 +35,12 @@ Add `/mobile/v1` beside `/ruelle/v1`, on top of the same services.
 
 The merge rules stay in one place in the server. The two routes only shape them.
 
+Library book entries also carry optional file fingerprint fields (`file_etag`,
+`file_size`, `file_hash`, `file_updated_at`). The app records the fingerprint
+with each downloaded file; when a later snapshot changes it, the app refreshes
+the local file from a `.part` file and replaces it atomically without touching
+notes, reading progress or the outbox.
+
 ## Rules
 
 1. Within `v1`, changes only add. A field is never removed or given a new meaning.

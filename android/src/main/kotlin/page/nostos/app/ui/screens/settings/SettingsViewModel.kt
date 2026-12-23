@@ -45,6 +45,7 @@ data class SettingsUiState(
     val lastSyncError: NostosError? = null,
     val reconnect: ReconnectReason? = null,
     val theme: ThemeMode = ThemeMode.System,
+    val wifiOnlyDownloads: Boolean = true,
     val prompt: UnpairPrompt? = null,
 )
 
@@ -61,6 +62,8 @@ class SettingsViewModel(
     private val onSyncNow: () -> Unit,
     private val onThemeSelect: (ThemeMode) -> Unit,
     private val onUnpair: suspend () -> Unit,
+    private val wifiOnlyFlow: StateFlow<Boolean> = MutableStateFlow(true),
+    private val onWifiOnlyChange: (Boolean) -> Unit = {},
 ) : ViewModel() {
     private val prompt = MutableStateFlow<UnpairPrompt?>(null)
     private val mutableEvents = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 1)
@@ -90,12 +93,15 @@ class SettingsViewModel(
             )
         }.combine(themeFlow) { settingsState, theme ->
             settingsState.copy(theme = theme)
+        }.combine(wifiOnlyFlow) { settingsState, wifiOnly ->
+            settingsState.copy(wifiOnlyDownloads = wifiOnly)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue =
                 SettingsUiState(
                     theme = themeFlow.value,
+                    wifiOnlyDownloads = wifiOnlyFlow.value,
                     reconnect = (launchStateFlow.value as? LaunchState.Home)?.reconnect,
                     syncing = syncStatusFlow.value.running,
                     lastSyncError = syncStatusFlow.value.lastError,
@@ -125,6 +131,10 @@ class SettingsViewModel(
 
     fun selectTheme(mode: ThemeMode) {
         onThemeSelect(mode)
+    }
+
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        onWifiOnlyChange(enabled)
     }
 
     fun unpairClicked() {

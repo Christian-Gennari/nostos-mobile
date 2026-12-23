@@ -33,6 +33,9 @@ data object SearchRoute
 data object SettingsRoute
 
 @Serializable
+data object DownloadsRoute
+
+@Serializable
 data class BookRoute(
     val bookId: String,
     val highlightId: String? = null,

@@ -395,4 +395,62 @@
     <string name="reader_open_failed_body">The book file could not be read on this phone. Go back and try again.</string>
     <string name="reader_close">Close</string>
 
+    <!-- Downloads and storage -->
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_downloads_and_storage">Downloads and storage</string>
+    <string name="downloads_title">Downloads and storage</string>
+    <string name="downloads_wifi_only">Download on Wi-Fi only</string>
+    <string name="downloads_wifi_only_hint">Wait for Wi-Fi instead of using mobile data.</string>
+    <string name="downloads_storage_heading">On this phone</string>
+    <string name="downloads_summary_used">%1$s used by downloaded books</string>
+    <plurals name="downloads_summary_count">
+        <item quantity="one">%1$d book on this phone</item>
+        <item quantity="other">%1$d books on this phone</item>
+    </plurals>
+    <string name="downloads_summary_free">%1$s free on this phone</string>
+    <string name="downloads_summary_empty">No downloaded books yet.</string>
+    <string name="downloads_section_active">Downloads</string>
+    <string name="downloads_section_downloaded">Downloaded books</string>
+    <string name="downloads_section_collections">Collections</string>
+    <string name="downloads_empty_title">Nothing downloaded yet</string>
+    <string name="downloads_empty_body">Download a book or a collection to read offline.</string>
+    <string name="downloads_state_queued">Queued</string>
+    <string name="downloads_state_downloading">Downloading…</string>
+    <string name="downloads_state_paused">Paused</string>
+    <string name="downloads_state_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="downloads_state_failed">Download failed</string>
+    <string name="downloads_state_needs_update">Update needed</string>
+    <string name="downloads_progress_percent">%1$d%% · %2$s of %3$s</string>
+    <string name="downloads_progress_unknown">%1$s downloaded</string>
+    <string name="downloads_action_pause">Pause</string>
+    <string name="downloads_action_resume">Resume</string>
+    <string name="downloads_action_cancel">Cancel download</string>
+    <string name="downloads_detail_join">%1$s · %2$s</string>
+    <string name="downloads_action_remove_download">Remove download</string>
+    <string name="downloads_action_download_anyway">Download on mobile data</string>
+    <string name="downloads_action_update">Update</string>
+    <string name="downloads_waiting_wifi_notice">Waiting for Wi-Fi. You can download on mobile data instead.</string>
+    <string name="downloads_no_space">Not enough space on this phone. Free some space and try again.</string>
+    <string name="downloads_manage_storage">Manage storage</string>
+    <string name="downloads_clear_all">Clear all downloads</string>
+    <string name="downloads_clear_confirm_title">Remove all downloads?</string>
+    <string name="downloads_clear_confirm_body">The book files are removed from this phone. Your library, notes and reading progress stay.</string>
+    <string name="downloads_clear_confirm_action">Remove all</string>
+    <string name="downloads_remove_collection_confirm_title">Remove downloads for %1$s?</string>
+    <string name="downloads_remove_collection_confirm_body">The book files in this collection are removed from this phone. Your notes and reading progress stay.</string>
+    <string name="downloads_remove_collection_action">Remove downloads</string>
+    <plurals name="downloads_collection_count">
+        <item quantity="one">%1$d downloaded</item>
+        <item quantity="other">%1$d downloaded</item>
+    </plurals>
+    <string name="library_open_downloads">Downloads and storage</string>
+    <string name="library_download_collection">Download collection</string>
+    <string name="library_remove_collection_downloads">Remove collection downloads</string>
+    <string name="library_collection_downloads_heading">%1$s downloads</string>
+    <string name="book_action_resume_download">Resume download</string>
+    <string name="book_action_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="book_download_paused">Paused at %1$d%%.</string>
+    <string name="book_download_paused_unknown">Download paused.</string>
+    <string name="book_download_waiting_wifi">Waiting for Wi-Fi. Tap below to use mobile data.</string>
+    <string name="book_download_remove">Remove download</string>
 </resources>

@@ -96,6 +96,14 @@ data class LibraryBookDto(
     val finishedAt: String? = null,
     val duration: String? = null,
     val narrator: String? = null,
+    @SerialName("file_etag")
+    val fileEtag: String? = null,
+    @SerialName("file_size")
+    val fileSize: Long? = null,
+    @SerialName("file_hash")
+    val fileHash: String? = null,
+    @SerialName("file_updated_at")
+    val fileUpdatedAt: String? = null,
 )
 
 @Serializable

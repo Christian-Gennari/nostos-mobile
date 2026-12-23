@@ -30,6 +30,11 @@ class BookViewModelTest {
         highlightId: String? = null,
         onRead: () -> Unit = {},
         onDownload: () -> Unit = {},
+        onPauseDownload: () -> Unit = {},
+        onResumeDownload: () -> Unit = {},
+        onCancelDownload: () -> Unit = {},
+        onRemoveDownload: () -> Unit = {},
+        onDownloadOnMobileData: () -> Unit = {},
         fail: Boolean = false,
     ): BookViewModel =
         BookViewModel(
@@ -45,6 +50,11 @@ class BookViewModelTest {
             observeTopics = { MutableStateFlow(SampleData.topics) },
             onRead = onRead,
             onDownload = onDownload,
+            onPauseDownload = onPauseDownload,
+            onResumeDownload = onResumeDownload,
+            onCancelDownload = onCancelDownload,
+            onRemoveDownload = onRemoveDownload,
+            onDownloadOnMobileData = onDownloadOnMobileData,
         )
 
     private fun flowOfAnnotations() = MutableStateFlow(SampleData.annotations.filter { it.bookId == SampleData.MIDDLEMARCH_ID })
@@ -160,6 +170,7 @@ class BookViewModelTest {
                     LocalFileFailureReasons.OFFLINE to DownloadFailure.Offline,
                     LocalFileFailureReasons.SERVER to DownloadFailure.Server,
                     LocalFileFailureReasons.STORAGE to DownloadFailure.Storage,
+                    LocalFileFailureReasons.NO_SPACE to DownloadFailure.NoSpace,
                     "unknown" to DownloadFailure.Other,
                 )
             for ((reason, expected) in failures) {
@@ -205,5 +216,77 @@ class BookViewModelTest {
             advanceTimeBy(300)
             runCurrent()
             assertTrue(loading.state.value.loading)
+        }
+
+    @Test
+    fun pausedWaitingWifiNoSpaceAndDownloadedStatesExposeTheirActions(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val calls = mutableListOf<String>()
+
+            fun withFile(
+                state: LocalFileState,
+                bytes: Long = 0,
+                total: Long? = null,
+                reason: String? = null,
+            ): BookViewModel =
+                viewModel(
+                    detail =
+                        SampleData.middlemarchDetail.copy(
+                            localFile =
+                                LocalFileInfo(
+                                    bookId = SampleData.MIDDLEMARCH_ID,
+                                    state = state,
+                                    bytes = bytes,
+                                    totalBytes = total,
+                                    failureReason = reason,
+                                ),
+                        ),
+                    onDownload = { calls += "download" },
+                    onPauseDownload = { calls += "pause" },
+                    onResumeDownload = { calls += "resume" },
+                    onCancelDownload = { calls += "cancel" },
+                    onRemoveDownload = { calls += "remove" },
+                    onDownloadOnMobileData = { calls += "mobile" },
+                )
+
+            val paused = withFile(LocalFileState.Paused, bytes = 420, total = 1000)
+            val waiting = withFile(LocalFileState.WaitingWifi)
+            val noSpace = withFile(LocalFileState.Failed, reason = LocalFileFailureReasons.NO_SPACE)
+            val downloaded = withFile(LocalFileState.Done, bytes = 2000, total = 2000)
+            val running = withFile(LocalFileState.Running, bytes = 10, total = 1000)
+            for (vm in listOf(paused, waiting, noSpace, downloaded, running)) {
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+            }
+            runCurrent()
+
+            assertTrue(paused.state.value.paused)
+            assertEquals(BookPrimaryAction.Download, paused.state.value.primaryAction)
+            assertEquals(42, paused.state.value.downloadPercent)
+            paused.resumeDownload()
+            paused.cancelDownload()
+
+            assertTrue(waiting.state.value.waitingForWifi)
+            assertEquals(BookPrimaryAction.Download, waiting.state.value.primaryAction)
+            assertFalse(waiting.state.value.downloading)
+            waiting.downloadOnMobileData()
+            waiting.cancelDownload()
+
+            assertEquals(DownloadFailure.NoSpace, noSpace.state.value.downloadFailure)
+            noSpace.cancelDownload()
+
+            assertTrue(downloaded.state.value.downloaded)
+            assertEquals(BookPrimaryAction.Read, downloaded.state.value.primaryAction)
+            assertEquals(2000L, downloaded.state.value.downloadedBytes)
+            downloaded.removeDownload()
+
+            assertTrue(running.state.value.downloading)
+            assertFalse(running.state.value.paused)
+            running.pauseDownload()
+            running.cancelDownload()
+
+            assertEquals(
+                listOf("resume", "cancel", "mobile", "cancel", "cancel", "remove", "pause", "cancel"),
+                calls,
+            )
         }
 }
