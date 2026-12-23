@@ -24,6 +24,8 @@ Planning. There is no app to install yet.
 | [Server contract](docs/server-contract.md) | What the app needs from Nostos |
 | [Design](docs/design.md) | How it should look and feel, and what "polished" means |
 | [Release](docs/release.md) | Google Play, direct APK, F-Droid, and later the App Store |
+| [Performance](docs/performance.md) | Speed budgets, Baseline Profile, profiling and battery protocol |
+| [Releasing](docs/releasing.md) | Signing key, GitHub secrets and cutting a signed alpha |
 
 Work is tracked in this repository's issues, grouped by milestone.
 
