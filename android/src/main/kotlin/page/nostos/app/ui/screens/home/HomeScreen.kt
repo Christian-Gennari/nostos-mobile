@@ -2,6 +2,7 @@ package page.nostos.app.ui.screens.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -91,12 +93,14 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier =
                     Modifier
                         .widthIn(max = adaptiveContentMaxWidth())
                         .fillMaxSize(),
             ) {
+                val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+                val topBarCapture = largeText && maxWidth < NostosSizes.narrowCaptureTopBarWidth
                 Column(
                     modifier =
                         Modifier
@@ -105,27 +109,58 @@ fun HomeScreen(
                             .padding(horizontal = NostosSpacing.screen)
                             .padding(
                                 top = NostosSpacing.xLarge,
-                                bottom = NostosSpacing.xScreen + NostosSizes.fabSize,
+                                bottom =
+                                    if (topBarCapture) {
+                                        NostosSpacing.xScreen
+                                    } else {
+                                        NostosSpacing.xScreen + NostosSizes.fabSize
+                                    },
                             ),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        ScreenTitle(
-                            text = greetingText(state.greetingDay, state.greetingPart),
-                            modifier = Modifier.weight(1f),
-                        )
-                        NostosTopBarIconButton(
-                            painter = painterResource(R.drawable.ic_bookmark),
-                            contentDescription = stringResource(R.string.home_to_read),
-                            onClick = onOpenToRead,
-                        )
-                        NostosTopBarIconButton(
-                            painter = painterResource(R.drawable.ic_settings),
-                            contentDescription = stringResource(R.string.home_open_settings),
-                            onClick = onOpenSettings,
-                        )
+                    if (topBarCapture) {
+                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            NostosTopBarIconButton(
+                                painter = painterResource(R.drawable.ic_bookmark),
+                                contentDescription = stringResource(R.string.home_to_read),
+                                onClick = onOpenToRead,
+                            )
+                            NostosTopBarIconButton(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = stringResource(R.string.home_open_settings),
+                                onClick = onOpenSettings,
+                            )
+                            NostosTopBarIconButton(
+                                painter = painterResource(R.drawable.ic_plus),
+                                contentDescription = stringResource(R.string.home_quick_capture),
+                                onClick = onOpenCapture,
+                                modifier = Modifier.testTag("home-capture"),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ScreenTitle(
+                                text = greetingText(state.greetingDay, state.greetingPart),
+                                modifier = Modifier.weight(1f),
+                            )
+                            NostosTopBarIconButton(
+                                painter = painterResource(R.drawable.ic_bookmark),
+                                contentDescription = stringResource(R.string.home_to_read),
+                                onClick = onOpenToRead,
+                            )
+                            NostosTopBarIconButton(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = stringResource(R.string.home_open_settings),
+                                onClick = onOpenSettings,
+                            )
+                        }
                     }
                     Spacer(Modifier.height(NostosSpacing.xSmall))
                     val syncLineHeight =
@@ -246,13 +281,15 @@ fun HomeScreen(
                         }
                     }
                 }
-                CaptureFab(
-                    onClick = onOpenCapture,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = NostosSpacing.xLarge, bottom = NostosSpacing.xLarge),
-                )
+                if (!topBarCapture) {
+                    CaptureFab(
+                        onClick = onOpenCapture,
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = NostosSpacing.xLarge, bottom = NostosSpacing.xLarge),
+                    )
+                }
             }
         }
     }
@@ -269,6 +306,7 @@ private fun CaptureFab(
     Box(
         modifier =
             modifier
+                .testTag("home-capture")
                 .size(NostosSizes.fabSize)
                 .clip(shape)
                 .background(colors.primary)

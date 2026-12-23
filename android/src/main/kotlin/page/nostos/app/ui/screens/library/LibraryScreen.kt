@@ -4,7 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -52,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -391,37 +396,57 @@ private fun LibraryHeader(
     onOpenToRead: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        if (largeText) {
-            ScreenTitle(text = stringResource(R.string.nav_library))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LibraryHeaderIcons(
-                    state = state,
-                    onToggleView = onToggleView,
-                    onToggleOptions = onToggleOptions,
-                    onOpenDownloads = onOpenDownloads,
-                    onOpenToRead = onOpenToRead,
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScreenTitle(
-                    text = stringResource(R.string.nav_library),
-                    modifier = Modifier.weight(1f),
-                )
-                LibraryHeaderIcons(
-                    state = state,
-                    onToggleView = onToggleView,
-                    onToggleOptions = onToggleOptions,
-                    onOpenDownloads = onOpenDownloads,
-                    onOpenToRead = onOpenToRead,
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val title = stringResource(R.string.nav_library)
+            val density = LocalDensity.current
+            val textMeasurer = rememberTextMeasurer()
+            val titleWidth =
+                with(density) {
+                    textMeasurer
+                        .measure(
+                            text = title,
+                            style = MaterialTheme.typography.headlineLarge,
+                            layoutDirection = LocalLayoutDirection.current,
+                            density = density,
+                        ).size.width
+                        .toDp()
+                }
+            val iconsWidth = NostosSizes.touchTarget * 4
+            val stacked = largeText || titleWidth + iconsWidth > maxWidth
+            if (stacked) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    ScreenTitle(text = title)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LibraryHeaderIcons(
+                            state = state,
+                            onToggleView = onToggleView,
+                            onToggleOptions = onToggleOptions,
+                            onOpenDownloads = onOpenDownloads,
+                            onOpenToRead = onOpenToRead,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ScreenTitle(
+                        text = title,
+                        modifier = Modifier.weight(1f),
+                    )
+                    LibraryHeaderIcons(
+                        state = state,
+                        onToggleView = onToggleView,
+                        onToggleOptions = onToggleOptions,
+                        onOpenDownloads = onOpenDownloads,
+                        onOpenToRead = onOpenToRead,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(NostosSpacing.medium))
@@ -603,6 +628,29 @@ private fun LibraryChipRow(
     }
 }
 
+/** Filter options wrap onto new lines so no label is ever clipped or hidden off screen. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryChipFlow(chips: List<ChipSpec>) {
+    val haptics = rememberNostosHaptics()
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = NostosSpacing.screen),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+    ) {
+        chips.forEach { chip ->
+            NostosChip(
+                label = chip.label,
+                selected = chip.selected,
+                onClick = {
+                    haptics.tapSelection()
+                    chip.onClick()
+                },
+            )
+        }
+    }
+}
+
 private fun Modifier.bleedHorizontal(margin: Dp): Modifier =
     layout { measurable, constraints ->
         val extra = margin.roundToPx()
@@ -660,6 +708,7 @@ private fun LibraryFilterSheet(
 }
 
 /** The filter sheet body, also rendered directly in large-text previews. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibraryFilterSheetContent(
     state: LibraryUiState,
@@ -708,7 +757,7 @@ internal fun LibraryFilterSheetContent(
                         onClick = { onSortSelect(sort) },
                     )
                 }
-            LibraryChipRow(chips = chips, key = state.sort, bleedMargin = 0.dp)
+            LibraryChipFlow(chips = chips)
         }
         SheetOptionRow(title = stringResource(R.string.library_type_label)) {
             val chips =
@@ -726,7 +775,7 @@ internal fun LibraryFilterSheetContent(
                             onClick = { onTypeToggle(type) },
                         )
                     }
-            LibraryChipRow(chips = chips, key = state.filter.type, bleedMargin = 0.dp)
+            LibraryChipFlow(chips = chips)
         }
         SheetOptionRow(title = stringResource(R.string.library_status_label)) {
             val chips =
@@ -744,7 +793,7 @@ internal fun LibraryFilterSheetContent(
                             onClick = { onStatusToggle(status) },
                         )
                     }
-            LibraryChipRow(chips = chips, key = state.filter.status, bleedMargin = 0.dp)
+            LibraryChipFlow(chips = chips)
         }
         if (state.collections.isNotEmpty()) {
             Text(

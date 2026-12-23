@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,6 +68,7 @@ import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
@@ -269,6 +271,13 @@ private fun NotesListPane(
                             NostosButton(
                                 text = stringResource(R.string.action_open_library),
                                 onClick = onOpenLibrary,
+                            )
+                            Spacer(Modifier.padding(top = NostosSpacing.xSmall))
+                            NostosButton(
+                                text = stringResource(R.string.capture_open),
+                                onClick = onOpenCapture,
+                                style = NostosButtonStyle.Quiet,
+                                modifier = Modifier.testTag("notes-empty-capture"),
                             )
                         }
                     }
@@ -580,19 +589,36 @@ private fun NotesHeader(
     onOpenCapture: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val captureButton: @Composable () -> Unit = {
+        NostosTopBarIconButton(
+            painter = painterResource(R.drawable.ic_plus),
+            contentDescription = stringResource(R.string.home_quick_capture),
+            onClick = onOpenCapture,
+            modifier = Modifier.testTag("notes-capture"),
+        )
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ScreenTitle(
-                text = stringResource(R.string.nav_notes),
-                modifier = Modifier.weight(1f),
-            )
-            NostosTextAction(
-                text = stringResource(R.string.capture_open),
-                onClick = onOpenCapture,
-            )
+        if (largeText) {
+            ScreenTitle(text = stringResource(R.string.nav_notes))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                captureButton()
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ScreenTitle(
+                    text = stringResource(R.string.nav_notes),
+                    modifier = Modifier.weight(1f),
+                )
+                captureButton()
+            }
         }
         Spacer(Modifier.padding(top = NostosSpacing.medium))
         SearchField(

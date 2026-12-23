@@ -115,5 +115,8 @@ object NostosSizes {
     val heroMinRowWidth = 300.dp
     const val LARGE_TEXT_SCALE = 1.5f
     val minThreeColumnWidth = 340.dp
+
+    /** Below this width, large text moves Home's Capture action into the top bar. */
+    val narrowCaptureTopBarWidth = 360.dp
     val navRailWidth = 88.dp
 }

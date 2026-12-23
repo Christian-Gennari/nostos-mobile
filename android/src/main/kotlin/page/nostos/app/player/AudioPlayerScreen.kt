@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -93,6 +94,15 @@ import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.formatAudioSeconds
 import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.repository.parseClockDurationSeconds
+import java.text.DecimalFormatSymbols
+
+/** Formats a playback speed with the reader's decimal separator, for example `1,25` in Swedish. */
+@Composable
+private fun localizedSpeed(speed: Float): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
+    return AudioPlaybackMath.formatSpeed(speed).replace('.', separator)
+}
 
 private val SPEED_OPTIONS: List<Float> =
     listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f)
@@ -643,7 +653,7 @@ private fun PlayerActions(
     val speedLabel =
         stringResource(
             R.string.player_speed_option,
-            AudioPlaybackMath.formatSpeed(player.playbackRate),
+            localizedSpeed(player.playbackRate),
         )
     val sleepLabel =
         when {
@@ -864,7 +874,7 @@ private fun SpeedSheet(
                 SPEED_OPTIONS.forEach { speed ->
                     val selected = kotlin.math.abs(player.playbackRate - speed) < 0.001f
                     NostosChip(
-                        label = stringResource(R.string.player_speed_option, AudioPlaybackMath.formatSpeed(speed)),
+                        label = stringResource(R.string.player_speed_option, localizedSpeed(speed)),
                         selected = selected,
                         onClick = {
                             haptics.tapSelection()
