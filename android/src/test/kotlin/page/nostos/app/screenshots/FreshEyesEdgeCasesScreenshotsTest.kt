@@ -348,10 +348,16 @@ class FreshEyesEdgeCasesScreenshotsTest {
 
     @Test
     fun trueBlackHomeScreenshot() {
+        val base = swedishHomeState()
+        val englishState =
+            base.copy(
+                greetingDay = "Tuesday",
+                highlight = base.highlight?.copy(monthName = "October"),
+            )
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.TrueBlack) {
                 HomeScreen(
-                    state = swedishHomeState(),
+                    state = englishState,
                     onOpenSettings = {},
                     onConnectAgain = {},
                     onRefresh = {},
