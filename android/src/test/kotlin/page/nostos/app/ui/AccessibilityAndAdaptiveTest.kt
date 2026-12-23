@@ -366,8 +366,11 @@ class AccessibilityAndAdaptiveTest {
             .onNodeWithContentDescription(strings.getString(R.string.home_open_settings))
             .assert(buttonMatcher())
         composeRule
-            .onNodeWithText(strings.getString(R.string.home_quick_capture))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.state_not_selected)))
+            .onNodeWithContentDescription(strings.getString(R.string.home_quick_capture))
+            .assert(buttonMatcher())
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.home_to_read))
+            .assert(buttonMatcher())
         composeRule
             .onNode(hasText("Middlemarch") and hasClickAction())
             .assert(buttonMatcher())
@@ -755,7 +758,9 @@ class AccessibilityAndAdaptiveTest {
                     strings.getString(R.string.player_state_playing),
                 ),
             )
-        composeRule.onNodeWithText(strings.getString(R.string.player_save_clip_30s)).assert(buttonMatcher())
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_save_clip_30s))
+            .assert(buttonMatcher())
     }
 
     @Test

@@ -33,6 +33,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
@@ -53,16 +55,22 @@ fun NostosButton(
     enabled: Boolean = true,
     style: NostosButtonStyle = NostosButtonStyle.Primary,
     leadingIcon: Painter? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = NostosSpacing.large, vertical = NostosSpacing.medium),
+    leadingIconSpacing: Dp = NostosSpacing.small,
+    maxLines: Int = Int.MAX_VALUE,
+    softWrap: Boolean = true,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(NostosSizes.corner)
-    val contentPadding = PaddingValues(horizontal = NostosSpacing.large, vertical = NostosSpacing.medium)
     val label: @Composable () -> Unit = {
         if (leadingIcon == null) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
                 textAlign = TextAlign.Center,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -71,11 +79,14 @@ fun NostosButton(
                     contentDescription = null,
                     modifier = Modifier.size(NostosSizes.iconSmall),
                 )
-                Spacer(Modifier.widthIn(min = NostosSpacing.small))
+                Spacer(Modifier.widthIn(min = leadingIconSpacing))
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelLarge,
                     textAlign = TextAlign.Center,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
                 )
             }
         }
@@ -145,6 +156,9 @@ fun NostosButton(
                     style = MaterialTheme.typography.labelLarge,
                     color = if (enabled) colors.text else colors.lightText,
                     textAlign = TextAlign.Center,
+                    maxLines = maxLines,
+                    softWrap = softWrap,
+                    overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
                 )
             }
         }

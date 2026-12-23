@@ -6,7 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -102,6 +104,15 @@ class CaptureAndToReadScreensTest {
         composeRule.onNodeWithText("Later Book").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Add book").performClick()
         assertEquals(1, addClicks)
+        composeRule
+            .onAllNodesWithContentDescription("More actions")
+            .onFirst()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Edit").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit").performClick()
+        composeRule.waitForIdle()
     }
 
     @Test

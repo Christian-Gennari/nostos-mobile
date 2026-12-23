@@ -59,6 +59,8 @@ object NostosSizes {
     val homeCoverWidth = 92.dp
     val rowCoverWidth = 40.dp
     val bookCoverWidth = 124.dp
+    val fabSize = 56.dp
+    val fabCorner = 16.dp
 
     // Library grid, chips and list rows.
     val gridGap = 6.dp
@@ -102,6 +104,12 @@ object NostosSizes {
     val playerCoverWidth = 112.dp
     val playerSheetListMaxHeight = 480.dp
     val playerSliderHeight = 48.dp
+    val playerSliderTrackHeight = 4.dp
+    val playerSliderThumbSize = 14.dp
+    val playerSliderStepScale = 1.4f
+    val photoButtonStackScale = 1.3f
+    val photoButtonMinRowWidth = 352.dp
+    val photoButtonHorizontalPadding = 12.dp
 
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp

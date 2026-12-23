@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -286,6 +288,7 @@ private fun ToReadRow(
     val linkedId = item.bookId ?: item.linkedBookId
     val openable = book != null
     val openLabel = stringResource(R.string.toread_open_book, item.title)
+    var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
         Row(
             modifier =
@@ -299,17 +302,15 @@ private fun ToReadRow(
                         onClick = onOpen,
                     ).semantics(mergeDescendants = true) { if (openable) role = Role.Button },
         ) {
-            if (book != null) {
-                BookCover(
-                    bookId = book.id,
-                    coverVersion = book.coverVersion,
-                    title = item.title,
-                    author = item.author,
-                    modifier = Modifier.width(NostosSizes.rowCoverWidth),
-                    contentDescription = coverDescription(item.title, item.author),
-                )
-                Spacer(Modifier.width(NostosSpacing.medium))
-            }
+            BookCover(
+                bookId = book?.id ?: item.id,
+                coverVersion = book?.coverVersion,
+                title = item.title,
+                author = item.author,
+                modifier = Modifier.width(NostosSizes.rowCoverWidth),
+                contentDescription = coverDescription(item.title, item.author),
+            )
+            Spacer(Modifier.width(NostosSpacing.medium))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
@@ -366,41 +367,65 @@ private fun ToReadRow(
                 }
             }
         }
-        FlowRow(
+        Row(
             modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            itemVerticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            NostosChip(
-                label = stringResource(R.string.toread_next_up_toggle),
-                selected = item.isNextUp,
-                onClick = { onToggleNextUp(!item.isNextUp) },
-            )
-            if (item.isNextUp) {
-                NostosIconButton(
-                    painter = painterResource(R.drawable.ic_arrow_up),
-                    contentDescription = stringResource(R.string.toread_move_up, item.title),
-                    onClick = onMoveUp,
-                    enabled = canMoveUp,
-                    tint = colors.muted,
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                NostosChip(
+                    label = stringResource(R.string.toread_next_up_toggle),
+                    selected = item.isNextUp,
+                    onClick = { onToggleNextUp(!item.isNextUp) },
                 )
-                NostosIconButton(
-                    painter = painterResource(R.drawable.ic_arrow_down),
-                    contentDescription = stringResource(R.string.toread_move_down, item.title),
-                    onClick = onMoveDown,
-                    enabled = canMoveDown,
-                    tint = colors.muted,
-                )
+                if (item.isNextUp) {
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_arrow_up),
+                        contentDescription = stringResource(R.string.toread_move_up, item.title),
+                        onClick = onMoveUp,
+                        enabled = canMoveUp,
+                        tint = colors.muted,
+                    )
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_arrow_down),
+                        contentDescription = stringResource(R.string.toread_move_down, item.title),
+                        onClick = onMoveDown,
+                        enabled = canMoveDown,
+                        tint = colors.muted,
+                    )
+                }
             }
-            NostosTextAction(
-                text = stringResource(R.string.toread_edit),
-                onClick = onEdit,
-            )
-            NostosTextAction(
-                text = stringResource(R.string.toread_delete),
-                onClick = onDelete,
-            )
+            Box {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_more_vertical),
+                    contentDescription = stringResource(R.string.toread_more_actions),
+                    onClick = { menuOpen = true },
+                    tint = colors.muted,
+                )
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.toread_edit)) },
+                        onClick = {
+                            menuOpen = false
+                            onEdit()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.toread_delete)) },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
         }
         LineDivider(modifier = Modifier.padding(top = NostosSpacing.xSmall))
     }

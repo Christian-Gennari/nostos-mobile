@@ -17,6 +17,9 @@
 
     <!-- Connect -->
     <string name="connect_tagline">Ditt bibliotek, i den här telefonen.</string>
+    <string name="connect_feature_read">Läs EPUB- och PDF-böcker offline.</string>
+    <string name="connect_feature_listen">Lyssna på ljudböcker och spara klipp på 30 sekunder.</string>
+    <string name="connect_feature_keep">Behåll strykningar, anteckningar och sökning offline.</string>
     <string name="connect_cloud">Anslut till Nostos Cloud</string>
     <string name="connect_use_own">Använd min egen server</string>
     <string name="connect_server_address_label">Serveradress</string>
@@ -538,6 +541,9 @@
     <string name="player_notification_channel">Uppspelning av ljudbok</string>
     <string name="player_save_clip">Spara 30 s-klipp</string>
     <string name="player_save_clip_30s">Spara klipp (30 s)</string>
+    <string name="player_action_keep_clip">Spara klipp</string>
+    <string name="player_action_sleep">Sömn</string>
+    <string name="player_action_clips">Klipp</string>
     <string name="player_clip_saved">Klippet sparades</string>
     <string name="player_continue_listening">Fortsätt lyssna</string>
     <string name="player_downloaded_audiobooks">Nedladdade ljudböcker</string>
@@ -563,7 +569,6 @@
     </plurals>
     <string name="player_previous_chapter">Föregående kapitel</string>
     <string name="player_next_chapter">Nästa kapitel</string>
-    <string name="player_speed">Hastighet</string>
     <string name="player_speed_title">Uppspelningshastighet</string>
     <string name="player_speed_option">%1$s×</string>
     <string name="player_skip_settings">Hoppa-knappar</string>
@@ -573,7 +578,6 @@
         <item quantity="one">%1$d sekund</item>
         <item quantity="other">%1$d sekunder</item>
     </plurals>
-    <string name="player_sleep_timer">Insomningstimer</string>
     <string name="player_sleep_timer_title">Insomningstimer</string>
     <string name="player_sleep_end_chapter">Slutet av kapitlet</string>
     <plurals name="player_sleep_minutes">
@@ -585,7 +589,6 @@
     <string name="player_sleep_at_chapter_end">Stannar i slutet av kapitlet</string>
     <string name="player_chapters">Kapitel</string>
     <string name="player_playing_chapter">Kapitel</string>
-    <string name="player_notes">Klipp och anteckningar</string>
     <string name="player_clips_title">Klipp och anteckningar</string>
     <string name="player_clips_empty">Spara ett klipp medan du lyssnar. Det visas här, även utan anslutning.</string>
     <string name="player_clip_range">%1$s – %2$s</string>
@@ -690,6 +693,7 @@
     <string name="toread_move_down">Flytta %1$s ned</string>
     <string name="toread_edit">Redigera</string>
     <string name="toread_delete">Ta bort</string>
+    <string name="toread_more_actions">Fler åtgärder</string>
     <string name="toread_open_book">Öppna %1$s</string>
     <string name="toread_linked_not_on_phone">Kopplad bok finns inte i telefonen</string>
     <string name="toread_syncing">Väntar på att synkas</string>
