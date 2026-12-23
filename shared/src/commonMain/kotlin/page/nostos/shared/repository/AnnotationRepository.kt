@@ -175,6 +175,70 @@ class AnnotationRepository(
     }
 
     /**
+     * Replaces the note text, explicit topic links and highlight colour of a
+     * live annotation in one transaction, keeping the quote and anchor.
+     * `[[Topic]]` mentions of known topics in [content] are linked too.
+     * Returns false when the annotation is gone or deleted.
+     */
+    suspend fun updateNote(
+        id: String,
+        content: String,
+        topicIds: List<String>,
+        highlightColour: String?,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis != null) return@writeTransaction false
+            val currentLinks =
+                db
+                    .annotationDao()
+                    .topicsOf(id)
+                    .map { it.topicId }
+                    .sorted()
+            val explicit = topicIds.distinct()
+            val explicitLive =
+                if (explicit.isEmpty()) {
+                    emptyList()
+                } else {
+                    db
+                        .topicDao()
+                        .getByIds(explicit)
+                        .filter { it.deletedAtMillis == null }
+                        .map { it.id }
+                }
+            val mentionNames = topicMentionNames(content)
+            val mentionIds =
+                if (mentionNames.isEmpty()) {
+                    emptyList()
+                } else {
+                    db
+                        .topicDao()
+                        .getAllLive()
+                        .filter { it.normalizedName in mentionNames }
+                        .map { it.id }
+                }
+            val linked = (explicitLive + mentionIds).distinct()
+            val normalizedColour = highlightColour?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val updated =
+                existing.copy(
+                    content = content,
+                    highlightColour = normalizedColour,
+                    updatedAtMillis =
+                        if (existing.content == content && existing.highlightColour == normalizedColour &&
+                            currentLinks == linked.sorted()
+                        ) {
+                            existing.updatedAtMillis
+                        } else {
+                            db.effectiveNowMillis(clock)
+                        },
+                )
+            if (existing == updated && currentLinks == linked.sorted()) return@writeTransaction true
+            db.annotationDao().replaceAnnotationIndex(updated, linked, db.searchDao())
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, updated.updatedAtMillis)
+            true
+        }
+
+    /**
      * Replaces the note text of a live annotation, keeping the quote, anchor,
      * colour and topics, and queues it for sync in the same transaction.
      * Returns false when the annotation is gone or deleted.

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:exported="true"
+        android:shortcutDisabledMessage="@string/shortcut_disabled_message"
+        android:shortcutId="quick_note"
+        android:shortcutLongLabel="@string/shortcut_quick_note_long"
+        android:shortcutShortLabel="@string/shortcut_quick_note_short">
+        <intent
+            android:action="page.nostos.app.action.QUICK_NOTE"
+            android:targetClass="page.nostos.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:exported="true"
+        android:shortcutDisabledMessage="@string/shortcut_disabled_message"
+        android:shortcutId="search"
+        android:shortcutLongLabel="@string/shortcut_search_long"
+        android:shortcutShortLabel="@string/shortcut_search_short">
+        <intent
+            android:action="page.nostos.app.action.SEARCH"
+            android:targetClass="page.nostos.app.MainActivity" />
+    </shortcut>
+</shortcuts>

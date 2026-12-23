@@ -1,5 +1,6 @@
 package page.nostos.app.ui.theme
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
@@ -17,6 +18,58 @@ val PenInk = Color(0xFF121316)
 // Soft inline search-match mark that keeps >= 4.5:1 text contrast in every theme.
 val LightSearchMark = Color(0xFFFFE766)
 val DarkSearchMark = Color(0x59FFE766)
+
+// Topic kind palette from the web app (--map-kind-1..12 and --map-kind-none).
+val TopicKindLightColors: List<Color> =
+    listOf(
+        Color(0xFFC74A4F),
+        Color(0xFFBD5A02),
+        Color(0xFF9E7207),
+        Color(0xFF7E8008),
+        Color(0xFF3A902B),
+        Color(0xFF0E8F71),
+        Color(0xFF028B92),
+        Color(0xFF0C85B1),
+        Color(0xFF4076D8),
+        Color(0xFF7D64D0),
+        Color(0xFFA455B3),
+        Color(0xFFBD4A86),
+    )
+val TopicKindDarkColors: List<Color> =
+    listOf(
+        Color(0xFFE17172),
+        Color(0xFFDB7C3F),
+        Color(0xFFC48D02),
+        Color(0xFF9DA020),
+        Color(0xFF64AD58),
+        Color(0xFF0BB28D),
+        Color(0xFF13ADB5),
+        Color(0xFF09A6DC),
+        Color(0xFF6597EE),
+        Color(0xFF9987E7),
+        Color(0xFFBF79CC),
+        Color(0xFFD871A3),
+    )
+val TopicKindLightNone = Color(0xFF6F737C)
+val TopicKindDarkNone = Color(0xFF8A8F99)
+
+private val topicKindKeyRegex = Regex("^(?:map-)?kind-(1[0-2]|[1-9])$")
+
+/** Zero-based palette index for `kind-1`..`kind-12`, or null for untyped. */
+fun topicKindIndex(colorKey: String?): Int? {
+    val match = topicKindKeyRegex.matchEntire(colorKey?.trim().orEmpty()) ?: return null
+    return match.groupValues[1].toInt() - 1
+}
+
+/** Resolves a topic kind colour key against the current theme's web palette. */
+@Composable
+fun topicKindColor(colorKey: String?): Color {
+    val colors = NostosTheme.colors
+    val palette = if (colors.isLight) TopicKindLightColors else TopicKindDarkColors
+    val index = topicKindIndex(colorKey)
+    if (index == null) return if (colors.isLight) TopicKindLightNone else TopicKindDarkNone
+    return palette.getOrElse(index) { if (colors.isLight) TopicKindLightNone else TopicKindDarkNone }
+}
 
 /** The highlight rail pens and inline search-match mark for one theme. */
 @Immutable

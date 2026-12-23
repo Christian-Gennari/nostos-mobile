@@ -2,4 +2,14 @@
 <resources>
     <!-- Keep in step with ui/theme/Color.kt. -->
     <color name="window_background">#0D0E11</color>
+    <!-- Home-screen widget: calm dark surface with light ink. -->
+    <color name="widget_surface">#181A20</color>
+    <color name="widget_border">#2A2D37</color>
+    <color name="widget_ink">#F0F1F4</color>
+    <color name="widget_muted">#C4C7D0</color>
+    <color name="widget_light">#8B909F</color>
+    <color name="widget_button_surface">#22252F</color>
+    <color name="widget_accent">#A9CFC2</color>
+    <color name="widget_on_accent">#0D0E11</color>
+    <color name="widget_progress_track">#2A2D37</color>
 </resources>

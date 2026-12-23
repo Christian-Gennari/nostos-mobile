@@ -4,4 +4,14 @@
     <color name="window_background">#FBFBFC</color>
     <!-- The launcher background, from brand/app-icon-maskable.svg. -->
     <color name="ic_launcher_background">#293E32</color>
+    <!-- Home-screen widget: warm paper and ink in light, calm surface in dark. -->
+    <color name="widget_surface">#FBF5EB</color>
+    <color name="widget_border">#E6DFD3</color>
+    <color name="widget_ink">#2B2118</color>
+    <color name="widget_muted">#574A3E</color>
+    <color name="widget_light">#716558</color>
+    <color name="widget_button_surface">#FEFBF5</color>
+    <color name="widget_accent">#293E32</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_progress_track">#E6DFD3</color>
 </resources>

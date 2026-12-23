@@ -51,6 +51,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import page.nostos.app.AppContainer
+import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.ConnectRoute
@@ -153,8 +154,39 @@ private fun AppNavHost(
 ) {
     val navController = rememberNavController()
     val factory = remember(container) { AppViewModelFactory(container) }
+    val launchTarget by container.launchTarget.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+    LaunchedEffect(launchTarget, launchState) {
+        if (launchState !is LaunchState.Home) return@LaunchedEffect
+        val target = launchTarget
+        if (target == AppLaunchTarget.None) return@LaunchedEffect
+        when (target) {
+            AppLaunchTarget.None -> {
+                return@LaunchedEffect
+            }
+
+            AppLaunchTarget.QuickNote -> {
+                navController.navigate(NotesRoute()) { launchSingleTop = true }
+            }
+
+            AppLaunchTarget.Search -> {
+                navController.navigate(SearchRoute) { launchSingleTop = true }
+            }
+
+            is AppLaunchTarget.ContinueBook -> {
+                val openedReader =
+                    target.openReader &&
+                        ReaderLauncher.isSupportedFormat(target.format) &&
+                        ReaderLauncher.open(context, target.bookId, format = target.format)
+                if (!openedReader) {
+                    navController.navigate(BookRoute(target.bookId)) { launchSingleTop = true }
+                }
+            }
+        }
+        container.consumeLaunchTarget()
+    }
     val showBottomBar =
         launchState is LaunchState.Home &&
             currentDestination != null &&
@@ -444,6 +476,10 @@ private fun AppNavHost(
                         onDeleteNote = viewModel::delete,
                         onUndoDelete = viewModel::undoDelete,
                         onEditTextChange = viewModel::updateEditText,
+                        onUpdateEditColour = viewModel::updateEditColour,
+                        onApplyEditTopicSuggestion = viewModel::applyEditTopicSuggestion,
+                        onAddEditTopic = viewModel::addEditTopic,
+                        onRemoveEditTopic = viewModel::removeEditTopic,
                         onSaveEdit = viewModel::saveEdit,
                         onCancelEdit = viewModel::cancelEdit,
                         onClearSearchAndTopic = {
@@ -469,7 +505,19 @@ private fun AppNavHost(
                             onRetry = viewModel::retry,
                             onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
                             onOpenNote = { bookId, annotationId ->
-                                navController.navigate(BookRoute(bookId, annotationId))
+                                val result =
+                                    state.notes.firstOrNull {
+                                        it.hit.bookId == bookId && it.hit.id == annotationId
+                                    }
+                                if (
+                                    result != null &&
+                                    result.bookDownloaded &&
+                                    ReaderLauncher.isSupportedFormat(result.bookFormat)
+                                ) {
+                                    ReaderLauncher.open(context, bookId, annotationId, format = result.bookFormat)
+                                } else {
+                                    navController.navigate(BookRoute(bookId, annotationId))
+                                }
                             },
                             onOpenTopic = { topicId ->
                                 navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }

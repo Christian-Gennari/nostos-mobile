@@ -3,6 +3,7 @@ package page.nostos.app.data
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import page.nostos.app.R
 
 /** The phone name from Android's system settings, editable before pairing. */
 fun interface DeviceNameProvider {
@@ -13,6 +14,7 @@ class AndroidDeviceNameProvider(
     context: Context,
 ) : DeviceNameProvider {
     private val resolver = context.applicationContext.contentResolver
+    private val defaultName = context.applicationContext.getString(R.string.device_default_name)
 
     override fun deviceName(): String {
         val fromSettings =
@@ -24,6 +26,7 @@ class AndroidDeviceNameProvider(
             manufacturer = Build.MANUFACTURER,
             model = Build.MODEL,
             rawIds = listOfNotNull(Build.PRODUCT, Build.DEVICE, Build.HARDWARE, Build.BOARD),
+            fallbackName = defaultName,
         )
     }
 }
@@ -39,6 +42,7 @@ internal fun resolveDeviceName(
     manufacturer: String?,
     model: String?,
     rawIds: List<String>,
+    fallbackName: String = DEFAULT_NAME,
 ): String {
     val raw = rawIds.mapNotNull { it.cleanName()?.lowercase() }.toSet()
 
@@ -56,7 +60,7 @@ internal fun resolveDeviceName(
         if (maker == null || cleanModel.startsWith(maker, ignoreCase = true)) return cleanModel
         return "${maker.capitalizeFirst()} $cleanModel"
     }
-    return DEFAULT_NAME
+    return fallbackName
 }
 
 private fun String?.cleanName(): String? = this?.trim()?.takeIf { it.isNotEmpty() }

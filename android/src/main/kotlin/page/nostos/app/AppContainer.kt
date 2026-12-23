@@ -1,6 +1,7 @@
 package page.nostos.app
 
 import android.content.Context
+import android.content.Intent
 import coil3.ImageLoader
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.utils.io.readAvailable
@@ -56,6 +57,9 @@ import page.nostos.app.data.buildAppOkHttpClient
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
+import page.nostos.app.widget.ContinueWidgetState
+import page.nostos.app.widget.WidgetUpdater
+import page.nostos.app.widget.continueWidgetStateFrom
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.auth.SessionStore
@@ -201,6 +205,7 @@ class AppContainer(
     private var editTriggerJob: Job? = null
     private var tombstoneWakeJob: Job? = null
     private var statusJob: Job? = null
+    private var widgetJob: Job? = null
     private val initMutex = Mutex()
     private val graphMutex = Mutex()
     private var observersStarted = false
@@ -213,8 +218,25 @@ class AppContainer(
     private val mutableSyncStatus = MutableStateFlow(SyncStatus())
     val syncStatus: StateFlow<SyncStatus> = mutableSyncStatus.asStateFlow()
 
+    private val mutableWidgetState = MutableStateFlow<ContinueWidgetState>(ContinueWidgetState.Empty)
+    val widgetState: StateFlow<ContinueWidgetState> = mutableWidgetState.asStateFlow()
+
+    private val mutableLaunchTarget = MutableStateFlow<AppLaunchTarget>(AppLaunchTarget.None)
+    val launchTarget: StateFlow<AppLaunchTarget> = mutableLaunchTarget.asStateFlow()
+
     init {
         bindRepositories()
+    }
+
+    /** Reads a widget, shortcut or deep-link intent into the pending launch target. */
+    fun handleLaunchIntent(intent: Intent?) {
+        val target = parseAppLaunchTarget(intent)
+        if (target != AppLaunchTarget.None) mutableLaunchTarget.value = target
+    }
+
+    /** Marks the pending launch target as handled after navigation or reader launch. */
+    fun consumeLaunchTarget() {
+        mutableLaunchTarget.value = AppLaunchTarget.None
     }
 
     /** Called from [NostosApplication] on process start. */
@@ -245,6 +267,7 @@ class AppContainer(
     private fun startObservers() {
         if (observersStarted) return
         observersStarted = true
+        startWidgetObserver()
         networkWatcher.start()
         scope.launch {
             downloadPreferences.wifiOnly.collect { enabled -> downloadManager.onWifiOnlyChanged(enabled) }
@@ -318,6 +341,30 @@ class AppContainer(
                             scheduleDeferredDeleteWake()
                         }
                     }
+            }
+        if (observersStarted) startWidgetObserver()
+    }
+
+    /**
+     * Keeps the home-screen widget and the dynamic continue shortcut in step
+     * with the current desk book whenever progress or the library changes.
+     */
+    private fun startWidgetObserver() {
+        widgetJob?.cancel()
+        widgetJob =
+            scope.launch {
+                try {
+                    libraryRepository.observeHomeDesk(limit = 1).collect { desk ->
+                        val state = continueWidgetStateFrom(desk)
+                        mutableWidgetState.value = state
+                        runCatching { WidgetUpdater.refresh(appContext, state) }
+                        runCatching { AppShortcuts.updateDynamicShortcut(appContext, desk.current) }
+                    }
+                } catch (cancellation: kotlinx.coroutines.CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    // The widget is an extra surface; a failed refresh never breaks the app.
+                }
             }
     }
 

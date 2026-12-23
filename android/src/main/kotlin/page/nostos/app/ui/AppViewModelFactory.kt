@@ -160,6 +160,17 @@ class AppViewModelFactory(
                         },
                         savedState = savedState,
                         initialTopicId = notesTopicId,
+                        observeTopicKinds = { container.topicRepository.observeKinds() },
+                        saveNote = { draft ->
+                            container.runInAppScope {
+                                container.annotationRepository.updateNote(
+                                    id = draft.id,
+                                    content = draft.content,
+                                    topicIds = draft.topicIds,
+                                    highlightColour = draft.highlightColour,
+                                )
+                            }
+                        },
                     )
                 }
 

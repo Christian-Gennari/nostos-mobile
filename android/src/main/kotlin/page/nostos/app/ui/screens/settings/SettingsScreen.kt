@@ -275,7 +275,7 @@ fun SettingsScreen(
                 val errorBody = helpBodyText(help)
                 HelpNotice(
                     title = title,
-                    body = errorBody + " " + stringResource(R.string.settings_unpair_sync_failed),
+                    body = stringResource(R.string.settings_sentence_join, errorBody, stringResource(R.string.settings_unpair_sync_failed)),
                 ) {
                     NostosButton(
                         text = stringResource(R.string.settings_sync_first),

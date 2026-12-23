@@ -230,6 +230,15 @@ data class Topic(
     val kindSource: String?,
 )
 
+/** A topic kind with its web palette colour key (`kind-1`..`kind-12`). */
+data class TopicKind(
+    val id: String,
+    val name: String,
+    val normalizedName: String,
+    val colorKey: String,
+    val sortOrder: Int,
+)
+
 /** A local topic write; a null [id] makes a new UUIDv7 or reuses a name match. */
 data class TopicDraft(
     val id: String? = null,
