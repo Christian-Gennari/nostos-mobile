@@ -1,0 +1,15 @@
+Nostos är en lugn lässtund för dina böcker, ljudböcker, markeringar och anteckningar. Ditt bibliotek finns i fickan, med eller utan anslutning.
+
+Läs EPUB- och PDF-böcker i en lugn, typografisk läsare. Välj papper, ljust eller mörkt tema, ändra textstorlek, radavstånd och marginaler och välj typsnittet som passar sidan. Volymknapparna kan vända blad. Din läsplats synkas mellan dina enheter.
+
+Behåll raderna som betyder något. Markera text i bärnsten, salvia, himmel eller ros, lägg till anteckningar och ämnen och hitta varje markering igen i Anteckningar. Markeringarna sitter kvar vid samma ord.
+
+Lyssna på ljudböcker med kapitel, uppspelningshastighet, hoppinställningar, sovtimer och 30-sekundersklipp. Fortsätt lyssna från mini-spelaren, låsskärmen eller Android Auto.
+
+Fånga tankar snabbt. Använd Snabbanteckning från startskärmen eller widgeten, dela text, EPUB eller PDF till Nostos, eller spara ett fotocitat offline med textigenkänning i telefonen. Lägg till pappersböcker i biblioteket genom att skanna en ISBN-streckkod eller ange ISBN för hand.
+
+Sök i dina böcker, anteckningar och ämnen, även offline. Bygg en lista för det du vill läsa härnäst, ladda ner böcker för en flygresa eller en lugn helg och ladda ner hela samlingar när du behöver dem.
+
+Nostos fungerar med din egen Nostos-server eller med ett befintligt Nostos Cloud-konto. Koppla telefonen till din server genom att godkänna den på en webbläsarsida. Appen ser aldrig ditt lösenord.
+
+Fri programvara under GPL-3.0. Inga annonser, inga spårare, ingen telemetri och inga Google Play Services. Dina böcker, markeringar och anteckningar tillhör dig.
