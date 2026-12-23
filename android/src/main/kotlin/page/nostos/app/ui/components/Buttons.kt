@@ -93,7 +93,7 @@ fun NostosButton(
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = colors.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        contentColor = colors.onPrimary,
                         disabledContainerColor = colors.surfaceAlt,
                         disabledContentColor = colors.lightText,
                     ),
@@ -111,15 +111,14 @@ fun NostosButton(
                     modifier
                         .fillMaxWidth()
                         .heightIn(min = NostosSizes.buttonHeight)
-                        .background(Color.Transparent, shape)
-                        .border(NostosSpacing.hairline, colors.border, shape)
+                        .border(NostosSpacing.hairline, colors.controlBorder, shape)
                         .semantics { role = Role.Button },
                 shape = shape,
                 colors =
                     ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent,
+                        containerColor = colors.surface,
                         contentColor = colors.text,
-                        disabledContainerColor = Color.Transparent,
+                        disabledContainerColor = colors.surfaceAlt,
                         disabledContentColor = colors.lightText,
                     ),
                 elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp),
@@ -173,13 +172,13 @@ fun NostosCompactButton(
         Button(
             onClick = onClick,
             enabled = enabled,
-            modifier = buttonModifier.border(NostosSpacing.hairline, colors.border, shape),
+            modifier = buttonModifier.border(NostosSpacing.hairline, colors.controlBorder, shape),
             shape = shape,
             colors =
                 ButtonDefaults.buttonColors(
-                    containerColor = Color.Transparent,
+                    containerColor = colors.surface,
                     contentColor = colors.text,
-                    disabledContainerColor = Color.Transparent,
+                    disabledContainerColor = colors.surfaceAlt,
                     disabledContentColor = colors.lightText,
                 ),
             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp),
@@ -196,7 +195,7 @@ fun NostosCompactButton(
             colors =
                 ButtonDefaults.buttonColors(
                     containerColor = colors.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    contentColor = colors.onPrimary,
                     disabledContainerColor = colors.surfaceAlt,
                     disabledContentColor = colors.lightText,
                 ),
@@ -306,7 +305,7 @@ fun NostosIconButton(
                         Modifier
                             .align(Alignment.TopEnd)
                             .size(NostosSizes.badgeSize)
-                            .background(NostosTheme.colors.primary, RoundedCornerShape(percent = 50)),
+                            .background(NostosTheme.colors.accent, RoundedCornerShape(percent = 50)),
                 )
             }
         }

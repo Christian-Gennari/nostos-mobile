@@ -513,8 +513,8 @@ internal interface SearchDao {
 
     @Query(
         """
-        SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.passageTitle,
-               a.createdAtMillis, a.updatedAtMillis
+        SELECT a.id, a.bookId, a.kind, a.selectedText, a.content, a.highlightColour,
+               a.passageTitle, a.createdAtMillis, a.updatedAtMillis
         FROM annotations a
         WHERE a.deletedAtMillis IS NULL
           AND a.id IN (SELECT annotationId FROM annotations_fts WHERE annotations_fts MATCH :match)
@@ -560,6 +560,7 @@ internal data class AnnotationSearchRow(
     val kind: String,
     val selectedText: String?,
     val content: String,
+    val highlightColour: String?,
     val passageTitle: String?,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,

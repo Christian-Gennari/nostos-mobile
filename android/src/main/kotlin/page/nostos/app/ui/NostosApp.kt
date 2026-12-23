@@ -473,7 +473,7 @@ private fun NostosBottomBar(
     Column {
         HorizontalDivider(thickness = NostosSpacing.hairline, color = colors.border)
         NavigationBar(
-            containerColor = colors.surface,
+            containerColor = colors.dockSurface,
             contentColor = colors.text,
         ) {
             TopLevelDestination.entries.forEach { destination ->
@@ -497,7 +497,7 @@ private fun NostosBottomBar(
                         NavigationBarItemDefaults.colors(
                             selectedIconColor = colors.text,
                             selectedTextColor = colors.text,
-                            indicatorColor = colors.surfaceAlt,
+                            indicatorColor = colors.dockPill,
                             unselectedIconColor = colors.muted,
                             unselectedTextColor = colors.muted,
                         ),

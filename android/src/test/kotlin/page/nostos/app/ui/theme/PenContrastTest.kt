@@ -39,28 +39,38 @@ class PenContrastTest {
     }
 
     @Test
-    fun pensMeetAaContrastInEveryThemeAndDarkPensAreMuted() {
-        val darkBackground = Color(0xFF0D0E11)
+    fun searchMarkAndCtaMeetAaContrastInEveryThemeAndRailPensMatchWebApp() {
         val themes =
             listOf(
-                "light" to LightNostosPens,
-                "paper" to PaperNostosPens,
-                "dark" to DarkNostosPens,
+                "light" to LightNostosColors,
+                "paper" to PaperNostosColors,
+                "dark" to DarkNostosColors,
             )
-        for ((name, pens) in themes) {
-            val pensInTheme = listOf("sage" to pens.sage, "amber" to pens.amber, "blue" to pens.blue, "rose" to pens.rose)
-            for ((penName, pen) in pensInTheme) {
-                val background = if (pen.alpha < 1f) blendOver(pen, darkBackground) else pen
-                val ratio = contrast(pens.ink, background)
-                assertTrue(
-                    "$name $penName contrast $ratio is below 4.5:1",
-                    ratio >= 4.5,
-                )
-            }
+        for ((name, colors) in themes) {
+            val mark = colors.pens.searchMark
+            val markBg = if (mark.alpha < 1f) blendOver(mark, colors.background) else mark
+            val markRatio = contrast(colors.pens.ink, markBg)
+            assertTrue(
+                "$name search mark contrast $markRatio is below 4.5:1",
+                markRatio >= 4.5,
+            )
+            val ctaRatio = contrast(colors.onPrimary, colors.primary)
+            assertTrue(
+                "$name CTA button contrast $ctaRatio is below 4.5:1",
+                ctaRatio >= 4.5,
+            )
         }
-        assertTrue("dark pens are translucent", DarkNostosPens.sage.alpha < 1f)
-        assertTrue("dark text on pens is light", luminance(DarkNostosPens.ink) > 0.5)
-        assertNotEquals("amber is no longer the loud brand yellow", Color(0xFFFFDA00), AmberPen)
+        assertTrue("dark search mark is translucent", DarkNostosPens.searchMark.alpha < 1f)
+        assertTrue("dark text on search mark is light", luminance(DarkNostosPens.ink) > 0.5)
+        assertTrue("dark primary CTA uses inverted light silver surface", luminance(DarkNostosColors.primary) > 0.7)
+        assertTrue("dark primary CTA ink is obsidian dark", luminance(DarkNostosColors.onPrimary) < 0.05)
+        assertTrue(
+            "rail pens keep the web app hex values in dark mode",
+            DarkNostosPens.sage == SagePen &&
+                DarkNostosPens.amber == AmberPen &&
+                DarkNostosPens.blue == BluePen &&
+                DarkNostosPens.rose == RosePen,
+        )
     }
 
     @Test

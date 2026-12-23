@@ -224,9 +224,10 @@
     <string name="home_greeting_evening">%1$s evening</string>
     <string name="home_greeting_morning">%1$s morning</string>
     <string name="home_greeting_night">%1$s night</string>
-    <string name="home_highlight_meta">%1$s, %2$s</string>
-    <string name="home_highlight_meta_no_author_passage">%1$s · %2$s</string>
-    <string name="home_highlight_meta_with_passage">%1$s, %2$s · %3$s</string>
+    <string name="home_highlight_meta">— %1$s, %2$s</string>
+    <string name="home_highlight_meta_book_only">— %1$s</string>
+    <string name="home_highlight_meta_no_author_passage">— %1$s · %2$s</string>
+    <string name="home_highlight_meta_with_passage">— %1$s, %2$s · %3$s</string>
     <string name="home_kept_in_month">You kept this in %1$s</string>
     <string name="home_loading">Loading your desk…</string>
     <string name="home_nothing_open_body">Choose a book from your library and start reading. It will wait here.</string>

@@ -42,11 +42,13 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SearchMarkedText
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.coverDescription
+import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -409,10 +411,11 @@ private fun SearchNoteRow(
                 .padding(vertical = NostosSpacing.medium),
     ) {
         if (quote != null) {
-            SearchMarkedText(
+            QuoteBlock(
                 text = quote,
-                query = query,
                 style = MaterialTheme.typography.titleLarge,
+                pen = highlightPen(hit.highlightColour),
+                query = query,
             )
         }
         if (content != null) {

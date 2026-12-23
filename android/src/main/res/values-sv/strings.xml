@@ -224,9 +224,10 @@
     <string name="home_greeting_evening">%1$s kväll</string>
     <string name="home_greeting_morning">%1$s morgon</string>
     <string name="home_greeting_night">%1$s natt</string>
-    <string name="home_highlight_meta">%1$s, %2$s</string>
-    <string name="home_highlight_meta_no_author_passage">%1$s · %2$s</string>
-    <string name="home_highlight_meta_with_passage">%1$s, %2$s · %3$s</string>
+    <string name="home_highlight_meta">— %1$s, %2$s</string>
+    <string name="home_highlight_meta_book_only">— %1$s</string>
+    <string name="home_highlight_meta_no_author_passage">— %1$s · %2$s</string>
+    <string name="home_highlight_meta_with_passage">— %1$s, %2$s · %3$s</string>
     <string name="home_kept_in_month">Du sparade detta i %1$s</string>
     <string name="home_loading">Laddar ditt skrivbord…</string>
     <string name="home_nothing_open_body">Välj en bok i biblioteket och börja läsa. Den väntar här sedan.</string>

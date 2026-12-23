@@ -32,6 +32,7 @@ class SearchRepository(
                     content = row.content,
                     passageTitle = row.passageTitle,
                     updatedAtMillis = row.updatedAtMillis,
+                    highlightColour = row.highlightColour,
                 )
             }
         val topics = db.searchDao().searchTopics(match, safeLimit).map { it.toTopic() }

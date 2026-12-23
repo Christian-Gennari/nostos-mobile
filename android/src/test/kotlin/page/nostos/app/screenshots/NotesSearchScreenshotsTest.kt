@@ -130,6 +130,7 @@ class NotesSearchScreenshotsTest {
                             content = shown(annotation).content,
                             passageTitle = annotation.passageTitle,
                             updatedAtMillis = annotation.updatedAtMillis,
+                            highlightColour = annotation.highlightColour,
                         ),
                     bookTitle = SampleData.summaries.firstOrNull { it.id == annotation.bookId }?.title,
                 )
@@ -276,6 +277,7 @@ class NotesSearchScreenshotsTest {
                             quote = silence.selectedText,
                             text = silence.content,
                             bookTitle = "Middlemarch",
+                            highlightColour = silence.highlightColour,
                         ),
                 )
         }

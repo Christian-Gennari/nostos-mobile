@@ -40,12 +40,12 @@ import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
-import page.nostos.app.ui.components.MarkedText
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuietNotice
+import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.coverDescription
@@ -412,7 +412,7 @@ private fun HomeHighlightSection(
                     onClick = { onOpen(highlight) },
                 ).semantics { role = Role.Button },
     ) {
-        MarkedText(
+        QuoteBlock(
             text = highlight.quote,
             style = MaterialTheme.typography.titleLarge,
             pen = highlightPen(highlight.pen),
@@ -438,7 +438,7 @@ private fun HomeHighlightSection(
                 }
 
                 else -> {
-                    bookTitle
+                    stringResource(R.string.home_highlight_meta_book_only, bookTitle)
                 }
             }
         Text(

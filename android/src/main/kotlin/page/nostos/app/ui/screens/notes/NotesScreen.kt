@@ -50,13 +50,13 @@ import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
-import page.nostos.app.ui.components.MarkedText
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
@@ -353,7 +353,7 @@ private fun NoteRow(
             ) {
                 val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
                 if (quote != null) {
-                    MarkedText(
+                    QuoteBlock(
                         text = quote,
                         style = MaterialTheme.typography.titleLarge,
                         pen = highlightPen(annotation.highlightColour),
@@ -549,7 +549,7 @@ private fun NoteEditorPage(
             }
             editing.quote?.let { quote ->
                 Spacer(Modifier.padding(top = NostosSpacing.large))
-                MarkedText(
+                QuoteBlock(
                     text = quote,
                     style = MaterialTheme.typography.titleLarge,
                     pen = highlightPen(editing.highlightColour),

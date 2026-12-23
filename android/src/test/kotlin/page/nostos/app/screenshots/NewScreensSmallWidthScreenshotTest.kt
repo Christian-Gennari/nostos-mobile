@@ -162,6 +162,7 @@ class NewScreensSmallWidthScreenshotTest {
                     content = "The whole book in one sentence.",
                     passageTitle = "Chapter 20",
                     updatedAtMillis = SampleData.DECEMBER_10,
+                    highlightColour = "sage",
                 )
             return SearchUiState(
                 query = "m",

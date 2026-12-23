@@ -160,6 +160,15 @@ object NostosType {
             fontSize = 13.sp,
             lineHeight = 18.sp,
         )
+
+    /** Newsreader prose for book descriptions, matching the web app's synopsis typography. */
+    val readingBody: TextStyle =
+        TextStyle(
+            fontFamily = Newsreader,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 26.sp,
+        )
 }
 
 internal val NostosTypography =

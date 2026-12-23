@@ -20,7 +20,7 @@ object NostosSizes {
     val buttonHeight = 50.dp
     val buttonCompactHeight = 48.dp
     val buttonCompactWidth = 120.dp
-    val corner = 12.dp
+    val corner = 8.dp
     val touchTarget = 48.dp
     val iconMedium = 22.dp
     val iconSmall = 18.dp
@@ -41,9 +41,9 @@ object NostosSizes {
     val connectTopGap = 240.dp
     val codeLetterSpacing = 2.sp
 
-    // Covers keep the 2:3 shape from docs/design.md.
+    // Covers keep the 2:3 shape and 6 dp radius (--radius-lg) from the web app.
     const val COVER_ASPECT = 2f / 3f
-    val coverCorner = 4.dp
+    val coverCorner = 6.dp
     val coverElevation = 3.dp
     val coverPlaceholderPadding = 6.dp
     val coverCompactWidth = 64.dp
@@ -78,11 +78,13 @@ object NostosSizes {
     val mediumGap = 8.dp
     val largeGap = 16.dp
     val xLargeGap = 20.dp
-    val topicLabelCorner = 8.dp
-    val topicLabelPaddingHorizontal = 8.dp
+    val topicLabelPaddingHorizontal = 10.dp
     val topicLabelPaddingVertical = 2.dp
-    val highlightCorner = 2.dp
-    val highlightHorizontalBleed = 2.dp
+
+    // Square left accent rail for highlighted quotes (.nostos-accent-rail).
+    val quoteRailWidth = 3.dp
+    val quoteRailPaddingStart = 14.dp
+    val quoteRailPaddingVertical = 2.dp
 
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp

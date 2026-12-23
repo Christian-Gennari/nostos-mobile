@@ -53,10 +53,10 @@ import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
-import page.nostos.app.ui.components.MarkedText
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.QuietNotice
+import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
@@ -593,7 +593,7 @@ private fun BookAboutAndDetails(
             var hasOverflow by remember(book.id, state.description) { mutableStateOf(false) }
             Text(
                 text = state.description,
-                style = MaterialTheme.typography.bodyLarge,
+                style = NostosType.readingBody,
                 color = colors.text,
                 maxLines = if (expanded) Int.MAX_VALUE else 4,
                 overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
@@ -911,7 +911,7 @@ private fun BookAnnotationItem(
     ) {
         val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
         if (quote != null) {
-            MarkedText(
+            QuoteBlock(
                 text = quote,
                 style = MaterialTheme.typography.titleLarge,
                 pen = highlightPen(annotation.highlightColour),

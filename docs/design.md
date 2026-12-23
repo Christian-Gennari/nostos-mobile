@@ -61,10 +61,12 @@ the pictures are sample data.
 | muted text | `#4A4D54` | `#574A3E` | `#C4C7D0` |
 | light text | `#6A6B6F` | `#716558` | `#8B909F` |
 | border | `#E5E7EB` | `#E6DFD3` | `#2A2D37` |
-| primary | `#121316` | `#2B2118` | `#8FBFAE` |
+| primary CTA | `#121316` | `#382B21` | `#F0F1F4` |
+| accent | `#293E32` | `#293E32` | `#A9CFC2` |
 
 Highlight pens: sage `#B7E4CF`, amber `#FFDA00`, blue `#BCD9F2`, rose `#F7C6D9`.
-Text on a pen is always dark, also in the dark theme.
+Highlighted quotes sit beside a square vertical rail in their pen colour across
+all themes, matching the web app.
 
 | Use | Type |
 | --- | --- |
@@ -75,9 +77,11 @@ Text on a pen is always dark, also in the dark theme.
 | Button and row title | Hanken Grotesk SemiBold 15 to 16 sp |
 | Detail | Hanken Grotesk Regular 13 sp |
 
-Side margin 24 dp. Spacing in steps of 4 dp. Buttons 50 dp high with 12 dp
-corners. Covers have 4 dp corners and keep a 2:3 shape. Rows are separated by a
-line, not put in cards. A highlight is shown as marked text, never as a bar at the side.
+Side margin 24 dp. Spacing in steps of 4 dp. Buttons and inputs use 8 dp
+corners (buttons 50 dp high). Covers have 6 dp corners and keep a 2:3 shape.
+Rows are separated by a line, not put in cards. A highlighted quote is drawn in
+Newsreader beside a 3 dp square rail in its pen colour (or the hairline border
+when no pen is stored), matching the web app.
 
 ## What "polished" means
 

@@ -162,17 +162,18 @@ fun SelectableRow(
     }
 }
 
-/** A small bordered label for a topic name under a note. */
+/** A capsule pill for a topic name under a note, matching the web app's topic chip. */
 @Composable
 fun TopicLabel(
     name: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.topicLabelCorner)
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier =
             modifier
+                .background(colors.surfaceAlt, shape)
                 .border(NostosSpacing.hairline, colors.border, shape)
                 .padding(
                     horizontal = NostosSizes.topicLabelPaddingHorizontal,

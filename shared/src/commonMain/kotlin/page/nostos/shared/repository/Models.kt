@@ -251,6 +251,7 @@ data class AnnotationSearchHit(
     val content: String,
     val passageTitle: String?,
     val updatedAtMillis: Long,
+    val highlightColour: String? = null,
 )
 
 /** What the offline search found. */

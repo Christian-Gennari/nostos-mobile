@@ -14,6 +14,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.ui.theme.NostosPens
 import page.nostos.app.ui.theme.NostosTheme
@@ -21,9 +22,9 @@ import page.nostos.app.ui.util.matchedWordRanges
 import page.nostos.app.ui.util.parseTopicMentions
 
 /**
- * Builds [text] for display with `[[topic]]` mentions shown as quiet link
- * words (accent colour, no brackets) and optional search matches marked in
- * the soft amber pen.
+ * Builds [text] for display with `[[topic]]` mentions shown as underlined
+ * accent links (no brackets) and optional search matches marked in the soft
+ * amber search pen.
  */
 fun buildTopicLinkedString(
     text: String,
@@ -33,7 +34,12 @@ fun buildTopicLinkedString(
     onOpenTopic: ((String) -> Unit)? = null,
 ): AnnotatedString =
     buildAnnotatedString {
-        val linkStyle = SpanStyle(color = linkColor, fontWeight = FontWeight.Medium)
+        val linkStyle =
+            SpanStyle(
+                color = linkColor,
+                fontWeight = FontWeight.Medium,
+                textDecoration = TextDecoration.Underline,
+            )
         for (part in parseTopicMentions(text)) {
             val name = part.topicName
             if (name == null) {
@@ -79,7 +85,7 @@ private fun AnnotatedString.Builder.appendSearchMarked(
         if (range.first > cursor) append(text.substring(cursor, range.first))
         val start = length
         append(text.substring(range.first, range.last + 1))
-        addStyle(SpanStyle(background = pens.amber, color = pens.ink), start, length)
+        addStyle(SpanStyle(background = pens.searchMark, color = pens.ink), start, length)
         cursor = range.last + 1
     }
     if (cursor < text.length) append(text.substring(cursor))

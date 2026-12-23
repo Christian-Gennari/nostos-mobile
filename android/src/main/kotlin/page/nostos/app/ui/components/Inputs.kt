@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -181,12 +180,12 @@ fun nostosTextFieldColors() =
         focusedTextColor = NostosTheme.colors.text,
         unfocusedTextColor = NostosTheme.colors.text,
         disabledTextColor = NostosTheme.colors.lightText,
-        focusedContainerColor = Color.Transparent,
-        unfocusedContainerColor = Color.Transparent,
-        disabledContainerColor = Color.Transparent,
+        focusedContainerColor = NostosTheme.colors.surface,
+        unfocusedContainerColor = NostosTheme.colors.surface,
+        disabledContainerColor = NostosTheme.colors.surfaceAlt,
         cursorColor = NostosTheme.colors.primary,
         focusedBorderColor = NostosTheme.colors.primary,
-        unfocusedBorderColor = NostosTheme.colors.border,
+        unfocusedBorderColor = NostosTheme.colors.controlBorder,
         disabledBorderColor = NostosTheme.colors.border,
         errorBorderColor = NostosTheme.colors.primary,
         focusedLabelColor = NostosTheme.colors.muted,
@@ -200,7 +199,7 @@ fun nostosTextFieldColors() =
 
 /**
  * The design's round filter chip inside a 48 dp touch target. The pill is
- * 36 dp high, as in docs/design.md.
+ * 36 dp high, matching the web app's control pills.
  */
 @Composable
 fun NostosChip(
@@ -212,8 +211,8 @@ fun NostosChip(
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(percent = 50)
-    val background = if (selected) colors.primary else Color.Transparent
-    val content = if (selected) MaterialTheme.colorScheme.onPrimary else colors.text
+    val background = if (selected) colors.primary else colors.surface
+    val content = if (selected) colors.onPrimary else colors.muted
     Box(
         modifier =
             modifier
