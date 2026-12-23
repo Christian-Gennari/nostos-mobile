@@ -1,0 +1,560 @@
+package page.nostos.app.ui.capture
+
+import android.graphics.Bitmap
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import page.nostos.app.data.IsbnMetadata
+import page.nostos.app.data.OcrEngine
+import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.CaptureSources
+import page.nostos.shared.repository.OcrLine
+import page.nostos.shared.repository.PendingBook
+import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.ocrLinesFromText
+import page.nostos.shared.repository.selectedQuoteText
+import page.nostos.shared.util.isbnFromBarcode
+import page.nostos.shared.util.normalizeIsbn
+
+/** The three capture tools on one screen. */
+enum class CaptureMode {
+    Note,
+    Photo,
+    Book,
+}
+
+/** Why the add-book form cannot save. */
+enum class CaptureBookError {
+    MissingTitle,
+    InvalidIsbn,
+    SaveFailed,
+}
+
+/** What was just saved, for the confirmation notice and share fallback. */
+enum class CaptureSavedNotice {
+    Note,
+    PhotoQuote,
+    PaperBook,
+}
+
+/** A paper book entered by hand or from a scanned ISBN. */
+data class PaperBookDraft(
+    val title: String,
+    val author: String? = null,
+    val isbn: String? = null,
+    val subtitle: String? = null,
+    val publisher: String? = null,
+    val publishedDate: String? = null,
+    val pageCount: Int? = null,
+)
+
+/** One immutable state for the capture screen. */
+data class CaptureUiState(
+    val mode: CaptureMode = CaptureMode.Note,
+    val books: List<BookSummary> = emptyList(),
+    val topics: List<Topic> = emptyList(),
+    val pendingBooks: List<PendingBook> = emptyList(),
+    val savedNotice: CaptureSavedNotice? = null,
+    // Quick note
+    val noteBookId: String? = null,
+    val noteText: String = "",
+    val notePage: String = "",
+    val noteSaving: Boolean = false,
+    val noteError: Boolean = false,
+    val notePageError: Boolean = false,
+    // Photo quote OCR
+    val photoBookId: String? = null,
+    val photoPage: String = "",
+    val photoHasImage: Boolean = false,
+    val photoBusy: Boolean = false,
+    val photoError: Boolean = false,
+    val ocrLines: List<OcrLine> = emptyList(),
+    val ocrSelectedWords: Set<Int> = emptySet(),
+    val ocrQuoteText: String = "",
+    val photoNote: String = "",
+    val photoSaving: Boolean = false,
+    val photoQuoteMissing: Boolean = false,
+    val photoSaveError: Boolean = false,
+    val photoPageError: Boolean = false,
+    // Add paper book
+    val bookTitle: String = "",
+    val bookAuthor: String = "",
+    val bookIsbn: String = "",
+    val bookLookupBusy: Boolean = false,
+    val bookLookupFailed: Boolean = false,
+    val bookSaving: Boolean = false,
+    val bookError: CaptureBookError? = null,
+    val scannerOpen: Boolean = false,
+    val bookLookupSubtitle: String? = null,
+    val bookLookupPublisher: String? = null,
+    val bookLookupPublishedDate: String? = null,
+    val bookLookupPageCount: Int? = null,
+)
+
+class CaptureViewModel(
+    observeBooks: () -> Flow<List<BookSummary>>,
+    observeTopics: () -> Flow<List<Topic>>,
+    observePendingBooks: () -> Flow<List<PendingBook>>,
+    private val saveQuickNote: suspend (
+        bookId: String?,
+        note: String,
+        quote: String?,
+        pageNumber: Int?,
+        captureSource: String,
+    ) -> String,
+    private val addPaperBook: suspend (PaperBookDraft) -> String,
+    private val isOnline: () -> Boolean,
+    private val lookupIsbn: suspend (String) -> IsbnMetadata?,
+    private val ocrEngine: OcrEngine,
+    private val onLocalChange: () -> Unit,
+    private val onBookQueued: (String) -> Unit,
+    private val retryPendingBook: (String) -> Unit,
+    private val savedState: SavedStateHandle,
+    initialText: String? = null,
+) : ViewModel() {
+    private val mutableState =
+        MutableStateFlow(
+            CaptureUiState(
+                noteText = initialText.orEmpty(),
+                bookTitle = savedState.get<String>(KEY_BOOK_TITLE).orEmpty(),
+                bookAuthor = savedState.get<String>(KEY_BOOK_AUTHOR).orEmpty(),
+                bookIsbn = savedState.get<String>(KEY_BOOK_ISBN).orEmpty(),
+            ),
+        )
+    val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            observeBooks().collect { books -> mutableState.update { it.copy(books = books) } }
+        }
+        viewModelScope.launch {
+            observeTopics().collect { topics -> mutableState.update { it.copy(topics = topics) } }
+        }
+        viewModelScope.launch {
+            observePendingBooks().collect { pending -> mutableState.update { it.copy(pendingBooks = pending) } }
+        }
+    }
+
+    fun setMode(mode: CaptureMode) {
+        mutableState.update { it.copy(mode = mode, savedNotice = null, scannerOpen = false) }
+    }
+
+    fun dismissSavedNotice() {
+        mutableState.update { it.copy(savedNotice = null) }
+    }
+
+    // Quick note
+
+    fun updateNoteText(value: String) {
+        mutableState.update { it.copy(noteText = value, noteError = false, savedNotice = null) }
+    }
+
+    fun updateNoteBook(bookId: String?) {
+        mutableState.update { it.copy(noteBookId = bookId?.takeIf { id -> id.isNotBlank() }) }
+    }
+
+    fun updateNotePage(value: String) {
+        mutableState.update { it.copy(notePage = value, notePageError = false, savedNotice = null) }
+    }
+
+    fun saveNote() {
+        val current = mutableState.value
+        if (current.noteSaving) return
+        if (current.noteText.isBlank()) {
+            mutableState.update { it.copy(noteError = true) }
+            return
+        }
+        val page = parsePage(current.notePage)
+        if (page == INVALID_PAGE) {
+            mutableState.update { it.copy(notePageError = true) }
+            return
+        }
+        mutableState.update { it.copy(noteSaving = true, noteError = false, notePageError = false) }
+        viewModelScope.launch {
+            val saved =
+                try {
+                    saveQuickNote(current.noteBookId, current.noteText.trim(), null, page, CaptureSources.QUICK_NOTE)
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                mutableState.update {
+                    it.copy(
+                        noteSaving = false,
+                        noteText = "",
+                        notePage = "",
+                        savedNotice = CaptureSavedNotice.Note,
+                    )
+                }
+                onLocalChange()
+            } else {
+                mutableState.update { it.copy(noteSaving = false, noteError = true) }
+            }
+        }
+    }
+
+    // Photo quote OCR
+
+    fun updatePhotoBook(bookId: String?) {
+        mutableState.update { it.copy(photoBookId = bookId?.takeIf { id -> id.isNotBlank() }) }
+    }
+
+    fun updatePhotoPage(value: String) {
+        mutableState.update { it.copy(photoPage = value, photoPageError = false) }
+    }
+
+    fun updatePhotoNote(value: String) {
+        mutableState.update { it.copy(photoNote = value) }
+    }
+
+    fun onPhotoFailed() {
+        mutableState.update {
+            it.copy(photoHasImage = true, photoBusy = false, photoError = true, savedNotice = null)
+        }
+    }
+
+    fun clearPhoto() {
+        mutableState.update {
+            it.copy(
+                photoHasImage = false,
+                photoBusy = false,
+                photoError = false,
+                ocrLines = emptyList(),
+                ocrSelectedWords = emptySet(),
+                ocrQuoteText = "",
+                photoQuoteMissing = false,
+            )
+        }
+    }
+
+    fun onPhotoBitmap(bitmap: Bitmap) {
+        mutableState.update {
+            it.copy(
+                photoHasImage = true,
+                photoBusy = true,
+                photoError = false,
+                ocrLines = emptyList(),
+                ocrSelectedWords = emptySet(),
+                ocrQuoteText = "",
+                photoQuoteMissing = false,
+                savedNotice = null,
+            )
+        }
+        viewModelScope.launch {
+            val lines =
+                try {
+                    val result = ocrEngine.recognize(bitmap)
+                    ocrLinesFromText(result.lines.joinToString("\n"))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    emptyList()
+                }
+            if (currentMode() != CaptureMode.Photo) return@launch
+            if (lines.isEmpty()) {
+                mutableState.update { it.copy(photoBusy = false, photoError = true, ocrLines = emptyList()) }
+                return@launch
+            }
+            val allWords = (0 until lines.sumOf { it.words.size }).toSet()
+            mutableState.update {
+                it.copy(
+                    photoBusy = false,
+                    photoError = false,
+                    ocrLines = lines,
+                    ocrSelectedWords = allWords,
+                    ocrQuoteText = selectedQuoteText(lines, allWords),
+                )
+            }
+        }
+    }
+
+    private fun currentMode(): CaptureMode = mutableState.value.mode
+
+    fun toggleOcrWord(
+        lineIndex: Int,
+        wordIndex: Int,
+    ) {
+        val current = mutableState.value
+        val global = globalWordIndex(current.ocrLines, lineIndex, wordIndex) ?: return
+        val selected = current.ocrSelectedWords.toMutableSet()
+        if (!selected.add(global)) selected.remove(global)
+        mutableState.update {
+            it.copy(
+                ocrSelectedWords = selected,
+                ocrQuoteText = selectedQuoteText(it.ocrLines, selected),
+                photoQuoteMissing = false,
+            )
+        }
+    }
+
+    fun toggleOcrLine(lineIndex: Int) {
+        val current = mutableState.value
+        val range = globalWordRange(current.ocrLines, lineIndex) ?: return
+        val selected = current.ocrSelectedWords.toMutableSet()
+        if (range.all { it in selected }) {
+            selected.removeAll(range.toSet())
+        } else {
+            selected.addAll(range)
+        }
+        mutableState.update {
+            it.copy(
+                ocrSelectedWords = selected,
+                ocrQuoteText = selectedQuoteText(it.ocrLines, selected),
+                photoQuoteMissing = false,
+            )
+        }
+    }
+
+    fun updateOcrQuoteText(value: String) {
+        mutableState.update { it.copy(ocrQuoteText = value, photoQuoteMissing = false, photoSaveError = false) }
+    }
+
+    fun savePhotoQuote() {
+        val current = mutableState.value
+        if (current.photoSaving) return
+        if (current.ocrQuoteText.isBlank()) {
+            mutableState.update { it.copy(photoQuoteMissing = true) }
+            return
+        }
+        val page = parsePage(current.photoPage)
+        if (page == INVALID_PAGE) {
+            mutableState.update { it.copy(photoPageError = true) }
+            return
+        }
+        mutableState.update {
+            it.copy(
+                photoSaving = true,
+                photoQuoteMissing = false,
+                photoSaveError = false,
+                photoPageError = false,
+            )
+        }
+        viewModelScope.launch {
+            val saved =
+                try {
+                    saveQuickNote(
+                        current.photoBookId,
+                        current.photoNote.trim(),
+                        current.ocrQuoteText.trim(),
+                        page,
+                        CaptureSources.PHOTO_QUOTE,
+                    )
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                mutableState.update {
+                    it.copy(
+                        photoSaving = false,
+                        photoHasImage = false,
+                        photoPage = "",
+                        ocrLines = emptyList(),
+                        ocrSelectedWords = emptySet(),
+                        ocrQuoteText = "",
+                        photoNote = "",
+                        savedNotice = CaptureSavedNotice.PhotoQuote,
+                    )
+                }
+                onLocalChange()
+            } else {
+                mutableState.update { it.copy(photoSaving = false, photoSaveError = true) }
+            }
+        }
+    }
+
+    // Add paper book
+
+    fun updateBookTitle(value: String) {
+        savedState[KEY_BOOK_TITLE] = value
+        mutableState.update { it.copy(bookTitle = value, bookError = null, savedNotice = null) }
+    }
+
+    fun updateBookAuthor(value: String) {
+        savedState[KEY_BOOK_AUTHOR] = value
+        mutableState.update { it.copy(bookAuthor = value, bookError = null, savedNotice = null) }
+    }
+
+    fun updateBookIsbn(value: String) {
+        savedState[KEY_BOOK_ISBN] = value
+        mutableState.update { it.copy(bookIsbn = value, bookError = null, savedNotice = null) }
+    }
+
+    fun openScanner() {
+        mutableState.update { it.copy(scannerOpen = true, bookError = null) }
+    }
+
+    fun closeScanner() {
+        mutableState.update { it.copy(scannerOpen = false) }
+    }
+
+    fun onBarcodeScanned(code: String) {
+        val isbn = isbnFromBarcode(code)
+        if (isbn == null) {
+            mutableState.update { it.copy(scannerOpen = false, bookError = CaptureBookError.InvalidIsbn) }
+            return
+        }
+        savedState[KEY_BOOK_ISBN] = isbn
+        mutableState.update {
+            it.copy(scannerOpen = false, bookIsbn = isbn, bookError = null, bookLookupFailed = false)
+        }
+        lookupBookIsbn()
+    }
+
+    fun lookupBookIsbn() {
+        val current = mutableState.value
+        if (current.bookLookupBusy) return
+        val isbn = normalizeIsbn(current.bookIsbn)
+        if (isbn == null) {
+            mutableState.update { it.copy(bookError = CaptureBookError.InvalidIsbn) }
+            return
+        }
+        if (!isOnline()) {
+            mutableState.update { it.copy(bookLookupFailed = true) }
+            return
+        }
+        mutableState.update { it.copy(bookLookupBusy = true, bookLookupFailed = false, bookError = null) }
+        viewModelScope.launch {
+            val metadata =
+                try {
+                    lookupIsbn(isbn)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            val latest = mutableState.value
+            if (metadata == null || metadata.title.isNullOrBlank()) {
+                mutableState.update { it.copy(bookLookupBusy = false, bookLookupFailed = true) }
+                return@launch
+            }
+            val title = metadata.title.orEmpty()
+            val author = metadata.author ?: latest.bookAuthor
+            savedState[KEY_BOOK_TITLE] = title
+            savedState[KEY_BOOK_AUTHOR] = author
+            mutableState.update {
+                it.copy(
+                    bookLookupBusy = false,
+                    bookLookupFailed = false,
+                    bookTitle = title,
+                    bookAuthor = author,
+                    bookLookupSubtitle = metadata.subtitle,
+                    bookLookupPublisher = metadata.publisher,
+                    bookLookupPublishedDate = metadata.publishedDate,
+                    bookLookupPageCount = metadata.pageCount,
+                )
+            }
+        }
+    }
+
+    fun saveBook() {
+        val current = mutableState.value
+        if (current.bookSaving) return
+        if (current.bookTitle.isBlank()) {
+            mutableState.update { it.copy(bookError = CaptureBookError.MissingTitle) }
+            return
+        }
+        val rawIsbn = current.bookIsbn.trim().takeIf { it.isNotEmpty() }
+        val isbn = rawIsbn?.let(::normalizeIsbn)
+        if (rawIsbn != null && isbn == null) {
+            mutableState.update { it.copy(bookError = CaptureBookError.InvalidIsbn) }
+            return
+        }
+        mutableState.update { it.copy(bookSaving = true, bookError = null) }
+        viewModelScope.launch {
+            val localId =
+                try {
+                    addPaperBook(
+                        PaperBookDraft(
+                            title = current.bookTitle.trim(),
+                            author = current.bookAuthor.trim().takeIf { it.isNotEmpty() },
+                            isbn = isbn,
+                            subtitle = current.bookLookupSubtitle,
+                            publisher = current.bookLookupPublisher,
+                            publishedDate = current.bookLookupPublishedDate,
+                            pageCount = current.bookLookupPageCount,
+                        ),
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            if (localId == null) {
+                mutableState.update { it.copy(bookSaving = false, bookError = CaptureBookError.SaveFailed) }
+                return@launch
+            }
+            savedState.remove<String>(KEY_BOOK_TITLE)
+            savedState.remove<String>(KEY_BOOK_AUTHOR)
+            savedState.remove<String>(KEY_BOOK_ISBN)
+            mutableState.update {
+                it.copy(
+                    bookSaving = false,
+                    bookTitle = "",
+                    bookAuthor = "",
+                    bookIsbn = "",
+                    bookLookupFailed = false,
+                    bookLookupSubtitle = null,
+                    bookLookupPublisher = null,
+                    bookLookupPublishedDate = null,
+                    bookLookupPageCount = null,
+                    savedNotice = CaptureSavedNotice.PaperBook,
+                )
+            }
+            onBookQueued(localId)
+        }
+    }
+
+    fun retryPending(localId: String) {
+        retryPendingBook(localId)
+    }
+
+    companion object {
+        private const val KEY_BOOK_TITLE = "capture_book_title"
+        private const val KEY_BOOK_AUTHOR = "capture_book_author"
+        private const val KEY_BOOK_ISBN = "capture_book_isbn"
+        private const val INVALID_PAGE = -1
+
+        private fun parsePage(text: String): Int? {
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) return null
+            val value = trimmed.toIntOrNull() ?: return INVALID_PAGE
+            return if (value > 0) value else INVALID_PAGE
+        }
+
+        internal fun globalWordIndex(
+            lines: List<OcrLine>,
+            lineIndex: Int,
+            wordIndex: Int,
+        ): Int? {
+            val line = lines.getOrNull(lineIndex) ?: return null
+            if (wordIndex !in line.words.indices) return null
+            var offset = 0
+            for (index in 0 until lineIndex) offset += lines[index].words.size
+            return offset + wordIndex
+        }
+
+        internal fun globalWordRange(
+            lines: List<OcrLine>,
+            lineIndex: Int,
+        ): IntRange? {
+            val line = lines.getOrNull(lineIndex) ?: return null
+            if (line.words.isEmpty()) return null
+            var offset = 0
+            for (index in 0 until lineIndex) offset += lines[index].words.size
+            return offset until offset + line.words.size
+        }
+    }
+}

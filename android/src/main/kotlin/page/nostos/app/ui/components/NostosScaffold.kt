@@ -94,11 +94,14 @@ fun SectionHeading(
 }
 
 @Composable
-fun LineDivider(modifier: Modifier = Modifier) {
+fun LineDivider(
+    modifier: Modifier = Modifier,
+    color: androidx.compose.ui.graphics.Color = NostosTheme.colors.border,
+) {
     HorizontalDivider(
         modifier = modifier,
         thickness = NostosSpacing.hairline,
-        color = NostosTheme.colors.border,
+        color = color,
     )
 }
 

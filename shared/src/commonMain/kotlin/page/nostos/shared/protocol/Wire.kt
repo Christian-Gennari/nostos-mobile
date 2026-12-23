@@ -245,6 +245,8 @@ data class AnnotationDto(
     val baseUpdatedAt: String? = null,
     @SerialName("deleted_at")
     val deletedAt: String? = null,
+    @SerialName("capture_source")
+    val captureSource: String? = null,
 )
 
 @Serializable

@@ -153,6 +153,14 @@ class SyncEngine(
     val openBooks: OpenBooks = OpenBooks(),
     /** The account this engine was made for; null for servers without account ids. */
     private val accountId: String? = null,
+    /** Capture source of a locally created annotation, sent with its push. */
+    private val captureSourceFor: suspend (String) -> String? = { null },
+    /**
+     * Local book ids created on this phone whose server book does not exist
+     * yet. Their notes wait in the outbox until the book is created and the
+     * annotation moves to the server book id.
+     */
+    private val pendingBookLocalIds: suspend () -> Set<String> = { emptySet() },
 ) {
     private data class WorkerState(
         /** A round waits to run, or a request arrived while a round ran. */
@@ -729,13 +737,18 @@ class SyncEngine(
     private suspend fun syncAnnotationsStep(): Int {
         val effectiveNow = db.effectiveNowMillis(clock)
         val queued = db.outboxDao().forKind(OutboxKinds.ANNOTATION)
+        val pendingBooks = pendingBookLocalIds()
         // A local delete waits for its undo window before the server hears of
         // it; the outbox entry stays so a later sync sends it. Other notes are
-        // pushed normally.
+        // pushed normally. A note on a book that only exists on this phone
+        // waits until the capture sync creates the book and remaps the note.
         val sent =
             queued.filter { entry ->
-                val deletedAt = db.annotationDao().get(entry.entityId)?.deletedAtMillis
-                deletedAt == null || effectiveNow >= deletedAt + AnnotationRepository.UNDO_WINDOW_MILLIS
+                val annotation = db.annotationDao().get(entry.entityId)
+                val deletedAt = annotation?.deletedAtMillis
+                val undoPassed = deletedAt == null || effectiveNow >= deletedAt + AnnotationRepository.UNDO_WINDOW_MILLIS
+                val bookPending = annotation != null && annotation.bookId in pendingBooks
+                undoPassed && !bookPending
             }
         val sentGenerations = sent.associate { it.entityId to it.generation }
         val sentContents = mutableMapOf<String, String>()
@@ -743,7 +756,10 @@ class SyncEngine(
             sent.mapNotNull { entry ->
                 val annotation = db.annotationDao().get(entry.entityId) ?: return@mapNotNull null
                 sentContents[annotation.id] = annotation.content
-                annotation.toWire(db.annotationDao().topicsOf(annotation.id).map { it.topicId })
+                annotation.toWire(
+                    topicIds = db.annotationDao().topicsOf(annotation.id).map { it.topicId },
+                    captureSource = captureSourceFor(annotation.id),
+                )
             }
         val deletedIds = dtos.filter { it.deletedAt != null }.map { it.noteId }
         val request =

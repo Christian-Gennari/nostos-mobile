@@ -36,6 +36,14 @@ data object SettingsRoute
 data object DownloadsRoute
 
 @Serializable
+data object ToReadRoute
+
+@Serializable
+data class CaptureRoute(
+    val initialText: String? = null,
+)
+
+@Serializable
 data class BookRoute(
     val bookId: String,
     val highlightId: String? = null,

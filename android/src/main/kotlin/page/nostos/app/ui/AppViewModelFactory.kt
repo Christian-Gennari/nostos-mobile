@@ -6,8 +6,10 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import page.nostos.app.AppContainer
+import page.nostos.app.data.NetworkStatus
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
+import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
@@ -18,12 +20,14 @@ import page.nostos.app.ui.screens.pairing.PairingViewModel
 import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
+import page.nostos.app.ui.screens.toread.ToReadViewModel
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
     private val container: AppContainer,
     private val bookRoute: BookRoute? = null,
     private val notesTopicId: String? = null,
+    private val captureInitialText: String? = null,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(
         modelClass: Class<T>,
@@ -192,6 +196,72 @@ class AppViewModelFactory(
                                 )
                             }
                         },
+                    )
+                }
+
+                modelClass.isAssignableFrom(ToReadViewModel::class.java) -> {
+                    ToReadViewModel(
+                        observeEntries = { container.readingListRepository.observeAll() },
+                        observeBooks = { container.libraryRepository.observeLibrary() },
+                        observePendingCount = { container.readingListRepository.observePendingCount() },
+                        saveEntry = { draft ->
+                            runCatching {
+                                container.runInAppScope { container.readingListRepository.save(draft) }
+                            }
+                        },
+                        setNextUp = { id, next ->
+                            container.runInAppScope { container.readingListRepository.setNextUp(id, next) }
+                        },
+                        moveNextUp = { id, up ->
+                            container.runInAppScope { container.readingListRepository.moveNextUp(id, up) }
+                        },
+                        deleteEntry = { id ->
+                            container.runInAppScope { container.readingListRepository.delete(id) }
+                        },
+                        restoreEntry = { id ->
+                            container.runInAppScope { container.readingListRepository.restore(id) }
+                        },
+                        onLocalChange = { container.requestCaptureSync() },
+                    )
+                }
+
+                modelClass.isAssignableFrom(CaptureViewModel::class.java) -> {
+                    CaptureViewModel(
+                        observeBooks = { container.libraryRepository.observeLibrary() },
+                        observeTopics = { container.topicRepository.observeAll() },
+                        observePendingBooks = { container.captureRepository.observePendingBooks() },
+                        saveQuickNote = { bookId, note, quote, page, source ->
+                            container.runInAppScope {
+                                container.captureRepository.saveQuickNote(bookId, note, quote, page, source)
+                            }
+                        },
+                        addPaperBook = { draft ->
+                            container.runInAppScope {
+                                container.captureRepository.addPaperBook(
+                                    title = draft.title,
+                                    author = draft.author,
+                                    isbn = draft.isbn,
+                                    subtitle = draft.subtitle,
+                                    publisher = draft.publisher,
+                                    publishedDate = draft.publishedDate,
+                                    pageCount = draft.pageCount,
+                                )
+                            }
+                        },
+                        isOnline = { NetworkStatus.isOnline(container.applicationContext) },
+                        lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
+                        ocrEngine = container.ocrEngine,
+                        onLocalChange = {
+                            container.requestSync()
+                            container.requestCaptureSync()
+                        },
+                        onBookQueued = { localId ->
+                            container.enqueueBookUpload(localId)
+                            container.requestCaptureSync()
+                        },
+                        retryPendingBook = { localId -> container.retryBookUpload(localId) },
+                        savedState = savedState,
+                        initialText = captureInitialText,
                     )
                 }
 

@@ -10,7 +10,7 @@
 | EPUB engine | Readium Kotlin toolkit (3.4.0 at the time of writing, BSD-3-Clause) | Maintained, with pagination, search, highlights and text-to-speech, and a Swift sibling for iOS |
 | PDF engine | pdf.js (legacy build) in a local WebView | The web reader's own engine, so highlights land on the same words. See [the spike](spikes/pdf-highlights.md). PDFium found 55 of 70, pdf.js 70 of 70 |
 | Audio | Media3 with a `MediaSessionService` | Handles background play, lock screen, headset, Bluetooth and Android Auto |
-| Local data | Room (multiplatform) with SQLite full-text search | Offline search and safe local writes |
+| Local data | Room (multiplatform) with SQLite full-text search; a separate `CaptureDatabase` (`nostos-capture.db`) for the To read list and capture queues | Offline search and safe local writes without changing the library schema for each capture feature |
 | Network | Ktor and kotlinx.serialization | Multiplatform |
 | Background work | WorkManager | Survives restarts and respects battery and Wi-Fi rules |
 
@@ -61,7 +61,17 @@ asks for it.
    book is open in the reader, the reader offers a quiet "Jump to 42%". When the
    book is closed, the newer position is applied to the local progress at once.
 6. **Order of a sync:** topics, annotations, progress, library, downloads.
-7. **Downloads are a persistent local queue.** Each book has one row in
+7. **Capture has its own database and queues.** To read list entries, offline
+   paper book creation and resumable shared-file uploads live in
+   `CaptureDatabase` (`nostos-capture.db`). Notes still go through the
+   `AnnotationRepository` outbox; their capture source and any pending local
+   book id travel with the note when it syncs. An offline paper book is an
+   optimistic local book until `POST /mobile/v1/books` returns the server id,
+   then its notes and list links move to that id before they sync.
+8. **Capture tools stay offline and free of Google Play Services.** Photo OCR
+   uses bundled Tesseract fast models (`eng` and `swe`) and barcode scanning
+   uses ZXing with CameraX `ImageAnalysis`.
+9. **Downloads are a persistent local queue.** Each book has one row in
    `local_files` with its state (`QUEUED`, `RUNNING`, `PAUSED`,
    `WAITING_WIFI`, `FAILED`, `DONE`), bytes, total, etag and `.part` path.
    Resuming sends an HTTP Range request, completion renames the `.part` file

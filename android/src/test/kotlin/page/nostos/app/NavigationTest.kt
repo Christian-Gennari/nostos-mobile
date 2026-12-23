@@ -235,6 +235,11 @@ class NavigationTest {
                 page.nostos.shared.store
                     .openNostosDatabase(testContext, name, AndroidSQLiteDriver())
             },
+            captureDatabaseName = "navigation-capture-${dbCounter.incrementAndGet()}.db",
+            openCaptureDatabase = { testContext, name ->
+                page.nostos.shared.store
+                    .openCaptureDatabase(testContext, name, AndroidSQLiteDriver())
+            },
             gatewayFactory = { _, _ -> gateway },
         )
     }

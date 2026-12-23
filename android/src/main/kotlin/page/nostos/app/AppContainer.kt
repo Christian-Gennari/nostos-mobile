@@ -5,6 +5,7 @@ import android.content.Intent
 import coil3.ImageLoader
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -13,7 +14,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,6 +34,7 @@ import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
 import page.nostos.app.data.BookDownloadManager
+import page.nostos.app.data.BookUploadScheduler
 import page.nostos.app.data.DailyHighlightStore
 import page.nostos.app.data.DeviceNameProvider
 import page.nostos.app.data.DiskSpaceChecker
@@ -54,6 +58,7 @@ import page.nostos.app.data.SharedPrefsReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.data.WorkManagerBookUploadScheduler
 import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
 import page.nostos.app.player.AudioPlayerController
@@ -74,17 +79,23 @@ import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.AudioRepository
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.CaptureRepository
 import page.nostos.shared.repository.EditionHandoff
 import page.nostos.shared.repository.EditionHandoffTarget
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
+import page.nostos.shared.repository.ReadingListRepository
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
 import page.nostos.shared.repository.TopicRepository
 import page.nostos.shared.repository.parseAudioSeconds
+import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.openNostosDatabase
+import page.nostos.shared.sync.CaptureStepOutcome
+import page.nostos.shared.sync.CaptureSyncEngine
+import page.nostos.shared.sync.CaptureSyncOutcome
 import page.nostos.shared.sync.SyncEngine
 import page.nostos.shared.sync.SyncResult
 import page.nostos.shared.sync.SyncStatus
@@ -134,7 +145,13 @@ class AppContainer(
     private val openDatabase: (Context, String) -> NostosDatabase = { context, name ->
         openNostosDatabase(context, name)
     },
+    private val captureDatabaseName: String = CaptureDatabase.DATABASE_NAME,
+    private val openCaptureDatabase: (Context, String) -> CaptureDatabase = { context, name ->
+        page.nostos.shared.store
+            .openCaptureDatabase(context, name)
+    },
     private val schedulerFactory: (Context) -> SyncScheduler = { SyncScheduler(it) },
+    private val bookUploadSchedulerFactory: (Context) -> BookUploadScheduler = { WorkManagerBookUploadScheduler(it) },
     val downloadPreferences: DownloadPreferences = SharedPrefsDownloadPreferences(context),
     private val diskSpaceChecker: DiskSpaceChecker = AndroidDiskSpaceChecker(context),
     private val downloadNetworkChecker: DownloadNetworkChecker = AndroidDownloadNetworkChecker(context),
@@ -155,7 +172,23 @@ class AppContainer(
     private val engineProvider: () -> HttpClientEngine = engineFactory ?: { androidHttpEngine(okHttpClient) }
     private val scheduler = schedulerFactory(appContext)
     private val downloadScheduler = downloadSchedulerFactory(appContext)
+    private val bookUploadScheduler = bookUploadSchedulerFactory(appContext)
     private val networkWatcher = networkWatcherFactory(appContext) { onNetworkReturned() }
+
+    /** Context for Android-only helpers such as network checks and OCR. */
+    val applicationContext: Context
+        get() = appContext
+
+    /** On-device Tesseract OCR with the bundled English and Swedish models. */
+    val ocrEngine: page.nostos.app.data.OcrEngine by lazy {
+        page.nostos.app.data
+            .TesseractOcrEngine(appContext)
+    }
+
+    /** Optional online ISBN metadata lookup; only called when a network exists. */
+    val isbnLookup: page.nostos.app.data.IsbnLookup =
+        page.nostos.app.data
+            .OpenLibraryIsbnLookup()
 
     /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
     private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }
@@ -194,8 +227,15 @@ class AppContainer(
         private set
 
     private var database: NostosDatabase = openDatabase(appContext, databaseName)
+    private var captureDatabase: CaptureDatabase = openCaptureDatabase(appContext, captureDatabaseName)
 
     lateinit var libraryRepository: LibraryRepository
+        private set
+    lateinit var readingListRepository: ReadingListRepository
+        private set
+    lateinit var captureRepository: CaptureRepository
+        private set
+    lateinit var captureSyncEngine: CaptureSyncEngine
         private set
     lateinit var annotationRepository: AnnotationRepository
         private set
@@ -224,10 +264,13 @@ class AppContainer(
 
     private var editTriggerJob: Job? = null
     private var tombstoneWakeJob: Job? = null
+    private var captureEditTriggerJob: Job? = null
+    private var captureWakeJob: Job? = null
     private var statusJob: Job? = null
     private var widgetJob: Job? = null
     private val initMutex = Mutex()
     private val graphMutex = Mutex()
+    private val captureSyncMutex = Mutex()
     private var observersStarted = false
     private var initialized = false
     private var pendingOpenSync = false
@@ -281,6 +324,8 @@ class AppContainer(
             runCatching { downloadManager.recover() }
             initialized = true
             consumePendingOpenSync()
+            requestCaptureSync()
+            schedulePendingBookUploads()
         }
     }
 
@@ -331,6 +376,8 @@ class AppContainer(
     private fun bindRepositories() {
         editTriggerJob?.cancel()
         tombstoneWakeJob?.cancel()
+        captureEditTriggerJob?.cancel()
+        captureWakeJob?.cancel()
         if (::downloadManager.isInitialized) downloadManager.close()
         if (::playerController.isInitialized) playerController.release()
         if (::clipPlayerController.isInitialized) clipPlayerController.release()
@@ -365,6 +412,24 @@ class AppContainer(
                 originProvider = { sessionStore.state.value?.origin },
                 okHttpClient = okHttpClient,
             )
+        readingListRepository = ReadingListRepository(captureDatabase, clock)
+        captureRepository =
+            CaptureRepository(
+                mainDb = database,
+                captureDb = captureDatabase,
+                annotations = annotationRepository,
+                clock = clock,
+            )
+        captureSyncEngine = CaptureSyncEngine(database, captureDatabase, clock)
+        captureEditTriggerJob =
+            scope.launch {
+                readingListRepository
+                    .observePendingCount()
+                    .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
+                    .collect { pending ->
+                        if (pending > 0) requestCaptureSync()
+                    }
+            }
         downloadManager =
             BookDownloadManager(
                 scope = scope,
@@ -463,6 +528,8 @@ class AppContainer(
                 scope = scope,
                 openBooks = openBooks,
                 accountId = accountId,
+                captureSourceFor = { annotationId -> captureRepository.captureSourceFor(annotationId) },
+                pendingBookLocalIds = { captureRepository.localIdsAwaitingServer() },
             )
         api = newApi
         engineOrigin = normalised
@@ -477,6 +544,8 @@ class AppContainer(
                         scheduleDeferredDeleteWake()
                         if (status.lastSuccessAtMillis != null) {
                             scope.launch { downloadManager.scheduleRefreshes() }
+                            requestCaptureSync()
+                            schedulePendingBookUploads()
                         }
                     }
                 }
@@ -510,6 +579,95 @@ class AppContainer(
     }
 
     /**
+     * Pushes queued paper books, shared uploads and To read list edits, then
+     * pulls the reading list. Quiet when offline or not paired.
+     */
+    fun requestCaptureSync(): Job? {
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return null
+        if (home.reconnect != null) return null
+        val currentApi = api ?: return null
+        return scope.launch {
+            captureSyncMutex.withLock {
+                val outcome = runCaptureSyncQuietly(currentApi)
+                scheduleCaptureWake()
+                if ((outcome?.createdBooks ?: 0) > 0) requestSync()
+            }
+        }
+    }
+
+    /**
+     * Runs one capture sync and keeps transient failures quiet. Cancellation
+     * from a closed API client after re-pairing is ignored; cancellation of
+     * this coroutine still propagates.
+     */
+    private suspend fun runCaptureSyncQuietly(currentApi: NostosApi): CaptureSyncOutcome? =
+        try {
+            captureSyncEngine.syncAll(currentApi)
+        } catch (cancellation: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Throwable) {
+            null
+        }
+
+    private fun scheduleCaptureWake() {
+        captureWakeJob?.cancel()
+        captureWakeJob =
+            scope.launch {
+                val delayMillis = runCatching { readingListRepository.nextDeferredDeleteDelayMillis() }.getOrNull() ?: return@launch
+                if (delayMillis <= 0L) return@launch
+                delay(delayMillis)
+                requestCaptureSync()
+            }
+    }
+
+    /** Queues every active pending paper book or upload for WorkManager. */
+    fun schedulePendingBookUploads() {
+        scope.launch {
+            val home = mutableLaunchState.value as? LaunchState.Home ?: return@launch
+            if (home.reconnect != null) return@launch
+            val pending =
+                runCatching { captureRepository.observeActivePendingBooks().first() }
+                    .getOrDefault(emptyList())
+            for (book in pending) {
+                if (book.error == null) bookUploadScheduler.enqueue(book.localId)
+            }
+        }
+    }
+
+    /** Queues one pending book or staged file upload in WorkManager. */
+    fun enqueueBookUpload(localId: String) {
+        bookUploadScheduler.enqueue(localId)
+    }
+
+    /** Clears a failed upload marker and queues it again. */
+    fun retryBookUpload(localId: String) {
+        scope.launch {
+            captureRepository.retryPendingBook(localId)
+            bookUploadScheduler.enqueue(localId)
+        }
+    }
+
+    /** Runs one pending book creation and resumable upload for WorkManager. */
+    suspend fun runBookUpload(localId: String): CaptureStepOutcome? {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return null
+        if (home.reconnect != null) return null
+        val currentApi = api ?: return null
+        val outcome =
+            try {
+                captureSyncEngine.uploadPendingBook(localId, currentApi)
+            } catch (cancellation: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                CaptureSyncOutcome(outcome = CaptureStepOutcome.Retry)
+            } catch (_: Throwable) {
+                CaptureSyncOutcome(outcome = CaptureStepOutcome.Retry)
+            }
+        requestSync()
+        return outcome.outcome
+    }
+
+    /**
      * Requests a background sync after a local write such as a highlight or a
      * page turn. It never blocks the caller and stays quiet when offline.
      */
@@ -520,7 +678,16 @@ class AppContainer(
         initialize()
         val home = mutableLaunchState.value as? LaunchState.Home ?: return null
         if (home.reconnect != null) return null
-        return syncEngine?.syncNow()
+        val result = syncEngine?.syncNow() ?: return null
+        val currentApi = api
+        if (currentApi != null) {
+            captureSyncMutex.withLock {
+                runCaptureSyncQuietly(currentApi)
+                scheduleCaptureWake()
+            }
+            schedulePendingBookUploads()
+        }
+        return result
     }
 
     /** Number of local changes waiting in the outbox. */
@@ -601,6 +768,8 @@ class AppContainer(
         val home = mutableLaunchState.value as? LaunchState.Home ?: return
         if (home.reconnect != null) return
         requestSync()
+        requestCaptureSync()
+        schedulePendingBookUploads()
         downloadManager.onNetworkAvailable()
     }
 
@@ -719,6 +888,7 @@ class AppContainer(
             tokenStore.clear()
             downloadManager.close()
             downloadScheduler.cancelAll()
+            bookUploadScheduler.cancelAll()
             clearLocalFiles()
             rebuildDatabase()
         }
@@ -736,6 +906,8 @@ class AppContainer(
         mutableLaunchState.value = LaunchState.Home(null)
         pendingOpenSync = false
         requestSync()
+        requestCaptureSync()
+        schedulePendingBookUploads()
     }
 
     /**
@@ -757,22 +929,26 @@ class AppContainer(
         scheduler.cancel()
         downloadManager.close()
         downloadScheduler.cancelAll()
+        bookUploadScheduler.cancelAll()
         tokenStore.clear()
         tokenStore.deleteKey()
         pairingKeyManager.deleteKey()
         clearLocalFiles()
         sessionStore.clear()
         closeDatabaseAndDelete()
-        database = openDatabase(appContext, databaseName)
-        openBooks = OpenBooks()
-        bindRepositories()
+        reopenDatabases()
         mutableLaunchState.value = LaunchState.Connect
     }
 
     private suspend fun rebuildDatabase() {
         stopGraph()
         closeDatabaseAndDelete()
+        reopenDatabases()
+    }
+
+    private fun reopenDatabases() {
         database = openDatabase(appContext, databaseName)
+        captureDatabase = openCaptureDatabase(appContext, captureDatabaseName)
         openBooks = OpenBooks()
         bindRepositories()
     }
@@ -780,6 +956,8 @@ class AppContainer(
     private fun closeDatabaseAndDelete() {
         runCatching { database.close() }
         runCatching { appContext.deleteDatabase(databaseName) }
+        runCatching { captureDatabase.close() }
+        runCatching { appContext.deleteDatabase(captureDatabaseName) }
     }
 
     private fun clearLocalFiles() {

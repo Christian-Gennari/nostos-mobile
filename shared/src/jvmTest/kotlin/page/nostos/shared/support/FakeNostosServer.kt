@@ -23,6 +23,8 @@ import page.nostos.shared.protocol.AudioTrackDto
 import page.nostos.shared.protocol.CapabilitiesResponse
 import page.nostos.shared.protocol.CollectionDto
 import page.nostos.shared.protocol.CollectionsResponse
+import page.nostos.shared.protocol.CreateBookRequest
+import page.nostos.shared.protocol.CreateBookResponse
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
 import page.nostos.shared.protocol.LibraryRevisionResponse
@@ -31,13 +33,22 @@ import page.nostos.shared.protocol.PairStartResponse
 import page.nostos.shared.protocol.ProgressEntryDto
 import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
+import page.nostos.shared.protocol.ReadingListEntryDto
+import page.nostos.shared.protocol.ReadingListOrderRequest
+import page.nostos.shared.protocol.ReadingListResponse
+import page.nostos.shared.protocol.SaveReadingListRequest
 import page.nostos.shared.protocol.TopicDto
 import page.nostos.shared.protocol.TopicKindDto
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
+import page.nostos.shared.protocol.UploadCompleteResponse
+import page.nostos.shared.protocol.UploadCreateRequest
+import page.nostos.shared.protocol.UploadStatusResponse
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.UuidV7
+import page.nostos.shared.util.normalizeIsbn
+import java.io.ByteArrayOutputStream
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -77,6 +88,7 @@ data class FakeBook(
     var type: String = "ebook",
     var title: String,
     var author: String? = null,
+    var isbn: String? = null,
     var subtitle: String? = null,
     var series: String? = null,
     var volume: String? = null,
@@ -146,6 +158,7 @@ data class FakeNote(
     var anchorVerified: Boolean = false,
     var clipStartSeconds: Double? = null,
     var clipEndSeconds: Double? = null,
+    var captureSource: String? = null,
 )
 
 data class FakeNoteTombstone(
@@ -175,6 +188,28 @@ data class FakeFile(
  * connection before the request, after the handler saved its state, or in the
  * middle of the response body.
  */
+data class FakeReadingListEntry(
+    val id: String,
+    var title: String,
+    var author: String? = null,
+    var isbn: String? = null,
+    var notes: String? = null,
+    var recommendedBy: String? = null,
+    var publishedDate: String? = null,
+    var nextPosition: Int? = null,
+    var createdAt: Long = 0L,
+    var bookId: String? = null,
+)
+
+data class FakeUploadSession(
+    val uploadId: String,
+    val bookId: String,
+    val fileName: String,
+    val totalBytes: Long,
+    val sha256: String?,
+    val data: ByteArrayOutputStream = ByteArrayOutputStream(),
+)
+
 class FakeNostosServer(
     private val clock: LocalClock,
 ) {
@@ -197,6 +232,8 @@ class FakeNostosServer(
     private val noteTombstones = linkedMapOf<String, FakeNoteTombstone>()
     private val pairings = mutableMapOf<String, FakePairing>()
     private val tokens = mutableSetOf<String>()
+    private val readingList = linkedMapOf<String, FakeReadingListEntry>()
+    private val uploads = mutableMapOf<String, FakeUploadSession>()
 
     private val topicKinds =
         listOf(
@@ -267,6 +304,8 @@ class FakeNostosServer(
         noteTombstones.clear()
         pairings.clear()
         tokens.clear()
+        readingList.clear()
+        uploads.clear()
         libraryVersion = 0
         fileVersionCounter = 0
         tokenCounter = 0
@@ -412,6 +451,15 @@ class FakeNostosServer(
 
     fun fileOf(bookId: String): FakeFile? = files[bookId]
 
+    fun readingListSnapshot(): List<FakeReadingListEntry> = readingList.values.toList()
+
+    fun uploadSnapshot(uploadId: String): FakeUploadSession? = uploads[uploadId]
+
+    fun addReadingListEntry(entry: FakeReadingListEntry): FakeReadingListEntry {
+        readingList[entry.id] = entry
+        return entry
+    }
+
     fun revision(): String = libraryRevision()
 
     // ---- pairing helpers ---------------------------------------------------
@@ -549,6 +597,50 @@ class FakeNostosServer(
                 progressSync(request)
             }
 
+            method == "GET" && path == "/mobile/v1/reading-list" -> {
+                readingListGet()
+            }
+
+            method == "POST" && path == "/mobile/v1/reading-list" -> {
+                readingListCreate(request)
+            }
+
+            method == "PUT" && path == "/mobile/v1/reading-list/order" -> {
+                readingListOrder(request)
+            }
+
+            method == "PATCH" && path.matches(Regex("/mobile/v1/reading-list/[^/]+")) -> {
+                readingListPatch(request, path.substringAfterLast('/'))
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/reading-list/[^/]+")) -> {
+                readingListDelete(path.substringAfterLast('/'))
+            }
+
+            method == "POST" && path == "/mobile/v1/books" -> {
+                createBook(request)
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads")) -> {
+                uploadCreate(request, path)
+            }
+
+            method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) -> {
+                uploadStatus(path)
+            }
+
+            method == "PATCH" && path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) -> {
+                uploadAppend(request, path)
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+/complete")) -> {
+                uploadComplete(path)
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) -> {
+                uploadDelete(path)
+            }
+
             method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/file")) -> {
                 bookFile(request, path)
             }
@@ -578,8 +670,10 @@ class FakeNostosServer(
                         path == "/mobile/v1/library/revision" ||
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
+                        path == "/mobile/v1/reading-list" ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
+                        path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/cover"))
                 )
         ) ||
@@ -588,7 +682,28 @@ class FakeNostosServer(
                     (
                         path == "/mobile/v1/topics/sync" ||
                             path == "/mobile/v1/annotations/sync" ||
-                            path == "/mobile/v1/progress/sync"
+                            path == "/mobile/v1/progress/sync" ||
+                            path == "/mobile/v1/reading-list" ||
+                            path == "/mobile/v1/books" ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+/complete"))
+                    )
+            ) ||
+            (
+                method == "PUT" && path == "/mobile/v1/reading-list/order"
+            ) ||
+            (
+                method == "PATCH" &&
+                    (
+                        path.matches(Regex("/mobile/v1/reading-list/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+"))
+                    )
+            ) ||
+            (
+                method == "DELETE" &&
+                    (
+                        path.matches(Regex("/mobile/v1/reading-list/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+"))
                     )
             )
 
@@ -1009,6 +1124,7 @@ class FakeNostosServer(
                     existing.kind = if (clipStart != null && clipEnd != null) "passage" else normalizedKind
                     existing.passageTitle = audioClipTitle ?: existing.passageTitle
                     existing.updatedAt = if (incomingUpdatedAt > now) incomingUpdatedAt else now
+                    existing.captureSource = incoming.captureSource?.trim()?.takeIf { it.isNotEmpty() } ?: existing.captureSource
                     existing.topicIds.clear()
                     existing.topicIds.addAll(resolvedTopics.keys)
                 } else {
@@ -1038,6 +1154,7 @@ class FakeNostosServer(
                             anchorVerified = isExactDevicePage(anchorKind, incomingAnchorValue),
                             clipStartSeconds = clipStart,
                             clipEndSeconds = clipEnd,
+                            captureSource = incoming.captureSource?.trim()?.takeIf { it.isNotEmpty() },
                         )
                     notes[noteGuid] = note
                 }
@@ -1072,6 +1189,7 @@ class FakeNostosServer(
                     updatedAt = IsoTime.formatUtc(effectiveUpdated),
                     baseUpdatedAt = IsoTime.formatUtc(effectiveUpdated),
                     deletedAt = null,
+                    captureSource = note.captureSource,
                 )
         }
         val liveIds = notes.keys.toSet()
@@ -1391,6 +1509,301 @@ class FakeNostosServer(
     }
 
     // ---- helpers -----------------------------------------------------------
+
+    // ---- reading list, book creation and resumable uploads -----------------
+
+    private fun readingListDto(entry: FakeReadingListEntry): ReadingListEntryDto =
+        ReadingListEntryDto(
+            id = entry.id,
+            title = entry.title,
+            author = entry.author,
+            isbn = entry.isbn,
+            notes = entry.notes,
+            why = entry.notes,
+            recommendedBy = entry.recommendedBy,
+            publishedDate = entry.publishedDate,
+            nextPosition = entry.nextPosition,
+            isNextUp = entry.nextPosition != null,
+            createdAt = IsoTime.formatUtc(entry.createdAt),
+            bookId = entry.bookId,
+            linkedBookId = entry.bookId,
+        )
+
+    private fun readingListSorted(): List<FakeReadingListEntry> =
+        readingList.values
+            .sortedWith(
+                compareBy<FakeReadingListEntry> { it.nextPosition == null }
+                    .thenBy { it.nextPosition ?: Int.MAX_VALUE }
+                    .thenByDescending { it.createdAt }
+                    .thenBy { it.id },
+            )
+
+    private fun readingListGet(): FakeResponse =
+        json(200, ReadingListResponse(readingListSorted().map(::readingListDto)), ReadingListResponse.serializer())
+
+    private fun readingListCreate(request: FakeRequest): FakeResponse {
+        val body = decode(request, SaveReadingListRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val title = body.title?.trim().orEmpty()
+        if (title.isEmpty()) return errorJson(400, "A book needs a title.")
+        val isbn =
+            body.isbn
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { normalizeIsbn(it) ?: return errorJson(400, "Invalid ISBN") }
+        val linked = body.bookId?.takeIf { it.isNotBlank() }
+        if (linked != null && !books.containsKey(linked)) return errorJson(404, "Book not found.")
+        val id = UuidV7.newId(now())
+        val next =
+            if (body.isNextUp == true || body.readNext == true) {
+                (readingList.values.mapNotNull { it.nextPosition }.maxOrNull() ?: -1) + 1
+            } else {
+                null
+            }
+        val entry =
+            FakeReadingListEntry(
+                id = id,
+                title = title,
+                author = body.author?.trim()?.takeIf { it.isNotEmpty() },
+                isbn = isbn,
+                notes = (body.notes ?: body.why)?.trim()?.takeIf { it.isNotEmpty() },
+                recommendedBy = body.recommendedBy?.trim()?.takeIf { it.isNotEmpty() },
+                publishedDate = body.publishedDate?.trim()?.takeIf { it.isNotEmpty() },
+                nextPosition = next,
+                createdAt = now(),
+                bookId = linked,
+            )
+        readingList[id] = entry
+        return json(201, readingListDto(entry), ReadingListEntryDto.serializer())
+    }
+
+    private fun readingListPatch(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        val entry = readingList[id] ?: return errorJson(404, "Reading list entry not found.")
+        val body = decode(request, SaveReadingListRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val title = body.title?.trim().orEmpty()
+        if (title.isEmpty()) return errorJson(400, "A book needs a title.")
+        body.isbn?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            normalizeIsbn(it) ?: return errorJson(400, "Invalid ISBN")
+        }
+        body.bookId?.takeIf { it.isNotBlank() }?.let {
+            if (!books.containsKey(it)) return errorJson(404, "Book not found.")
+            entry.bookId = it
+        }
+        entry.title = title
+        entry.author = body.author?.trim()?.takeIf { it.isNotEmpty() }
+        entry.isbn =
+            body.isbn
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { normalizeIsbn(it) }
+        entry.notes = (body.notes ?: body.why)?.trim()?.takeIf { it.isNotEmpty() }
+        entry.recommendedBy = body.recommendedBy?.trim()?.takeIf { it.isNotEmpty() }
+        entry.publishedDate = body.publishedDate?.trim()?.takeIf { it.isNotEmpty() }
+        if (body.isNextUp != null) {
+            val shelf =
+                readingList.values
+                    .filter { it.nextPosition != null }
+                    .sortedBy { it.nextPosition }
+                    .map { it.id }
+                    .toMutableList()
+            if (body.isNextUp) {
+                if (id !in shelf) shelf.add(id)
+            } else {
+                shelf.remove(id)
+            }
+            applyReadingListOrder(shelf)
+        }
+        return json(200, readingListDto(entry), ReadingListEntryDto.serializer())
+    }
+
+    private fun readingListOrder(request: FakeRequest): FakeResponse {
+        val body = decode(request, ReadingListOrderRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val ids = body.ids.ifEmpty { body.order }
+        if (ids.any { !readingList.containsKey(it) }) return errorJson(404, "Reading list entry not found.")
+        applyReadingListOrder(ids)
+        return readingListGet()
+    }
+
+    private fun applyReadingListOrder(ids: List<String>) {
+        for (entry in readingList.values) entry.nextPosition = null
+        ids.forEachIndexed { index, id -> readingList[id]?.nextPosition = index }
+    }
+
+    private fun readingListDelete(id: String): FakeResponse {
+        if (readingList.remove(id) == null) return errorJson(404, "Reading list entry not found.")
+        return FakeResponse(204)
+    }
+
+    private fun createBook(request: FakeRequest): FakeResponse {
+        val body = decode(request, CreateBookRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val title = body.title?.trim().orEmpty()
+        if (title.isEmpty()) return errorJson(400, "Title is required.")
+        val isbn =
+            body.isbn?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                normalizeIsbn(it) ?: return errorJson(400, "Enter a valid ISBN-10 or ISBN-13.")
+            }
+        val author = body.author?.trim()?.takeIf { it.isNotEmpty() }
+        val existing =
+            books.values.firstOrNull { book ->
+                (isbn != null && normalizeIsbn(book.isbn) == isbn) ||
+                    (author != null && book.title.equals(title, ignoreCase = true) && book.author.equals(author, ignoreCase = true))
+            }
+        val book =
+            existing ?: FakeBook(
+                id = UuidV7.newId(now()),
+                workId = UuidV7.newId(now()),
+                type = resolveBookType(body),
+                title = title,
+                author = author,
+                isbn = isbn,
+                subtitle = body.subtitle,
+                series = body.series,
+                volume = body.volume,
+                language = body.language,
+                published = body.publishedDate,
+                description = body.description,
+                format = body.format?.takeIf { it in listOf("epub", "pdf") },
+                hasFile = false,
+                narrator = body.narrator,
+            ).also {
+                books[it.id] = it
+                touchLibrary()
+            }
+        return json(
+            if (existing != null) 200 else 201,
+            CreateBookResponse(matched = existing != null, id = book.id, book = libraryBookDto(book)),
+            CreateBookResponse.serializer(),
+        )
+    }
+
+    private fun resolveBookType(request: CreateBookRequest): String {
+        for (value in listOf(request.mediaType, request.format, request.type)) {
+            val token = value?.trim()?.lowercase() ?: continue
+            if (token in listOf("audiobook", "audio", "m4b", "m4a", "mp3")) return "audiobook"
+            if (token in listOf("physical", "paper", "paperback", "hardcover", "print")) return "physical"
+            if (token in listOf("ebook", "epub", "pdf", "digital")) return "ebook"
+        }
+        return "ebook"
+    }
+
+    private fun uploadBookId(path: String): String = path.removePrefix("/mobile/v1/books/").substringBefore("/")
+
+    private fun uploadIdOf(path: String): String = path.substringAfter("/file/uploads/").substringBefore("/complete")
+
+    private fun uploadStatusDto(session: FakeUploadSession): UploadStatusResponse =
+        UploadStatusResponse(
+            uploadId = session.uploadId,
+            bookId = session.bookId,
+            fileName = session.fileName,
+            totalBytes = session.totalBytes,
+            offset = session.data.size().toLong(),
+            complete = session.data.size().toLong() >= session.totalBytes,
+            sha256 = session.sha256,
+        )
+
+    private fun uploadCreate(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val bookId = uploadBookId(path)
+        if (!books.containsKey(bookId)) return errorJson(404, "Book not found.")
+        val body = decode(request, UploadCreateRequest.serializer()) ?: return errorJson(400, "invalid body")
+        if (body.totalBytes <= 0) return errorJson(400, "This file is empty.")
+        val id = UuidV7.newId(now())
+        val session = FakeUploadSession(id, bookId, body.fileName, body.totalBytes, body.sha256)
+        uploads[id] = session
+        return json(
+            201,
+            uploadStatusDto(session),
+            UploadStatusResponse.serializer(),
+            extraHeaders = mapOf("Upload-Offset" to "0"),
+        )
+    }
+
+    private fun uploadStatus(path: String): FakeResponse {
+        val bookId = uploadBookId(path)
+        val uploadId = uploadIdOf(path)
+        val session = uploads[uploadId]?.takeIf { it.bookId == bookId } ?: return errorJson(404, "Upload not found.")
+        return json(
+            200,
+            uploadStatusDto(session),
+            UploadStatusResponse.serializer(),
+            extraHeaders = mapOf("Upload-Offset" to session.data.size().toString()),
+        )
+    }
+
+    private fun uploadAppend(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val bookId = uploadBookId(path)
+        val uploadId = uploadIdOf(path)
+        val session = uploads[uploadId]?.takeIf { it.bookId == bookId } ?: return errorJson(404, "Upload not found.")
+        val rawOffset = request.header("upload-offset") ?: request.query["offset"]
+        val offset = rawOffset?.toLongOrNull() ?: return errorJson(400, "Upload-Offset header is required")
+        val current = session.data.size().toLong()
+        if (offset != current) {
+            return errorJson(409, "Upload-Offset must equal the current offset.").copy(
+                headers = mapOf("Upload-Offset" to current.toString()),
+            )
+        }
+        if (current + request.body.size > session.totalBytes) return errorJson(413, "Chunk too large")
+        session.data.write(request.body)
+        return json(
+            200,
+            uploadStatusDto(session),
+            UploadStatusResponse.serializer(),
+            extraHeaders = mapOf("Upload-Offset" to session.data.size().toString()),
+        )
+    }
+
+    private fun uploadComplete(path: String): FakeResponse {
+        val bookId = uploadBookId(path)
+        val uploadId = uploadIdOf(path)
+        val session = uploads[uploadId]?.takeIf { it.bookId == bookId } ?: return errorJson(404, "Upload not found.")
+        if (session.data.size().toLong() != session.totalBytes) return errorJson(409, "Upload incomplete")
+        val bytes = session.data.toByteArray()
+        val sha = sha256Hex(bytes)
+        if (session.sha256 != null && !session.sha256.equals(sha, ignoreCase = true)) {
+            uploads.remove(uploadId)
+            return errorJson(422, "Checksum mismatch")
+        }
+        val book = books.getValue(bookId)
+        book.hasFile = true
+        book.format = if (session.fileName.endsWith(".pdf", ignoreCase = true)) "pdf" else "epub"
+        fileVersionCounter += 1
+        files[bookId] =
+            FakeFile(
+                bytes,
+                "f$fileVersionCounter",
+                if (book.format == "pdf") "application/pdf" else "application/epub+zip",
+            )
+        touchLibrary()
+        uploads.remove(uploadId)
+        return json(
+            200,
+            UploadCompleteResponse(
+                uploadId = session.uploadId,
+                bookId = bookId,
+                fileName = session.fileName,
+                bytes = bytes.size.toLong(),
+                sha256 = sha,
+                completed = true,
+            ),
+            UploadCompleteResponse.serializer(),
+        )
+    }
+
+    private fun uploadDelete(path: String): FakeResponse {
+        val bookId = uploadBookId(path)
+        val uploadId = uploadIdOf(path)
+        val session = uploads[uploadId] ?: return errorJson(404, "Upload not found.")
+        if (session.bookId != bookId) return errorJson(404, "Upload not found.")
+        uploads.remove(uploadId)
+        return FakeResponse(204)
+    }
 
     private fun <T> decode(
         request: FakeRequest,

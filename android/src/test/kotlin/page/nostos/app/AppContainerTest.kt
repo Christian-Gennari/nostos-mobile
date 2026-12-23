@@ -266,6 +266,11 @@ class AppContainerTest {
                     page.nostos.shared.store
                         .openNostosDatabase(testContext, name, AndroidSQLiteDriver())
                 },
+                captureDatabaseName = "$dbName-capture",
+                openCaptureDatabase = { testContext, name ->
+                    page.nostos.shared.store
+                        .openCaptureDatabase(testContext, name, AndroidSQLiteDriver())
+                },
             )
         return Kit(container, server, keys, tokenStore, sessionStore, scope, dbName)
     }

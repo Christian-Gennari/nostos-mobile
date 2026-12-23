@@ -23,7 +23,10 @@ internal fun TopicEntity.toWire(): TopicDto =
         deleted = deletedAtMillis != null,
     )
 
-internal fun AnnotationEntity.toWire(topicIds: List<String>): AnnotationDto {
+internal fun AnnotationEntity.toWire(
+    topicIds: List<String>,
+    captureSource: String? = null,
+): AnnotationDto {
     val audio = AudioAnchorKind.isAudio(sourceAnchorKind)
     val clipStart = clipStartSeconds ?: if (audio) parseAudioSeconds(sourceAnchorValue) else null
     val clipEnd = clipEndSeconds ?: if (audio) parseAudioSeconds(passageEnd) else null
@@ -51,6 +54,7 @@ internal fun AnnotationEntity.toWire(topicIds: List<String>): AnnotationDto {
         updatedAt = IsoTime.formatUtc(updatedAtMillis),
         baseUpdatedAt = serverUpdatedAtMillis?.let { IsoTime.formatUtc(it) },
         deletedAt = deletedAtMillis?.let { IsoTime.formatUtc(it) },
+        captureSource = captureSource,
     )
 }
 

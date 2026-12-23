@@ -80,6 +80,8 @@ fun createTestDevice(
     scope: CoroutineScope? = null,
     sleeper: (suspend (Long) -> Unit)? = null,
     accountId: String? = null,
+    captureSourceFor: suspend (String) -> String? = { null },
+    pendingBookLocalIds: suspend () -> Set<String> = { emptySet() },
 ): TestDevice {
     val database = newInMemoryDatabase()
     val tokenStore = InMemoryTokenStore(token)
@@ -112,6 +114,8 @@ fun createTestDevice(
             sleeper = sleeper ?: { delay(it) },
             openBooks = openBooks,
             accountId = accountId,
+            captureSourceFor = captureSourceFor,
+            pendingBookLocalIds = pendingBookLocalIds,
         )
     return TestDevice(name, database, tokenStore, sessionStore, api, engine, localClock, openBooks)
 }
