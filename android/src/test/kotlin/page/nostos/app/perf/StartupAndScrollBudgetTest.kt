@@ -278,6 +278,11 @@ class StartupAndScrollBudgetTest {
             }
         }
         composeRule.waitForIdle()
+        // Warm up List/Grid composition paths so cold Robolectric classloading is outside the budget.
+        composeRule.runOnUiThread { state = state.copy(view = LibraryView.List) }
+        composeRule.waitForIdle()
+        composeRule.runOnUiThread { state = state.copy(view = LibraryView.Grid) }
+        composeRule.waitForIdle()
         val start = System.nanoTime()
         repeat(3) { step ->
             composeRule.runOnUiThread {
