@@ -15,25 +15,23 @@ concurrency:
 jobs:
   check:
     name: Build, lint and test
-    # Private repository: a self-hosted runner must never serve a public repo.
-    # When the repository becomes public, change this line to ubuntu-latest, and
-    # drop the omenhub paths in `env` and the `lg` wrapper below.
-    runs-on: [self-hosted, linux, x64, nostos-mobile]
+    runs-on: ubuntu-latest
     timeout-minutes: 40
-    env:
-      JAVA_HOME: /home/dev/.jdks/temurin-17
-      ANDROID_HOME: /home/dev/Android/Sdk
-      # The Gradle cache persists in the runner's home. No cache action is needed.
-      GRADLE_USER_HOME: /home/dev/.gradle
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Build, lint and test
-        # lg is called by absolute path because the runner service has no login shell PATH.
-        # No daemon: the machine and its Gradle home are shared, and `gradlew --stop`
-        # would also stop builds that other people and agents are running.
-        run: /home/dev/.local/bin/lg run --mem 4G -- ./gradlew --no-daemon check :android:assembleDebug
+        run: ./gradlew --no-daemon check :android:assembleDebug
 
       - name: Upload debug APK
         if: ${{ !cancelled() }}
