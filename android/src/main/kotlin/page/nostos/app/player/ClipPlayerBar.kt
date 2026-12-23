@@ -69,6 +69,10 @@ fun ClipPlayerBar(
                 painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                 contentDescription = stringResource(if (state.isPlaying) R.string.player_clip_stop else R.string.player_clip_play),
                 onClick = controller::toggle,
+                stateDescription =
+                    stringResource(
+                        if (state.isPlaying) R.string.player_state_playing else R.string.player_state_paused,
+                    ),
             )
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_close),

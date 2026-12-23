@@ -18,6 +18,7 @@ enum class ThemeMode(
     Light("light"),
     Paper("paper"),
     Dark("dark"),
+    TrueBlack("true_black"),
     ;
 
     companion object {
@@ -44,6 +45,7 @@ fun NostosTheme(
             ThemeMode.Light -> LightNostosColors
             ThemeMode.Paper -> PaperNostosColors
             ThemeMode.Dark -> DarkNostosColors
+            ThemeMode.TrueBlack -> TrueBlackNostosColors
         }
     CompositionLocalProvider(LocalNostosColors provides colors) {
         MaterialTheme(
@@ -60,7 +62,7 @@ fun ThemeMode.isDark(darkTheme: Boolean = isSystemInDarkTheme()): Boolean =
     when (this) {
         ThemeMode.System -> darkTheme
         ThemeMode.Light, ThemeMode.Paper -> false
-        ThemeMode.Dark -> true
+        ThemeMode.Dark, ThemeMode.TrueBlack -> true
     }
 
 /** The theme tokens of the current theme. */

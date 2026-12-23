@@ -170,7 +170,7 @@ class DownloadsScreenTest {
             assertEquals(listOf(false), wifiChanges)
 
             composeRule
-                .onNode(hasText("Middlemarch") and hasAnyAncestor(hasTestTag("downloaded-book-done-1")))
+                .onNode(hasText("Middlemarch") and hasTestTag("downloaded-book-done-1"))
                 .assertIsDisplayed()
             composeRule
                 .onNode(

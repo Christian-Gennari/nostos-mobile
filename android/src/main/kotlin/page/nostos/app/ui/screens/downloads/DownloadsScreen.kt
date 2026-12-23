@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.LinearProgressIndicator
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.EmptyState
@@ -179,6 +181,7 @@ private fun WifiOnlyRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
                 .toggleable(
                     value = checked,
                     role = Role.Switch,
@@ -262,6 +265,7 @@ private fun ActiveDownloadRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .semantics(mergeDescendants = true) {}
                 .padding(vertical = NostosSpacing.medium)
                 .testTag("download-item-${book.bookId}"),
     ) {
@@ -397,6 +401,7 @@ private fun DownloadedBookRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .semantics(mergeDescendants = true) {}
                 .padding(vertical = NostosSpacing.medium)
                 .testTag("downloaded-book-${book.bookId}"),
     ) {
@@ -455,7 +460,13 @@ private fun DownloadCollectionRow(
     onRemove: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.small)) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {}
+                .padding(vertical = NostosSpacing.small),
+    ) {
         Text(
             text = collection.name,
             style = MaterialTheme.typography.titleMedium,

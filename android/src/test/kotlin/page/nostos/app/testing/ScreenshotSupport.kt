@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import page.nostos.app.ui.components.LocalCoverImageProvider
+import page.nostos.app.ui.components.LocalReducedMotion
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 
@@ -18,6 +19,7 @@ import page.nostos.app.ui.theme.ThemeMode
 fun TestScreenshotSurface(
     themeMode: ThemeMode = ThemeMode.Light,
     fontScale: Float = 1f,
+    reducedMotion: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val baseDensity = LocalDensity.current
@@ -25,6 +27,7 @@ fun TestScreenshotSurface(
     CompositionLocalProvider(
         LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
         LocalCoverImageProvider provides coverProvider,
+        LocalReducedMotion provides reducedMotion,
     ) {
         NostosTheme(themeMode = themeMode) {
             Box(

@@ -69,7 +69,7 @@ fun MiniPlayerBar(
                         onClickLabel = openLabel,
                         role = Role.Button,
                         onClick = onOpen,
-                    ).semantics {
+                    ).semantics(mergeDescendants = true) {
                         role = Role.Button
                     }.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
@@ -105,6 +105,10 @@ fun MiniPlayerBar(
                 painter = painterResource(if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
                 contentDescription = stringResource(if (state.isPlaying) R.string.player_pause else R.string.player_play),
                 onClick = onTogglePlay,
+                stateDescription =
+                    stringResource(
+                        if (state.isPlaying) R.string.player_state_playing else R.string.player_state_paused,
+                    ),
             )
         }
         LinearProgressIndicator(

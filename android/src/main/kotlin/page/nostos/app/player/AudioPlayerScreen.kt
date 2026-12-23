@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -52,7 +53,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
 import page.nostos.app.R
@@ -71,6 +74,7 @@ import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -135,7 +139,7 @@ fun AudioPlayerScreen(
         Column(
             modifier =
                 Modifier
-                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .widthIn(max = adaptiveContentMaxWidth())
                     .fillMaxWidth()
                     .fillMaxSize(),
         ) {
@@ -514,6 +518,7 @@ private fun PlayerControls(
         PlaybackCircleButton(
             painterRes = if (player.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
             contentDescription = stringResource(if (player.isPlaying) R.string.player_pause else R.string.player_play),
+            stateDescription = stringResource(if (player.isPlaying) R.string.player_state_playing else R.string.player_state_paused),
             onClick = onTogglePlay,
             background = colors.primary,
             tint = colors.onPrimary,
@@ -548,6 +553,7 @@ private fun PlaybackCircleButton(
     background: androidx.compose.ui.graphics.Color,
     tint: androidx.compose.ui.graphics.Color,
     size: androidx.compose.ui.unit.Dp,
+    stateDescription: String? = null,
 ) {
     Box(
         modifier =
@@ -562,6 +568,7 @@ private fun PlaybackCircleButton(
                 ).semantics {
                     role = Role.Button
                     this.contentDescription = contentDescription
+                    if (stateDescription != null) this.stateDescription = stateDescription
                 },
         contentAlignment = Alignment.Center,
     ) {
@@ -689,7 +696,7 @@ private fun ChapterRow(
                     onClickLabel = title,
                     role = Role.Button,
                     onClick = onClick,
-                ).semantics { role = Role.Button }
+                ).semantics(mergeDescendants = true) { role = Role.Button }
                 .padding(vertical = NostosSizes.listRowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -879,14 +886,18 @@ private fun SleepOptionRow(
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = NostosSizes.touchTarget)
-                .clickable(role = Role.RadioButton, onClick = onClick)
-                .semantics { role = Role.RadioButton }
-                .padding(vertical = NostosSpacing.small),
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+                .semantics(mergeDescendants = true) {
+                    role = Role.RadioButton
+                    this.selected = selected
+                    stateDescription = state
+                }.padding(vertical = NostosSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

@@ -62,6 +62,7 @@ import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.reader.pdf.PdfReaderActivity
@@ -218,7 +219,7 @@ private fun BookStateColumn(
     Column(
         modifier =
             Modifier
-                .widthIn(max = NostosSizes.contentMaxWidth)
+                .widthIn(max = adaptiveContentMaxWidth())
                 .fillMaxWidth()
                 .fillMaxSize(),
     ) {
@@ -311,7 +312,7 @@ private fun BookContent(
     Column(
         modifier =
             Modifier
-                .widthIn(max = NostosSizes.contentMaxWidth)
+                .widthIn(max = adaptiveContentMaxWidth())
                 .fillMaxWidth()
                 .fillMaxSize(),
     ) {
@@ -1175,7 +1176,7 @@ private fun NotesHeading(count: Int) {
     ) {
         Text(
             text = stringResource(R.string.book_notes_heading),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
         )

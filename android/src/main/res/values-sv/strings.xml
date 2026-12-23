@@ -712,4 +712,15 @@
     <string name="toread_deleted">Posten togs bort</string>
     <string name="toread_restore_failed">Posten kunde inte återställas. Den finns inte längre i telefonen.</string>
     <string name="toread_undo">Ångra</string>
+    <string name="settings_theme_true_black">Sant svart</string>
+    <string name="reader_theme_true_black">Sant svart</string>
+    <string name="state_not_selected">Inte vald</string>
+    <string name="player_state_playing">Spelas</string>
+    <string name="player_state_paused">Pausad</string>
+    <string name="library_select_book_title">Välj en bok</string>
+    <string name="library_select_book_body">Välj en bok i listan för att se dess detaljer här.</string>
+    <string name="notes_select_note_title">Välj en anteckning</string>
+    <string name="notes_select_note_body">Välj en anteckning för att läsa den här.</string>
+    <string name="notes_detail_title">Anteckning</string>
+    <string name="notes_detail_open_in_book">Öppna i boken</string>
 </resources>

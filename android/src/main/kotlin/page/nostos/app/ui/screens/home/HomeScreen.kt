@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,6 +52,7 @@ import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.theme.NostosSizes
@@ -62,7 +65,7 @@ import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.ReadingStatus
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     state: HomeUiState,
@@ -91,7 +94,7 @@ fun HomeScreen(
             Column(
                 modifier =
                     Modifier
-                        .widthIn(max = NostosSizes.contentMaxWidth)
+                        .widthIn(max = adaptiveContentMaxWidth())
                         .fillMaxWidth()
                         .fillMaxHeight()
                         .verticalScroll(rememberScrollState())
@@ -129,9 +132,10 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(NostosSpacing.small))
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                 ) {
                     NostosChip(
                         label = stringResource(R.string.home_quick_capture),
@@ -372,7 +376,7 @@ private fun OpenBookRow(
                     onClickLabel = openLabel,
                     role = Role.Button,
                     onClick = onClick,
-                ).semantics { role = Role.Button }
+                ).semantics(mergeDescendants = true) { role = Role.Button }
                 .padding(vertical = NostosSizes.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -433,7 +437,7 @@ private fun HomeHighlightSection(
                     onClickLabel = openLabel,
                     role = Role.Button,
                     onClick = { onOpen(highlight) },
-                ).semantics { role = Role.Button },
+                ).semantics(mergeDescendants = true) { role = Role.Button },
     ) {
         QuoteBlock(
             text = highlight.quote,

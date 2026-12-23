@@ -544,6 +544,7 @@ fun TextSettingsSheet(
                                 ReaderTheme.Light -> R.string.reader_theme_light
                                 ReaderTheme.Paper -> R.string.reader_theme_paper
                                 ReaderTheme.Dark -> R.string.reader_theme_dark
+                                ReaderTheme.TrueBlack -> R.string.reader_theme_true_black
                             },
                         ),
                     selected = preferences.theme == theme,
@@ -652,7 +653,10 @@ fun TextSettingsSheet(
 private fun SettingsSectionTitle(text: String) {
     Text(
         text = text,
-        modifier = Modifier.padding(top = NostosSpacing.large, bottom = NostosSpacing.xSmall),
+        modifier =
+            Modifier
+                .padding(top = NostosSpacing.large, bottom = NostosSpacing.xSmall)
+                .semantics { heading() },
         style = NostosType.sectionLabel,
         color = NostosTheme.colors.text,
     )

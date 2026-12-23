@@ -138,7 +138,7 @@ class ScreenshotTest {
             serverVersion = "1.4.2",
             state = AccountState.SignedIn,
             pairedAtMillis = 1_790_000_000_000L,
-            lastSyncAtMillis = System.currentTimeMillis() - 60_000L,
+            lastSyncAtMillis = SampleData.FIXED_NOW,
         )
 
     private val httpOrigin = ServerOrigin(ServerScheme.Http, "192.168.1.20", 5099)

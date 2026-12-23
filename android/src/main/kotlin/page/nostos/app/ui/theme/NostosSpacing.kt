@@ -39,6 +39,7 @@ object NostosSizes {
     val badgeContainer = 28.dp
     val progressTrack = 4.dp
     val contentMaxWidth = 560.dp
+    val tabletContentMaxWidth = 720.dp
     val connectTopGap = 240.dp
     val codeLetterSpacing = 2.sp
 
@@ -100,10 +101,11 @@ object NostosSizes {
     val playerControlButton = 52.dp
     val playerCoverWidth = 112.dp
     val playerSheetListMaxHeight = 480.dp
-    val playerSliderHeight = 40.dp
+    val playerSliderHeight = 48.dp
 
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp
     const val LARGE_TEXT_SCALE = 1.5f
     val minThreeColumnWidth = 340.dp
+    val navRailWidth = 88.dp
 }

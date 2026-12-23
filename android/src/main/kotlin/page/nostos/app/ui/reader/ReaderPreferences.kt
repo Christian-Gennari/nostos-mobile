@@ -13,6 +13,7 @@ import page.nostos.app.ui.theme.LightNostosColors
 import page.nostos.app.ui.theme.NostosColors
 import page.nostos.app.ui.theme.PaperNostosColors
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.ui.theme.TrueBlackNostosColors
 
 /** The reader's page flow. */
 enum class ReaderPageMode(
@@ -34,6 +35,7 @@ enum class ReaderTheme(
     Light("light"),
     Paper("paper"),
     Dark("dark"),
+    TrueBlack("true_black"),
     ;
 
     companion object {
@@ -115,6 +117,7 @@ fun ReaderTheme.nostosColors(): NostosColors =
         ReaderTheme.Light -> LightNostosColors
         ReaderTheme.Paper -> PaperNostosColors
         ReaderTheme.Dark -> DarkNostosColors
+        ReaderTheme.TrueBlack -> TrueBlackNostosColors
     }
 
 fun ReaderTheme.themeMode(): ThemeMode =
@@ -122,6 +125,7 @@ fun ReaderTheme.themeMode(): ThemeMode =
         ReaderTheme.Light -> ThemeMode.Light
         ReaderTheme.Paper -> ThemeMode.Paper
         ReaderTheme.Dark -> ThemeMode.Dark
+        ReaderTheme.TrueBlack -> ThemeMode.TrueBlack
     }
 
 fun HighlightPen.composeColor(): androidx.compose.ui.graphics.Color =
@@ -143,7 +147,7 @@ fun ReaderPreferences.toEpubPreferences(): EpubPreferences {
         columnCount = ColumnCount.AUTO,
         fontFamily = FontFamily(typeface.readiumName),
         fontSize = fontSize.coerceIn(0.1, 5.0),
-        imageFilter = if (theme == ReaderTheme.Dark) ImageFilter.DARKEN else null,
+        imageFilter = if (theme == ReaderTheme.Dark || theme == ReaderTheme.TrueBlack) ImageFilter.DARKEN else null,
         lineHeight = lineHeight.coerceIn(1.0, 2.0),
         pageMargins = margins.coerceIn(0.0, 4.0),
         publisherStyles = false,
@@ -156,7 +160,7 @@ fun ReaderPreferences.toEpubPreferences(): EpubPreferences {
             when (theme) {
                 ReaderTheme.Light -> Theme.LIGHT
                 ReaderTheme.Paper -> Theme.SEPIA
-                ReaderTheme.Dark -> Theme.DARK
+                ReaderTheme.Dark, ReaderTheme.TrueBlack -> Theme.DARK
             },
     )
 }

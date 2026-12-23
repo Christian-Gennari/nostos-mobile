@@ -32,8 +32,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -47,6 +49,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,12 +58,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.data.LibraryView
+import page.nostos.app.ui.components.AdaptiveTwoPane
 import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.LocalCoverSharedTransition
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
@@ -68,7 +73,9 @@ import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
+import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -113,7 +120,7 @@ fun LibraryScreen(
     ) {
         val contentModifier =
             Modifier
-                .widthIn(max = NostosSizes.contentMaxWidth)
+                .widthIn(max = adaptiveContentMaxWidth())
                 .fillMaxWidth()
                 .fillMaxSize()
         val density = LocalDensity.current
@@ -673,7 +680,7 @@ internal fun LibraryFilterSheetContent(
         ) {
             Text(
                 text = stringResource(R.string.library_filters_title),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.text,
             )
@@ -1013,3 +1020,70 @@ private fun statusLabel(status: ReadingStatus): String =
             ReadingStatus.Finished -> R.string.library_status_finished
         },
     )
+
+/**
+ * Library with an optional Book detail pane on large tablets and unfolded
+ * foldables. The selected book id survives rotation and fold/unfold changes.
+ */
+@Composable
+fun AdaptiveLibraryScreen(
+    onOpenBookCompact: (String) -> Unit,
+    startPane: @Composable (modifier: Modifier, onOpenBook: (String) -> Unit) -> Unit,
+    endPane: @Composable (bookId: String, onBack: () -> Unit, onOpenBook: (String) -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val expanded = isExpandedLayout()
+    var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    if (!expanded) {
+        startPane(modifier.fillMaxSize(), onOpenBookCompact)
+        return
+    }
+    CompositionLocalProvider(LocalCoverSharedTransition provides null) {
+        AdaptiveTwoPane(
+            modifier = modifier,
+            start = {
+                startPane(Modifier.fillMaxSize(), { bookId -> selectedBookId = bookId })
+            },
+            end = {
+                val selected = selectedBookId
+                if (selected != null) {
+                    key(selected) {
+                        endPane(
+                            selected,
+                            { selectedBookId = null },
+                            { bookId -> selectedBookId = bookId },
+                        )
+                    }
+                } else {
+                    LibraryPanePrompt()
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun LibraryPanePrompt() {
+    val colors = NostosTheme.colors
+    Box(
+        modifier = Modifier.fillMaxSize().padding(NostosSpacing.screen),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = stringResource(R.string.library_select_book_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Text(
+                text = stringResource(R.string.library_select_book_body),
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+}

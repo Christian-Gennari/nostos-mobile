@@ -68,7 +68,7 @@ class SmallWidthScreenshotTest {
             serverVersion = "1.4.2",
             state = AccountState.SignedIn,
             pairedAtMillis = 1_790_000_000_000L,
-            lastSyncAtMillis = System.currentTimeMillis() - 60_000L,
+            lastSyncAtMillis = SampleData.FIXED_NOW,
         )
 
     private fun capture(

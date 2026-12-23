@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import page.nostos.app.R
@@ -273,6 +274,7 @@ fun NostosIconButton(
     enabled: Boolean = true,
     tint: Color = NostosTheme.colors.text,
     showBadge: Boolean = false,
+    stateDescription: String? = null,
 ) {
     Box(
         modifier =
@@ -286,6 +288,7 @@ fun NostosIconButton(
                 ).semantics {
                     role = Role.Button
                     this.contentDescription = contentDescription
+                    if (stateDescription != null) this.stateDescription = stateDescription
                 },
         contentAlignment = Alignment.Center,
     ) {
@@ -322,6 +325,7 @@ fun NostosTopBarIconButton(
     enabled: Boolean = true,
     tint: Color = NostosTheme.colors.text,
     showBadge: Boolean = false,
+    stateDescription: String? = null,
 ) {
     NostosIconButton(
         painter = painter,
@@ -331,5 +335,6 @@ fun NostosTopBarIconButton(
         enabled = enabled,
         tint = tint,
         showBadge = showBadge,
+        stateDescription = stateDescription,
     )
 }
