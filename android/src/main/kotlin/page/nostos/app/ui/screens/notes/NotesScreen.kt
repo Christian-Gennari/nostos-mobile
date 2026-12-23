@@ -39,17 +39,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import page.nostos.app.R
+import page.nostos.app.ui.components.AdaptiveTwoPane
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpText
@@ -66,7 +72,9 @@ import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.reader.HighlightPen
 import page.nostos.app.ui.reader.PenSelectorRow
 import page.nostos.app.ui.theme.NostosSizes
@@ -109,7 +117,8 @@ fun NotesScreen(
 ) {
     val colors = NostosTheme.colors
     val editing = state.editing
-    if (editing != null) {
+    val expanded = isExpandedLayout()
+    if (editing != null && !expanded) {
         NoteEditorPage(
             editing = editing,
             onTextChange = onEditTextChange,
@@ -123,123 +132,440 @@ fun NotesScreen(
         )
         return
     }
+    if (expanded) {
+        NotesExpandedContent(
+            state = state,
+            editing = editing,
+            onQueryChange = onQueryChange,
+            onGroupingSelect = onGroupingSelect,
+            onClearTopicFocus = onClearTopicFocus,
+            onOpenNote = onOpenNote,
+            onEditNote = onEditNote,
+            onDeleteNote = onDeleteNote,
+            onUndoDelete = onUndoDelete,
+            onEditTextChange = onEditTextChange,
+            onSaveEdit = onSaveEdit,
+            onCancelEdit = onCancelEdit,
+            onClearSearchAndTopic = onClearSearchAndTopic,
+            onOpenLibrary = onOpenLibrary,
+            onRetry = onRetry,
+            onOpenTopic = onOpenTopic,
+            onUpdateEditColour = onUpdateEditColour,
+            onApplyEditTopicSuggestion = onApplyEditTopicSuggestion,
+            onAddEditTopic = onAddEditTopic,
+            onRemoveEditTopic = onRemoveEditTopic,
+            onPlayClip = onPlayClip,
+            onOpenCapture = onOpenCapture,
+            modifier = modifier,
+        )
+        return
+    }
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        NotesListPane(
+            state = state,
+            onQueryChange = onQueryChange,
+            onGroupingSelect = onGroupingSelect,
+            onClearTopicFocus = onClearTopicFocus,
+            onOpenNote = onOpenNote,
+            onEditNote = onEditNote,
+            onDeleteNote = onDeleteNote,
+            onUndoDelete = onUndoDelete,
+            onClearSearchAndTopic = onClearSearchAndTopic,
+            onOpenLibrary = onOpenLibrary,
+            onRetry = onRetry,
+            onOpenTopic = onOpenTopic,
+            onPlayClip = onPlayClip,
+            onOpenCapture = onOpenCapture,
+            modifier =
+                Modifier
+                    .widthIn(max = adaptiveContentMaxWidth())
+                    .fillMaxWidth()
+                    .fillMaxSize(),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NotesListPane(
+    state: NotesUiState,
+    onQueryChange: (String) -> Unit,
+    onGroupingSelect: (NotesGrouping) -> Unit,
+    onClearTopicFocus: () -> Unit,
+    onOpenNote: (bookId: String, annotationId: String) -> Unit,
+    onEditNote: (String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onUndoDelete: () -> Unit,
+    onClearSearchAndTopic: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenTopic: (String) -> Unit,
+    onPlayClip: (Annotation) -> Unit,
+    onOpenCapture: () -> Unit,
+    modifier: Modifier = Modifier,
+    selectedNoteId: String? = null,
+    onSelectNote: ((NoteEntry) -> Unit)? = null,
+) {
+    val colors = NostosTheme.colors
+    Column(modifier = modifier) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding =
+                PaddingValues(
+                    start = NostosSpacing.screen,
+                    end = NostosSpacing.screen,
+                    top = NostosSpacing.xLarge,
+                    bottom = NostosSpacing.xScreen,
+                ),
+        ) {
+            item(key = "notes-header") {
+                NotesHeader(
+                    state = state,
+                    onQueryChange = onQueryChange,
+                    onGroupingSelect = onGroupingSelect,
+                    onClearTopicFocus = onClearTopicFocus,
+                    onOpenCapture = onOpenCapture,
+                )
+            }
+            when {
+                state.error -> {
+                    item(key = "notes-error") {
+                        HelpTextNotice(
+                            help = HelpText(R.string.error_local_title, R.string.error_local_body),
+                            modifier = Modifier.padding(top = NostosSpacing.large),
+                        ) {
+                            NostosButton(
+                                text = stringResource(R.string.action_try_again),
+                                onClick = onRetry,
+                                style = NostosButtonStyle.Outline,
+                            )
+                        }
+                    }
+                }
+
+                !state.loaded -> {
+                    if (state.loading) {
+                        item(key = "notes-loading") {
+                            Text(
+                                text = stringResource(R.string.notes_loading),
+                                modifier = Modifier.padding(top = NostosSpacing.xLarge),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.muted,
+                            )
+                        }
+                    }
+                }
+
+                state.totalNotes == 0 -> {
+                    item(key = "notes-empty") {
+                        EmptyState(
+                            title = stringResource(R.string.notes_empty_title),
+                            body = stringResource(R.string.notes_empty_body),
+                        ) {
+                            NostosButton(
+                                text = stringResource(R.string.action_open_library),
+                                onClick = onOpenLibrary,
+                            )
+                        }
+                    }
+                }
+
+                state.groups.isEmpty() -> {
+                    item(key = "notes-no-matches") {
+                        EmptyState(
+                            title = stringResource(R.string.notes_no_matches_title),
+                            body = stringResource(R.string.notes_no_matches_body),
+                        ) {
+                            NostosButton(
+                                text = stringResource(R.string.notes_clear_search),
+                                onClick = onClearSearchAndTopic,
+                                style = NostosButtonStyle.Outline,
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    state.groups.forEach { group ->
+                        item(key = "group-${group.key}") {
+                            NotesGroupHeader(
+                                group = group,
+                                grouping = state.grouping,
+                            )
+                        }
+                        items(
+                            items = group.notes,
+                            key = { entry -> "note-${group.key}-${entry.annotation.id}" },
+                        ) { entry ->
+                            NoteRow(
+                                entry = entry,
+                                topicIdsByName = state.topicIdsByName,
+                                selected = selectedNoteId == entry.annotation.id,
+                                onOpen = {
+                                    if (onSelectNote != null) {
+                                        onSelectNote(entry)
+                                    } else {
+                                        onOpenNote(entry.annotation.bookId, entry.annotation.id)
+                                    }
+                                },
+                                onOpenTopic = onOpenTopic,
+                                onPlayClip = { onPlayClip(entry.annotation) },
+                                onEdit = { onEditNote(entry.annotation.id) },
+                                onDelete = { onDeleteNote(entry.annotation.id) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        state.undo?.let { deleted ->
+            UndoBar(deleted = deleted, onUndo = onUndoDelete)
+        }
+    }
+}
+
+@Composable
+private fun NotesExpandedContent(
+    state: NotesUiState,
+    editing: NoteEditState?,
+    onQueryChange: (String) -> Unit,
+    onGroupingSelect: (NotesGrouping) -> Unit,
+    onClearTopicFocus: () -> Unit,
+    onOpenNote: (bookId: String, annotationId: String) -> Unit,
+    onEditNote: (String) -> Unit,
+    onDeleteNote: (String) -> Unit,
+    onUndoDelete: () -> Unit,
+    onEditTextChange: (String) -> Unit,
+    onSaveEdit: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onClearSearchAndTopic: () -> Unit,
+    onOpenLibrary: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenTopic: (String) -> Unit,
+    onUpdateEditColour: (String) -> Unit,
+    onApplyEditTopicSuggestion: (String) -> Unit,
+    onAddEditTopic: (String) -> Unit,
+    onRemoveEditTopic: (String) -> Unit,
+    onPlayClip: (Annotation) -> Unit,
+    onOpenCapture: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    var selectedNoteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val allNotes = state.groups.flatMap { it.notes }
+    val selectedEntry =
+        allNotes.firstOrNull { it.annotation.id == selectedNoteId } ?: allNotes.firstOrNull()
+    AdaptiveTwoPane(
+        modifier = modifier.fillMaxSize().background(colors.background),
+        start = {
+            NotesListPane(
+                state = state,
+                onQueryChange = onQueryChange,
+                onGroupingSelect = onGroupingSelect,
+                onClearTopicFocus = onClearTopicFocus,
+                onOpenNote = onOpenNote,
+                onEditNote = onEditNote,
+                onDeleteNote = onDeleteNote,
+                onUndoDelete = onUndoDelete,
+                onClearSearchAndTopic = onClearSearchAndTopic,
+                onOpenLibrary = onOpenLibrary,
+                onRetry = onRetry,
+                onOpenTopic = onOpenTopic,
+                onPlayClip = onPlayClip,
+                onOpenCapture = onOpenCapture,
+                selectedNoteId = selectedEntry?.annotation?.id,
+                onSelectNote = { entry -> selectedNoteId = entry.annotation.id },
+                modifier = Modifier.fillMaxSize(),
+            )
+        },
+        end = {
+            when {
+                editing != null -> {
+                    NoteEditorPage(
+                        editing = editing,
+                        onTextChange = onEditTextChange,
+                        onColourChange = onUpdateEditColour,
+                        onTopicSuggestion = onApplyEditTopicSuggestion,
+                        onAddTopic = onAddEditTopic,
+                        onRemoveTopic = onRemoveEditTopic,
+                        onSave = onSaveEdit,
+                        onCancel = onCancelEdit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                selectedEntry != null -> {
+                    NoteDetailPane(
+                        entry = selectedEntry,
+                        topicIdsByName = state.topicIdsByName,
+                        onOpenNote = onOpenNote,
+                        onOpenTopic = onOpenTopic,
+                        onPlayClip = onPlayClip,
+                        onEdit = { onEditNote(selectedEntry.annotation.id) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                else -> {
+                    NotesPanePrompt()
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun NoteDetailPane(
+    entry: NoteEntry,
+    topicIdsByName: Map<String, String>,
+    onOpenNote: (bookId: String, annotationId: String) -> Unit,
+    onOpenTopic: (String) -> Unit,
+    onPlayClip: (Annotation) -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    val annotation = entry.annotation
+    val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
+    val visibleTopics = entry.topics.filterNot { topicNameKey(it.name) in mentioned }
+    Box(
+        modifier = modifier.background(colors.background).testTag("note-detail-pane"),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             modifier =
                 Modifier
-                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .widthIn(max = adaptiveContentMaxWidth())
                     .fillMaxWidth()
-                    .fillMaxSize(),
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(top = NostosSpacing.xLarge, bottom = NostosSpacing.xScreen),
         ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding =
-                    PaddingValues(
-                        start = NostosSpacing.screen,
-                        end = NostosSpacing.screen,
-                        top = NostosSpacing.xLarge,
-                        bottom = NostosSpacing.xScreen,
-                    ),
-            ) {
-                item(key = "notes-header") {
-                    NotesHeader(
-                        state = state,
-                        onQueryChange = onQueryChange,
-                        onGroupingSelect = onGroupingSelect,
-                        onClearTopicFocus = onClearTopicFocus,
-                        onOpenCapture = onOpenCapture,
+            Text(
+                text = stringResource(R.string.notes_detail_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+            )
+            entry.bookTitle?.takeIf { it.isNotBlank() }?.let { bookTitle ->
+                Text(
+                    text = bookTitle,
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+            val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
+            if (quote != null) {
+                Spacer(Modifier.padding(top = NostosSpacing.large))
+                QuoteBlock(
+                    text = quote,
+                    style = MaterialTheme.typography.titleLarge,
+                    pen = highlightPen(annotation.highlightColour),
+                )
+            }
+            if (annotation.content.isNotBlank()) {
+                TopicLinkedText(
+                    text = annotation.content,
+                    modifier =
+                        Modifier.padding(
+                            top = if (quote != null) NostosSpacing.medium else NostosSpacing.large,
+                        ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (quote != null) colors.muted else colors.text,
+                    onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
+                )
+            }
+            val clipStart = annotation.clipStartSeconds
+            val clipEnd = annotation.clipEndSeconds
+            if (clipStart != null && clipEnd != null) {
+                Spacer(Modifier.padding(top = NostosSpacing.small))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.player_clip_range,
+                                AudioPlaybackMath.formatTime(clipStart),
+                                AudioPlaybackMath.formatTime(clipEnd),
+                            ),
+                        modifier = Modifier.weight(1f),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
+                    NostosTextAction(
+                        text = stringResource(R.string.player_clip_play),
+                        onClick = { onPlayClip(annotation) },
                     )
                 }
-                when {
-                    state.error -> {
-                        item(key = "notes-error") {
-                            HelpTextNotice(
-                                help = HelpText(R.string.error_local_title, R.string.error_local_body),
-                                modifier = Modifier.padding(top = NostosSpacing.large),
-                            ) {
-                                NostosButton(
-                                    text = stringResource(R.string.action_try_again),
-                                    onClick = onRetry,
-                                    style = NostosButtonStyle.Outline,
-                                )
-                            }
-                        }
-                    }
-
-                    !state.loaded -> {
-                        if (state.loading) {
-                            item(key = "notes-loading") {
-                                Text(
-                                    text = stringResource(R.string.notes_loading),
-                                    modifier = Modifier.padding(top = NostosSpacing.xLarge),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.muted,
-                                )
-                            }
-                        }
-                    }
-
-                    state.totalNotes == 0 -> {
-                        item(key = "notes-empty") {
-                            EmptyState(
-                                title = stringResource(R.string.notes_empty_title),
-                                body = stringResource(R.string.notes_empty_body),
-                            ) {
-                                NostosButton(
-                                    text = stringResource(R.string.action_open_library),
-                                    onClick = onOpenLibrary,
-                                )
-                            }
-                        }
-                    }
-
-                    state.groups.isEmpty() -> {
-                        item(key = "notes-no-matches") {
-                            EmptyState(
-                                title = stringResource(R.string.notes_no_matches_title),
-                                body = stringResource(R.string.notes_no_matches_body),
-                            ) {
-                                NostosButton(
-                                    text = stringResource(R.string.notes_clear_search),
-                                    onClick = onClearSearchAndTopic,
-                                    style = NostosButtonStyle.Outline,
-                                )
-                            }
-                        }
-                    }
-
-                    else -> {
-                        state.groups.forEach { group ->
-                            item(key = "group-${group.key}") {
-                                NotesGroupHeader(
-                                    group = group,
-                                    grouping = state.grouping,
-                                )
-                            }
-                            items(
-                                items = group.notes,
-                                key = { entry -> "note-${group.key}-${entry.annotation.id}" },
-                            ) { entry ->
-                                NoteRow(
-                                    entry = entry,
-                                    topicIdsByName = state.topicIdsByName,
-                                    onOpen = { onOpenNote(entry.annotation.bookId, entry.annotation.id) },
-                                    onOpenTopic = onOpenTopic,
-                                    onPlayClip = { onPlayClip(entry.annotation) },
-                                    onEdit = { onEditNote(entry.annotation.id) },
-                                    onDelete = { onDeleteNote(entry.annotation.id) },
-                                )
-                            }
-                        }
-                    }
+            }
+            if (visibleTopics.isNotEmpty()) {
+                Spacer(Modifier.padding(top = NostosSpacing.medium))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                ) {
+                    visibleTopics.forEach { topic -> TopicLabel(topic.name, kind = topic.kind) }
                 }
             }
-            state.undo?.let { deleted ->
-                UndoBar(deleted = deleted, onUndo = onUndoDelete)
+            annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
+                Text(
+                    text = passage,
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
             }
+            if (annotation.placedState == PlacedState.NotPlaced) {
+                Text(
+                    text = stringResource(R.string.book_note_not_placed),
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+            Spacer(Modifier.padding(top = NostosSpacing.xLarge))
+            NostosButton(
+                text = stringResource(R.string.notes_detail_open_in_book),
+                onClick = { onOpenNote(annotation.bookId, annotation.id) },
+            )
+            Spacer(Modifier.padding(top = NostosSpacing.small))
+            NostosButton(
+                text = stringResource(R.string.notes_edit_action),
+                onClick = onEdit,
+                style = NostosButtonStyle.Outline,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotesPanePrompt() {
+    val colors = NostosTheme.colors
+    Box(
+        modifier = Modifier.fillMaxSize().padding(NostosSpacing.screen),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = stringResource(R.string.notes_select_note_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+            )
+            Text(
+                text = stringResource(R.string.notes_select_note_body),
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+            )
         }
     }
 }
@@ -274,9 +600,11 @@ private fun NotesHeader(
             placeholder = stringResource(R.string.notes_search_placeholder),
         )
         Spacer(Modifier.padding(top = NostosSpacing.small))
-        Row(
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             NostosChip(
                 label = stringResource(R.string.notes_group_by_book),
@@ -336,6 +664,7 @@ private fun NotesGroupHeader(
                 }
                 Text(
                     text = title,
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.text,
                 )
@@ -385,6 +714,7 @@ private fun TopicKindDot(
 private fun NoteRow(
     entry: NoteEntry,
     topicIdsByName: Map<String, String>,
+    selected: Boolean,
     onOpen: () -> Unit,
     onOpenTopic: (String) -> Unit,
     onPlayClip: () -> Unit,
@@ -402,7 +732,17 @@ private fun NoteRow(
         )
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
     val visibleTopics = entry.topics.filterNot { topicNameKey(it.name) in mentioned }
-    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
+    val selectionState = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(top = NostosSpacing.medium)
+                .background(
+                    if (selected) colors.surfaceAlt else androidx.compose.ui.graphics.Color.Transparent,
+                    RoundedCornerShape(NostosSizes.corner),
+                ),
+    ) {
         Row(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier =
@@ -413,7 +753,11 @@ private fun NoteRow(
                             role = Role.Button,
                             onClick = onOpen,
                             onLongClick = { menuOpen = true },
-                        ).semantics { role = Role.Button },
+                        ).semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            this.selected = selected
+                            stateDescription = selectionState
+                        },
             ) {
                 val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
                 if (quote != null) {
@@ -749,6 +1093,7 @@ private fun EditTopicChip(
         modifier =
             Modifier
                 .heightIn(min = NostosSizes.touchTarget)
+                .widthIn(min = NostosSizes.touchTarget)
                 .clickable(
                     onClickLabel = removeDescription,
                     role = Role.Button,

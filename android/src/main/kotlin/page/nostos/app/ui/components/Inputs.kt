@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
@@ -213,14 +215,17 @@ fun NostosChip(
     val shape = RoundedCornerShape(percent = 50)
     val background = if (selected) colors.primary else colors.surface
     val content = if (selected) colors.onPrimary else colors.muted
+    val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
     Box(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
+                .widthIn(min = NostosSizes.touchTarget)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     role = Role.Button
                     this.selected = selected
+                    stateDescription = state
                 },
         contentAlignment = Alignment.Center,
     ) {
@@ -256,8 +261,6 @@ fun NostosChip(
                 text = label,
                 style = NostosType.chipLabel,
                 color = content,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
         }
     }

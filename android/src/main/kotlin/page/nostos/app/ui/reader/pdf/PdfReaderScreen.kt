@@ -433,6 +433,8 @@ private fun PdfReaderTopBar(
                 text = pageLabel,
                 modifier =
                     Modifier
+                        .heightIn(min = NostosSizes.touchTarget)
+                        .widthIn(min = NostosSizes.touchTarget)
                         .clickable(
                             role = Role.Button,
                             onClickLabel = stringResource(R.string.pdf_go_to_page_action),
@@ -1080,6 +1082,7 @@ private fun PdfNoteRow(
                         .then(
                             if (page != null) {
                                 Modifier
+                                    .heightIn(min = NostosSizes.touchTarget)
                                     .clickable(
                                         role = Role.Button,
                                         onClickLabel = stringResource(R.string.pdf_open_page, page),

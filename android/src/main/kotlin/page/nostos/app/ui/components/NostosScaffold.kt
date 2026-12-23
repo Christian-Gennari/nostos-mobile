@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -22,16 +24,27 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hierarchy
 import page.nostos.app.R
+import page.nostos.app.navigation.TopLevelDestination
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -53,7 +66,7 @@ fun NostosScreen(
         Column(
             modifier =
                 Modifier
-                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .widthIn(max = adaptiveContentMaxWidth())
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = NostosSpacing.screen)
@@ -87,7 +100,8 @@ fun SectionHeading(
         text = text,
         modifier =
             modifier
-                .padding(top = NostosSpacing.xLarge, bottom = NostosSpacing.small),
+                .padding(top = NostosSpacing.xLarge, bottom = NostosSpacing.small)
+                .semantics { heading() },
         style = MaterialTheme.typography.titleMedium,
         color = NostosTheme.colors.text,
     )
@@ -137,6 +151,7 @@ fun SelectableRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier =
@@ -147,6 +162,7 @@ fun SelectableRow(
                         onClick = onClick,
                         role = Role.RadioButton,
                     ).heightIn(min = NostosSizes.touchTarget)
+                    .semantics { stateDescription = state }
                     .padding(vertical = NostosSpacing.medium),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -254,3 +270,131 @@ fun EmptyState(
         }
     }
 }
+
+/** The calm typographic rail for tablets and unfolded foldables. */
+@Composable
+fun NostosNavigationRail(
+    currentDestination: NavDestination?,
+    onSelect: (TopLevelDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Row(modifier = modifier.fillMaxHeight().testTag("nostos-navigation-rail")) {
+        Column(
+            modifier =
+                Modifier
+                    .width(NostosSizes.navRailWidth)
+                    .fillMaxHeight()
+                    .background(colors.dockSurface)
+                    .padding(vertical = NostosSpacing.medium),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            TopLevelDestination.entries.forEach { destination ->
+                val selected = currentDestination.isIn(destination)
+                val label = stringResource(destination.label)
+                val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = NostosSizes.touchTarget)
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
+                                onClick = { onSelect(destination) },
+                            ).semantics(mergeDescendants = true) {
+                                contentDescription = label
+                                stateDescription = state
+                            }.padding(vertical = NostosSpacing.small),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(width = 56.dp, height = 32.dp)
+                                .background(
+                                    if (selected) colors.dockPill else androidx.compose.ui.graphics.Color.Transparent,
+                                    RoundedCornerShape(percent = 50),
+                                ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter =
+                                painterResource(
+                                    if (selected) destination.selectedIcon else destination.icon,
+                                ),
+                            contentDescription = null,
+                            modifier = Modifier.size(NostosSizes.iconMedium),
+                            tint = if (selected) colors.text else colors.muted,
+                        )
+                    }
+                    Spacer(Modifier.padding(top = NostosSpacing.xSmall))
+                    Text(
+                        text = label,
+                        style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
+                        color = if (selected) colors.text else colors.muted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier =
+                Modifier
+                    .width(NostosSpacing.hairline)
+                    .fillMaxHeight()
+                    .background(colors.border),
+        )
+    }
+}
+
+/** The phone bottom navigation bar with four places. */
+@Composable
+fun NostosNavigationBar(
+    currentDestination: NavDestination?,
+    onSelect: (TopLevelDestination) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Column(modifier = modifier) {
+        HorizontalDivider(thickness = NostosSpacing.hairline, color = colors.border)
+        NavigationBar(
+            modifier = Modifier.testTag("nostos-navigation-bar"),
+            containerColor = colors.dockSurface,
+            contentColor = colors.text,
+        ) {
+            TopLevelDestination.entries.forEach { destination ->
+                val selected = currentDestination.isIn(destination)
+                val label = stringResource(destination.label)
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { onSelect(destination) },
+                    icon = {
+                        Icon(
+                            painter = painterResource(if (selected) destination.selectedIcon else destination.icon),
+                            contentDescription = null,
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = label,
+                            style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
+                        )
+                    },
+                    colors =
+                        NavigationBarItemDefaults.colors(
+                            selectedIconColor = colors.text,
+                            selectedTextColor = colors.text,
+                            indicatorColor = colors.dockPill,
+                            unselectedIconColor = colors.muted,
+                            unselectedTextColor = colors.muted,
+                        ),
+                )
+            }
+        }
+    }
+}
+
+private fun NavDestination?.isIn(destination: TopLevelDestination): Boolean = this?.hierarchy?.any(destination.matches) == true

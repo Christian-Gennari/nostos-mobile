@@ -321,7 +321,7 @@ internal interface AnnotationDao {
     @Query(
         """
         SELECT * FROM annotations
-        WHERE deletedAtMillis IS NULL
+        WHERE +deletedAtMillis IS NULL
         ORDER BY updatedAtMillis DESC, id ASC
         LIMIT :limit OFFSET :offset
         """,

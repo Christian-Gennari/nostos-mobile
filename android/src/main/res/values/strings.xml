@@ -712,4 +712,15 @@
     <string name="toread_deleted">Entry deleted</string>
     <string name="toread_restore_failed">The entry could not be restored. It is no longer on this phone.</string>
     <string name="toread_undo">Undo</string>
+    <string name="settings_theme_true_black">True black</string>
+    <string name="reader_theme_true_black">True black</string>
+    <string name="state_not_selected">Not selected</string>
+    <string name="player_state_playing">Playing</string>
+    <string name="player_state_paused">Paused</string>
+    <string name="library_select_book_title">Choose a book</string>
+    <string name="library_select_book_body">Select a book in the list to see its details here.</string>
+    <string name="notes_select_note_title">Choose a note</string>
+    <string name="notes_select_note_body">Select a note to read it here.</string>
+    <string name="notes_detail_title">Note</string>
+    <string name="notes_detail_open_in_book">Open in book</string>
 </resources>

@@ -236,7 +236,7 @@ class PdfReaderActivity :
 
     private fun initialDark(): Boolean =
         when (container.themeStore.themeMode.value) {
-            ThemeMode.Dark -> {
+            ThemeMode.Dark, ThemeMode.TrueBlack -> {
                 true
             }
 

@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,6 +48,7 @@ import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SearchMarkedText
 import page.nostos.app.ui.components.TopicLinkedText
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.theme.NostosSizes
@@ -79,7 +81,7 @@ fun SearchScreen(
         LazyColumn(
             modifier =
                 Modifier
-                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .widthIn(max = adaptiveContentMaxWidth())
                     .fillMaxWidth()
                     .fillMaxSize(),
             contentPadding =
@@ -312,7 +314,7 @@ private fun SearchGroupHeading(
     ) {
         Text(
             text = title,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
         )
@@ -403,6 +405,7 @@ private fun SearchNoteRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
                 .clickable(
                     onClickLabel = openLabel,
                     role = Role.Button,
@@ -474,6 +477,7 @@ private fun SearchTopicRow(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
                 .clickable(
                     onClickLabel = openLabel,
                     role = Role.Button,

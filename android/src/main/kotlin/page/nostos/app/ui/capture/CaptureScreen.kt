@@ -15,8 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,11 +42,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +70,7 @@ import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -125,7 +132,7 @@ fun CaptureScreen(
         Column(
             modifier =
                 Modifier
-                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .widthIn(max = adaptiveContentMaxWidth())
                     .fillMaxWidth()
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
@@ -215,9 +222,10 @@ private fun CaptureModeChips(
     mode: CaptureMode,
     onModeSelect: (CaptureMode) -> Unit,
 ) {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
     ) {
         NostosChip(
             label = stringResource(R.string.capture_mode_note),
@@ -379,10 +387,8 @@ private fun PhotoSection(
         color = colors.muted,
     )
     Spacer(Modifier.height(NostosSpacing.medium))
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-    ) {
+    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val takePhotoButton: @Composable (Modifier) -> Unit = { buttonModifier ->
         NostosButton(
             text = stringResource(R.string.capture_take_photo),
             onClick = {
@@ -396,8 +402,10 @@ private fun PhotoSection(
             enabled = !state.photoBusy,
             style = NostosButtonStyle.Outline,
             leadingIcon = painterResource(R.drawable.ic_camera),
-            modifier = Modifier.weight(1f),
+            modifier = buttonModifier.testTag("capture-take-photo"),
         )
+    }
+    val chooseImageButton: @Composable (Modifier) -> Unit = { buttonModifier ->
         NostosButton(
             text = stringResource(R.string.capture_choose_image),
             onClick = {
@@ -408,8 +416,25 @@ private fun PhotoSection(
             enabled = !state.photoBusy,
             style = NostosButtonStyle.Outline,
             leadingIcon = painterResource(R.drawable.ic_image),
-            modifier = Modifier.weight(1f),
+            modifier = buttonModifier.testTag("capture-choose-image"),
         )
+    }
+    if (largeText) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        ) {
+            takePhotoButton(Modifier.fillMaxWidth())
+            chooseImageButton(Modifier.fillMaxWidth())
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        ) {
+            takePhotoButton(Modifier.weight(1f).fillMaxHeight())
+            chooseImageButton(Modifier.weight(1f).fillMaxHeight())
+        }
     }
     if (state.photoBusy) {
         Text(
@@ -876,6 +901,7 @@ private fun PickerRow(
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
     Column(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier =
@@ -883,8 +909,11 @@ private fun PickerRow(
                     .fillMaxWidth()
                     .heightIn(min = NostosSizes.touchTarget)
                     .clickable(role = Role.Button, onClick = onClick)
-                    .semantics { role = Role.Button }
-                    .padding(vertical = NostosSpacing.small),
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        this.selected = selected
+                        stateDescription = state
+                    }.padding(vertical = NostosSpacing.small),
         ) {
             Text(
                 text = label,

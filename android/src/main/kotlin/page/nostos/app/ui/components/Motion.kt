@@ -1,6 +1,5 @@
 package page.nostos.app.ui.components
 
-import android.animation.ValueAnimator
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -18,25 +17,43 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 
-/** Watches the system animator scale; true means motion should be reduced. */
+/** Reads the system animator duration scale safely; 0 means motion is off. */
+private fun animatorDurationScale(context: android.content.Context): Float =
+    runCatching {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+    }.getOrDefault(1f)
+
+/**
+ * Watches the system animator scale; true means motion should be reduced.
+ * Missing or unreadable settings default to false, so tests and previews keep motion.
+ */
 @Composable
 fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
-    var reduced by remember { mutableStateOf(!ValueAnimator.areAnimatorsEnabled()) }
+    var reduced by remember { mutableStateOf(animatorDurationScale(context) == 0f) }
     DisposableEffect(context) {
         val resolver = context.contentResolver
         val observer =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    reduced = !ValueAnimator.areAnimatorsEnabled()
+                    reduced = animatorDurationScale(context) == 0f
                 }
             }
-        resolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
-            false,
-            observer,
-        )
-        onDispose { resolver.unregisterContentObserver(observer) }
+        val registered =
+            runCatching {
+                resolver.registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE),
+                    false,
+                    observer,
+                )
+            }.isSuccess
+        onDispose {
+            if (registered) runCatching { resolver.unregisterContentObserver(observer) }
+        }
     }
     return reduced
 }

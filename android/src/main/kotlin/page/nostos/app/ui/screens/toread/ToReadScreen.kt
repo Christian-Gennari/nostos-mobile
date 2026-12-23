@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
@@ -59,6 +61,7 @@ import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -100,7 +103,7 @@ fun ToReadScreen(
         Column(
             modifier =
                 Modifier
-                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .widthIn(max = adaptiveContentMaxWidth())
                     .fillMaxWidth()
                     .fillMaxSize(),
         ) {
@@ -288,12 +291,13 @@ private fun ToReadRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(min = NostosSizes.touchTarget)
                     .clickable(
                         enabled = openable,
                         onClickLabel = openLabel,
                         role = Role.Button,
                         onClick = onOpen,
-                    ).semantics { if (openable) role = Role.Button },
+                    ).semantics(mergeDescendants = true) { if (openable) role = Role.Button },
         ) {
             if (book != null) {
                 BookCover(
@@ -477,6 +481,7 @@ private fun ToReadEditSheet(
                     stringResource(
                         if (editing.id == null) R.string.toread_edit_add_title else R.string.toread_edit_title,
                     ),
+                modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.text,
             )
@@ -521,7 +526,15 @@ private fun ToReadEditSheet(
             )
             Spacer(Modifier.height(NostosSpacing.medium))
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = NostosSizes.touchTarget)
+                        .toggleable(
+                            value = editing.nextUp,
+                            role = Role.Switch,
+                            onValueChange = onNextUpChange,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -532,7 +545,7 @@ private fun ToReadEditSheet(
                 )
                 Switch(
                     checked = editing.nextUp,
-                    onCheckedChange = onNextUpChange,
+                    onCheckedChange = null,
                     colors =
                         SwitchDefaults.colors(
                             checkedThumbColor = colors.onPrimary,

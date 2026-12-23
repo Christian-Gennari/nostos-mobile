@@ -181,6 +181,7 @@ dependencies {
     implementation(libs.tesseract4android)
     implementation(libs.androidx.exifinterface)
     implementation(libs.androidx.profileinstaller)
+    implementation(libs.androidx.window)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 

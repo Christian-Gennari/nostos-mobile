@@ -105,6 +105,9 @@ internal val DarkNostosPens =
         searchMark = DarkSearchMark,
     )
 
+internal val TrueBlackNostosPens =
+    DarkNostosPens.copy(ink = Color(0xFFF2F3F5))
+
 /** The colours of one theme, synced with the Nostos web app tokens. */
 @Immutable
 data class NostosColors(
@@ -136,7 +139,7 @@ internal val LightNostosColors =
         muted = Color(0xFF4A4D54),
         lightText = Color(0xFF6A6B6F),
         border = Color(0xFFE5E7EB),
-        controlBorder = Color(0xFFD1D5DB),
+        controlBorder = Color(0xFF8A8780),
         primary = Color(0xFF121316),
         onPrimary = Color(0xFFFFFFFF),
         accent = NostosBrand,
@@ -156,7 +159,7 @@ internal val PaperNostosColors =
         muted = Color(0xFF574A3E),
         lightText = Color(0xFF716558),
         border = Color(0xFFE6DFD3),
-        controlBorder = Color(0xFFD6CCBC),
+        controlBorder = Color(0xFF8E8172),
         primary = Color(0xFF382B21),
         onPrimary = Color(0xFFFEFBF5),
         accent = NostosBrand,
@@ -176,7 +179,7 @@ internal val DarkNostosColors =
         muted = Color(0xFFC4C7D0),
         lightText = Color(0xFF8B909F),
         border = Color(0xFF2A2D37),
-        controlBorder = Color(0xFF3D4252),
+        controlBorder = Color(0xFF62697A),
         primary = Color(0xFFF0F1F4),
         onPrimary = Color(0xFF0D0E11),
         accent = Color(0xFFA9CFC2),
@@ -184,4 +187,25 @@ internal val DarkNostosColors =
         dockPill = Color(0xFF313646),
         coverScrim = Color(0x14FFFFFF),
         pens = DarkNostosPens,
+    )
+
+/** True black OLED tokens; every text and control token keeps WCAG AA contrast. */
+internal val TrueBlackNostosColors =
+    NostosColors(
+        isLight = false,
+        background = Color(0xFF000000),
+        surface = Color(0xFF08080A),
+        surfaceAlt = Color(0xFF121216),
+        text = Color(0xFFF2F3F5),
+        muted = Color(0xFFC9CCD4),
+        lightText = Color(0xFFA0A5B2),
+        border = Color(0xFF262A33),
+        controlBorder = Color(0xFF5A6173),
+        primary = Color(0xFFF2F3F5),
+        onPrimary = Color(0xFF000000),
+        accent = Color(0xFFA9CFC2),
+        dockSurface = Color(0xFF08080A),
+        dockPill = Color(0xFF22242C),
+        coverScrim = Color(0x14FFFFFF),
+        pens = TrueBlackNostosPens,
     )

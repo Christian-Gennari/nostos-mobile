@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.LinearProgressIndicator
@@ -156,6 +157,7 @@ fun SettingsScreen(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(min = NostosSizes.touchTarget)
                     .toggleable(
                         value = state.wifiOnlyDownloads,
                         role = Role.Switch,
@@ -325,6 +327,7 @@ private fun themeLabel(mode: ThemeMode): Int =
         ThemeMode.Light -> R.string.settings_theme_light
         ThemeMode.Paper -> R.string.settings_theme_paper
         ThemeMode.Dark -> R.string.settings_theme_dark
+        ThemeMode.TrueBlack -> R.string.settings_theme_true_black
     }
 
 @Composable
