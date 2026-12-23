@@ -19,7 +19,7 @@
     <string name="connect_tagline">Ditt bibliotek, i den här telefonen.</string>
     <string name="connect_feature_read">Läs EPUB- och PDF-böcker offline.</string>
     <string name="connect_feature_listen">Lyssna på ljudböcker och spara klipp på 30 sekunder.</string>
-    <string name="connect_feature_keep">Behåll strykningar, anteckningar och sökning offline.</string>
+    <string name="connect_feature_keep">Behåll markeringar, anteckningar och sökning offline.</string>
     <string name="connect_cloud">Anslut till Nostos Cloud</string>
     <string name="connect_use_own">Använd min egen server</string>
     <string name="connect_server_address_label">Serveradress</string>
@@ -205,7 +205,7 @@
     <string name="book_missing_title">Boken finns inte i den här telefonen</string>
     <string name="book_no_file">Det finns ingen bokfil på servern för den här titeln.</string>
     <string name="book_no_notes">Markera en text eller skriv en anteckning när du läser. Den visas här.</string>
-    <string name="book_note_not_placed">Placerades inte i boken</string>
+    <string name="book_note_not_placed">Inte placerad i boken</string>
     <string name="book_notes_heading">Markeringar och anteckningar</string>
     <string name="book_not_on_this_phone">Finns inte i telefonen än</string>
     <string name="book_other_editions">Andra utgåvor</string>
@@ -350,7 +350,7 @@
     <string name="reader_pen_description">Markera med %1$s</string>
     <string name="reader_action_highlight">Markera</string>
     <string name="reader_action_add_note">Lägg till anteckning</string>
-    <string name="reader_action_save_passage">Spara textställe</string>
+    <string name="reader_action_save_passage">Spara utdrag</string>
     <string name="reader_note_new_title">Lägg till anteckning</string>
     <string name="reader_edit_highlight">Redigera markering</string>
     <string name="reader_note_save_failed">Markeringen kunde inte sparas. Försök igen.</string>
@@ -366,9 +366,9 @@
     <string name="reader_search_failed">Sökningen kunde inte slutföras. Försök igen.</string>
     <string name="reader_notes_title">Markeringar och anteckningar</string>
     <string name="reader_notes_empty_title">Inga markeringar eller anteckningar än</string>
-    <string name="reader_notes_empty_body">Markera text när du läser för att spara ett textställe eller lägga till en anteckning.</string>
+    <string name="reader_notes_empty_body">Markera text när du läser för att spara ett utdrag eller lägga till en anteckning.</string>
     <string name="reader_open_highlight">Öppna markering</string>
-    <string name="reader_not_placed_description">Placerades inte i boken</string>
+    <string name="reader_not_placed_description">Inte placerad i boken</string>
     <string name="reader_text_title">Text</string>
     <string name="reader_theme_title">Tema</string>
     <string name="reader_theme_light">Ljust</string>
@@ -479,7 +479,7 @@
     <string name="pdf_page_note_action">Lägg till sidanteckning</string>
     <string name="pdf_dark_reading_action">Mörk läsning</string>
     <string name="pdf_light_reading_action">Ljus läsning</string>
-    <string name="pdf_single_page_action">Haka i en sida i taget</string>
+    <string name="pdf_single_page_action">En sida i taget</string>
     <string name="pdf_zoom_in">Zooma in</string>
     <string name="pdf_zoom_out">Zooma ut</string>
     <string name="pdf_fit_width">Anpassa bredd</string>
@@ -489,7 +489,7 @@
     <string name="pdf_pen_rose">Rosépenna</string>
     <string name="pdf_selection_title">Markeringsåtgärder</string>
     <string name="pdf_add_note">Lägg till anteckning</string>
-    <string name="pdf_save_passage">Spara stycke</string>
+    <string name="pdf_save_passage">Spara utdrag</string>
     <string name="pdf_copy">Kopiera</string>
     <string name="pdf_copied">Kopierat</string>
     <string name="pdf_cross_page_notice">Markeringar kan bara täcka en PDF-sida i taget</string>
@@ -540,7 +540,7 @@
     <string name="player_save_clip">Spara 30 s-klipp</string>
     <string name="player_save_clip_30s">Spara klipp (30 s)</string>
     <string name="player_action_keep_clip">Spara klipp</string>
-    <string name="player_action_sleep">Sömn</string>
+    <string name="player_action_sleep">Sovtimer</string>
     <string name="player_action_clips">Klipp</string>
     <string name="player_clip_saved">Klippet sparades</string>
     <string name="player_continue_listening">Fortsätt lyssna</string>
@@ -576,14 +576,14 @@
         <item quantity="one">%1$d sekund</item>
         <item quantity="other">%1$d sekunder</item>
     </plurals>
-    <string name="player_sleep_timer_title">Insomningstimer</string>
+    <string name="player_sleep_timer_title">Sovtimer</string>
     <string name="player_sleep_end_chapter">Slutet av kapitlet</string>
     <plurals name="player_sleep_minutes">
         <item quantity="one">%1$d minut</item>
         <item quantity="other">%1$d minuter</item>
     </plurals>
     <string name="player_sleep_off">Av</string>
-    <string name="player_sleep_remaining">Sover om %1$s</string>
+    <string name="player_sleep_remaining">Somnar om %1$s</string>
     <string name="player_sleep_at_chapter_end">Stannar i slutet av kapitlet</string>
     <string name="player_chapters">Kapitel</string>
     <string name="player_playing_chapter">Kapitel</string>
@@ -630,14 +630,14 @@
     <string name="capture_quote_required">Välj eller skriv citatet.</string>
     <string name="capture_photo_heading">Fotocitat</string>
     <string name="capture_photo_help">Fotografera en sida. Textigenkänningen fungerar i telefonen, offline.</string>
-    <string name="capture_take_photo">Ta foto</string>
+    <string name="capture_take_photo">Ta ett foto</string>
     <string name="capture_choose_image">Välj bild</string>
     <string name="capture_photo_reading">Läser text från fotot…</string>
     <string name="capture_photo_error">Ingen text hittades. Prova ett tydligare foto eller skriv citatet nedan.</string>
     <string name="capture_ocr_select">Tryck på ord eller en rad att behålla. Rätta fel nedan.</string>
     <string name="capture_ocr_select_line">Välj rad</string>
     <string name="capture_ocr_clear_line">Rensa rad</string>
-    <string name="capture_clear_photo">Rensa foto</string>
+    <string name="capture_clear_photo">Ta bort foto</string>
     <string name="capture_save_quote">Spara citat</string>
     <string name="capture_topic_suggestions">Ämnesförslag</string>
     <string name="capture_book_heading">Lägg till en pappersbok</string>
@@ -677,11 +677,11 @@
     <string name="share_close">Stäng</string>
     <string name="home_quick_capture">Fånga</string>
     <string name="home_to_read">Att läsa</string>
-    <string name="toread_open">Att läsa-listan</string>
+    <string name="toread_open">Listan Att läsa</string>
     <string name="toread_title">Att läsa</string>
     <string name="toread_add">Lägg till bok</string>
     <string name="toread_loading">Läser in din lista…</string>
-    <string name="toread_empty_title">Din att läsa-lista är tom</string>
+    <string name="toread_empty_title">Listan Att läsa är tom</string>
     <string name="toread_empty_body">Lägg till böcker du vill läsa härnäst. Det fungerar offline och synkas senare.</string>
     <string name="toread_section_next_up">Härnäst</string>
     <string name="toread_section_later">Att läsa</string>

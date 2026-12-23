@@ -460,6 +460,7 @@ private fun AppNavHost(
                                             onBack = onBack,
                                             onOpenBook = openBook,
                                             useSharedCover = false,
+                                            showBack = false,
                                         )
                                     },
                                 )
@@ -741,6 +742,7 @@ private fun BookDestination(
     onBack: () -> Unit,
     onOpenBook: (String) -> Unit,
     useSharedCover: Boolean = true,
+    showBack: Boolean = true,
 ) {
     val context = LocalContext.current
     val route = remember(bookId, highlightId) { BookRoute(bookId, highlightId) }
@@ -812,6 +814,7 @@ private fun BookDestination(
                 container.playerController.pause()
                 container.clipPlayerController.play(annotation.bookId, annotation)
             },
+            showBack = showBack,
         )
     }
     if (useSharedCover) {

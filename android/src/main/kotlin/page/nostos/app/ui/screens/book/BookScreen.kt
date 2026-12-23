@@ -108,6 +108,7 @@ fun BookScreen(
     onListen: (String) -> Unit = {},
     onHandoff: (String) -> Unit = {},
     onPlayClip: (Annotation) -> Unit = {},
+    showBack: Boolean = true,
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -117,7 +118,7 @@ fun BookScreen(
         val book = state.detail?.book
         when {
             state.error -> {
-                BookStateColumn(onBack = onBack, book = book) {
+                BookStateColumn(onBack = onBack, book = book, showBack = showBack) {
                     Column(
                         modifier =
                             Modifier
@@ -139,7 +140,7 @@ fun BookScreen(
             }
 
             !state.loaded -> {
-                BookStateColumn(onBack = onBack, book = book) {
+                BookStateColumn(onBack = onBack, book = book, showBack = showBack) {
                     if (state.loading) {
                         Text(
                             text = stringResource(R.string.book_loading),
@@ -156,7 +157,7 @@ fun BookScreen(
             }
 
             state.missing || state.detail == null -> {
-                BookStateColumn(onBack = onBack, book = book) {
+                BookStateColumn(onBack = onBack, book = book, showBack = showBack) {
                     Column(
                         modifier =
                             Modifier
@@ -198,6 +199,7 @@ fun BookScreen(
                     onPlayClip = onPlayClip,
                     onOpenBook = onOpenBook,
                     onOpenTopic = onOpenTopic,
+                    showBack = showBack,
                 )
             }
         }
@@ -218,6 +220,7 @@ private data class BookDownloadActions(
 private fun BookStateColumn(
     onBack: () -> Unit,
     book: Book?,
+    showBack: Boolean,
     content: @Composable () -> Unit,
 ) {
     Column(
@@ -227,7 +230,7 @@ private fun BookStateColumn(
                 .fillMaxWidth()
                 .fillMaxSize(),
     ) {
-        BookTopBar(book = book, onBack = onBack, showTitle = false)
+        BookTopBar(book = book, onBack = onBack, showTitle = false, showBack = showBack)
         content()
     }
 }
@@ -237,6 +240,7 @@ private fun BookTopBar(
     book: Book?,
     onBack: () -> Unit,
     showTitle: Boolean,
+    showBack: Boolean,
 ) {
     val colors = NostosTheme.colors
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
@@ -248,7 +252,9 @@ private fun BookTopBar(
                 .padding(horizontal = NostosSpacing.screen),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackButton(onClick = onBack)
+        if (showBack) {
+            BackButton(onClick = onBack)
+        }
         if (showTitle && book != null) {
             Text(
                 text = book.title,
@@ -288,6 +294,7 @@ private fun BookContent(
     onPlayClip: (Annotation) -> Unit,
     onOpenBook: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
+    showBack: Boolean,
 ) {
     val listState = rememberLazyListState()
     val density = LocalDensity.current
@@ -320,7 +327,12 @@ private fun BookContent(
                 .fillMaxWidth()
                 .fillMaxSize(),
     ) {
-        BookTopBar(book = detail.book, onBack = onBack, showTitle = coverScrolledAway)
+        BookTopBar(
+            book = detail.book,
+            onBack = onBack,
+            showTitle = coverScrolledAway,
+            showBack = showBack,
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),

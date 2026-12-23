@@ -189,6 +189,7 @@ class TabletAndA11yScreenshotsTest {
                             onDownload = {},
                             onRead = {},
                             onOpenBook = {},
+                            showBack = false,
                         )
                     },
                 )
