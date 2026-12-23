@@ -382,12 +382,20 @@ class NostosApi(
                     if (status != 200 && status != 206) throw NostosError.ServerError(status)
                     val contentRange = response.headers[HttpHeaders.ContentRange]
                     val headerLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
-                    val total = headerLength ?: parseTotalLength(contentRange)
+                    val rangeLength = if (status == 206) parseRangeLength(contentRange) else null
+                    val total =
+                        if (status == 206) {
+                            parseTotalLength(contentRange)
+                                ?: (rangeStart?.let { start -> rangeLength?.let { start + it } })
+                                ?: headerLength
+                        } else {
+                            headerLength ?: parseTotalLength(contentRange)
+                        }
                     val contentLength =
                         if (status == 200) {
                             headerLength
                         } else {
-                            parseRangeLength(contentRange)
+                            rangeLength ?: headerLength
                         }
                     val rawBody = response.bodyAsChannel()
                     val bodyResponse =

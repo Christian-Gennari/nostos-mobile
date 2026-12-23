@@ -54,6 +54,7 @@ import page.nostos.app.AppContainer
 import page.nostos.app.LaunchState
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.ConnectRoute
+import page.nostos.app.navigation.DownloadsRoute
 import page.nostos.app.navigation.HomeRoute
 import page.nostos.app.navigation.LibraryRoute
 import page.nostos.app.navigation.NotesRoute
@@ -75,6 +76,8 @@ import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectEvent
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.downloads.DownloadsScreen
+import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeScreen
 import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.LibraryScreen
@@ -351,8 +354,31 @@ private fun AppNavHost(
                             onSync = viewModel::sync,
                             onRetry = viewModel::retry,
                             onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                            onDownloadCollection = viewModel::downloadCollection,
+                            onRemoveCollectionDownloads = viewModel::removeCollectionDownloads,
                         )
                     }
+                }
+
+                composable<DownloadsRoute> {
+                    val viewModel: DownloadsViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    DownloadsScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onWifiOnlyChange = viewModel::setWifiOnly,
+                        onDownload = viewModel::download,
+                        onPause = viewModel::pause,
+                        onResume = viewModel::resume,
+                        onCancel = viewModel::cancel,
+                        onDownloadAnyway = viewModel::downloadAnyway,
+                        onRemove = viewModel::remove,
+                        onRequestClearAll = viewModel::requestClearAll,
+                        onRequestRemoveCollection = viewModel::requestRemoveCollection,
+                        onConfirmPrompt = viewModel::confirmPrompt,
+                        onCancelPrompt = viewModel::cancelPrompt,
+                    )
                 }
 
                 composable<BookRoute> { entry ->
@@ -379,6 +405,12 @@ private fun AppNavHost(
                             onOpenTopic = { topicId ->
                                 navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
                             },
+                            onPauseDownload = viewModel::pauseDownload,
+                            onResumeDownload = viewModel::resumeDownload,
+                            onCancelDownload = viewModel::cancelDownload,
+                            onRemoveDownload = viewModel::removeDownload,
+                            onDownloadOnMobileData = viewModel::downloadOnMobileData,
+                            onOpenDownloads = { navController.navigate(DownloadsRoute) },
                         )
                     }
                 }
@@ -466,6 +498,8 @@ private fun AppNavHost(
                         onCancelUnpair = viewModel::cancelUnpair,
                         onSyncFirst = viewModel::syncFirstClicked,
                         onUnpairAnyway = viewModel::unpairAnywayClicked,
+                        onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                        onWifiOnlyChange = viewModel::setWifiOnlyDownloads,
                     )
                 }
             }

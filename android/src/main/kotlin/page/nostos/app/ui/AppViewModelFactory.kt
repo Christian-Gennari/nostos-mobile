@@ -9,6 +9,7 @@ import page.nostos.app.AppContainer
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.LibraryViewModel
 import page.nostos.app.ui.screens.notes.NotesViewModel
@@ -90,6 +91,12 @@ class AppViewModelFactory(
                         choicesStore = container.libraryChoicesStore,
                         savedState = savedState,
                         onSync = { container.requestSync() },
+                        onDownloadCollection = { collectionId ->
+                            container.requestCollectionDownload(collectionId)
+                        },
+                        onRemoveCollectionDownloads = { collectionId ->
+                            container.removeCollectionDownloads(collectionId)
+                        },
                     )
                 }
 
@@ -104,6 +111,30 @@ class AppViewModelFactory(
                         observeAnnotations = { bookId -> container.annotationRepository.observeForBook(bookId) },
                         observeTopics = { container.topicRepository.observeAll() },
                         onDownload = { container.requestBookDownload(route.bookId) },
+                        onPauseDownload = { container.pauseDownload(route.bookId) },
+                        onResumeDownload = { container.resumeDownload(route.bookId) },
+                        onCancelDownload = { container.cancelDownload(route.bookId) },
+                        onRemoveDownload = { container.removeDownload(route.bookId) },
+                        onDownloadOnMobileData = { container.requestDownloadOnMobileData(route.bookId) },
+                    )
+                }
+
+                modelClass.isAssignableFrom(DownloadsViewModel::class.java) -> {
+                    DownloadsViewModel(
+                        observeDownloads = { container.libraryRepository.observeDownloads() },
+                        wifiOnlyFlow = container.downloadPreferences.wifiOnly,
+                        availableBytes = { container.availableStorageBytes() },
+                        observeCollections = { container.libraryRepository.observeCollections() },
+                        observeCollectionLinks = { container.libraryRepository.observeDownloadedCollectionLinks() },
+                        onSetWifiOnly = { container.downloadPreferences.setWifiOnly(it) },
+                        onDownload = { container.requestBookDownload(it) },
+                        onPause = { container.pauseDownload(it) },
+                        onResume = { container.resumeDownload(it) },
+                        onCancel = { container.cancelDownload(it) },
+                        onDownloadAnyway = { container.requestDownloadOnMobileData(it) },
+                        onRemove = { container.removeDownload(it) },
+                        onClearAll = { container.clearAllDownloads() },
+                        onRemoveCollection = { container.removeCollectionDownloads(it) },
                     )
                 }
 
@@ -152,6 +183,8 @@ class AppViewModelFactory(
                         onSyncNow = { container.requestSync() },
                         onThemeSelect = { container.themeStore.setTheme(it) },
                         onUnpair = { container.unpair() },
+                        wifiOnlyFlow = container.downloadPreferences.wifiOnly,
+                        onWifiOnlyChange = { container.downloadPreferences.setWifiOnly(it) },
                     )
                 }
 

@@ -8,6 +8,8 @@ import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
+import page.nostos.shared.repository.DownloadedBook
+import page.nostos.shared.repository.DownloadedCollectionLink
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.PlacedState
@@ -15,6 +17,7 @@ import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.RemotePosition
 import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.fileFingerprintOf
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.normalizeNfc
@@ -174,6 +177,7 @@ internal fun parseLocalFileState(value: String): LocalFileState =
         LocalFileStates.QUEUED -> LocalFileState.Queued
         LocalFileStates.RUNNING -> LocalFileState.Running
         LocalFileStates.PAUSED -> LocalFileState.Paused
+        LocalFileStates.WAITING_WIFI -> LocalFileState.WaitingWifi
         LocalFileStates.FAILED -> LocalFileState.Failed
         LocalFileStates.DONE -> LocalFileState.Done
         else -> LocalFileState.None
@@ -185,6 +189,7 @@ internal fun LocalFileState.toWire(): String =
         LocalFileState.Queued -> LocalFileStates.QUEUED
         LocalFileState.Running -> LocalFileStates.RUNNING
         LocalFileState.Paused -> LocalFileStates.PAUSED
+        LocalFileState.WaitingWifi -> LocalFileStates.WAITING_WIFI
         LocalFileState.Failed -> LocalFileStates.FAILED
         LocalFileState.Done -> LocalFileStates.DONE
     }
@@ -229,6 +234,8 @@ internal fun BookSearchRow.toSummary(): BookSummary =
         rating = rating,
     )
 
+internal fun BookEntity.fileFingerprint(): String? = fileFingerprintOf(fileEtag, fileSize, fileHash, fileUpdatedAt)
+
 internal fun BookEntity.toBook(): Book =
     Book(
         id = id,
@@ -254,6 +261,10 @@ internal fun BookEntity.toBook(): Book =
         finishedAtMillis = finishedAtMillis,
         duration = duration,
         narrator = narrator,
+        fileEtag = fileEtag,
+        fileSize = fileSize,
+        fileHash = fileHash,
+        fileUpdatedAt = fileUpdatedAt,
     )
 
 internal fun BookEntity.toSummary(): BookSummary =
@@ -335,6 +346,10 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         finishedAtMillis = finishedValue,
         duration = duration,
         narrator = narrator,
+        fileEtag = fileEtag,
+        fileSize = fileSize,
+        fileHash = fileHash,
+        fileUpdatedAt = fileUpdatedAt,
     )
 }
 
@@ -402,19 +417,6 @@ internal fun TopicEntity.toTopic(): Topic =
         kindSource = kindSource,
     )
 
-internal fun LocalFileEntity.toInfo(): LocalFileInfo =
-    LocalFileInfo(
-        bookId = bookId,
-        state = parseLocalFileState(state),
-        bytes = bytes,
-        totalBytes = totalBytes,
-        version = version,
-        etag = etag,
-        localPath = localPath,
-        failureReason = failureReason,
-        updatedAtMillis = updatedAtMillis,
-    )
-
 internal fun LocalFileInfo.toEntity(): LocalFileEntity =
     LocalFileEntity(
         bookId = bookId,
@@ -426,7 +428,51 @@ internal fun LocalFileInfo.toEntity(): LocalFileEntity =
         localPath = localPath,
         failureReason = failureReason,
         updatedAtMillis = updatedAtMillis,
+        partialPath = partialPath,
+        needsRefresh = needsRefresh,
     )
+
+internal fun LocalFileEntity.toInfo(): LocalFileInfo =
+    LocalFileInfo(
+        bookId = bookId,
+        state = parseLocalFileState(state),
+        bytes = bytes,
+        totalBytes = totalBytes,
+        version = version,
+        etag = etag,
+        localPath = localPath,
+        failureReason = failureReason,
+        updatedAtMillis = updatedAtMillis,
+        partialPath = partialPath,
+        needsRefresh = needsRefresh,
+    )
+
+internal fun LocalFileWithBookRow.toDownloadedBook(): DownloadedBook =
+    DownloadedBook(
+        bookId = bookId,
+        title = title,
+        author = author,
+        coverVersion = coverVersion,
+        type = BookType.fromWire(type),
+        format = format,
+        file =
+            LocalFileInfo(
+                bookId = bookId,
+                state = parseLocalFileState(state),
+                bytes = bytes,
+                totalBytes = totalBytes,
+                version = version,
+                etag = etag,
+                localPath = localPath,
+                failureReason = failureReason,
+                updatedAtMillis = updatedAtMillis,
+                partialPath = partialPath,
+                needsRefresh = needsRefresh,
+            ),
+    )
+
+internal fun BookCollectionLinkRow.toDownloadedCollectionLink(): DownloadedCollectionLink =
+    DownloadedCollectionLink(collectionId = collectionId, bookId = bookId)
 
 internal fun ProgressEntity.toState(): ProgressState {
     val remote =

@@ -54,6 +54,7 @@ import page.nostos.shared.store.bookIds
 import page.nostos.shared.store.bookSearchText
 import page.nostos.shared.store.effectiveNowMillis
 import page.nostos.shared.store.encodeLibraryBookIds
+import page.nostos.shared.store.fileFingerprint
 import page.nostos.shared.store.replaceAnnotationIndex
 import page.nostos.shared.store.replaceTopicIndex
 import page.nostos.shared.store.toEntity
@@ -1279,8 +1280,35 @@ class SyncEngine(
                         addedAtMillis = addedAtByBook[dto.id]?.takeIf { it > 0L } ?: localNow,
                     )
                 }
+            val previousBooksById = mutableMapOf<String, page.nostos.shared.store.BookEntity>()
+            for (chunk in modifiedIds.toList().chunked(400)) {
+                db.bookDao().getByIds(chunk).forEach { previousBooksById[it.id] = it }
+            }
+            val localFilesById = mutableMapOf<String, page.nostos.shared.store.LocalFileEntity>()
+            for (chunk in modifiedIds.toList().chunked(400)) {
+                db.localFileDao().getByIds(chunk).forEach { localFilesById[it.bookId] = it }
+            }
             if (entities.isNotEmpty()) {
                 db.bookDao().upsertAll(entities)
+                // A downloaded file whose server file changed is marked for a
+                // background refresh. Notes, progress and the outbox stay untouched.
+                for (entity in entities) {
+                    val localFile = localFilesById[entity.id] ?: continue
+                    if (localFile.state != page.nostos.shared.store.LocalFileStates.DONE) continue
+                    if (!entity.hasFile) continue
+                    val fingerprint = entity.fileFingerprint()
+                    val previousFingerprint = previousBooksById[entity.id]?.fileFingerprint()
+                    val serverChanged = previousBooksById[entity.id] == null || previousFingerprint != fingerprint
+                    if (
+                        fingerprint != null &&
+                        serverChanged &&
+                        fingerprint != localFile.version
+                    ) {
+                        db
+                            .localFileDao()
+                            .markNeedsRefresh(entity.id, fingerprint, localNow)
+                    }
+                }
                 for (chunk in modifiedIds.toList().chunked(400)) {
                     db.bookCollectionDao().deleteForBooks(chunk)
                     db.searchDao().deleteBookFtsFor(chunk)

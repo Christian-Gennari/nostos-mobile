@@ -221,6 +221,7 @@ class NostosApiTest {
                 }
             }
             assertEquals(206, rangeHeaders!!.status)
+            assertEquals(bytes.size.toLong(), rangeHeaders!!.totalLength)
             assertContentEquals(bytes.copyOfRange(100, bytes.size), tail.toByteArray())
 
             // Cut in the middle of the body, then resume from what arrived with If-Range.

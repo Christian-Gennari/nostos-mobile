@@ -54,7 +54,24 @@ object LocalFileFailureReasons {
     const val OFFLINE = "offline"
     const val SERVER = "server"
     const val STORAGE = "storage"
+    const val NO_SPACE = "no_space"
     const val OTHER = "other"
+}
+
+/** A stable fingerprint of the server book file, tracked on download. */
+fun fileFingerprintOf(
+    etag: String?,
+    size: Long?,
+    hash: String?,
+    updatedAt: String?,
+): String? {
+    if (etag.isNullOrBlank() && size == null && hash.isNullOrBlank() && updatedAt.isNullOrBlank()) return null
+    return listOf(
+        "etag=${etag.orEmpty()}",
+        "size=${size?.toString().orEmpty()}",
+        "hash=${hash.orEmpty()}",
+        "updated=${updatedAt.orEmpty()}",
+    ).joinToString("|")
 }
 
 /** Download state of a book file on this device. */
@@ -63,6 +80,7 @@ enum class LocalFileState {
     Queued,
     Running,
     Paused,
+    WaitingWifi,
     Failed,
     Done,
 }
@@ -137,7 +155,15 @@ data class Book(
     val finishedAtMillis: Long?,
     val duration: String?,
     val narrator: String?,
-)
+    val fileEtag: String? = null,
+    val fileSize: Long? = null,
+    val fileHash: String? = null,
+    val fileUpdatedAt: String? = null,
+) {
+    /** The server file fingerprint this book row was synced with, if any. */
+    val fileFingerprint: String?
+        get() = fileFingerprintOf(fileEtag, fileSize, fileHash, fileUpdatedAt)
+}
 
 /** Book detail with its editions (same `workId`) and collections. */
 data class BookDetail(
@@ -242,6 +268,27 @@ data class LocalFileInfo(
     val localPath: String? = null,
     val failureReason: String? = null,
     val updatedAtMillis: Long = 0,
+    /** The in-progress `.part` file path while a download or refresh runs. */
+    val partialPath: String? = null,
+    /** A downloaded file that the server replaced and should be refreshed. */
+    val needsRefresh: Boolean = false,
+)
+
+/** A local file row joined with the light book metadata for the downloads screen. */
+data class DownloadedBook(
+    val bookId: String,
+    val title: String?,
+    val author: String?,
+    val coverVersion: String?,
+    val type: BookType,
+    val format: String?,
+    val file: LocalFileInfo,
+)
+
+/** One downloaded book in one collection, for collection removal actions. */
+data class DownloadedCollectionLink(
+    val collectionId: String,
+    val bookId: String,
 )
 
 /** One note or highlight found by FTS. */

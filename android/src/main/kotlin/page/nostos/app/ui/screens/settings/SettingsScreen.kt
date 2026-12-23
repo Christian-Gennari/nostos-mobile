@@ -1,16 +1,23 @@
 package page.nostos.app.ui.screens.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.ui.components.BackButton
@@ -49,6 +56,8 @@ fun SettingsScreen(
     onSyncFirst: () -> Unit,
     onUnpairAnyway: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDownloads: () -> Unit = {},
+    onWifiOnlyChange: (Boolean) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     NostosScreen(modifier = modifier) {
@@ -140,6 +149,43 @@ fun SettingsScreen(
                 },
             onClick = onSyncNow,
             enabled = !state.syncing && state.reconnect == null,
+        )
+
+        SectionHeading(text = stringResource(R.string.settings_section_storage))
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = state.wifiOnlyDownloads,
+                        role = Role.Switch,
+                        onValueChange = onWifiOnlyChange,
+                    ).padding(vertical = NostosSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = NostosSpacing.medium)) {
+                Text(
+                    text = stringResource(R.string.downloads_wifi_only),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
+                    color = colors.text,
+                )
+                Text(
+                    text = stringResource(R.string.downloads_wifi_only_hint),
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            }
+            Switch(
+                checked = state.wifiOnlyDownloads,
+                onCheckedChange = null,
+            )
+        }
+        Spacer(Modifier.height(NostosSpacing.medium))
+        NostosButton(
+            text = stringResource(R.string.settings_downloads_and_storage),
+            onClick = onOpenDownloads,
+            style = NostosButtonStyle.Outline,
         )
 
         SectionHeading(text = stringResource(R.string.settings_section_appearance))

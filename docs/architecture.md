@@ -61,6 +61,12 @@ asks for it.
    book is open in the reader, the reader offers a quiet "Jump to 42%". When the
    book is closed, the newer position is applied to the local progress at once.
 6. **Order of a sync:** topics, annotations, progress, library, downloads.
+7. **Downloads are a persistent local queue.** Each book has one row in
+   `local_files` with its state (`QUEUED`, `RUNNING`, `PAUSED`,
+   `WAITING_WIFI`, `FAILED`, `DONE`), bytes, total, etag and `.part` path.
+   Resuming sends an HTTP Range request, completion renames the `.part` file
+   atomically, and Wi-Fi-only is the default with a per-download mobile-data
+   override. Removing a file never deletes book metadata, notes or progress.
 
 ## Highlight anchors
 

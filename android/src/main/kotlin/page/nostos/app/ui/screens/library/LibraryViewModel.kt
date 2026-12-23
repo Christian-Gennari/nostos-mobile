@@ -49,6 +49,7 @@ data class LibraryUiState(
     val filter: LibraryFilter = LibraryFilter(),
     val query: String = "",
     val optionsOpen: Boolean = false,
+    val selectedCollection: CollectionNode? = null,
 ) {
     val hasAnyBooks: Boolean get() = totalCount > 0
     val hasActiveFilters: Boolean
@@ -73,6 +74,8 @@ class LibraryViewModel(
     private val choicesStore: LibraryChoicesStore,
     private val savedState: SavedStateHandle,
     private val onSync: () -> Unit = {},
+    private val onDownloadCollection: (String) -> Unit = {},
+    private val onRemoveCollectionDownloads: (String) -> Unit = {},
 ) : ViewModel() {
     private val initialChoices = choicesStore.load()
     private val choices = MutableStateFlow(initialChoices)
@@ -149,18 +152,20 @@ class LibraryViewModel(
                 Triple(hasError, showLoading, showOptions)
             },
         ) { currentChoices, queryText, currentData, (hasError, showLoading, showOptions) ->
+            val collections = flattenCollections(currentData?.collections.orEmpty())
             LibraryUiState(
                 loaded = currentData != null,
                 loading = showLoading && currentData == null && !hasError,
                 error = hasError && currentData == null,
                 books = filteredBooks(currentData?.books.orEmpty(), queryText),
                 totalCount = currentData?.totalCount ?: 0,
-                collections = flattenCollections(currentData?.collections.orEmpty()),
+                collections = collections,
                 view = currentChoices.view,
                 sort = currentChoices.sort,
                 filter = currentChoices.filter,
                 query = queryText,
                 optionsOpen = showOptions,
+                selectedCollection = collections.firstOrNull { it.id == currentChoices.filter.collectionId },
             )
         }.stateIn(
             scope = viewModelScope,
@@ -237,6 +242,26 @@ class LibraryViewModel(
 
     fun sync() {
         onSync()
+    }
+
+    fun downloadSelectedCollection() {
+        state.value.selectedCollection
+            ?.id
+            ?.let(onDownloadCollection)
+    }
+
+    fun removeSelectedCollectionDownloads() {
+        state.value.selectedCollection
+            ?.id
+            ?.let(onRemoveCollectionDownloads)
+    }
+
+    fun downloadCollection(collectionId: String) {
+        onDownloadCollection(collectionId)
+    }
+
+    fun removeCollectionDownloads(collectionId: String) {
+        onRemoveCollectionDownloads(collectionId)
     }
 
     fun retry() {

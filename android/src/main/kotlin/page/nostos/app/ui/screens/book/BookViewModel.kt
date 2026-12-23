@@ -35,6 +35,7 @@ enum class DownloadFailure {
     Offline,
     Server,
     Storage,
+    NoSpace,
     Other,
 }
 
@@ -54,6 +55,10 @@ data class BookUiState(
     val downloading: Boolean = false,
     val downloadPercent: Int? = null,
     val downloadFailure: DownloadFailure? = null,
+    val paused: Boolean = false,
+    val waitingForWifi: Boolean = false,
+    val downloaded: Boolean = false,
+    val downloadedBytes: Long? = null,
     val readNotice: Boolean = false,
 )
 
@@ -65,6 +70,11 @@ class BookViewModel(
     private val observeTopics: () -> Flow<List<Topic>>,
     private val onRead: () -> Unit = {},
     private val onDownload: () -> Unit = {},
+    private val onPauseDownload: () -> Unit = {},
+    private val onResumeDownload: () -> Unit = {},
+    private val onCancelDownload: () -> Unit = {},
+    private val onRemoveDownload: () -> Unit = {},
+    private val onDownloadOnMobileData: () -> Unit = {},
 ) : ViewModel() {
     private data class Content(
         val detail: BookDetail?,
@@ -122,7 +132,8 @@ class BookViewModel(
     }
 
     private fun downloadPercent(localFile: LocalFileInfo?): Int? {
-        if (localFile == null || localFile.state != LocalFileState.Running) return null
+        if (localFile == null) return null
+        if (localFile.state != LocalFileState.Running && localFile.state != LocalFileState.Paused) return null
         val total = localFile.totalBytes ?: return null
         if (total <= 0) return null
         return ((localFile.bytes * 100L) / total).toInt().coerceIn(0, 100)
@@ -134,6 +145,7 @@ class BookViewModel(
             LocalFileFailureReasons.OFFLINE -> DownloadFailure.Offline
             LocalFileFailureReasons.SERVER -> DownloadFailure.Server
             LocalFileFailureReasons.STORAGE -> DownloadFailure.Storage
+            LocalFileFailureReasons.NO_SPACE -> DownloadFailure.NoSpace
             else -> DownloadFailure.Other
         }
 
@@ -166,8 +178,18 @@ class BookViewModel(
                 downloadFailure =
                     detail
                         ?.localFile
-                        ?.takeIf { it.state == LocalFileState.Failed }
-                        ?.let { downloadFailure(it.failureReason) },
+                        ?.takeIf {
+                            it.state == LocalFileState.Failed ||
+                                (it.state == LocalFileState.Done && it.needsRefresh && !it.failureReason.isNullOrBlank())
+                        }?.let { downloadFailure(it.failureReason) },
+                paused = detail?.localFile?.state == LocalFileState.Paused,
+                waitingForWifi = detail?.localFile?.state == LocalFileState.WaitingWifi,
+                downloaded = detail?.localFile?.state == LocalFileState.Done,
+                downloadedBytes =
+                    detail
+                        ?.localFile
+                        ?.takeIf { it.state == LocalFileState.Done }
+                        ?.bytes,
                 readNotice = notice,
             )
         }.stateIn(
@@ -193,6 +215,28 @@ class BookViewModel(
     fun download() {
         readNotice.value = false
         onDownload()
+    }
+
+    fun pauseDownload() {
+        onPauseDownload()
+    }
+
+    fun resumeDownload() {
+        readNotice.value = false
+        onResumeDownload()
+    }
+
+    fun cancelDownload() {
+        onCancelDownload()
+    }
+
+    fun removeDownload() {
+        onRemoveDownload()
+    }
+
+    fun downloadOnMobileData() {
+        readNotice.value = false
+        onDownloadOnMobileData()
     }
 
     companion object {

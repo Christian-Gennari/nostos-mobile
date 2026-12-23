@@ -56,6 +56,9 @@ internal interface BookDao {
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
+    @Query("SELECT * FROM books WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<BookEntity>
+
     @Query("SELECT * FROM books WHERE id = :id")
     fun observe(id: String): Flow<BookEntity?>
 
@@ -176,6 +179,26 @@ internal interface BookCollectionDao {
 
     @Query("DELETE FROM book_collections WHERE bookId IN (:bookIds)")
     suspend fun deleteForBooks(bookIds: List<String>)
+
+    @Query(
+        """
+        SELECT DISTINCT bc.bookId FROM book_collections bc
+        WHERE bc.collectionId IN (:collectionIds)
+        ORDER BY bc.bookId ASC
+        """,
+    )
+    suspend fun bookIdsForCollections(collectionIds: List<String>): List<String>
+
+    @Query(
+        """
+        SELECT bc.collectionId AS collectionId, bc.bookId AS bookId
+        FROM book_collections bc
+        JOIN local_files f ON f.bookId = bc.bookId
+        WHERE f.state = 'DONE'
+        ORDER BY bc.collectionId ASC, bc.bookId ASC
+        """,
+    )
+    fun observeDownloadedLinks(): Flow<List<BookCollectionLinkRow>>
 }
 
 @Dao
@@ -378,6 +401,68 @@ internal interface LocalFileDao {
 
     @Query("DELETE FROM local_files WHERE bookId = :bookId")
     suspend fun delete(bookId: String)
+
+    @Query("SELECT * FROM local_files ORDER BY bookId ASC")
+    suspend fun getAll(): List<LocalFileEntity>
+
+    @Query("SELECT * FROM local_files WHERE bookId IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<LocalFileEntity>
+
+    @Query("SELECT * FROM local_files WHERE state = 'DONE' AND needsRefresh = 1 ORDER BY bookId ASC")
+    fun observeNeedingRefresh(): Flow<List<LocalFileEntity>>
+
+    @Query("SELECT * FROM local_files WHERE state = 'DONE' AND needsRefresh = 1 ORDER BY bookId ASC")
+    suspend fun getNeedingRefresh(): List<LocalFileEntity>
+
+    @Query(
+        """
+        SELECT f.bookId AS bookId, b.title AS title, b.author AS author, b.coverVersion AS coverVersion,
+               b.type AS type, b.format AS format,
+               f.state AS state, f.bytes AS bytes, f.totalBytes AS totalBytes, f.version AS version,
+               f.etag AS etag, f.localPath AS localPath, f.partialPath AS partialPath,
+               f.failureReason AS failureReason, f.updatedAtMillis AS updatedAtMillis,
+               f.needsRefresh AS needsRefresh
+        FROM local_files f
+        LEFT JOIN books b ON b.id = f.bookId
+        WHERE f.state != 'NONE'
+        ORDER BY CASE WHEN f.state = 'DONE' THEN 0 ELSE 1 END, b.title COLLATE NOCASE ASC, f.bookId ASC
+        """,
+    )
+    fun observeAllWithBooks(): Flow<List<LocalFileWithBookRow>>
+
+    @Query(
+        """
+        UPDATE local_files
+        SET state = 'QUEUED', updatedAtMillis = :updatedAtMillis
+        WHERE state = 'RUNNING'
+        """,
+    )
+    suspend fun requeueRunning(updatedAtMillis: Long): Int
+
+    @Query(
+        """
+        UPDATE local_files
+        SET needsRefresh = 1, version = :version, failureReason = NULL, updatedAtMillis = :updatedAtMillis
+        WHERE bookId = :bookId AND state = 'DONE'
+        """,
+    )
+    suspend fun markNeedsRefresh(
+        bookId: String,
+        version: String?,
+        updatedAtMillis: Long,
+    ): Int
+
+    @Query(
+        """
+        UPDATE local_files
+        SET needsRefresh = 0, failureReason = NULL, updatedAtMillis = :updatedAtMillis
+        WHERE bookId = :bookId
+        """,
+    )
+    suspend fun clearNeedsRefresh(
+        bookId: String,
+        updatedAtMillis: Long,
+    )
 
     @Query(
         """

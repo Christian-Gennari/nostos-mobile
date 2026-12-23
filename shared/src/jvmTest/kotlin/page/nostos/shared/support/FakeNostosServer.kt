@@ -643,6 +643,10 @@ class FakeNostosServer(
             finishedAt = record?.finishedAt?.let { IsoTime.formatUtc(it) },
             duration = book.duration,
             narrator = book.narrator,
+            fileEtag = file?.etag,
+            fileSize = file?.bytes?.size?.toLong(),
+            fileHash = file?.let { sha256Hex(it.bytes) },
+            fileUpdatedAt = file?.version,
         )
     }
 
@@ -704,6 +708,12 @@ class FakeNostosServer(
         val response = CollectionsResponse(revision = revision, collections = list)
         return json(200, response, CollectionsResponse.serializer(), headers)
     }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
 
     private fun contentEtag(content: String): String {
         val digest =

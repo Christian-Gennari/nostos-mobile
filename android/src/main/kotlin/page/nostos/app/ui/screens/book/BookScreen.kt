@@ -55,6 +55,7 @@ import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.SectionHeading
@@ -89,6 +90,12 @@ fun BookScreen(
     onOpenBook: (String) -> Unit,
     modifier: Modifier = Modifier,
     onOpenTopic: (String) -> Unit = {},
+    onPauseDownload: () -> Unit = {},
+    onResumeDownload: () -> Unit = {},
+    onCancelDownload: () -> Unit = {},
+    onRemoveDownload: () -> Unit = {},
+    onDownloadOnMobileData: () -> Unit = {},
+    onOpenDownloads: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -163,7 +170,16 @@ fun BookScreen(
                     state = state,
                     detail = state.detail,
                     onBack = onBack,
-                    onDownload = onDownload,
+                    downloadActions =
+                        BookDownloadActions(
+                            onDownload = onDownload,
+                            onPauseDownload = onPauseDownload,
+                            onResumeDownload = onResumeDownload,
+                            onCancelDownload = onCancelDownload,
+                            onRemoveDownload = onRemoveDownload,
+                            onDownloadOnMobileData = onDownloadOnMobileData,
+                            onOpenDownloads = onOpenDownloads,
+                        ),
                     onRead = onRead,
                     onOpenBook = onOpenBook,
                     onOpenTopic = onOpenTopic,
@@ -172,6 +188,16 @@ fun BookScreen(
         }
     }
 }
+
+private data class BookDownloadActions(
+    val onDownload: () -> Unit,
+    val onPauseDownload: () -> Unit,
+    val onResumeDownload: () -> Unit,
+    val onCancelDownload: () -> Unit,
+    val onRemoveDownload: () -> Unit,
+    val onDownloadOnMobileData: () -> Unit,
+    val onOpenDownloads: () -> Unit,
+)
 
 @Composable
 private fun BookStateColumn(
@@ -240,7 +266,7 @@ private fun BookContent(
     state: BookUiState,
     detail: BookDetail,
     onBack: () -> Unit,
-    onDownload: () -> Unit,
+    downloadActions: BookDownloadActions,
     onRead: () -> Unit,
     onOpenBook: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
@@ -292,7 +318,7 @@ private fun BookContent(
                 BookHeader(
                     state = state,
                     detail = detail,
-                    onDownload = onDownload,
+                    downloadActions = downloadActions,
                     onRead = onRead,
                 )
             }
@@ -334,7 +360,7 @@ private fun BookContent(
 private fun BookHeader(
     state: BookUiState,
     detail: BookDetail,
-    onDownload: () -> Unit,
+    downloadActions: BookDownloadActions,
     onRead: () -> Unit,
 ) {
     val book = detail.book
@@ -383,7 +409,7 @@ private fun BookHeader(
         BookAction(
             state = state,
             detail = detail,
-            onDownload = onDownload,
+            downloadActions = downloadActions,
             onRead = onRead,
         )
     }
@@ -427,7 +453,7 @@ private fun BookHeroInfo(
 private fun BookAction(
     state: BookUiState,
     detail: BookDetail,
-    onDownload: () -> Unit,
+    downloadActions: BookDownloadActions,
     onRead: () -> Unit,
 ) {
     val colors = NostosTheme.colors
@@ -444,6 +470,12 @@ private fun BookAction(
                     Spacer(Modifier.height(NostosSpacing.medium))
                     QuietNotice(text = stringResource(R.string.book_reader_not_ready))
                 }
+                if (state.downloaded) {
+                    NostosTextAction(
+                        text = stringResource(R.string.book_download_remove),
+                        onClick = downloadActions.onRemoveDownload,
+                    )
+                }
             }
 
             BookPrimaryAction.Download -> {
@@ -451,6 +483,14 @@ private fun BookAction(
                     when {
                         state.downloadFailure != null -> {
                             stringResource(R.string.action_try_again)
+                        }
+
+                        state.waitingForWifi -> {
+                            stringResource(R.string.book_action_waiting_wifi)
+                        }
+
+                        state.paused -> {
+                            stringResource(R.string.book_action_resume_download)
                         }
 
                         state.downloading && state.downloadPercent != null -> {
@@ -467,10 +507,61 @@ private fun BookAction(
                     }
                 NostosButton(
                     text = label,
-                    onClick = onDownload,
-                    enabled = !state.downloading,
+                    onClick = {
+                        when {
+                            state.paused -> downloadActions.onResumeDownload()
+                            else -> downloadActions.onDownload()
+                        }
+                    },
+                    enabled = !state.downloading && !state.waitingForWifi,
                     leadingIcon = painterResource(R.drawable.ic_download),
                 )
+                if (state.waitingForWifi) {
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    NostosButton(
+                        text = stringResource(R.string.downloads_action_download_anyway),
+                        onClick = downloadActions.onDownloadOnMobileData,
+                        style = NostosButtonStyle.Outline,
+                    )
+                }
+                when {
+                    state.waitingForWifi || state.paused || state.downloading -> {
+                        NostosTextAction(
+                            text =
+                                if (state.downloading) {
+                                    stringResource(R.string.downloads_action_pause)
+                                } else {
+                                    stringResource(R.string.downloads_action_cancel)
+                                },
+                            onClick = {
+                                if (state.downloading) {
+                                    downloadActions.onPauseDownload()
+                                } else {
+                                    downloadActions.onCancelDownload()
+                                }
+                            },
+                        )
+                        if (state.downloading) {
+                            NostosTextAction(
+                                text = stringResource(R.string.downloads_action_cancel),
+                                onClick = downloadActions.onCancelDownload,
+                            )
+                        }
+                    }
+
+                    state.downloadFailure != null -> {
+                        if (state.downloadFailure == DownloadFailure.NoSpace) {
+                            NostosTextAction(
+                                text = stringResource(R.string.downloads_manage_storage),
+                                onClick = downloadActions.onOpenDownloads,
+                            )
+                        }
+                        NostosTextAction(
+                            text = stringResource(R.string.downloads_action_cancel),
+                            onClick = downloadActions.onCancelDownload,
+                        )
+                    }
+                }
             }
 
             BookPrimaryAction.None -> {
@@ -487,6 +578,19 @@ private fun BookAction(
                     when {
                         state.downloadFailure != null -> {
                             stringResource(downloadFailureText(state.downloadFailure))
+                        }
+
+                        state.waitingForWifi -> {
+                            stringResource(R.string.book_download_waiting_wifi)
+                        }
+
+                        state.paused -> {
+                            val percent = state.downloadPercent
+                            if (percent != null) {
+                                stringResource(R.string.book_download_paused, percent)
+                            } else {
+                                stringResource(R.string.book_download_paused_unknown)
+                            }
                         }
 
                         state.downloading && state.downloadPercent != null -> {
@@ -536,6 +640,7 @@ private fun downloadFailureText(failure: DownloadFailure): Int =
         DownloadFailure.Offline -> R.string.book_download_failed_offline
         DownloadFailure.Server -> R.string.book_download_failed_server
         DownloadFailure.Storage -> R.string.book_download_failed_storage
+        DownloadFailure.NoSpace -> R.string.downloads_no_space
         DownloadFailure.Other -> R.string.book_download_failed_other
     }
 

@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.map
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.toBook
 import page.nostos.shared.store.toCollection
+import page.nostos.shared.store.toDownloadedBook
+import page.nostos.shared.store.toDownloadedCollectionLink
 import page.nostos.shared.store.toEntity
 import page.nostos.shared.store.toInfo
 import page.nostos.shared.store.toSummary
@@ -85,6 +87,56 @@ class LibraryRepository(
 
     /** The local file state of one book. */
     fun observeLocalFile(bookId: String): Flow<LocalFileInfo?> = db.localFileDao().observe(bookId).map { it?.toInfo() }
+
+    /** Every local file row with light book metadata, for the downloads screen. */
+    fun observeDownloads(): Flow<List<DownloadedBook>> =
+        db.localFileDao().observeAllWithBooks().map { rows -> rows.map { it.toDownloadedBook() } }
+
+    /** Downloaded files whose server fingerprint changed and need a refresh. */
+    fun observeDownloadsNeedingRefresh(): Flow<List<LocalFileInfo>> =
+        db.localFileDao().observeNeedingRefresh().map { rows -> rows.map { it.toInfo() } }
+
+    /** The collection links of downloaded books, for collection removal actions. */
+    fun observeDownloadedCollectionLinks(): Flow<List<DownloadedCollectionLink>> =
+        db.bookCollectionDao().observeDownloadedLinks().map { rows -> rows.map { it.toDownloadedCollectionLink() } }
+
+    /** Every local file row, for recovery on start. */
+    suspend fun allLocalFiles(): List<LocalFileInfo> = db.localFileDao().getAll().map { it.toInfo() }
+
+    /** The local file row of one book, read once. */
+    suspend fun localFile(bookId: String): LocalFileInfo? = db.localFileDao().get(bookId)?.toInfo()
+
+    /** Removes a local file row after its file was deleted, keeping book metadata and notes. */
+    suspend fun deleteLocalFile(bookId: String) {
+        db.writeTransaction {
+            db.localFileDao().delete(bookId)
+        }
+    }
+
+    /** Puts interrupted running downloads back in the queue so they resume from `.part`. */
+    suspend fun requeueInterruptedDownloads(nowMillis: Long): Int =
+        db.writeTransaction {
+            db.localFileDao().requeueRunning(nowMillis)
+        }
+
+    /**
+     * Every book id in a collection and its nested child collections, so a
+     * collection download or removal covers the whole tree.
+     */
+    suspend fun bookIdsForCollection(collectionId: String): List<String> {
+        val collections = db.collectionDao().getAll()
+        val byParent = collections.groupBy { collection -> collection.parentId?.takeIf { it.isNotBlank() } }
+        val ids = linkedSetOf<String>()
+        val pending = ArrayDeque<String>()
+        pending += collectionId
+        while (pending.isNotEmpty()) {
+            val current = pending.removeFirst()
+            if (!ids.add(current)) continue
+            byParent[current].orEmpty().forEach { child -> pending += child.id }
+        }
+        if (ids.isEmpty()) return emptyList()
+        return db.bookCollectionDao().bookIdsForCollections(ids.toList())
+    }
 
     /** Saves a local file state (download queue). Not part of the server outbox. */
     suspend fun saveLocalFile(info: LocalFileInfo) {
