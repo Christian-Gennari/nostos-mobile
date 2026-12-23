@@ -101,11 +101,33 @@ class AnnotationRepository(
                 require(existing != null) { "Unknown annotation: $id" }
                 require(existing.deletedAtMillis == null) { "Annotation was deleted: $id" }
             }
-            val anchorKind =
+            val rawAnchorKind =
                 draft.sourceAnchorKind
                     .trim()
                     .lowercase()
                     .ifEmpty { "unknown" }
+            val audioAnchor = AudioAnchorKind.isAudio(rawAnchorKind)
+            val clipStart =
+                draft.clipStartSeconds ?: if (audioAnchor) parseAudioSeconds(draft.sourceAnchorValue) else null
+            val clipEnd =
+                draft.clipEndSeconds ?: if (audioAnchor) parseAudioSeconds(draft.passageEnd) else null
+            require(clipStart == null || (clipStart.isFinite() && clipStart >= 0.0)) {
+                "Clip start must be a non-negative number"
+            }
+            require(clipEnd == null || (clipEnd.isFinite() && clipEnd >= 0.0)) {
+                "Clip end must be a non-negative number"
+            }
+            if (clipStart != null && clipEnd != null) {
+                require(clipEnd > clipStart) { "Clip end must be after the start" }
+            }
+            val anchorKind =
+                if (audioAnchor && clipStart != null && clipEnd != null) {
+                    AudioAnchorKind.CLIP
+                } else {
+                    rawAnchorKind
+                }
+            val startValue = draft.sourceAnchorValue ?: clipStart?.let { formatAudioSeconds(it) }
+            val endValue = draft.passageEnd ?: clipEnd?.let { formatAudioSeconds(it) }
             val entity =
                 AnnotationEntity(
                     id = id,
@@ -116,16 +138,18 @@ class AnnotationRepository(
                     highlightColour = draft.highlightColour,
                     cfiRange = draft.cfiRange,
                     sourceAnchorKind = anchorKind,
-                    sourceAnchorValue = draft.sourceAnchorValue,
+                    sourceAnchorValue = startValue,
                     contextBefore = draft.contextBefore,
                     contextAfter = draft.contextAfter,
                     passageTitle = draft.passageTitle,
-                    passageEnd = draft.passageEnd,
+                    passageEnd = endValue,
+                    clipStartSeconds = clipStart,
+                    clipEndSeconds = clipEnd,
                     placedState =
                         wirePlacedStateFor(
                             draft.cfiRange,
                             anchorKind,
-                            draft.sourceAnchorValue,
+                            startValue,
                             draft.selectedText,
                         ),
                     createdAtMillis = existing?.createdAtMillis ?: now,
@@ -289,6 +313,62 @@ class AnnotationRepository(
             db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
             true
         }
+
+    /**
+     * Edits an audio clip's bounds and, when given, its note text and topic
+     * links, keeping the rest of the annotation. Queues the edit for sync.
+     * Returns false when the annotation is gone, deleted or not an audio clip.
+     */
+    suspend fun updateClip(
+        id: String,
+        clipStartSeconds: Double,
+        clipEndSeconds: Double,
+        content: String? = null,
+        topicIds: List<String>? = null,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis != null) return@writeTransaction false
+            if (!AudioAnchorKind.isAudio(existing.sourceAnchorKind) && existing.clipStartSeconds == null) {
+                return@writeTransaction false
+            }
+            if (!clipStartSeconds.isFinite() || clipStartSeconds < 0.0) return@writeTransaction false
+            if (!clipEndSeconds.isFinite() || clipEndSeconds <= clipStartSeconds) return@writeTransaction false
+            val now = db.effectiveNowMillis(clock)
+            val newContent = content ?: existing.content
+            val startValue = formatAudioSeconds(clipStartSeconds)
+            val endValue = formatAudioSeconds(clipEndSeconds)
+            val updated =
+                existing.copy(
+                    kind = AnnotationKind.Passage.wire,
+                    content = newContent,
+                    sourceAnchorKind = AudioAnchorKind.CLIP,
+                    sourceAnchorValue = startValue,
+                    passageEnd = endValue,
+                    clipStartSeconds = clipStartSeconds,
+                    clipEndSeconds = clipEndSeconds,
+                    placedState =
+                        wirePlacedStateFor(
+                            existing.cfiRange,
+                            AudioAnchorKind.CLIP,
+                            startValue,
+                            existing.selectedText,
+                        ),
+                    updatedAtMillis = now,
+                    serverUpdatedAtMillis = existing.serverUpdatedAtMillis,
+                )
+            val links = topicIds ?: db.annotationDao().topicsOf(id).map { it.topicId }
+            db.annotationDao().replaceAnnotationIndex(updated, links, db.searchDao())
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            true
+        }
+
+    /** Alias of [updateClip] that changes only the clip bounds. */
+    suspend fun updateClipBounds(
+        id: String,
+        clipStartSeconds: Double,
+        clipEndSeconds: Double,
+    ): Boolean = updateClip(id, clipStartSeconds, clipEndSeconds)
 
     /**
      * Undoes a local delete while its tombstone still exists: the note is

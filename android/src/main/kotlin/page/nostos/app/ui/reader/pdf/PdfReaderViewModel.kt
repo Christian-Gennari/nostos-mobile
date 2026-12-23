@@ -22,6 +22,7 @@ import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.Topic
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** Which note editor the PDF reader has open. */
 enum class PdfEditorMode {
@@ -141,6 +142,7 @@ class PdfReaderViewModel(
     private var annotations: List<Annotation> = emptyList()
     private var topics: List<Topic> = emptyList()
     private var storedProgress: ProgressState? = null
+    private var pendingStartPercent: Double? = null
     private var annotationsLoaded = false
     private var storedProgressLoaded = false
     private var initialResolved = false
@@ -314,6 +316,9 @@ class PdfReaderViewModel(
             if (stored != null) {
                 page = stored.pageNumber
                 y = stored.yPercent
+            } else if (storedProgress != null && storedProgress!!.percent > 0.0) {
+                // A handoff from the audiobook stores only the mapped percentage.
+                pendingStartPercent = storedProgress!!.percent.coerceIn(0.0, 100.0)
             }
         }
         initialResolved = true
@@ -358,6 +363,12 @@ class PdfReaderViewModel(
                         pageNumber = current.remoteOffer.pageNumber.coerceIn(1, numPages),
                     ),
             )
+        }
+        val percent = pendingStartPercent ?: return
+        pendingStartPercent = null
+        val target = ((percent / 100.0) * numPages).roundToInt().coerceIn(1, numPages)
+        if (target > 1) {
+            goToPosition(target, 0.0)
         }
     }
 

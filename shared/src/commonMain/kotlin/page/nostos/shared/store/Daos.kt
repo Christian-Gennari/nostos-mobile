@@ -67,6 +67,64 @@ internal interface BookDao {
 
     @Query(
         """
+        SELECT * FROM books
+        WHERE workId = :workId AND id != :excludeId
+        ORDER BY title COLLATE NOCASE ASC, id ASC
+        """,
+    )
+    suspend fun getEditions(
+        workId: String,
+        excludeId: String,
+    ): List<BookEntity>
+
+    @Query(
+        """
+        SELECT * FROM books
+        WHERE workId = :workId AND id != :excludeId AND type = :type
+        ORDER BY title COLLATE NOCASE ASC, id ASC
+        LIMIT 1
+        """,
+    )
+    suspend fun findEditionOfType(
+        workId: String,
+        excludeId: String,
+        type: String,
+    ): BookEntity?
+
+    @Query(
+        """
+        SELECT * FROM books
+        WHERE type = 'audiobook' AND lastReadAtMillis IS NOT NULL
+        ORDER BY lastReadAtMillis DESC, id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun audiobooksInProgress(limit: Int): List<BookEntity>
+
+    @Query(
+        """
+        SELECT * FROM books b
+        WHERE b.type = 'audiobook'
+          AND EXISTS (
+              SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE'
+          )
+        ORDER BY b.title COLLATE NOCASE ASC, b.id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun downloadedAudiobooks(limit: Int): List<BookEntity>
+
+    @Query(
+        """
+        SELECT * FROM books
+        WHERE type = 'audiobook' AND hasFile = 1
+        ORDER BY title COLLATE NOCASE ASC, id ASC
+        """,
+    )
+    suspend fun allAudiobooks(): List<BookEntity>
+
+    @Query(
+        """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
@@ -478,6 +536,50 @@ internal interface LocalFileDao {
         reason: String,
         updatedAtMillis: Long,
     ): Int
+}
+
+@Dao
+internal interface LocalTrackDao {
+    @Query("SELECT * FROM local_tracks WHERE bookId = :bookId ORDER BY trackIndex ASC")
+    fun observeForBook(bookId: String): Flow<List<LocalTrackEntity>>
+
+    @Query("SELECT * FROM local_tracks WHERE bookId = :bookId ORDER BY trackIndex ASC")
+    suspend fun getForBook(bookId: String): List<LocalTrackEntity>
+
+    @Query("SELECT * FROM local_tracks WHERE bookId = :bookId AND trackIndex = :trackIndex")
+    suspend fun get(
+        bookId: String,
+        trackIndex: Int,
+    ): LocalTrackEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(track: LocalTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(tracks: List<LocalTrackEntity>)
+
+    @Query("DELETE FROM local_tracks WHERE bookId = :bookId AND trackIndex = :trackIndex")
+    suspend fun delete(
+        bookId: String,
+        trackIndex: Int,
+    )
+
+    @Query("DELETE FROM local_tracks WHERE bookId = :bookId")
+    suspend fun deleteForBook(bookId: String)
+
+    @Query("SELECT * FROM local_tracks ORDER BY bookId ASC, trackIndex ASC")
+    suspend fun getAll(): List<LocalTrackEntity>
+
+    @Query(
+        """
+        SELECT * FROM local_tracks
+        WHERE state = 'DONE'
+          AND NOT EXISTS (
+              SELECT 1 FROM local_files f WHERE f.bookId = local_tracks.bookId AND f.state = 'DONE'
+          )
+        """,
+    )
+    suspend fun downloadedWithoutBookRow(): List<LocalTrackEntity>
 }
 
 @Dao

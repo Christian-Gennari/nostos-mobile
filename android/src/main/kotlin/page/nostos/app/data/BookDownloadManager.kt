@@ -17,10 +17,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.repository.AudioRepository
+import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.LocalFileFailureReasons
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.LocalTrackInfo
 import page.nostos.shared.util.LocalClock
 import java.io.File
 import java.io.FileOutputStream
@@ -62,6 +66,7 @@ private enum class DesiredStop {
 class BookDownloadManager(
     private val scope: CoroutineScope,
     private val repository: LibraryRepository,
+    private val audioRepository: AudioRepository,
     private val apiProvider: () -> NostosApi?,
     private val booksDirectory: File,
     private val clock: LocalClock,
@@ -168,7 +173,18 @@ class BookDownloadManager(
         scheduler.cancel(bookId)
         job?.join()
         val row = repository.localFile(bookId)
+        if (row?.state == LocalFileState.Done) {
+            synchronized(lock) { desiredStops.remove(bookId) }
+            return
+        }
         runCatching { partFile(bookId).delete() }
+        runCatching {
+            booksDirectory.listFiles()?.forEach { file ->
+                if (file.name.startsWith("$bookId.track") && file.name.endsWith(".part")) {
+                    file.delete()
+                }
+            }
+        }
         if (row != null) {
             val keptFile = row.localPath?.let { File(it) }?.takeIf { it.isFile }
             if (keptFile != null) {
@@ -184,6 +200,13 @@ class BookDownloadManager(
                     ),
                 )
             } else {
+                if (row.state != LocalFileState.Done) {
+                    runCatching {
+                        booksDirectory.listFiles()?.forEach { file ->
+                            if (file.name.startsWith("$bookId.track")) file.delete()
+                        }
+                    }
+                }
                 repository.deleteLocalFile(bookId)
             }
         }
@@ -228,6 +251,7 @@ class BookDownloadManager(
     suspend fun recover() {
         if (closed) return
         repository.requeueInterruptedDownloads(clock.nowMillis())
+        audioRepository.requeueInterrupted(clock.nowMillis())
         val files = repository.allLocalFiles()
         for (file in files) {
             when (file.state) {
@@ -321,6 +345,9 @@ class BookDownloadManager(
         val detail = repository.observeBookDetail(bookId).first() ?: return DownloadOutcome.Failed(LocalFileFailureReasons.OTHER)
         val book = detail.book
         if (!book.hasFile) return DownloadOutcome.Failed(LocalFileFailureReasons.OTHER)
+        if (book.type == BookType.Audiobook && book.tracks.isNotEmpty()) {
+            return processAudiobookTracks(bookId, book, allowMetered, scheduleOnWait)
+        }
         val fileName = safeBookFileName(bookId, book.format) ?: return DownloadOutcome.Failed(LocalFileFailureReasons.OTHER)
         val directory = booksDirectory.apply { mkdirs() }
         val target = File(directory, fileName)
@@ -339,7 +366,7 @@ class BookDownloadManager(
                 targetExists &&
                 (fingerprint == null || existing.version == null || existing.version == fingerprint)
         if (alreadyDone) {
-            if (fingerprint != null && existing?.version != fingerprint) {
+            if (fingerprint != null && existing.version != fingerprint) {
                 repository.saveLocalFile(
                     existing.copy(
                         version = fingerprint,
@@ -695,6 +722,290 @@ class BookDownloadManager(
             return DownloadOutcome.Failed(reason)
         }
     }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
+    private suspend fun processAudiobookTracks(
+        bookId: String,
+        book: Book,
+        allowMetered: Boolean,
+        scheduleOnWait: Boolean,
+    ): DownloadOutcome {
+        val api = apiProvider() ?: return DownloadOutcome.Failed(LocalFileFailureReasons.OTHER)
+        val tracks = book.playableTracks.filter { !it.singleFile }
+        if (tracks.isEmpty()) return DownloadOutcome.Failed(LocalFileFailureReasons.OTHER)
+        val directory = booksDirectory.apply { mkdirs() }
+        val existing = repository.localFile(bookId)
+        val fingerprint =
+            book.fileFingerprint
+                ?: tracks.joinToString("|") { track -> "${track.index}:${track.etag}:${track.sizeBytes}" }
+        val existingTracks = audioRepository.tracks(bookId).associateBy { it.trackIndex }
+        val isTrackDone = { track: page.nostos.shared.repository.AudioTrack ->
+            val row = existingTracks[track.index]
+            val path = row?.localPath
+            row != null &&
+                row.state == LocalFileState.Done &&
+                !path.isNullOrBlank() &&
+                File(path).isFile &&
+                (track.etag.isBlank() || row.etag.isNullOrBlank() || row.etag == track.etag)
+        }
+        val allDone = tracks.all(isTrackDone)
+        val now = clock.nowMillis()
+        if (existing?.state == LocalFileState.Done && !existing.needsRefresh && allDone) {
+            if (existing.version != fingerprint) {
+                repository.saveLocalFile(existing.copy(version = fingerprint, updatedAtMillis = now))
+            }
+            return DownloadOutcome.Done
+        }
+        val totalBytes = tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }.takeIf { it > 0 } ?: existing?.totalBytes
+        val doneBytesByTrack =
+            tracks
+                .filter(isTrackDone)
+                .associate { track -> track.index to (existingTracks[track.index]?.bytes ?: 0L) }
+                .toMutableMap()
+        val bytesDone = { doneBytesByTrack.values.sum() }
+        if (!allowMetered && preferences.wifiOnly.value && networkChecker.isMetered()) {
+            repository.saveLocalFile(
+                LocalFileInfo(
+                    bookId = bookId,
+                    state = LocalFileState.WaitingWifi,
+                    bytes = bytesDone(),
+                    totalBytes = totalBytes,
+                    version = fingerprint,
+                    etag = existing?.etag ?: book.fileEtag,
+                    localPath = existing?.localPath,
+                    failureReason = null,
+                    updatedAtMillis = now,
+                    partialPath = null,
+                    needsRefresh = false,
+                ),
+            )
+            if (scheduleOnWait) scheduler.enqueue(bookId, wifiOnly = true)
+            return DownloadOutcome.WaitingWifi
+        }
+        if (allowMetered) scheduler.cancel(bookId)
+        if (scheduleOnWait) {
+            scheduler.enqueue(bookId, wifiOnly = preferences.wifiOnly.value && !allowMetered)
+        }
+        val remaining = totalBytes?.let { (it - bytesDone()).coerceAtLeast(0L) } ?: SPACE_HEADROOM_BYTES
+        try {
+            ensureSpace(directory, remaining, totalBytes != null)
+        } catch (_: NoSpaceException) {
+            return recordNoSpace(
+                bookId = bookId,
+                totalHint = totalBytes,
+                version = fingerprint,
+                oldLocalPath = existing?.localPath,
+                existing = existing,
+            )
+        }
+        repository.saveLocalFile(
+            LocalFileInfo(
+                bookId = bookId,
+                state = LocalFileState.Running,
+                bytes = bytesDone(),
+                totalBytes = totalBytes,
+                version = fingerprint,
+                etag = existing?.etag ?: book.fileEtag,
+                localPath = existing?.localPath,
+                failureReason = null,
+                updatedAtMillis = clock.nowMillis(),
+                partialPath = null,
+                needsRefresh = false,
+            ),
+        )
+        try {
+            for (track in tracks) {
+                if (isTrackDone(track)) continue
+                val fileName =
+                    safeTrackFileName(bookId, track.index, book.format, track.mimeType)
+                        ?: "$bookId.track${track.index}.bin"
+                val target = File(directory, fileName)
+                val part = File(directory, "$bookId.track${track.index}.part")
+                val existingTrack = existingTracks[track.index]
+                var rangeStart: Long? = null
+                var resumeEtag: String? = null
+                if (part.isFile && part.length() > 0) {
+                    val etagMatches = track.etag.isBlank() || existingTrack?.etag.isNullOrBlank() || existingTrack.etag == track.etag
+                    if (etagMatches && (track.sizeBytes <= 0 || part.length() < track.sizeBytes)) {
+                        rangeStart = part.length()
+                        resumeEtag = existingTrack?.etag?.takeIf { it.isNotBlank() } ?: track.etag.takeIf { it.isNotBlank() }
+                    } else {
+                        part.delete()
+                    }
+                }
+                var trackBytes = rangeStart ?: 0L
+                var trackTotal = track.sizeBytes.takeIf { it > 0 } ?: existingTrack?.totalBytes
+                var currentEtag = resumeEtag ?: track.etag.takeIf { it.isNotBlank() }
+                audioRepository.saveTrack(
+                    LocalTrackInfo(
+                        bookId = bookId,
+                        trackIndex = track.index,
+                        state = LocalFileState.Running,
+                        bytes = trackBytes,
+                        totalBytes = trackTotal,
+                        etag = currentEtag,
+                        localPath = null,
+                        failureReason = null,
+                        updatedAtMillis = clock.nowMillis(),
+                        partialPath = part.absolutePath,
+                        mimeType = track.mimeType,
+                        durationSeconds = track.durationSeconds,
+                        title = track.title,
+                        startOffsetSeconds = track.startOffsetSeconds,
+                    ),
+                )
+                val requestRange = rangeStart
+                val requestIfRange = resumeEtag
+                api.streamAudioTrack(
+                    bookId = bookId,
+                    trackIndex = track.index,
+                    rangeStart = requestRange,
+                    ifRange = requestIfRange,
+                ) { response ->
+                    val restart = response.status == 200
+                    if (restart) trackBytes = 0L
+                    trackTotal = response.totalLength ?: trackTotal
+                    currentEtag = response.etag ?: if (restart) null else requestIfRange ?: existingTrack?.etag
+                    val output = FileOutputStream(part, !restart && requestRange != null)
+                    try {
+                        val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                        while (true) {
+                            val read = response.body.readAvailable(buffer, 0, buffer.size)
+                            if (read < 0) break
+                            if (read == 0) continue
+                            output.write(buffer, 0, read)
+                            trackBytes += read
+                        }
+                        output.flush()
+                    } finally {
+                        output.close()
+                    }
+                }
+                val length = part.length()
+                val complete =
+                    if (trackTotal != null && trackTotal!! > 0) {
+                        length == trackTotal
+                    } else {
+                        length > 0 || trackTotal == 0L
+                    }
+                if (!complete) {
+                    throw IOException("incomplete audio track ${track.index}: $length of $trackTotal bytes")
+                }
+                moveAtomically(part, target)
+                val doneTotal = trackTotal?.takeIf { it > 0 } ?: length
+                audioRepository.saveTrack(
+                    LocalTrackInfo(
+                        bookId = bookId,
+                        trackIndex = track.index,
+                        state = LocalFileState.Done,
+                        bytes = length,
+                        totalBytes = doneTotal,
+                        etag = currentEtag ?: track.etag.takeIf { it.isNotBlank() },
+                        localPath = target.absolutePath,
+                        failureReason = null,
+                        updatedAtMillis = clock.nowMillis(),
+                        partialPath = null,
+                        mimeType = track.mimeType,
+                        durationSeconds = track.durationSeconds,
+                        title = track.title,
+                        startOffsetSeconds = track.startOffsetSeconds,
+                    ),
+                )
+                doneBytesByTrack[track.index] = length
+                repository.saveLocalFile(
+                    LocalFileInfo(
+                        bookId = bookId,
+                        state = LocalFileState.Running,
+                        bytes = bytesDone(),
+                        totalBytes = totalBytes,
+                        version = fingerprint,
+                        etag = existing?.etag ?: book.fileEtag,
+                        localPath = existing?.localPath,
+                        failureReason = null,
+                        updatedAtMillis = clock.nowMillis(),
+                        partialPath = null,
+                        needsRefresh = false,
+                    ),
+                )
+            }
+            val finalBytes = bytesDone()
+            repository.saveLocalFile(
+                LocalFileInfo(
+                    bookId = bookId,
+                    state = LocalFileState.Done,
+                    bytes = finalBytes,
+                    totalBytes = totalBytes?.takeIf { it > 0 } ?: finalBytes,
+                    version = fingerprint,
+                    etag = existing?.etag ?: book.fileEtag,
+                    localPath = existing?.localPath,
+                    failureReason = null,
+                    updatedAtMillis = clock.nowMillis(),
+                    partialPath = null,
+                    needsRefresh = false,
+                ),
+            )
+            return DownloadOutcome.Done
+        } catch (cancellation: CancellationException) {
+            withContext(NonCancellable) {
+                if (synchronized(lock) { desiredStops[bookId] } == DesiredStop.Pause) {
+                    for (track in tracks) {
+                        val row = audioRepository.track(bookId, track.index) ?: continue
+                        if (row.state == LocalFileState.Running) {
+                            val part = partOfTrack(bookId, track.index)
+                            audioRepository.saveTrack(
+                                row.copy(
+                                    state = LocalFileState.Paused,
+                                    bytes = part.takeIf { it.isFile }?.length() ?: row.bytes,
+                                    updatedAtMillis = clock.nowMillis(),
+                                ),
+                            )
+                        }
+                    }
+                    repository.saveLocalFile(
+                        LocalFileInfo(
+                            bookId = bookId,
+                            state = LocalFileState.Paused,
+                            bytes = bytesDone(),
+                            totalBytes = totalBytes,
+                            version = fingerprint,
+                            etag = existing?.etag ?: book.fileEtag,
+                            localPath = existing?.localPath,
+                            failureReason = null,
+                            updatedAtMillis = clock.nowMillis(),
+                            partialPath = null,
+                            needsRefresh = false,
+                        ),
+                    )
+                }
+            }
+            throw cancellation
+        } catch (error: Throwable) {
+            if (closed) return DownloadOutcome.Cancelled
+            val reason = downloadFailureReason(error)
+            val failedRow = repository.localFile(bookId)
+            repository.saveLocalFile(
+                LocalFileInfo(
+                    bookId = bookId,
+                    state = LocalFileState.Failed,
+                    bytes = bytesDone(),
+                    totalBytes = totalBytes,
+                    version = fingerprint,
+                    etag = failedRow?.etag ?: book.fileEtag,
+                    localPath = failedRow?.localPath,
+                    failureReason = reason,
+                    updatedAtMillis = clock.nowMillis(),
+                    partialPath = null,
+                    needsRefresh = false,
+                ),
+            )
+            return DownloadOutcome.Failed(reason)
+        }
+    }
+
+    private fun partOfTrack(
+        bookId: String,
+        trackIndex: Int,
+    ): File = File(booksDirectory, "$bookId.track$trackIndex.part")
 
     private suspend fun recordNoSpace(
         bookId: String,

@@ -18,6 +18,8 @@ import page.nostos.shared.protocol.AccountResponse
 import page.nostos.shared.protocol.AnnotationDto
 import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
+import page.nostos.shared.protocol.AudioChapterDto
+import page.nostos.shared.protocol.AudioTrackDto
 import page.nostos.shared.protocol.CapabilitiesResponse
 import page.nostos.shared.protocol.CollectionDto
 import page.nostos.shared.protocol.CollectionsResponse
@@ -89,6 +91,10 @@ data class FakeBook(
     var favourite: Boolean = false,
     var duration: String? = null,
     var narrator: String? = null,
+    var mediaType: String? = null,
+    var durationSeconds: Double? = null,
+    var tracks: List<AudioTrackDto> = emptyList(),
+    var chapters: List<AudioChapterDto> = emptyList(),
 )
 
 data class FakeProgress(
@@ -96,6 +102,8 @@ data class FakeProgress(
     var percent: Int = 0,
     var lastReadAt: Long? = null,
     var finishedAt: Long? = null,
+    var positionSeconds: Double? = null,
+    var playbackRate: Double? = null,
 )
 
 data class FakeTopic(
@@ -136,6 +144,8 @@ data class FakeNote(
     var createdAt: Long = 0,
     var updatedAt: Long = 0,
     var anchorVerified: Boolean = false,
+    var clipStartSeconds: Double? = null,
+    var clipEndSeconds: Double? = null,
 )
 
 data class FakeNoteTombstone(
@@ -177,6 +187,7 @@ class FakeNostosServer(
 
     private val books = linkedMapOf<String, FakeBook>()
     private val files = mutableMapOf<String, FakeFile>()
+    private val trackFiles = mutableMapOf<Pair<String, Int>, ByteArray>()
     private val covers = mutableMapOf<String, ByteArray>()
     private val progress = mutableMapOf<String, FakeProgress>()
     private val collections = linkedMapOf<String, FakeCollection>()
@@ -246,6 +257,7 @@ class FakeNostosServer(
     fun reset() {
         books.clear()
         files.clear()
+        trackFiles.clear()
         covers.clear()
         progress.clear()
         collections.clear()
@@ -319,6 +331,15 @@ class FakeNostosServer(
         touchLibrary()
     }
 
+    fun setTrack(
+        bookId: String,
+        index: Int,
+        bytes: ByteArray,
+    ) {
+        trackFiles[bookId to index] = bytes
+        touchLibrary()
+    }
+
     fun setCover(
         bookId: String,
         bytes: ByteArray,
@@ -335,12 +356,16 @@ class FakeNostosServer(
         percent: Int,
         lastReadAt: Long,
         readingStatus: String = "reading",
+        positionSeconds: Double? = null,
+        playbackRate: Double? = null,
     ) {
         val record =
             progress.getOrPut(bookId) { FakeProgress() }.also {
                 it.locator = if (readingStatus == "unread") null else locator
                 it.percent = if (readingStatus == "unread") 0 else percent.coerceIn(0, 100)
                 it.lastReadAt = if (readingStatus == "unread") null else lastReadAt
+                it.positionSeconds = if (readingStatus == "unread") null else positionSeconds
+                it.playbackRate = if (readingStatus == "unread") null else playbackRate
                 it.finishedAt =
                     when (readingStatus) {
                         "finished" -> lastReadAt
@@ -355,6 +380,7 @@ class FakeNostosServer(
     fun deleteBook(bookId: String) {
         books.remove(bookId)
         files.remove(bookId)
+        trackFiles.keys.filter { it.first == bookId }.forEach { trackFiles.remove(it) }
         covers.remove(bookId)
         progress.remove(bookId)
         val noteIds = notes.values.filter { it.bookId == bookId }.map { it.id }
@@ -527,6 +553,10 @@ class FakeNostosServer(
                 bookFile(request, path)
             }
 
+            method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) -> {
+                audioTrack(request, path)
+            }
+
             method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/cover")) -> {
                 bookCover(path)
             }
@@ -549,6 +579,7 @@ class FakeNostosServer(
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
+                        path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/cover"))
                 )
         ) ||
@@ -647,6 +678,10 @@ class FakeNostosServer(
             fileSize = file?.bytes?.size?.toLong(),
             fileHash = file?.let { sha256Hex(it.bytes) },
             fileUpdatedAt = file?.version,
+            mediaType = book.mediaType ?: "audiobook".takeIf { book.type == "audiobook" },
+            durationSeconds = book.durationSeconds,
+            tracks = book.tracks.ifEmpty { null },
+            chapters = book.chapters.ifEmpty { null },
         )
     }
 
@@ -911,11 +946,31 @@ class FakeNostosServer(
 
                 val incomingContent = incoming.content ?: ""
                 val resolvedTopics = resolveTopicsForAnnotation(incoming.topicIds, incomingContent, now)
-                val normalizedKind = normalizeKind(incoming.kind) ?: "note"
+                var normalizedKind = normalizeKind(incoming.kind) ?: "note"
                 val normalizedColour =
                     normalizeColour(incoming.highlightColour)
                         ?: (if (incoming.selectedText.isNullOrBlank()) null else "amber")
                 val anchorKind = normalizeAnchorKind(incoming.sourceAnchorKind)
+                val clipStart = incoming.clipStartSeconds ?: incoming.startSeconds
+                val clipEnd = incoming.clipEndSeconds ?: incoming.endSeconds
+                val incomingAnchorValue =
+                    clipStart?.let { formatSeconds(it) } ?: incoming.sourceAnchorValue
+                val incomingPassageEnd =
+                    clipEnd?.let { formatSeconds(it) } ?: incoming.passageEnd
+                if (clipStart != null && clipEnd != null && clipEnd > clipStart) {
+                    normalizedKind = "passage"
+                }
+                val audioClipTitle =
+                    if (anchorKind == "audio_timestamp" &&
+                        normalizedKind == "passage" &&
+                        incoming.passageTitle.isNullOrBlank() &&
+                        clipStart != null &&
+                        clipEnd != null
+                    ) {
+                        "Clip at ${formatClock(clipStart)}–${formatClock(clipEnd)}"
+                    } else {
+                        incoming.passageTitle
+                    }
                 val incomingUpdatedAt = IsoTime.parseOrNull(incoming.updatedAt) ?: now
 
                 if (existing != null) {
@@ -942,15 +997,17 @@ class FakeNostosServer(
                         existing.cfiRange = incoming.cfiRange ?: existing.cfiRange
                         existing.sourceAnchorKind =
                             if (anchorKind != "unknown") anchorKind else existing.sourceAnchorKind
-                        existing.sourceAnchorValue = incoming.sourceAnchorValue ?: existing.sourceAnchorValue
-                        existing.passageEnd = incoming.passageEnd ?: existing.passageEnd
+                        existing.sourceAnchorValue = incomingAnchorValue ?: existing.sourceAnchorValue
+                        existing.passageEnd = incomingPassageEnd ?: existing.passageEnd
                         existing.anchorVerified =
-                            !sameWords && isExactDevicePage(anchorKind, incoming.sourceAnchorValue)
+                            !sameWords && isExactDevicePage(anchorKind, incomingAnchorValue)
                     }
+                    if (clipStart != null) existing.clipStartSeconds = clipStart
+                    if (clipEnd != null) existing.clipEndSeconds = clipEnd
                     existing.selectedText = incoming.selectedText ?: existing.selectedText
                     existing.highlightColour = normalizedColour ?: existing.highlightColour
-                    existing.kind = normalizedKind
-                    existing.passageTitle = incoming.passageTitle ?: existing.passageTitle
+                    existing.kind = if (clipStart != null && clipEnd != null) "passage" else normalizedKind
+                    existing.passageTitle = audioClipTitle ?: existing.passageTitle
                     existing.updatedAt = if (incomingUpdatedAt > now) incomingUpdatedAt else now
                     existing.topicIds.clear()
                     existing.topicIds.addAll(resolvedTopics.keys)
@@ -972,13 +1029,15 @@ class FakeNostosServer(
                             highlightColour = normalizedColour,
                             cfiRange = incoming.cfiRange,
                             sourceAnchorKind = anchorKind,
-                            sourceAnchorValue = incoming.sourceAnchorValue,
-                            passageTitle = incoming.passageTitle,
-                            passageEnd = incoming.passageEnd,
+                            sourceAnchorValue = incomingAnchorValue,
+                            passageTitle = audioClipTitle,
+                            passageEnd = incomingPassageEnd,
                             topicIds = resolvedTopics.keys.toMutableSet(),
                             createdAt = createdAt,
                             updatedAt = updatedAt,
-                            anchorVerified = isExactDevicePage(anchorKind, incoming.sourceAnchorValue),
+                            anchorVerified = isExactDevicePage(anchorKind, incomingAnchorValue),
+                            clipStartSeconds = clipStart,
+                            clipEndSeconds = clipEnd,
                         )
                     notes[noteGuid] = note
                 }
@@ -1004,6 +1063,10 @@ class FakeNostosServer(
                     contextAfter = null,
                     passageTitle = note.passageTitle,
                     passageEnd = note.passageEnd,
+                    clipStartSeconds = note.clipStartSeconds,
+                    clipEndSeconds = note.clipEndSeconds,
+                    startSeconds = note.clipStartSeconds,
+                    endSeconds = note.clipEndSeconds,
                     topicIds = note.topicIds.sorted(),
                     createdAt = IsoTime.formatUtc(note.createdAt),
                     updatedAt = IsoTime.formatUtc(effectiveUpdated),
@@ -1144,14 +1207,18 @@ class FakeNostosServer(
                         record.percent = 0
                         record.finishedAt = null
                         record.lastReadAt = null
+                        record.positionSeconds = null
                         progress.remove(bookId)
                         touchLibrary()
                         continue
                     }
                     val clamped = entry.percent.roundToInt().coerceIn(0, 100)
-                    record.locator = entry.locator
+                    val seconds = entry.positionSeconds ?: entry.audioSeconds
+                    record.locator = seconds?.let { formatSeconds(it) } ?: entry.locator
                     record.percent = clamped
                     record.lastReadAt = incomingUpdatedAt
+                    if (seconds != null) record.positionSeconds = seconds
+                    if (entry.playbackRate != null) record.playbackRate = entry.playbackRate
                     val isFinished =
                         entry.readingStatus.equals("finished", ignoreCase = true) || clamped >= 100
                     if (isFinished) {
@@ -1176,6 +1243,9 @@ class FakeNostosServer(
                         percent = record.percent.toDouble(),
                         readingStatus = readingStatusFor(record),
                         updatedAt = IsoTime.formatUtc(record.lastReadAt!!),
+                        positionSeconds = record.positionSeconds,
+                        audioSeconds = record.positionSeconds,
+                        playbackRate = record.playbackRate,
                     )
                 }
         val response = ProgressSyncResponse(entries, IsoTime.formatUtc(now))
@@ -1249,6 +1319,58 @@ class FakeNostosServer(
                     "Cache-Control" to "no-store",
                 ),
             body = file.bytes,
+        )
+    }
+
+    private fun audioTrack(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val rest = path.removePrefix("/mobile/v1/books/")
+        val bookId = rest.substringBefore("/tracks/")
+        val index = rest.substringAfter("/tracks/").toIntOrNull() ?: return FakeResponse(404)
+        val bytes = trackFiles[bookId to index] ?: return FakeResponse(404)
+        if (!books.containsKey(bookId)) return FakeResponse(404)
+        val etag = "\"track-$bookId-$index\""
+        val total = bytes.size.toLong()
+        val rangeHeader = request.header("range")
+        if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+            val spec = rangeHeader.removePrefix("bytes=").trim()
+            val dash = spec.indexOf('-')
+            if (dash < 0) return FakeResponse(416, mapOf("Content-Range" to "bytes */$total"))
+            val left = spec.substring(0, dash).trim()
+            val right = spec.substring(dash + 1).trim()
+            val start = left.toLongOrNull()
+            if (start == null || start < 0 || start >= total) {
+                return FakeResponse(416, mapOf("Content-Range" to "bytes */$total"))
+            }
+            val endExclusive = if (right.isEmpty()) total else minOf(right.toLongOrNull() ?: total, total)
+            val slice = bytes.copyOfRange(start.toInt(), endExclusive.toInt())
+            return FakeResponse(
+                status = 206,
+                headers =
+                    mapOf(
+                        "Content-Type" to "audio/mpeg",
+                        "ETag" to etag,
+                        "Accept-Ranges" to "bytes",
+                        "Content-Range" to "bytes $start-${endExclusive - 1}/$total",
+                        "Content-Length" to slice.size.toString(),
+                        "Cache-Control" to "no-store",
+                    ),
+                body = slice,
+            )
+        }
+        return FakeResponse(
+            status = 200,
+            headers =
+                mapOf(
+                    "Content-Type" to "audio/mpeg",
+                    "ETag" to etag,
+                    "Accept-Ranges" to "bytes",
+                    "Content-Length" to total.toString(),
+                    "Cache-Control" to "no-store",
+                ),
+            body = bytes,
         )
     }
 
@@ -1365,7 +1487,29 @@ class FakeNostosServer(
 
     private fun normalizeAnchorKind(value: String?): String {
         val name = value?.trim()?.lowercase(Locale.ROOT)
-        return if (name != null && name in VALID_ANCHOR_KINDS) name else "unknown"
+        return when {
+            name == "audio_clip" || name == "audio" -> "audio_timestamp"
+            name != null && name in VALID_ANCHOR_KINDS -> name
+            else -> "unknown"
+        }
+    }
+
+    private fun formatSeconds(seconds: Double): String {
+        val rounded = (seconds.coerceAtLeast(0.0) * 1000.0).toLong() / 1000.0
+        val text = rounded.toString()
+        return if (text.endsWith(".0")) text.dropLast(2) else text
+    }
+
+    private fun formatClock(seconds: Double): String {
+        val total = seconds.coerceAtLeast(0.0).toLong()
+        val hours = total / 3600
+        val minutes = (total % 3600) / 60
+        val secs = total % 60
+        return if (hours > 0) {
+            "$hours:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}"
+        } else {
+            "$minutes:${secs.toString().padStart(2, '0')}"
+        }
     }
 
     companion object {

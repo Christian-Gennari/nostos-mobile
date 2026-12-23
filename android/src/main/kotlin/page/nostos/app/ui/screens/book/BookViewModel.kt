@@ -26,6 +26,7 @@ import page.nostos.shared.repository.Topic
 enum class BookPrimaryAction {
     Download,
     Read,
+    Listen,
     None,
 }
 
@@ -125,9 +126,21 @@ class BookViewModel(
     ): BookPrimaryAction {
         val book = detail?.book ?: return BookPrimaryAction.None
         return when {
-            localFile?.state == LocalFileState.Done -> BookPrimaryAction.Read
-            book.hasFile -> BookPrimaryAction.Download
-            else -> BookPrimaryAction.None
+            book.type == page.nostos.shared.repository.BookType.Audiobook -> {
+                if (book.isListenable) BookPrimaryAction.Listen else BookPrimaryAction.None
+            }
+
+            localFile?.state == LocalFileState.Done -> {
+                BookPrimaryAction.Read
+            }
+
+            book.hasFile -> {
+                BookPrimaryAction.Download
+            }
+
+            else -> {
+                BookPrimaryAction.None
+            }
         }
     }
 

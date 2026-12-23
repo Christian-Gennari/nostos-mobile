@@ -92,6 +92,13 @@ object NostosSizes {
     val pdfPenSelectedBorder = 2.dp
     val pdfSheetListMaxHeight = 420.dp
 
+    // Audiobook player controls.
+    val playerPlayButton = 64.dp
+    val playerControlButton = 52.dp
+    val playerCoverWidth = 112.dp
+    val playerSheetListMaxHeight = 480.dp
+    val playerSliderHeight = 40.dp
+
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp
     const val LARGE_TEXT_SCALE = 1.5f

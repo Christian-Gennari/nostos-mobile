@@ -1,9 +1,14 @@
 package page.nostos.shared.store
 
+import kotlinx.serialization.builtins.ListSerializer
 import page.nostos.shared.protocol.AnnotationDto
 import page.nostos.shared.protocol.LibraryBookDto
+import page.nostos.shared.protocol.NostosJson
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.AudioAnchorKind
+import page.nostos.shared.repository.AudioChapter
+import page.nostos.shared.repository.AudioTrack
 import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
@@ -12,6 +17,7 @@ import page.nostos.shared.repository.DownloadedBook
 import page.nostos.shared.repository.DownloadedCollectionLink
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.LocalTrackInfo
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingStatus
@@ -19,10 +25,31 @@ import page.nostos.shared.repository.RemotePosition
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicKind
 import page.nostos.shared.repository.fileFingerprintOf
+import page.nostos.shared.repository.formatAudioSeconds
+import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.foldSearchText
 import page.nostos.shared.util.normalizeNfc
+
+private val audioTrackListSerializer = ListSerializer(AudioTrack.serializer())
+private val audioChapterListSerializer = ListSerializer(AudioChapter.serializer())
+
+internal fun encodeAudioTracks(tracks: List<AudioTrack>?): String? =
+    tracks?.takeIf { it.isNotEmpty() }?.let { NostosJson.encodeToString(audioTrackListSerializer, it) }
+
+internal fun decodeAudioTracks(json: String?): List<AudioTrack> {
+    val text = json?.takeIf { it.isNotBlank() } ?: return emptyList()
+    return runCatching { NostosJson.decodeFromString(audioTrackListSerializer, text) }.getOrDefault(emptyList())
+}
+
+internal fun encodeAudioChapters(chapters: List<AudioChapter>?): String? =
+    chapters?.takeIf { it.isNotEmpty() }?.let { NostosJson.encodeToString(audioChapterListSerializer, it) }
+
+internal fun decodeAudioChapters(json: String?): List<AudioChapter> {
+    val text = json?.takeIf { it.isNotBlank() } ?: return emptyList()
+    return runCatching { NostosJson.decodeFromString(audioChapterListSerializer, text) }.getOrDefault(emptyList())
+}
 
 internal fun truncateToSecond(millis: Long): Long {
     val seconds = millis / 1000
@@ -184,6 +211,7 @@ internal fun placedStateFor(
     when {
         !cfiRange.isNullOrBlank() -> PlacedState.Placed
         sourceAnchorKind == "pdf_page" && (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> PlacedState.Placed
+        AudioAnchorKind.isAudio(sourceAnchorKind) && parseAudioSeconds(sourceAnchorValue) != null -> PlacedState.Placed
         !selectedText.isNullOrBlank() -> PlacedState.NotPlaced
         else -> PlacedState.Unknown
     }
@@ -300,6 +328,10 @@ internal fun BookEntity.toBook(): Book =
         fileSize = fileSize,
         fileHash = fileHash,
         fileUpdatedAt = fileUpdatedAt,
+        mediaType = mediaType,
+        durationSeconds = durationSeconds,
+        tracks = decodeAudioTracks(tracksJson),
+        chapters = decodeAudioChapters(chaptersJson),
     )
 
 internal fun BookEntity.toSummary(): BookSummary =
@@ -385,6 +417,32 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         fileSize = fileSize,
         fileHash = fileHash,
         fileUpdatedAt = fileUpdatedAt,
+        mediaType = mediaType ?: "audiobook".takeIf { type == "audiobook" },
+        durationSeconds = durationSeconds,
+        tracksJson =
+            encodeAudioTracks(
+                tracks.orEmpty().map { track ->
+                    AudioTrack(
+                        index = track.index,
+                        title = track.title,
+                        durationSeconds = track.durationSeconds,
+                        startOffsetSeconds = track.startOffsetSeconds,
+                        sizeBytes = track.sizeBytes,
+                        mimeType = track.mimeType,
+                        etag = track.etag,
+                    )
+                },
+            ),
+        chaptersJson =
+            encodeAudioChapters(
+                chapters.orEmpty().map { chapter ->
+                    AudioChapter(
+                        title = chapter.title,
+                        startSeconds = chapter.startSeconds,
+                        endSeconds = chapter.endSeconds,
+                    )
+                },
+            ),
     )
 }
 
@@ -409,6 +467,8 @@ internal fun AnnotationEntity.toAnnotation(topicIds: List<String>): Annotation =
         contextAfter = contextAfter,
         passageTitle = passageTitle,
         passageEnd = passageEnd,
+        clipStartSeconds = clipStartSeconds,
+        clipEndSeconds = clipEndSeconds,
         topicIds = topicIds.sorted(),
         placedState = parsePlacedState(placedState),
         createdAtMillis = createdAtMillis,
@@ -419,7 +479,22 @@ internal fun AnnotationEntity.toAnnotation(topicIds: List<String>): Annotation =
 internal fun AnnotationDto.toEntity(): AnnotationEntity {
     val created = IsoTime.parseOrNull(createdAt) ?: IsoTime.parseOrNull(updatedAt) ?: 0L
     val updated = IsoTime.parseOrNull(updatedAt) ?: created
-    val anchorKind = sourceAnchorKind?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "unknown"
+    val rawAnchorKind = sourceAnchorKind?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: "unknown"
+    val audioAnchor = AudioAnchorKind.isAudio(rawAnchorKind)
+    val clipStart =
+        clipStartSeconds ?: startSeconds ?: if (audioAnchor) parseAudioSeconds(sourceAnchorValue) else null
+    val clipEnd =
+        clipEndSeconds ?: endSeconds ?: if (audioAnchor) parseAudioSeconds(passageEnd) else null
+    val anchorKind =
+        if (AudioAnchorKind.isAudio(rawAnchorKind) && clipStart != null && clipEnd != null) {
+            AudioAnchorKind.CLIP
+        } else {
+            rawAnchorKind
+        }
+    val startValue =
+        sourceAnchorValue ?: clipStart?.let { formatAudioSeconds(it) }
+    val endValue =
+        passageEnd ?: clipEnd?.let { formatAudioSeconds(it) }
     return AnnotationEntity(
         id = noteId,
         bookId = bookId,
@@ -429,12 +504,14 @@ internal fun AnnotationDto.toEntity(): AnnotationEntity {
         highlightColour = highlightColour,
         cfiRange = cfiRange,
         sourceAnchorKind = anchorKind,
-        sourceAnchorValue = sourceAnchorValue,
+        sourceAnchorValue = startValue,
         contextBefore = contextBefore,
         contextAfter = contextAfter,
         passageTitle = passageTitle,
-        passageEnd = passageEnd,
-        placedState = wirePlacedStateFor(cfiRange, anchorKind, sourceAnchorValue, selectedText),
+        passageEnd = endValue,
+        clipStartSeconds = clipStart,
+        clipEndSeconds = clipEnd,
+        placedState = wirePlacedStateFor(cfiRange, anchorKind, startValue, selectedText),
         createdAtMillis = created,
         updatedAtMillis = updated,
         deletedAtMillis = IsoTime.parseOrNull(deletedAt),
@@ -515,6 +592,42 @@ internal fun LocalFileWithBookRow.toDownloadedBook(): DownloadedBook =
             ),
     )
 
+internal fun LocalTrackInfo.toEntity(): LocalTrackEntity =
+    LocalTrackEntity(
+        bookId = bookId,
+        trackIndex = trackIndex,
+        state = state.toWire(),
+        bytes = bytes,
+        totalBytes = totalBytes,
+        etag = etag,
+        localPath = localPath,
+        failureReason = failureReason,
+        updatedAtMillis = updatedAtMillis,
+        partialPath = partialPath,
+        mimeType = mimeType,
+        durationSeconds = durationSeconds,
+        title = title,
+        startOffsetSeconds = startOffsetSeconds,
+    )
+
+internal fun LocalTrackEntity.toInfo(): LocalTrackInfo =
+    LocalTrackInfo(
+        bookId = bookId,
+        trackIndex = trackIndex,
+        state = parseLocalFileState(state),
+        bytes = bytes,
+        totalBytes = totalBytes,
+        etag = etag,
+        localPath = localPath,
+        failureReason = failureReason,
+        updatedAtMillis = updatedAtMillis,
+        partialPath = partialPath,
+        mimeType = mimeType,
+        durationSeconds = durationSeconds,
+        title = title,
+        startOffsetSeconds = startOffsetSeconds,
+    )
+
 internal fun BookCollectionLinkRow.toDownloadedCollectionLink(): DownloadedCollectionLink =
     DownloadedCollectionLink(collectionId = collectionId, bookId = bookId)
 
@@ -537,6 +650,8 @@ internal fun ProgressEntity.toState(): ProgressState {
         readingStatus = ReadingStatus.fromWire(readingStatus),
         updatedAtMillis = updatedAtMillis,
         remotePosition = remote,
+        positionSeconds = positionSeconds ?: parseAudioSeconds(locator),
+        playbackRate = playbackRate,
     )
 }
 

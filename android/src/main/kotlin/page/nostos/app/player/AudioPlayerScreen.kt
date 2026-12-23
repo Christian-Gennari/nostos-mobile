@@ -1,0 +1,1240 @@
+package page.nostos.app.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
+import page.nostos.app.R
+import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.BookCover
+import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.NostosButton
+import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.NostosTextField
+import page.nostos.app.ui.components.QuietNotice
+import page.nostos.app.ui.components.ScreenTitle
+import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.TopicLabel
+import page.nostos.app.ui.components.TopicLinkedText
+import page.nostos.app.ui.components.coverDescription
+import page.nostos.app.ui.theme.NostosSizes
+import page.nostos.app.ui.theme.NostosSpacing
+import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
+import page.nostos.app.ui.util.mentionedTopicKeys
+import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AudioChapter
+import page.nostos.shared.repository.AudioDefaults
+import page.nostos.shared.repository.AudioPlaybackMath
+import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.formatAudioSeconds
+import page.nostos.shared.repository.parseAudioSeconds
+import page.nostos.shared.repository.parseClockDurationSeconds
+
+private val SPEED_OPTIONS: List<Float> =
+    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AudioPlayerScreen(
+    state: AudioPlayerUiState,
+    onBack: () -> Unit,
+    onRetry: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Double) -> Unit,
+    onSkipBackward: () -> Unit,
+    onSkipForward: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+    onChapterSelect: (Int) -> Unit,
+    onSpeedSelect: (Float) -> Unit,
+    onSkipBackwardSecondsSelect: (Int) -> Unit,
+    onSkipForwardSecondsSelect: (Int) -> Unit,
+    onSleepTimerSelect: (Int?) -> Unit,
+    onSleepAtChapterEnd: () -> Unit,
+    onSaveClip: () -> Unit,
+    onPlayClip: (Annotation) -> Unit,
+    onEditClip: (Annotation, Double, Double, String, List<String>) -> Unit,
+    onContinueReading: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onClearClipError: () -> Unit = {},
+) {
+    val colors = NostosTheme.colors
+    val player = state.player
+    var showSpeedSheet by rememberSaveable { mutableStateOf(false) }
+    var showSleepSheet by rememberSaveable { mutableStateOf(false) }
+    var showClipsSheet by rememberSaveable { mutableStateOf(false) }
+    var showSavedNotice by remember { mutableStateOf(false) }
+    LaunchedEffect(player.clipSavedCount) {
+        if (player.clipSavedCount > 0) {
+            showSavedNotice = true
+            delay(CLIP_NOTICE_MILLIS)
+            showSavedNotice = false
+        }
+    }
+    Box(
+        modifier = modifier.fillMaxSize().background(colors.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = NostosSizes.contentMaxWidth)
+                    .fillMaxWidth()
+                    .fillMaxSize(),
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = NostosSizes.topBarHeight)
+                        .padding(horizontal = NostosSpacing.screen),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BackButton(onClick = onBack)
+                Spacer(Modifier.weight(1f))
+                if (player.loaded && player.sleepTimerMinutes != null) {
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.player_sleep_remaining,
+                                AudioPlaybackMath.formatTime((player.sleepRemainingMillis ?: 0L) / 1000.0),
+                            ),
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                    )
+                }
+                if (player.loaded && player.sleepAtChapterEnd) {
+                    Text(
+                        text = stringResource(R.string.player_sleep_at_chapter_end),
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                    )
+                }
+            }
+            when {
+                player.error -> {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NostosSpacing.screen)
+                                .padding(top = NostosSpacing.large),
+                    ) {
+                        ScreenTitle(text = stringResource(R.string.player_title))
+                        Text(
+                            text = stringResource(R.string.player_error),
+                            modifier = Modifier.padding(top = NostosSpacing.medium),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.muted,
+                        )
+                        Spacer(Modifier.height(NostosSpacing.large))
+                        NostosButton(
+                            text = stringResource(R.string.action_try_again),
+                            onClick = onRetry,
+                            style = NostosButtonStyle.Outline,
+                        )
+                    }
+                }
+
+                !player.loaded -> {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NostosSpacing.screen)
+                                .padding(top = NostosSpacing.large),
+                    ) {
+                        ScreenTitle(text = stringResource(R.string.player_title))
+                        if (player.loading) {
+                            Text(
+                                text = stringResource(R.string.player_loading),
+                                modifier = Modifier.padding(top = NostosSpacing.large),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.muted,
+                            )
+                        }
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding =
+                            PaddingValues(
+                                start = NostosSpacing.screen,
+                                end = NostosSpacing.screen,
+                                top = NostosSpacing.xSmall,
+                                bottom = NostosSpacing.xScreen,
+                            ),
+                    ) {
+                        item(key = "player-cover") {
+                            PlayerBookHeader(player = player)
+                        }
+                        item(key = "player-progress") {
+                            PlayerProgress(
+                                player = player,
+                                onSeek = onSeek,
+                            )
+                        }
+                        item(key = "player-controls") {
+                            PlayerControls(
+                                player = player,
+                                onTogglePlay = onTogglePlay,
+                                onSkipBackward = onSkipBackward,
+                                onSkipForward = onSkipForward,
+                                onPreviousChapter = onPreviousChapter,
+                                onNextChapter = onNextChapter,
+                            )
+                        }
+                        item(key = "player-actions") {
+                            PlayerActions(
+                                player = player,
+                                onOpenSpeed = { showSpeedSheet = true },
+                                onOpenSleep = { showSleepSheet = true },
+                                onOpenClips = {
+                                    onClearClipError()
+                                    showClipsSheet = true
+                                },
+                                onSaveClip = onSaveClip,
+                            )
+                            if (showSavedNotice) {
+                                Spacer(Modifier.height(NostosSpacing.small))
+                                QuietNotice(text = stringResource(R.string.player_clip_saved))
+                            }
+                            state.ebookEdition?.let { ebook ->
+                                Spacer(Modifier.height(NostosSpacing.medium))
+                                NostosButton(
+                                    text = stringResource(R.string.book_action_continue_reading),
+                                    onClick = { onContinueReading(ebook.id) },
+                                    style = NostosButtonStyle.Outline,
+                                    leadingIcon = painterResource(R.drawable.ic_book),
+                                )
+                            }
+                        }
+                        if (player.chapters.isNotEmpty()) {
+                            item(key = "player-chapters-heading") {
+                                SectionHeading(text = stringResource(R.string.player_chapters))
+                            }
+                            itemsIndexed(
+                                items = player.chapters,
+                                key = { index, chapter -> "chapter-$index-${chapter.startSeconds}" },
+                            ) { index, chapter ->
+                                ChapterRow(
+                                    chapter = chapter,
+                                    selected = index == player.currentChapterIndex,
+                                    onClick = { onChapterSelect(index) },
+                                )
+                                LineDivider()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSpeedSheet) {
+        SpeedSheet(
+            player = player,
+            onDismiss = { showSpeedSheet = false },
+            onSpeedSelect = onSpeedSelect,
+            onSkipBackwardSelect = onSkipBackwardSecondsSelect,
+            onSkipForwardSelect = onSkipForwardSecondsSelect,
+        )
+    }
+    if (showSleepSheet) {
+        SleepSheet(
+            player = player,
+            onDismiss = { showSleepSheet = false },
+            onMinutesSelect = { minutes ->
+                onSleepTimerSelect(minutes)
+                showSleepSheet = false
+            },
+            onEndOfChapter = {
+                onSleepAtChapterEnd()
+                showSleepSheet = false
+            },
+        )
+    }
+    if (showClipsSheet) {
+        ClipsSheet(
+            state = state,
+            onDismiss = {
+                onClearClipError()
+                showClipsSheet = false
+            },
+            onPlayClip = onPlayClip,
+            onEditClip = onEditClip,
+            onClearError = onClearClipError,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerBookHeader(player: PlayerUiState) {
+    val colors = NostosTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.player_title),
+            style = NostosType.detailMuted,
+            color = colors.muted,
+        )
+        Spacer(Modifier.height(NostosSpacing.xSmall))
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+            val stacked = maxWidth < NostosSizes.heroMinRowWidth || largeText
+            val bookId = player.bookId.orEmpty()
+            val cover: @Composable () -> Unit = {
+                BookCover(
+                    bookId = bookId,
+                    coverVersion = player.coverVersion,
+                    title = player.title,
+                    author = player.author,
+                    modifier = Modifier.width(NostosSizes.playerCoverWidth),
+                    contentDescription = coverDescription(player.title, player.author),
+                )
+            }
+            val info: @Composable () -> Unit = {
+                Column {
+                    Text(
+                        text = player.title,
+                        modifier = Modifier.semantics { heading() },
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.text,
+                    )
+                    if (!player.author.isNullOrBlank()) {
+                        Text(
+                            text = player.author.orEmpty(),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.muted,
+                        )
+                    }
+                    val chapter = player.chapters.getOrNull(player.currentChapterIndex)
+                    if (chapter != null && chapter.title.isNotBlank()) {
+                        Text(
+                            text =
+                                stringResource(
+                                    R.string.book_meta_join,
+                                    stringResource(R.string.player_playing_chapter),
+                                    chapter.title,
+                                ),
+                            modifier = Modifier.padding(top = NostosSpacing.small),
+                            style = NostosType.chipLabel,
+                            color = colors.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text =
+                            stringResource(
+                                R.string.player_time_progress,
+                                AudioPlaybackMath.formatTime(player.positionSeconds),
+                                AudioPlaybackMath.formatTime(player.durationSeconds),
+                            ),
+                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
+                }
+            }
+            if (stacked) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    cover()
+                    Spacer(Modifier.height(NostosSpacing.large))
+                    info()
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    cover()
+                    Spacer(Modifier.width(NostosSpacing.large))
+                    Box(modifier = Modifier.weight(1f)) { info() }
+                }
+            }
+        }
+        Spacer(Modifier.height(NostosSpacing.large))
+    }
+}
+
+@Composable
+private fun PlayerProgress(
+    player: PlayerUiState,
+    onSeek: (Double) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val duration = player.durationSeconds.coerceAtLeast(0.0)
+    val max = if (duration > 0.0) duration.toFloat() else 1f
+    var dragValue by remember(player.bookId) { mutableStateOf<Float?>(null) }
+    val position = (dragValue ?: player.positionSeconds.toFloat()).coerceIn(0f, max)
+    val progressDescription = stringResource(R.string.player_progress_description)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = position,
+            onValueChange = { dragValue = it },
+            onValueChangeFinished = {
+                dragValue?.let { value -> onSeek(value.toDouble()) }
+                dragValue = null
+            },
+            valueRange = 0f..max,
+            enabled = duration > 0.0,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = NostosSizes.playerSliderHeight)
+                    .semantics { contentDescription = progressDescription },
+            colors =
+                SliderDefaults.colors(
+                    thumbColor = colors.primary,
+                    activeTrackColor = colors.primary,
+                    inactiveTrackColor = colors.border,
+                    disabledThumbColor = colors.lightText,
+                    disabledActiveTrackColor = colors.border,
+                    disabledInactiveTrackColor = colors.border,
+                ),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = AudioPlaybackMath.formatTime(position.toDouble()),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = AudioPlaybackMath.formatTime(duration),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerControls(
+    player: PlayerUiState,
+    onTogglePlay: () -> Unit,
+    onSkipBackward: () -> Unit,
+    onSkipForward: () -> Unit,
+    onPreviousChapter: () -> Unit,
+    onNextChapter: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.medium),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (player.chapters.isNotEmpty()) {
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_rewind),
+                contentDescription = stringResource(R.string.player_previous_chapter),
+                onClick = onPreviousChapter,
+                tint = colors.muted,
+            )
+        }
+        Spacer(Modifier.width(NostosSpacing.small))
+        PlaybackCircleButton(
+            painterRes = R.drawable.ic_rewind,
+            contentDescription =
+                pluralStringResource(
+                    R.plurals.player_skip_backward,
+                    player.skipBackwardSeconds,
+                    player.skipBackwardSeconds,
+                ),
+            onClick = onSkipBackward,
+            background = colors.surfaceAlt,
+            tint = colors.text,
+            size = NostosSizes.playerControlButton,
+        )
+        Spacer(Modifier.width(NostosSpacing.medium))
+        PlaybackCircleButton(
+            painterRes = if (player.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+            contentDescription = stringResource(if (player.isPlaying) R.string.player_pause else R.string.player_play),
+            onClick = onTogglePlay,
+            background = colors.primary,
+            tint = colors.onPrimary,
+            size = NostosSizes.playerPlayButton,
+        )
+        Spacer(Modifier.width(NostosSpacing.medium))
+        PlaybackCircleButton(
+            painterRes = R.drawable.ic_forward,
+            contentDescription = pluralStringResource(R.plurals.player_skip_forward, player.skipForwardSeconds, player.skipForwardSeconds),
+            onClick = onSkipForward,
+            background = colors.surfaceAlt,
+            tint = colors.text,
+            size = NostosSizes.playerControlButton,
+        )
+        if (player.chapters.isNotEmpty()) {
+            Spacer(Modifier.width(NostosSpacing.small))
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_forward),
+                contentDescription = stringResource(R.string.player_next_chapter),
+                onClick = onNextChapter,
+                tint = colors.muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaybackCircleButton(
+    painterRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    background: androidx.compose.ui.graphics.Color,
+    tint: androidx.compose.ui.graphics.Color,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(background)
+                .clickable(
+                    onClickLabel = contentDescription,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics {
+                    role = Role.Button
+                    this.contentDescription = contentDescription
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(painterRes),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconMedium),
+            tint = tint,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PlayerActions(
+    player: PlayerUiState,
+    onOpenSpeed: () -> Unit,
+    onOpenSleep: () -> Unit,
+    onOpenClips: () -> Unit,
+    onSaveClip: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    Column(modifier = Modifier.fillMaxWidth()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerActionButton(
+                iconRes = R.drawable.ic_forward,
+                label =
+                    stringResource(
+                        R.string.book_meta_join,
+                        stringResource(R.string.player_speed),
+                        stringResource(
+                            R.string.player_speed_option,
+                            AudioPlaybackMath.formatSpeed(player.playbackRate),
+                        ),
+                    ),
+                onClick = onOpenSpeed,
+                contentDescription = stringResource(R.string.player_speed_title),
+            )
+            PlayerActionButton(
+                iconRes = R.drawable.ic_timer,
+                label = stringResource(R.string.player_sleep_timer),
+                onClick = onOpenSleep,
+                contentDescription = stringResource(R.string.player_sleep_timer_title),
+            )
+            PlayerActionButton(
+                iconRes = R.drawable.ic_notes,
+                label = stringResource(R.string.player_notes),
+                onClick = onOpenClips,
+                contentDescription = stringResource(R.string.player_clips_title),
+            )
+        }
+        Spacer(Modifier.height(NostosSpacing.medium))
+        NostosButton(
+            text = stringResource(R.string.player_save_clip_30s),
+            onClick = onSaveClip,
+            style = NostosButtonStyle.Outline,
+            leadingIcon = painterResource(R.drawable.ic_clip),
+        )
+    }
+}
+
+@Composable
+private fun PlayerActionButton(
+    iconRes: Int,
+    label: String,
+    onClick: () -> Unit,
+    contentDescription: String,
+) {
+    val colors = NostosTheme.colors
+    val shape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier =
+            Modifier
+                .heightIn(min = NostosSizes.touchTarget)
+                .clip(shape)
+                .clickable(
+                    onClickLabel = contentDescription,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics {
+                    role = Role.Button
+                    this.contentDescription = contentDescription
+                }.border(NostosSpacing.hairline, colors.border, shape)
+                .padding(
+                    horizontal = NostosSpacing.medium,
+                    vertical = NostosSpacing.small,
+                ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
+        )
+        Text(
+            text = label,
+            style = NostosType.chipLabel,
+            color = colors.text,
+        )
+    }
+}
+
+@Composable
+private fun ChapterRow(
+    chapter: AudioChapter,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val title = chapter.title.ifBlank { stringResource(R.string.player_chapter_untitled) }
+    val label = AudioPlaybackMath.formatTime(chapter.startSeconds)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = title,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics { role = Role.Button }
+                .padding(vertical = NostosSizes.listRowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = if (selected) NostosType.sectionLabel else MaterialTheme.typography.bodyLarge,
+            color = if (selected) colors.text else colors.muted,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (selected) {
+            Spacer(Modifier.width(NostosSpacing.small))
+            Icon(
+                painter = painterResource(R.drawable.ic_headphones),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconSmall),
+                tint = colors.accent,
+            )
+        }
+        Spacer(Modifier.width(NostosSpacing.small))
+        Text(
+            text = label,
+            style = NostosType.detailMuted,
+            color = colors.lightText,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SpeedSheet(
+    player: PlayerUiState,
+    onDismiss: () -> Unit,
+    onSpeedSelect: (Float) -> Unit,
+    onSkipBackwardSelect: (Int) -> Unit,
+    onSkipForwardSelect: (Int) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        contentColor = colors.text,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xScreen),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.player_speed_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
+            }
+            Spacer(Modifier.height(NostosSpacing.small))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                SPEED_OPTIONS.forEach { speed ->
+                    val selected = kotlin.math.abs(player.playbackRate - speed) < 0.001f
+                    NostosChip(
+                        label = stringResource(R.string.player_speed_option, AudioPlaybackMath.formatSpeed(speed)),
+                        selected = selected,
+                        onClick = { onSpeedSelect(speed) },
+                    )
+                }
+            }
+            SectionHeading(text = stringResource(R.string.player_skip_settings))
+            Text(
+                text = stringResource(R.string.player_skip_backward_setting),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+            Spacer(Modifier.height(NostosSpacing.xSmall))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                AudioDefaults.SKIP_OPTIONS_SECONDS.forEach { seconds ->
+                    NostosChip(
+                        label = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
+                        selected = player.skipBackwardSeconds == seconds,
+                        onClick = { onSkipBackwardSelect(seconds) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(NostosSpacing.medium))
+            Text(
+                text = stringResource(R.string.player_skip_forward_setting),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+            Spacer(Modifier.height(NostosSpacing.xSmall))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                AudioDefaults.SKIP_OPTIONS_SECONDS.forEach { seconds ->
+                    NostosChip(
+                        label = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
+                        selected = player.skipForwardSeconds == seconds,
+                        onClick = { onSkipForwardSelect(seconds) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(NostosSpacing.medium))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepSheet(
+    player: PlayerUiState,
+    onDismiss: () -> Unit,
+    onMinutesSelect: (Int?) -> Unit,
+    onEndOfChapter: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        contentColor = colors.text,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xScreen),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.player_sleep_timer_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
+            }
+            Spacer(Modifier.height(NostosSpacing.small))
+            SleepOptionRow(
+                label = stringResource(R.string.player_sleep_off),
+                selected = player.sleepTimerMinutes == null && !player.sleepAtChapterEnd,
+                onClick = { onMinutesSelect(null) },
+            )
+            AudioDefaults.SLEEP_OPTIONS_MINUTES.forEach { minutes ->
+                SleepOptionRow(
+                    label = pluralStringResource(R.plurals.player_sleep_minutes, minutes, minutes),
+                    selected = player.sleepTimerMinutes == minutes,
+                    onClick = { onMinutesSelect(minutes) },
+                )
+            }
+            SleepOptionRow(
+                label = stringResource(R.string.player_sleep_end_chapter),
+                selected = player.sleepAtChapterEnd,
+                onClick = onEndOfChapter,
+            )
+            Spacer(Modifier.height(NostosSpacing.small))
+        }
+    }
+}
+
+@Composable
+private fun SleepOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(role = Role.RadioButton, onClick = onClick)
+                .semantics { role = Role.RadioButton }
+                .padding(vertical = NostosSpacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.text,
+        )
+        if (selected) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = stringResource(R.string.settings_selected),
+                modifier = Modifier.size(NostosSizes.iconSmall),
+                tint = colors.text,
+            )
+        }
+    }
+    LineDivider()
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ClipsSheet(
+    state: AudioPlayerUiState,
+    onDismiss: () -> Unit,
+    onPlayClip: (Annotation) -> Unit,
+    onEditClip: (Annotation, Double, Double, String, List<String>) -> Unit,
+    onClearError: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        contentColor = colors.text,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xScreen),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.player_clips_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
+            }
+            if (state.clipEditFailed) {
+                Text(
+                    text = stringResource(R.string.player_clip_save_failed),
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            }
+            Spacer(Modifier.height(NostosSpacing.small))
+            if (state.annotations.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.player_clips_empty),
+                    modifier = Modifier.padding(vertical = NostosSpacing.large),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                )
+            } else {
+                state.annotations.forEach { annotation ->
+                    val start = annotation.clipStartSeconds ?: parseAudioSeconds(annotation.sourceAnchorValue)
+                    val end = annotation.clipEndSeconds ?: parseAudioSeconds(annotation.passageEnd)
+                    if (editingId == annotation.id && start != null && end != null) {
+                        ClipEditor(
+                            annotation = annotation,
+                            initialStart = start,
+                            initialEnd = end,
+                            topics = state.topics,
+                            onCancel = {
+                                onClearError()
+                                editingId = null
+                            },
+                            onSave = { newStart, newEnd, content, topicIds ->
+                                onEditClip(annotation, newStart, newEnd, content, topicIds)
+                                editingId = null
+                            },
+                        )
+                    } else {
+                        ClipSummary(
+                            annotation = annotation,
+                            topics = state.topics,
+                            onPlay = { onPlayClip(annotation) },
+                            onEdit = {
+                                onClearError()
+                                editingId = annotation.id
+                            },
+                        )
+                    }
+                    LineDivider(modifier = Modifier.padding(vertical = NostosSpacing.small))
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClipSummary(
+    annotation: Annotation,
+    topics: List<Topic>,
+    onPlay: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val start = annotation.clipStartSeconds ?: parseAudioSeconds(annotation.sourceAnchorValue)
+    val end = annotation.clipEndSeconds ?: parseAudioSeconds(annotation.passageEnd)
+    val topicNames =
+        annotation.topicIds.mapNotNull { id -> topics.firstOrNull { it.id == id }?.name }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (start != null && end != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            R.string.player_clip_range,
+                            AudioPlaybackMath.formatTime(start),
+                            AudioPlaybackMath.formatTime(end),
+                        ),
+                    modifier = Modifier.weight(1f),
+                    style = NostosType.chipLabel,
+                    color = colors.text,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.player_clip_play),
+                    onClick = onPlay,
+                )
+            }
+        }
+        if (annotation.content.isNotBlank()) {
+            TopicLinkedText(
+                text = annotation.content,
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+        }
+        if (topicNames.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                topicNames.forEach { name -> TopicLabel(name) }
+            }
+        }
+        if (start != null && end != null) {
+            NostosTextAction(
+                text = stringResource(R.string.player_clip_edit),
+                onClick = onEdit,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClipEditor(
+    annotation: Annotation,
+    initialStart: Double,
+    initialEnd: Double,
+    topics: List<Topic>,
+    onCancel: () -> Unit,
+    onSave: (Double, Double, String, List<String>) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    var startText by remember(annotation.id) { mutableStateOf(formatAudioSeconds(initialStart)) }
+    var endText by remember(annotation.id) { mutableStateOf(formatAudioSeconds(initialEnd)) }
+    var content by remember(annotation.id) { mutableStateOf(annotation.content) }
+    var invalid by remember(annotation.id) { mutableStateOf(false) }
+    val parsedStart = parseClockDurationSeconds(startText) ?: parseAudioSeconds(startText)
+    val parsedEnd = parseClockDurationSeconds(endText) ?: parseAudioSeconds(endText)
+
+    fun adjust(
+        text: String,
+        delta: Double,
+        update: (String) -> Unit,
+    ) {
+        val parsed = parseClockDurationSeconds(text) ?: parseAudioSeconds(text) ?: return
+        update(formatAudioSeconds((parsed + delta).coerceAtLeast(0.0)))
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.player_clip_edit),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
+        Spacer(Modifier.height(NostosSpacing.small))
+        Text(
+            text =
+                stringResource(
+                    R.string.player_clip_range,
+                    AudioPlaybackMath.formatTime(parsedStart ?: initialStart),
+                    AudioPlaybackMath.formatTime(parsedEnd ?: initialEnd),
+                ),
+            style = NostosType.detailMuted,
+            color = colors.muted,
+        )
+        Spacer(Modifier.height(NostosSpacing.small))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                NostosTextField(
+                    value = startText,
+                    onValueChange = {
+                        startText = it
+                        invalid = false
+                    },
+                    label = stringResource(R.string.player_clip_start),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NostosTextAction(
+                        text = stringResource(R.string.player_clip_trim_minus),
+                        onClick = {
+                            adjust(startText, -5.0) {
+                                startText = it
+                                invalid = false
+                            }
+                        },
+                    )
+                    NostosTextAction(
+                        text = stringResource(R.string.player_clip_trim_plus),
+                        onClick = {
+                            adjust(startText, 5.0) {
+                                startText = it
+                                invalid = false
+                            }
+                        },
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                NostosTextField(
+                    value = endText,
+                    onValueChange = {
+                        endText = it
+                        invalid = false
+                    },
+                    label = stringResource(R.string.player_clip_end),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NostosTextAction(
+                        text = stringResource(R.string.player_clip_trim_minus),
+                        onClick = {
+                            adjust(endText, -5.0) {
+                                endText = it
+                                invalid = false
+                            }
+                        },
+                    )
+                    NostosTextAction(
+                        text = stringResource(R.string.player_clip_trim_plus),
+                        onClick = {
+                            adjust(endText, 5.0) {
+                                endText = it
+                                invalid = false
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        if (invalid) {
+            Text(
+                text = stringResource(R.string.player_clip_bounds_invalid),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+        }
+        Spacer(Modifier.height(NostosSpacing.small))
+        NostosMultilineField(
+            value = content,
+            onValueChange = { content = it },
+            label = stringResource(R.string.notes_edit_label),
+        )
+        Spacer(Modifier.height(NostosSpacing.small))
+        Text(
+            text = stringResource(R.string.reader_topic_suggestions),
+            style = NostosType.detailMuted,
+            color = colors.muted,
+        )
+        if (topics.isNotEmpty()) {
+            Spacer(Modifier.height(NostosSpacing.xSmall))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                topics.take(12).forEach { topic ->
+                    NostosChip(
+                        label = topic.name,
+                        selected = topicNameKey(topic.name) in mentionedTopicKeys(content),
+                        onClick = {
+                            val mention = "[[${topic.name}]]"
+                            if (topicNameKey(topic.name) !in mentionedTopicKeys(content)) {
+                                content = if (content.isBlank()) mention else "$content $mention"
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(NostosSpacing.medium))
+        NostosButton(
+            text = stringResource(R.string.action_save),
+            onClick = {
+                val start = parsedStart
+                val end = parsedEnd
+                if (start == null || end == null || end <= start) {
+                    invalid = true
+                } else {
+                    val mentioned = mentionedTopicKeys(content)
+                    val topicIds =
+                        (
+                            topics.filter { topicNameKey(it.name) in mentioned }.map { it.id } +
+                                annotation.topicIds
+                        ).distinct()
+                    onSave(start, end, content, topicIds)
+                }
+            },
+        )
+        Spacer(Modifier.height(NostosSpacing.xSmall))
+        NostosButton(
+            text = stringResource(R.string.action_cancel),
+            onClick = onCancel,
+            style = NostosButtonStyle.Quiet,
+        )
+    }
+}
+
+private const val CLIP_NOTICE_MILLIS = 2_400L

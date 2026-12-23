@@ -534,4 +534,73 @@
     <string name="shortcut_continue_short">Continue: %1$s</string>
     <string name="shortcut_continue_long">Continue reading %1$s</string>
     <string name="shortcut_disabled_message">Shortcut unavailable</string>
+
+    <!-- Listen: audiobook player, clips and edition handoff -->
+    <string name="player_notification_channel">Audiobook playback</string>
+    <string name="player_save_clip">Save 30s clip</string>
+    <string name="player_save_clip_30s">Save clip (30s)</string>
+    <string name="player_clip_saved">Clip saved</string>
+    <string name="player_continue_listening">Continue listening</string>
+    <string name="player_downloaded_audiobooks">Downloaded audiobooks</string>
+    <string name="player_play_book">Play book</string>
+    <string name="player_chapter_untitled">Untitled chapter</string>
+    <string name="player_chapter_number">%1$d. %2$s</string>
+    <string name="book_action_listen">Listen</string>
+    <string name="book_action_continue_listening">Continue listening</string>
+    <string name="book_action_continue_reading">Continue reading</string>
+    <string name="book_listen_progress">%1$d%% listened</string>
+    <string name="player_title">Now playing</string>
+    <string name="player_loading">Opening the audiobook…</string>
+    <string name="player_error">This audiobook could not be opened. Try again.</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <plurals name="player_skip_backward">
+        <item quantity="one">Back %1$d second</item>
+        <item quantity="other">Back %1$d seconds</item>
+    </plurals>
+    <plurals name="player_skip_forward">
+        <item quantity="one">Forward %1$d second</item>
+        <item quantity="other">Forward %1$d seconds</item>
+    </plurals>
+    <string name="player_previous_chapter">Previous chapter</string>
+    <string name="player_next_chapter">Next chapter</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_speed_title">Playback speed</string>
+    <string name="player_speed_option">%1$s×</string>
+    <string name="player_skip_settings">Skip buttons</string>
+    <string name="player_skip_backward_setting">Skip backward</string>
+    <string name="player_skip_forward_setting">Skip forward</string>
+    <plurals name="player_skip_seconds_option">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_title">Sleep timer</string>
+    <string name="player_sleep_end_chapter">End of chapter</string>
+    <plurals name="player_sleep_minutes">
+        <item quantity="one">%1$d minute</item>
+        <item quantity="other">%1$d minutes</item>
+    </plurals>
+    <string name="player_sleep_off">Off</string>
+    <string name="player_sleep_remaining">Sleep in %1$s</string>
+    <string name="player_sleep_at_chapter_end">Stops at end of chapter</string>
+    <string name="player_chapters">Chapters</string>
+    <string name="player_playing_chapter">Chapter</string>
+    <string name="player_notes">Clips and notes</string>
+    <string name="player_clips_title">Clips and notes</string>
+    <string name="player_clips_empty">Save a clip while you listen. It will appear here, even offline.</string>
+    <string name="player_clip_range">%1$s – %2$s</string>
+    <string name="player_clip_play">Play clip</string>
+    <string name="player_clip_stop">Stop clip</string>
+    <string name="player_clip_edit">Edit clip</string>
+    <string name="player_clip_start">Start</string>
+    <string name="player_clip_end">End</string>
+    <string name="player_clip_bounds_invalid">The end must be after the start.</string>
+    <string name="player_clip_save_failed">The clip could not be saved. Try again.</string>
+    <string name="player_mini_open">Open player</string>
+    <string name="player_progress_description">Playback position</string>
+    <string name="player_clip_sheet_close">Close clips</string>
+    <string name="player_clip_trim_minus">-5 s</string>
+    <string name="player_clip_trim_plus">+5 s</string>
+    <string name="player_time_progress">%1$s / %2$s</string>
 </resources>

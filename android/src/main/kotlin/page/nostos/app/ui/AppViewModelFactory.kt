@@ -7,6 +7,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import page.nostos.app.AppContainer
 import page.nostos.app.navigation.BookRoute
+import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
@@ -135,6 +136,26 @@ class AppViewModelFactory(
                         onRemove = { container.removeDownload(it) },
                         onClearAll = { container.clearAllDownloads() },
                         onRemoveCollection = { container.removeCollectionDownloads(it) },
+                    )
+                }
+
+                modelClass.isAssignableFrom(AudioPlayerViewModel::class.java) -> {
+                    AudioPlayerViewModel(
+                        player = container.playerController,
+                        observeAnnotations = { bookId -> container.annotationRepository.observeForBook(bookId) },
+                        observeTopics = { container.topicRepository.observeAll() },
+                        observeBookDetail = { bookId -> container.libraryRepository.observeBookDetail(bookId) },
+                        updateClip = { id, startSeconds, endSeconds, content, topicIds ->
+                            container.runInAppScope {
+                                container.annotationRepository.updateClip(
+                                    id = id,
+                                    clipStartSeconds = startSeconds,
+                                    clipEndSeconds = endSeconds,
+                                    content = content,
+                                    topicIds = topicIds,
+                                )
+                            }
+                        },
                     )
                 }
 

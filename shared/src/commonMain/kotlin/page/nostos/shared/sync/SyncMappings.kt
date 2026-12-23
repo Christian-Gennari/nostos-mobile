@@ -3,6 +3,9 @@ package page.nostos.shared.sync
 import page.nostos.shared.protocol.AnnotationDto
 import page.nostos.shared.protocol.ProgressEntryDto
 import page.nostos.shared.protocol.TopicDto
+import page.nostos.shared.repository.AudioAnchorKind
+import page.nostos.shared.repository.formatAudioSeconds
+import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.AnnotationEntity
 import page.nostos.shared.store.ProgressEntity
 import page.nostos.shared.store.TopicEntity
@@ -20,8 +23,12 @@ internal fun TopicEntity.toWire(): TopicDto =
         deleted = deletedAtMillis != null,
     )
 
-internal fun AnnotationEntity.toWire(topicIds: List<String>): AnnotationDto =
-    AnnotationDto(
+internal fun AnnotationEntity.toWire(topicIds: List<String>): AnnotationDto {
+    val audio = AudioAnchorKind.isAudio(sourceAnchorKind)
+    val clipStart = clipStartSeconds ?: if (audio) parseAudioSeconds(sourceAnchorValue) else null
+    val clipEnd = clipEndSeconds ?: if (audio) parseAudioSeconds(passageEnd) else null
+    val clip = clipStart != null && clipEnd != null
+    return AnnotationDto(
         noteId = id,
         bookId = bookId,
         kind = kind,
@@ -29,18 +36,23 @@ internal fun AnnotationEntity.toWire(topicIds: List<String>): AnnotationDto =
         content = content,
         highlightColour = highlightColour,
         cfiRange = cfiRange,
-        sourceAnchorKind = sourceAnchorKind,
-        sourceAnchorValue = sourceAnchorValue,
+        sourceAnchorKind = if (clip) AudioAnchorKind.CLIP else sourceAnchorKind,
+        sourceAnchorValue = sourceAnchorValue ?: clipStart?.let { formatAudioSeconds(it) },
         contextBefore = contextBefore,
         contextAfter = contextAfter,
         passageTitle = passageTitle,
-        passageEnd = passageEnd,
+        passageEnd = passageEnd ?: clipEnd?.let { formatAudioSeconds(it) },
+        clipStartSeconds = clipStart,
+        clipEndSeconds = clipEnd,
+        startSeconds = clipStart,
+        endSeconds = clipEnd,
         topicIds = topicIds,
         createdAt = IsoTime.formatUtc(createdAtMillis),
         updatedAt = IsoTime.formatUtc(updatedAtMillis),
         baseUpdatedAt = serverUpdatedAtMillis?.let { IsoTime.formatUtc(it) },
         deletedAt = deletedAtMillis?.let { IsoTime.formatUtc(it) },
     )
+}
 
 internal fun ProgressEntity.toWire(): ProgressEntryDto =
     ProgressEntryDto(
@@ -49,4 +61,7 @@ internal fun ProgressEntity.toWire(): ProgressEntryDto =
         percent = percent,
         readingStatus = readingStatus,
         updatedAt = IsoTime.formatUtc(updatedAtMillis),
+        positionSeconds = positionSeconds ?: parseAudioSeconds(locator),
+        audioSeconds = positionSeconds ?: parseAudioSeconds(locator),
+        playbackRate = playbackRate,
     )

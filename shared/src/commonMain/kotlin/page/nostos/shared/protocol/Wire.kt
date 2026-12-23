@@ -104,6 +104,36 @@ data class LibraryBookDto(
     val fileHash: String? = null,
     @SerialName("file_updated_at")
     val fileUpdatedAt: String? = null,
+    @SerialName("media_type")
+    val mediaType: String? = null,
+    @SerialName("duration_seconds")
+    val durationSeconds: Double? = null,
+    val tracks: List<AudioTrackDto>? = null,
+    val chapters: List<AudioChapterDto>? = null,
+)
+
+@Serializable
+data class AudioTrackDto(
+    val index: Int = 0,
+    val title: String = "",
+    @SerialName("duration_seconds")
+    val durationSeconds: Double = 0.0,
+    @SerialName("start_offset_seconds")
+    val startOffsetSeconds: Double = 0.0,
+    @SerialName("size_bytes")
+    val sizeBytes: Long = 0,
+    @SerialName("mime_type")
+    val mimeType: String = "",
+    val etag: String = "",
+)
+
+@Serializable
+data class AudioChapterDto(
+    val title: String = "",
+    @SerialName("start_seconds")
+    val startSeconds: Double = 0.0,
+    @SerialName("end_seconds")
+    val endSeconds: Double? = null,
 )
 
 @Serializable
@@ -197,6 +227,14 @@ data class AnnotationDto(
     val passageTitle: String? = null,
     @SerialName("passage_end")
     val passageEnd: String? = null,
+    @SerialName("clip_start_seconds")
+    val clipStartSeconds: Double? = null,
+    @SerialName("clip_end_seconds")
+    val clipEndSeconds: Double? = null,
+    @SerialName("start_seconds")
+    val startSeconds: Double? = null,
+    @SerialName("end_seconds")
+    val endSeconds: Double? = null,
     @SerialName("topic_ids")
     val topicIds: List<String>? = null,
     @SerialName("created_at")
@@ -231,6 +269,12 @@ data class ProgressEntryDto(
     val readingStatus: String? = null,
     @SerialName("updated_at")
     val updatedAt: String = "",
+    @SerialName("position_seconds")
+    val positionSeconds: Double? = null,
+    @SerialName("audio_seconds")
+    val audioSeconds: Double? = null,
+    @SerialName("playback_rate")
+    val playbackRate: Double? = null,
 )
 
 @Serializable

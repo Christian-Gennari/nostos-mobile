@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -50,6 +51,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
@@ -60,10 +62,15 @@ import page.nostos.app.navigation.HomeRoute
 import page.nostos.app.navigation.LibraryRoute
 import page.nostos.app.navigation.NotesRoute
 import page.nostos.app.navigation.PairingRoute
+import page.nostos.app.navigation.PlayerRoute
 import page.nostos.app.navigation.SearchRoute
 import page.nostos.app.navigation.SettingsRoute
 import page.nostos.app.navigation.SyncProgressRoute
 import page.nostos.app.navigation.TopLevelDestination
+import page.nostos.app.player.AudioPlayerScreen
+import page.nostos.app.player.AudioPlayerViewModel
+import page.nostos.app.player.ClipPlayerBar
+import page.nostos.app.player.MiniPlayerBar
 import page.nostos.app.ui.components.CoverSharedTransition
 import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.components.LocalCoverSharedTransition
@@ -101,6 +108,7 @@ import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
+import page.nostos.shared.repository.BookType
 import android.graphics.Color as AndroidColor
 
 @Composable
@@ -146,6 +154,7 @@ fun NostosApp(container: AppContainer) {
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 private fun AppNavHost(
     container: AppContainer,
@@ -156,6 +165,8 @@ private fun AppNavHost(
     val factory = remember(container) { AppViewModelFactory(container) }
     val launchTarget by container.launchTarget.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val playerState by container.playerController.state.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     LaunchedEffect(launchTarget, launchState) {
@@ -191,6 +202,8 @@ private fun AppNavHost(
         launchState is LaunchState.Home &&
             currentDestination != null &&
             TopLevelDestination.entries.any { currentDestination.isIn(it) }
+    val onPlayerScreen = currentDestination?.route?.startsWith(PlayerRoute::class.qualifiedName.orEmpty()) == true
+    val showMiniPlayer = playerState.bookId != null && playerState.loaded && !onPlayerScreen
     // The first real state fixes the graph's start destination; later launch
     // state changes navigate explicitly so a pairing/unpair never rebuilds it.
     val startDestination: Any =
@@ -227,11 +240,25 @@ private fun AppNavHost(
         Scaffold(
             containerColor = NostosTheme.colors.background,
             bottomBar = {
-                if (showBottomBar) {
-                    NostosBottomBar(
-                        currentDestination = currentDestination,
-                        onSelect = navController::navigateToTopLevel,
-                    )
+                Column {
+                    ClipPlayerBar(controller = container.clipPlayerController)
+                    if (showMiniPlayer) {
+                        MiniPlayerBar(
+                            state = playerState,
+                            onOpen = {
+                                playerState.bookId?.let { bookId ->
+                                    navController.navigate(PlayerRoute(bookId)) { launchSingleTop = true }
+                                }
+                            },
+                            onTogglePlay = { container.playerController.togglePlayPause() },
+                        )
+                    }
+                    if (showBottomBar) {
+                        NostosBottomBar(
+                            currentDestination = currentDestination,
+                            onSelect = navController::navigateToTopLevel,
+                        )
+                    }
                 }
             },
         ) { innerPadding ->
@@ -357,7 +384,9 @@ private fun AppNavHost(
                             },
                             onForeground = viewModel::onAppForeground,
                             onContinue = { book ->
-                                if (book.downloaded && ReaderLauncher.isSupportedFormat(book.format)) {
+                                if (book.type == BookType.Audiobook) {
+                                    navController.navigate(PlayerRoute(book.id))
+                                } else if (book.downloaded && ReaderLauncher.isSupportedFormat(book.format)) {
                                     ReaderLauncher.open(context, book.id, format = book.format)
                                 } else {
                                     navController.navigate(BookRoute(book.id, null))
@@ -443,8 +472,105 @@ private fun AppNavHost(
                             onRemoveDownload = viewModel::removeDownload,
                             onDownloadOnMobileData = viewModel::downloadOnMobileData,
                             onOpenDownloads = { navController.navigate(DownloadsRoute) },
+                            onListen = { bookId ->
+                                navController.navigate(PlayerRoute(bookId))
+                            },
+                            onHandoff = { targetId ->
+                                val sourceId = state.detail?.book?.id
+                                if (sourceId != null) {
+                                    scope.launch {
+                                        val handoff = container.continueInEdition(sourceId, targetId)
+                                        if (handoff != null) {
+                                            if (handoff.targetType == BookType.Audiobook) {
+                                                navController.navigate(
+                                                    PlayerRoute(
+                                                        bookId = handoff.targetBookId,
+                                                        startSeconds = handoff.positionSeconds,
+                                                    ),
+                                                )
+                                            } else {
+                                                val target = container.libraryRepository.book(handoff.targetBookId)
+                                                val local = container.libraryRepository.localFile(handoff.targetBookId)
+                                                if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
+                                                    target != null &&
+                                                    ReaderLauncher.isSupportedFormat(target.format)
+                                                ) {
+                                                    ReaderLauncher.open(
+                                                        context,
+                                                        handoff.targetBookId,
+                                                        format = target.format,
+                                                    )
+                                                } else {
+                                                    navController.navigate(BookRoute(handoff.targetBookId))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            onPlayClip = { annotation ->
+                                container.playerController.pause()
+                                container.clipPlayerController.play(annotation.bookId, annotation)
+                            },
                         )
                     }
+                }
+
+                composable<PlayerRoute> { entry ->
+                    val route = entry.toRoute<PlayerRoute>()
+                    val context = LocalContext.current
+                    val viewModel: AudioPlayerViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    LaunchedEffect(route.bookId, route.startSeconds) {
+                        viewModel.open(route.bookId, route.startSeconds)
+                    }
+                    AudioPlayerScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onRetry = viewModel::retry,
+                        onTogglePlay = viewModel::togglePlayPause,
+                        onSeek = viewModel::seekTo,
+                        onSkipBackward = viewModel::skipBackward,
+                        onSkipForward = viewModel::skipForward,
+                        onPreviousChapter = viewModel::previousChapter,
+                        onNextChapter = viewModel::nextChapter,
+                        onChapterSelect = viewModel::selectChapter,
+                        onSpeedSelect = viewModel::setSpeed,
+                        onSkipBackwardSecondsSelect = viewModel::setSkipBackwardSeconds,
+                        onSkipForwardSecondsSelect = viewModel::setSkipForwardSeconds,
+                        onSleepTimerSelect = viewModel::setSleepTimer,
+                        onSleepAtChapterEnd = viewModel::setSleepAtChapterEnd,
+                        onSaveClip = viewModel::saveClip,
+                        onPlayClip = { annotation ->
+                            container.playerController.pause()
+                            container.clipPlayerController.play(annotation.bookId, annotation)
+                        },
+                        onEditClip = { annotation, start, end, content, topicIds ->
+                            viewModel.editClip(annotation, start, end, content, topicIds)
+                        },
+                        onContinueReading = { targetId ->
+                            val sourceId = state.player.bookId
+                            if (sourceId != null) {
+                                scope.launch {
+                                    val handoff = container.continueInEdition(sourceId, targetId)
+                                    if (handoff != null) {
+                                        container.playerController.pause()
+                                        val target = container.libraryRepository.book(targetId)
+                                        val local = container.libraryRepository.localFile(targetId)
+                                        if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
+                                            target != null &&
+                                            ReaderLauncher.isSupportedFormat(target.format)
+                                        ) {
+                                            ReaderLauncher.open(context, targetId, format = target.format)
+                                        } else {
+                                            navController.navigate(BookRoute(targetId))
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        onClearClipError = viewModel::clearClipEditFailed,
+                    )
                 }
 
                 composable<NotesRoute> { entry ->
@@ -489,6 +615,10 @@ private fun AppNavHost(
                         onOpenLibrary = navigateToLibrary,
                         onRetry = viewModel::retry,
                         onOpenTopic = viewModel::openTopic,
+                        onPlayClip = { annotation ->
+                            container.playerController.pause()
+                            container.clipPlayerController.play(annotation.bookId, annotation)
+                        },
                     )
                 }
 

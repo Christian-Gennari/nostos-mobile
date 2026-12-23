@@ -71,6 +71,13 @@ internal data class BookEntity(
     val fileHash: String? = null,
     /** The server file updated time, if any. */
     val fileUpdatedAt: String? = null,
+    /** Optional audio metadata from the library feed. */
+    val mediaType: String? = null,
+    val durationSeconds: Double? = null,
+    /** JSON array of audio tracks, persisted as received. */
+    val tracksJson: String? = null,
+    /** JSON array of audio chapters, persisted as received. */
+    val chaptersJson: String? = null,
 )
 
 @Entity(
@@ -144,6 +151,9 @@ internal data class AnnotationEntity(
     val contextAfter: String? = null,
     val passageTitle: String? = null,
     val passageEnd: String? = null,
+    /** Audio clip bounds in whole-book seconds, when this annotation is a clip. */
+    val clipStartSeconds: Double? = null,
+    val clipEndSeconds: Double? = null,
     /** [PlacedStates] value. */
     val placedState: String = PlacedStates.UNKNOWN,
     val createdAtMillis: Long,
@@ -179,6 +189,10 @@ internal data class ProgressEntity(
     val remotePercent: Double? = null,
     val remoteReadingStatus: String? = null,
     val remoteUpdatedAtMillis: Long? = null,
+    /** Audiobook playhead in whole-book seconds, when the row is an audio book. */
+    val positionSeconds: Double? = null,
+    /** Per-book playback speed, 0.5x to 3.0x. */
+    val playbackRate: Double? = null,
 )
 
 @Entity(tableName = "local_files", indices = [Index("state")])
@@ -195,6 +209,30 @@ internal data class LocalFileEntity(
     val updatedAtMillis: Long = 0,
     val partialPath: String? = null,
     val needsRefresh: Boolean = false,
+)
+
+/** Local download state of one audio track of a multi-track audiobook. */
+@Entity(
+    tableName = "local_tracks",
+    primaryKeys = ["bookId", "trackIndex"],
+    indices = [Index("bookId"), Index("state")],
+)
+internal data class LocalTrackEntity(
+    val bookId: String,
+    val trackIndex: Int,
+    /** [LocalFileStates] value. */
+    val state: String = LocalFileStates.NONE,
+    val bytes: Long = 0,
+    val totalBytes: Long? = null,
+    val etag: String? = null,
+    val localPath: String? = null,
+    val failureReason: String? = null,
+    val updatedAtMillis: Long = 0,
+    val partialPath: String? = null,
+    val mimeType: String? = null,
+    val durationSeconds: Double? = null,
+    val title: String? = null,
+    val startOffsetSeconds: Double? = null,
 )
 
 @Entity(
