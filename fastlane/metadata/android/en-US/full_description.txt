@@ -1,0 +1,15 @@
+Nostos is a quiet reading companion for your books, audiobooks, highlights and notes. Your library lives in your pocket, with or without a connection.
+
+Read EPUB and PDF books in a calm, typographic reader. Choose a paper, light or dark theme, adjust text size, line spacing and margins, and pick the typeface that suits the page. Volume keys can turn pages. Your reading position syncs across your devices.
+
+Keep the lines that matter. Highlight passages in amber, sage, sky or rose, add notes and topics, and find every highlight again from the Notes screen. Highlights stay anchored to the exact words.
+
+Listen to audiobooks with chapter navigation, playback speed, skip settings, a sleep timer and 30-second clips. Keep listening from the mini player, the lock screen or Android Auto.
+
+Capture thoughts quickly. Use Quick note from the home screen or widget, share text, EPUB or PDF files to Nostos, or save a photo quote offline with on-device text recognition. Add paper books to your library by scanning an ISBN barcode or entering it by hand.
+
+Search across your books, notes and topics, even offline. Keep a To read list for what comes next, download books for a flight or a quiet weekend, and download whole collections when you need them.
+
+Nostos works with your own self-hosted Nostos server or with an existing Nostos Cloud account. Pair this phone with your server by approving it on a browser page. The app never sees your password.
+
+Free software under GPL-3.0. No ads, no trackers, no telemetry and no Google Play Services. Your books, highlights and notes belong to you.

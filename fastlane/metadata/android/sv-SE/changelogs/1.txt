@@ -1,0 +1,8 @@
+Första utgåvan.
+
+- Läs EPUB- och PDF-böcker offline, med markeringar, anteckningar och ämnen.
+- Lyssna på ljudböcker med kapitel, sovtimer och 30-sekundersklipp.
+- Fånga snabba anteckningar, dela text och böcker, skanna ISBN-streckkoder och spara fotocitat offline.
+- Sök i böcker, anteckningar och ämnen offline.
+- Bygg en lista för det du vill läsa härnäst.
+- Anslut till en egen Nostos-server eller till ett befintligt Nostos Cloud-konto.

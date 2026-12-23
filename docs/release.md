@@ -18,6 +18,10 @@ F-Droid normally signs with its own key, so people cannot switch between it and
 another channel without reinstalling. Use a reproducible build with our key if
 that proves practical.
 
+Owner submission pack, listing copy, privacy/data-safety and F-Droid audit:
+[store-listing.md](store-listing.md). Metadata and graphics:
+[fastlane/metadata/android](../fastlane/metadata/android/).
+
 ## Google Play
 
 Only the owner can do these, because they need identity and payment:

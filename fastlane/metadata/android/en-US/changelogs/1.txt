@@ -1,0 +1,8 @@
+First release.
+
+- Read EPUB and PDF books offline, with highlights, notes and topics.
+- Listen to audiobooks with chapters, a sleep timer and 30-second clips.
+- Capture quick notes, share text and books, scan ISBN barcodes and save photo quotes offline.
+- Search your books, notes and topics offline.
+- Keep a To read list for what comes next.
+- Connect to a self-hosted Nostos server or an existing Nostos Cloud account.
