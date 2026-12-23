@@ -97,7 +97,17 @@ fun PenSelectorRow(
                                 color = if (selected == pen) colors.text else colors.border,
                                 shape = CircleShape,
                             ),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected == pen) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            modifier = Modifier.size(ReaderSizes.penCheck),
+                            tint = page.nostos.app.ui.theme.PenInk,
+                        )
+                    }
+                }
             }
         }
     }

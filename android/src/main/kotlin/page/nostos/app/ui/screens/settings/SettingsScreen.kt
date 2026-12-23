@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +26,7 @@ import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
@@ -35,6 +35,7 @@ import page.nostos.app.ui.components.SelectableRow
 import page.nostos.app.ui.components.errorHelp
 import page.nostos.app.ui.components.helpBodyText
 import page.nostos.app.ui.components.helpTitleText
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -61,6 +62,7 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     NostosScreen(modifier = modifier) {
         BackButton(onClick = onBack)
         Spacer(Modifier.height(NostosSpacing.small))
@@ -161,7 +163,10 @@ fun SettingsScreen(
                     .toggleable(
                         value = state.wifiOnlyDownloads,
                         role = Role.Switch,
-                        onValueChange = onWifiOnlyChange,
+                        onValueChange = {
+                            haptics.tapSelection()
+                            onWifiOnlyChange(it)
+                        },
                     ).padding(vertical = NostosSpacing.small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -195,7 +200,10 @@ fun SettingsScreen(
             SelectableRow(
                 label = stringResource(themeLabel(mode)),
                 selected = state.theme == mode,
-                onClick = { onThemeSelect(mode) },
+                onClick = {
+                    haptics.tapSelection()
+                    onThemeSelect(mode)
+                },
             )
         }
 
@@ -312,12 +320,7 @@ fun SettingsScreen(
 
 @Composable
 private fun SyncProgressLine() {
-    val colors = NostosTheme.colors
-    LinearProgressIndicator(
-        modifier = Modifier.fillMaxWidth().height(NostosSizes.progressTrack),
-        color = colors.primary,
-        trackColor = colors.border,
-    )
+    NostosProgressBar()
 }
 
 @StringRes

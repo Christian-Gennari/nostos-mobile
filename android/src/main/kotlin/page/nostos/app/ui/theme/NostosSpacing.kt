@@ -37,7 +37,7 @@ object NostosSizes {
     val searchMarkInset = 7.dp
     val badgeSize = 8.dp
     val badgeContainer = 28.dp
-    val progressTrack = 4.dp
+    val progressTrack = 3.dp
     val contentMaxWidth = 560.dp
     val tabletContentMaxWidth = 720.dp
     val connectTopGap = 240.dp

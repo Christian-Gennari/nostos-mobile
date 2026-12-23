@@ -13,6 +13,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosTheme
@@ -107,7 +108,13 @@ fun rememberMarkedString(
         var cursor = 0
         for (range in ranges) {
             if (range.first > cursor) append(text.substring(cursor, range.first))
-            withStyle(SpanStyle(background = pens.searchMark, color = pens.ink)) {
+            withStyle(
+                SpanStyle(
+                    background = pens.searchMark,
+                    color = pens.ink,
+                    fontWeight = FontWeight.Medium,
+                ),
+            ) {
                 append(text.substring(range.first, range.last + 1))
             }
             cursor = range.last + 1

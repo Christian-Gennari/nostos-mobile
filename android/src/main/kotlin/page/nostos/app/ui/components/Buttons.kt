@@ -3,7 +3,11 @@ package page.nostos.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -217,6 +222,40 @@ fun NostosCompactButton(
             contentPadding = contentPadding,
         ) {
             Text(text = text, style = textStyle, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/**
+ * A compact row of secondary actions. On normal text it stays a horizontal
+ * row; at large text or narrow widths it wraps through a FlowRow.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NostosActionRow(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+        val wrap = largeText || maxWidth < NostosSizes.minThreeColumnWidth
+        if (wrap) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                content()
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                content()
+            }
         }
     }
 }

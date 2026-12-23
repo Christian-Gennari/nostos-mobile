@@ -4,9 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.nostos.app.R
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosIconButton
-import page.nostos.app.ui.theme.NostosSizes
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.shared.repository.AudioPlaybackMath
@@ -80,11 +78,6 @@ fun ClipPlayerBar(
                 onClick = controller::stop,
             )
         }
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier.fillMaxWidth().height(NostosSizes.progressTrack),
-            color = colors.primary,
-            trackColor = colors.border,
-        )
+        NostosProgressBar(progress = progress)
     }
 }

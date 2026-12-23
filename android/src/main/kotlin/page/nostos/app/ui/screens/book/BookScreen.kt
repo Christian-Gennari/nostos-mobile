@@ -54,8 +54,11 @@ import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCompactButton
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.QuoteBlock
@@ -65,6 +68,7 @@ import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.reader.pdf.PdfReaderActivity
 import page.nostos.app.ui.reader.pdf.isPdfDownloaded
 import page.nostos.app.ui.theme.NostosSizes
@@ -519,6 +523,7 @@ private fun BookAction(
 ) {
     val colors = NostosTheme.colors
     val context = LocalContext.current
+    val haptics = rememberNostosHaptics()
     val book = detail.book
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
@@ -582,82 +587,19 @@ private fun BookAction(
                     color = colors.lightText,
                 )
                 if (book.hasFile) {
-                    Spacer(Modifier.height(NostosSpacing.small))
+                    Spacer(Modifier.height(NostosSpacing.medium))
                     if (state.downloaded) {
                         NostosTextAction(
                             text = stringResource(R.string.book_download_remove),
                             onClick = downloadActions.onRemoveDownload,
                         )
                     } else {
-                        val downloadLabel =
-                            when {
-                                state.downloadFailure != null -> {
-                                    stringResource(R.string.action_try_again)
-                                }
-
-                                state.waitingForWifi -> {
-                                    stringResource(R.string.book_action_waiting_wifi)
-                                }
-
-                                state.paused -> {
-                                    stringResource(R.string.book_action_resume_download)
-                                }
-
-                                state.downloading && state.downloadPercent != null -> {
-                                    stringResource(R.string.book_action_downloading_percent, state.downloadPercent)
-                                }
-
-                                state.downloading -> {
-                                    stringResource(R.string.book_action_downloading)
-                                }
-
-                                else -> {
-                                    stringResource(R.string.book_action_download)
-                                }
-                            }
-                        NostosButton(
-                            text = downloadLabel,
-                            onClick = {
-                                when {
-                                    state.paused -> downloadActions.onResumeDownload()
-                                    else -> downloadActions.onDownload()
-                                }
-                            },
-                            enabled = !state.downloading && !state.waitingForWifi,
-                            style = NostosButtonStyle.Outline,
-                            leadingIcon = painterResource(R.drawable.ic_download),
+                        BookDownloadBlock(
+                            state = state,
+                            downloadActions = downloadActions,
+                            idleStyle = NostosButtonStyle.Outline,
+                            haptics = haptics,
                         )
-                        if (state.waitingForWifi) {
-                            Spacer(Modifier.height(NostosSpacing.small))
-                            NostosButton(
-                                text = stringResource(R.string.downloads_action_download_anyway),
-                                onClick = downloadActions.onDownloadOnMobileData,
-                                style = NostosButtonStyle.Outline,
-                            )
-                        }
-                        if (state.downloading || state.waitingForWifi || state.paused) {
-                            NostosTextAction(
-                                text =
-                                    if (state.downloading) {
-                                        stringResource(R.string.downloads_action_pause)
-                                    } else {
-                                        stringResource(R.string.downloads_action_cancel)
-                                    },
-                                onClick = {
-                                    if (state.downloading) {
-                                        downloadActions.onPauseDownload()
-                                    } else {
-                                        downloadActions.onCancelDownload()
-                                    }
-                                },
-                            )
-                        }
-                        if (state.downloadFailure == DownloadFailure.NoSpace) {
-                            NostosTextAction(
-                                text = stringResource(R.string.downloads_manage_storage),
-                                onClick = downloadActions.onOpenDownloads,
-                            )
-                        }
                     }
                 }
                 if (state.readNotice) {
@@ -667,151 +609,207 @@ private fun BookAction(
             }
 
             BookPrimaryAction.Download -> {
-                val label =
-                    when {
-                        state.downloadFailure != null -> {
-                            stringResource(R.string.action_try_again)
-                        }
-
-                        state.waitingForWifi -> {
-                            stringResource(R.string.book_action_waiting_wifi)
-                        }
-
-                        state.paused -> {
-                            stringResource(R.string.book_action_resume_download)
-                        }
-
-                        state.downloading && state.downloadPercent != null -> {
-                            stringResource(R.string.book_action_downloading_percent, state.downloadPercent)
-                        }
-
-                        state.downloading -> {
-                            stringResource(R.string.book_action_downloading)
-                        }
-
-                        else -> {
-                            stringResource(R.string.book_action_download)
-                        }
-                    }
-                NostosButton(
-                    text = label,
-                    onClick = {
-                        when {
-                            state.paused -> downloadActions.onResumeDownload()
-                            else -> downloadActions.onDownload()
-                        }
-                    },
-                    enabled = !state.downloading && !state.waitingForWifi,
-                    leadingIcon = painterResource(R.drawable.ic_download),
+                BookDownloadBlock(
+                    state = state,
+                    downloadActions = downloadActions,
+                    idleStyle = NostosButtonStyle.Primary,
+                    haptics = haptics,
                 )
-                if (state.waitingForWifi) {
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.downloads_action_download_anyway),
-                        onClick = downloadActions.onDownloadOnMobileData,
-                        style = NostosButtonStyle.Outline,
-                    )
-                }
-                when {
-                    state.waitingForWifi || state.paused || state.downloading -> {
-                        NostosTextAction(
-                            text =
-                                if (state.downloading) {
-                                    stringResource(R.string.downloads_action_pause)
-                                } else {
-                                    stringResource(R.string.downloads_action_cancel)
-                                },
-                            onClick = {
-                                if (state.downloading) {
-                                    downloadActions.onPauseDownload()
-                                } else {
-                                    downloadActions.onCancelDownload()
-                                }
-                            },
-                        )
-                        if (state.downloading) {
-                            NostosTextAction(
-                                text = stringResource(R.string.downloads_action_cancel),
-                                onClick = downloadActions.onCancelDownload,
-                            )
-                        }
-                    }
-
-                    state.downloadFailure != null -> {
-                        if (state.downloadFailure == DownloadFailure.NoSpace) {
-                            NostosTextAction(
-                                text = stringResource(R.string.downloads_manage_storage),
-                                onClick = downloadActions.onOpenDownloads,
-                            )
-                        }
-                        NostosTextAction(
-                            text = stringResource(R.string.downloads_action_cancel),
-                            onClick = downloadActions.onCancelDownload,
-                        )
-                    }
-                }
             }
 
             BookPrimaryAction.None -> {
                 QuietNotice(text = stringResource(R.string.book_no_file))
             }
         }
-        val detailLine =
-            when (state.primaryAction) {
-                BookPrimaryAction.Read -> {
-                    readProgressText(book)
-                }
-
-                BookPrimaryAction.Listen -> {
-                    ""
-                }
-
-                BookPrimaryAction.Download -> {
-                    when {
-                        state.downloadFailure != null -> {
-                            stringResource(downloadFailureText(state.downloadFailure))
-                        }
-
-                        state.waitingForWifi -> {
-                            stringResource(R.string.book_download_waiting_wifi)
-                        }
-
-                        state.paused -> {
-                            val percent = state.downloadPercent
-                            if (percent != null) {
-                                stringResource(R.string.book_download_paused, percent)
-                            } else {
-                                stringResource(R.string.book_download_paused_unknown)
-                            }
-                        }
-
-                        state.downloading && state.downloadPercent != null -> {
-                            stringResource(R.string.book_downloading_percent, state.downloadPercent)
-                        }
-
-                        state.downloading -> {
-                            stringResource(R.string.book_downloading_to_phone)
-                        }
-
-                        else -> {
-                            stringResource(R.string.book_download_hint)
-                        }
-                    }
-                }
-
-                BookPrimaryAction.None -> {
-                    if (book.hasFile) stringResource(R.string.book_not_on_this_phone) else ""
-                }
-            }
-        if (detailLine.isNotEmpty()) {
+        if (state.primaryAction == BookPrimaryAction.Download && state.isDownloadIdle()) {
             Text(
-                text = detailLine,
+                text = stringResource(R.string.book_download_hint),
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 style = NostosType.detailMuted,
-                color = if (state.downloadFailure != null) colors.text else colors.lightText,
+                color = colors.lightText,
+            )
+        } else if (state.primaryAction == BookPrimaryAction.Read) {
+            Text(
+                text = readProgressText(book),
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        } else if (state.primaryAction == BookPrimaryAction.None) {
+            val line = if (book.hasFile) stringResource(R.string.book_not_on_this_phone) else ""
+            if (line.isNotEmpty()) {
+                Text(
+                    text = line,
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+        }
+    }
+}
+
+private fun BookUiState.isDownloadIdle(): Boolean = !downloading && !paused && !waitingForWifi && downloadFailure == null
+
+@Composable
+private fun BookDownloadBlock(
+    state: BookUiState,
+    downloadActions: BookDownloadActions,
+    idleStyle: NostosButtonStyle,
+    haptics: page.nostos.app.ui.components.NostosHaptics,
+) {
+    val colors = NostosTheme.colors
+    val percent = state.downloadPercent?.coerceIn(0, 100)
+    val failure = state.downloadFailure
+    when {
+        state.downloading -> {
+            Text(
+                text =
+                    if (percent != null) {
+                        stringResource(R.string.book_downloading_percent, percent)
+                    } else {
+                        stringResource(R.string.book_downloading_to_phone)
+                    },
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+            Spacer(Modifier.height(NostosSpacing.small))
+            if (percent != null) {
+                NostosProgressBar(progress = percent / 100f)
+            } else {
+                NostosProgressBar()
+            }
+            Spacer(Modifier.height(NostosSpacing.small))
+            BookDownloadActionsRow {
+                NostosCompactButton(
+                    text = stringResource(R.string.downloads_action_pause),
+                    onClick = {
+                        haptics.tapSelection()
+                        downloadActions.onPauseDownload()
+                    },
+                    style = NostosButtonStyle.Outline,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.downloads_action_cancel),
+                    onClick = downloadActions.onCancelDownload,
+                )
+            }
+        }
+
+        state.paused -> {
+            Text(
+                text =
+                    if (percent != null) {
+                        stringResource(R.string.book_download_paused, percent)
+                    } else {
+                        stringResource(R.string.book_download_paused_unknown)
+                    },
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+            if (percent != null) {
+                Spacer(Modifier.height(NostosSpacing.small))
+                NostosProgressBar(progress = percent / 100f)
+            }
+            Spacer(Modifier.height(NostosSpacing.small))
+            BookDownloadActionsRow {
+                NostosCompactButton(
+                    text = stringResource(R.string.book_action_resume_download),
+                    onClick = {
+                        haptics.tapSelection()
+                        downloadActions.onResumeDownload()
+                    },
+                    style = NostosButtonStyle.Outline,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.downloads_action_cancel),
+                    onClick = downloadActions.onCancelDownload,
+                )
+            }
+        }
+
+        state.waitingForWifi -> {
+            Text(
+                text = stringResource(R.string.book_action_waiting_wifi),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+            if (percent != null) {
+                Spacer(Modifier.height(NostosSpacing.small))
+                NostosProgressBar(progress = percent / 100f)
+            }
+            Text(
+                text = stringResource(R.string.book_download_waiting_wifi),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+            Spacer(Modifier.height(NostosSpacing.small))
+            BookDownloadActionsRow {
+                NostosCompactButton(
+                    text = stringResource(R.string.downloads_action_download_anyway),
+                    onClick = {
+                        haptics.tapSelection()
+                        downloadActions.onDownloadOnMobileData()
+                    },
+                    style = NostosButtonStyle.Outline,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.downloads_action_cancel),
+                    onClick = downloadActions.onCancelDownload,
+                )
+            }
+        }
+
+        failure != null -> {
+            Text(
+                text = stringResource(downloadFailureText(failure)),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+            Spacer(Modifier.height(NostosSpacing.small))
+            BookDownloadActionsRow {
+                NostosCompactButton(
+                    text = stringResource(R.string.action_try_again),
+                    onClick = {
+                        haptics.tapSelection()
+                        downloadActions.onResumeDownload()
+                    },
+                    style = NostosButtonStyle.Outline,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.downloads_action_cancel),
+                    onClick = downloadActions.onCancelDownload,
+                )
+                if (failure == DownloadFailure.NoSpace) {
+                    NostosTextAction(
+                        text = stringResource(R.string.downloads_manage_storage),
+                        onClick = {
+                            haptics.tapSelection()
+                            downloadActions.onOpenDownloads()
+                        },
+                    )
+                }
+            }
+        }
+
+        else -> {
+            NostosButton(
+                text = stringResource(R.string.book_action_download),
+                onClick = {
+                    haptics.confirmAction()
+                    downloadActions.onDownload()
+                },
+                style = idleStyle,
+                leadingIcon = painterResource(R.drawable.ic_download),
             )
         }
     }
+}
+
+@Composable
+private fun BookDownloadActionsRow(content: @Composable () -> Unit) {
+    NostosActionRow(content = content)
 }
 
 @Composable

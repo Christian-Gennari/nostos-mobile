@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -18,22 +17,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCompactButton
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -177,6 +182,7 @@ private fun WifiOnlyRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     Row(
         modifier =
             Modifier
@@ -185,7 +191,10 @@ private fun WifiOnlyRow(
                 .toggleable(
                     value = checked,
                     role = Role.Switch,
-                    onValueChange = onCheckedChange,
+                    onValueChange = {
+                        haptics.tapSelection()
+                        onCheckedChange(it)
+                    },
                 ).padding(vertical = NostosSpacing.small)
                 .testTag("downloads-wifi-only"),
         verticalAlignment = Alignment.CenterVertically,
@@ -260,7 +269,26 @@ private fun ActiveDownloadRow(
 ) {
     val colors = NostosTheme.colors
     val context = LocalContext.current
+    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
     val file = book.file
+    val total = file.totalBytes
+    val used = file.bytes.coerceAtLeast(0L)
+    val hasTotal = total != null && total > 0L
+    val showProgress = file.state != LocalFileState.Failed
+    val progressText =
+        if (!showProgress) {
+            null
+        } else if (hasTotal) {
+            val percent = ((used * 100L) / total).toInt().coerceIn(0, 100)
+            stringResource(
+                R.string.downloads_progress_percent,
+                percent,
+                byteSize(context, used),
+                byteSize(context, total),
+            )
+        } else {
+            stringResource(R.string.downloads_progress_unknown, byteSize(context, used))
+        }
     Column(
         modifier =
             Modifier
@@ -274,107 +302,102 @@ private fun ActiveDownloadRow(
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
         )
-        Text(
-            text = stringResource(stateLabel(file.state)),
-            modifier = Modifier.padding(top = NostosSpacing.xSmall),
-            style = NostosType.detailMuted,
-            color = colors.muted,
-        )
-        val total = file.totalBytes
-        val used = file.bytes.coerceAtLeast(0L)
-        if (file.state != LocalFileState.Failed) {
-            Spacer(Modifier.height(NostosSpacing.small))
-            val hasTotal = total != null && total > 0L
-            if (hasTotal) {
-                val fraction = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(NostosSizes.progressTrack),
-                    color = colors.primary,
-                    trackColor = colors.border,
-                )
-            } else if (file.state == LocalFileState.Running || file.state == LocalFileState.Queued) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(NostosSizes.progressTrack),
-                    color = colors.primary,
-                    trackColor = colors.border,
+        val status = stringResource(stateLabel(file.state))
+        if (largeText) {
+            Text(
+                text = status,
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+            if (progressText != null) {
+                Text(
+                    text = progressText,
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
                 )
             }
-            Spacer(Modifier.height(NostosSpacing.xSmall))
-            Text(
-                text =
-                    if (hasTotal) {
-                        val percent = ((used * 100L) / total).toInt().coerceIn(0, 100)
-                        stringResource(
-                            R.string.downloads_progress_percent,
-                            percent,
-                            byteSize(context, used),
-                            byteSize(context, total),
-                        )
-                    } else {
-                        stringResource(R.string.downloads_progress_unknown, byteSize(context, used))
-                    },
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        }
-        when (file.state) {
-            LocalFileState.WaitingWifi -> {
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = stringResource(R.string.downloads_waiting_wifi_notice),
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyLarge,
+                    text = status,
+                    modifier = Modifier.weight(1f),
+                    style = NostosType.detailMuted,
                     color = colors.muted,
                 )
-                Spacer(Modifier.height(NostosSpacing.small))
-                NostosButton(
-                    text = stringResource(R.string.downloads_action_download_anyway),
-                    onClick = { onDownloadAnyway(book.bookId) },
-                    style = NostosButtonStyle.Outline,
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.downloads_action_cancel),
-                    onClick = { onCancel(book.bookId) },
-                )
+                if (progressText != null) {
+                    Text(
+                        text = progressText,
+                        modifier = Modifier.padding(start = NostosSpacing.small),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                        textAlign = TextAlign.End,
+                    )
+                }
+            }
+        }
+        if (showProgress) {
+            Spacer(Modifier.height(NostosSpacing.small))
+            if (hasTotal) {
+                NostosProgressBar(progress = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+            } else if (file.state == LocalFileState.Running || file.state == LocalFileState.Queued) {
+                NostosProgressBar()
+            }
+        }
+        if (file.state == LocalFileState.WaitingWifi) {
+            Text(
+                text = stringResource(R.string.downloads_waiting_wifi_notice),
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+        }
+        if (file.state == LocalFileState.Failed) {
+            Text(
+                text = stringResource(failureText(file.failureReason)),
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.muted,
+            )
+        }
+        val actionLabel: String
+        val action: () -> Unit
+        when (file.state) {
+            LocalFileState.WaitingWifi -> {
+                actionLabel = stringResource(R.string.downloads_action_download_anyway)
+                action = { onDownloadAnyway(book.bookId) }
             }
 
             LocalFileState.Running, LocalFileState.Queued -> {
-                Spacer(Modifier.height(NostosSpacing.small))
-                NostosButton(
-                    text = stringResource(R.string.downloads_action_pause),
-                    onClick = { onPause(book.bookId) },
-                    style = NostosButtonStyle.Outline,
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.downloads_action_cancel),
-                    onClick = { onCancel(book.bookId) },
-                )
+                actionLabel = stringResource(R.string.downloads_action_pause)
+                action = { onPause(book.bookId) }
             }
 
             LocalFileState.Paused -> {
-                Spacer(Modifier.height(NostosSpacing.small))
-                NostosButton(
-                    text = stringResource(R.string.downloads_action_resume),
-                    onClick = { onResume(book.bookId) },
-                    style = NostosButtonStyle.Outline,
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.downloads_action_cancel),
-                    onClick = { onCancel(book.bookId) },
-                )
+                actionLabel = stringResource(R.string.downloads_action_resume)
+                action = { onResume(book.bookId) }
             }
 
             LocalFileState.Failed -> {
-                Text(
-                    text = stringResource(failureText(file.failureReason)),
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.height(NostosSpacing.small))
-                NostosButton(
-                    text = stringResource(R.string.action_try_again),
-                    onClick = { onResume(book.bookId) },
+                actionLabel = stringResource(R.string.action_try_again)
+                action = { onResume(book.bookId) }
+            }
+
+            else -> {
+                actionLabel = ""
+                action = {}
+            }
+        }
+        if (actionLabel.isNotEmpty()) {
+            Spacer(Modifier.height(NostosSpacing.small))
+            NostosActionRow {
+                NostosCompactButton(
+                    text = actionLabel,
+                    onClick = action,
                     style = NostosButtonStyle.Outline,
                 )
                 NostosTextAction(
@@ -382,8 +405,6 @@ private fun ActiveDownloadRow(
                     onClick = { onCancel(book.bookId) },
                 )
             }
-
-            else -> {}
         }
     }
 }
