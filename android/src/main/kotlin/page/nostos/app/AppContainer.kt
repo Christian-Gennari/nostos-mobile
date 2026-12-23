@@ -43,17 +43,21 @@ import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
+import page.nostos.app.data.PlaybackPreferencesStore
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsDownloadPreferences
 import page.nostos.app.data.SharedPrefsLibraryChoicesStore
+import page.nostos.app.data.SharedPrefsPlaybackPreferencesStore
 import page.nostos.app.data.SharedPrefsReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
 import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
+import page.nostos.app.player.AudioPlayerController
+import page.nostos.app.player.ClipPlayerController
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
@@ -68,11 +72,17 @@ import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.AudioRepository
+import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.EditionHandoff
+import page.nostos.shared.repository.EditionHandoffTarget
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
+import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
 import page.nostos.shared.repository.TopicRepository
+import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.openNostosDatabase
 import page.nostos.shared.sync.SyncEngine
@@ -109,6 +119,7 @@ sealed interface LaunchState {
  * stores, WorkManager scheduling and network/edit triggers.
  */
 @OptIn(FlowPreview::class)
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class AppContainer(
     context: Context,
     val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
@@ -136,7 +147,7 @@ class AppContainer(
     },
 ) {
     private val appContext = context.applicationContext
-    private val okHttpClient: OkHttpClient =
+    val okHttpClient: OkHttpClient =
         buildAppOkHttpClient(
             tokenProvider = { runBlocking { tokenStore.load() } },
             originProvider = { sessionStore.state.value?.origin },
@@ -168,6 +179,9 @@ class AppContainer(
     /** The reader's typography, theme and page choices. */
     val readerPreferencesStore: ReaderPreferencesStore = SharedPrefsReaderPreferencesStore(appContext)
 
+    /** Per-book audiobook speed and the device's skip button lengths. */
+    val playbackPreferencesStore: PlaybackPreferencesStore = SharedPrefsPlaybackPreferencesStore(appContext)
+
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
 
@@ -194,6 +208,12 @@ class AppContainer(
     lateinit var accountRepository: AccountRepository
         private set
     lateinit var downloadManager: BookDownloadManager
+        private set
+    lateinit var audioRepository: AudioRepository
+        private set
+    lateinit var playerController: AudioPlayerController
+        private set
+    lateinit var clipPlayerController: ClipPlayerController
         private set
 
     private var api: NostosApi? = null
@@ -312,16 +332,44 @@ class AppContainer(
         editTriggerJob?.cancel()
         tombstoneWakeJob?.cancel()
         if (::downloadManager.isInitialized) downloadManager.close()
+        if (::playerController.isInitialized) playerController.release()
+        if (::clipPlayerController.isInitialized) clipPlayerController.release()
         libraryRepository = LibraryRepository(database)
         annotationRepository = AnnotationRepository(database, clock)
         topicRepository = TopicRepository(database, clock)
         progressRepository = ProgressRepository(database, clock, openBooks)
         searchRepository = SearchRepository(database)
         accountRepository = AccountRepository(database)
+        audioRepository = AudioRepository(database, clock)
+        playerController =
+            AudioPlayerController(
+                context = appContext,
+                scope = scope,
+                library = libraryRepository,
+                audio = audioRepository,
+                progress = progressRepository,
+                annotations = annotationRepository,
+                preferences = playbackPreferencesStore,
+                tokenProvider = { tokenStore.load() },
+                originProvider = { sessionStore.state.value?.origin },
+                okHttpClient = okHttpClient,
+                onSyncNeeded = { scheduleSync() },
+            )
+        clipPlayerController =
+            ClipPlayerController(
+                context = appContext,
+                scope = scope,
+                library = libraryRepository,
+                audio = audioRepository,
+                tokenProvider = { tokenStore.load() },
+                originProvider = { sessionStore.state.value?.origin },
+                okHttpClient = okHttpClient,
+            )
         downloadManager =
             BookDownloadManager(
                 scope = scope,
                 repository = libraryRepository,
+                audioRepository = audioRepository,
                 apiProvider = { api },
                 booksDirectory = File(appContext.filesDir, BOOK_FILES_DIR),
                 clock = clock,
@@ -555,6 +603,67 @@ class AppContainer(
         requestSync()
         downloadManager.onNetworkAvailable()
     }
+
+    /**
+     * Moves progress from one edition of a work to its sibling ebook or
+     * audiobook and saves the mapped target position, queued for sync.
+     */
+    suspend fun continueInEdition(
+        sourceBookId: String,
+        targetBookId: String,
+    ): EditionHandoffTarget? {
+        val source = libraryRepository.book(sourceBookId) ?: return null
+        val target = libraryRepository.book(targetBookId) ?: return null
+        val sourceProgress = progressRepository.get(sourceBookId)
+        return when (target.type) {
+            BookType.Audiobook -> {
+                val percent = sourceProgress?.percent ?: source.progressPercent
+                val duration = audioDurationOf(target)
+                val handoff = EditionHandoff.toAudiobook(target.id, percent, duration)
+                progressRepository.saveAudio(
+                    bookId = target.id,
+                    positionSeconds = handoff.positionSeconds ?: 0.0,
+                    durationSeconds = duration,
+                    readingStatus = ReadingStatus.Reading,
+                )
+                scheduleSync()
+                handoff
+            }
+
+            BookType.Ebook -> {
+                val position =
+                    sourceProgress?.positionSeconds
+                        ?: parseAudioSeconds(sourceProgress?.locator)
+                        ?: parseAudioSeconds(source.location)
+                val handoff =
+                    EditionHandoff.toEbook(
+                        targetBookId = target.id,
+                        audioSeconds = position,
+                        audioDurationSeconds = audioDurationOf(source),
+                        fallbackPercent = sourceProgress?.percent ?: source.progressPercent,
+                    )
+                progressRepository.save(
+                    bookId = target.id,
+                    locator = handoff.locator,
+                    percent = handoff.percent,
+                    readingStatus = ReadingStatus.Reading,
+                )
+                scheduleSync()
+                handoff
+            }
+
+            BookType.Physical -> {
+                null
+            }
+        }
+    }
+
+    private fun audioDurationOf(book: page.nostos.shared.repository.Book): Double? =
+        book.totalDurationSeconds
+            ?: book.playableTracks
+                .filter { it.durationSeconds > 0.0 }
+                .maxOfOrNull { it.startOffsetSeconds + it.durationSeconds }
+                ?.takeIf { it > 0.0 }
 
     fun currentSessionOrigin(): String? = sessionStore.state.value?.origin
 

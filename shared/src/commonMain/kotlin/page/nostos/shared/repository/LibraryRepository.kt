@@ -106,12 +106,48 @@ class LibraryRepository(
     /** The local file row of one book, read once. */
     suspend fun localFile(bookId: String): LocalFileInfo? = db.localFileDao().get(bookId)?.toInfo()
 
-    /** Removes a local file row after its file was deleted, keeping book metadata and notes. */
+    /** Removes a local file row and its audio tracks after files were deleted, keeping metadata and notes. */
     suspend fun deleteLocalFile(bookId: String) {
         db.writeTransaction {
             db.localFileDao().delete(bookId)
+            db.localTrackDao().deleteForBook(bookId)
         }
     }
+
+    /** One book's full metadata, or null when it is not on this phone. */
+    suspend fun book(bookId: String): Book? = db.bookDao().get(bookId)?.toBook()
+
+    /** Every edition of a book's work (`workId`), excluding the book itself. */
+    suspend fun editions(bookId: String): List<Book> {
+        val book = db.bookDao().get(bookId) ?: return emptyList()
+        return db.bookDao().getEditions(book.workId, bookId).map { it.toBook() }
+    }
+
+    /** The sibling edition of another type for the same work, if the library has one. */
+    suspend fun siblingEdition(
+        bookId: String,
+        targetType: BookType,
+    ): Book? {
+        val book = db.bookDao().get(bookId) ?: return null
+        return db.bookDao().findEditionOfType(book.workId, bookId, targetType.wire)?.toBook()
+    }
+
+    /** Alias of [siblingEdition] for callers asking for the sibling edition of a type. */
+    suspend fun findSiblingEdition(
+        bookId: String,
+        targetType: BookType,
+    ): Book? = siblingEdition(bookId, targetType)
+
+    /** Audiobooks with a saved position, newest first, for Android Auto's Continue listening. */
+    suspend fun audiobooksInProgress(limit: Int = 20): List<Book> =
+        db.bookDao().audiobooksInProgress(limit.coerceIn(1, 100)).map { it.toBook() }
+
+    /** Audiobooks whose files are downloaded on this phone, for Android Auto. */
+    suspend fun downloadedAudiobooks(limit: Int = 100): List<Book> =
+        db.bookDao().downloadedAudiobooks(limit.coerceIn(1, 200)).map { it.toBook() }
+
+    /** Every audiobook with a server file, for browsing. */
+    suspend fun allAudiobooks(): List<Book> = db.bookDao().allAudiobooks().map { it.toBook() }
 
     /** Puts interrupted running downloads back in the queue so they resume from `.part`. */
     suspend fun requeueInterruptedDownloads(nowMillis: Long): Int =

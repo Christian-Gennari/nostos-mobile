@@ -40,3 +40,9 @@ data class BookRoute(
     val bookId: String,
     val highlightId: String? = null,
 )
+
+@Serializable
+data class PlayerRoute(
+    val bookId: String? = null,
+    val startSeconds: Double? = null,
+)

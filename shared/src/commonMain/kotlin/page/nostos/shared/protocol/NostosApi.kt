@@ -418,6 +418,68 @@ class NostosApi(
         }
     }
 
+    /**
+     * Opens a multi-track audiobook track stream, optionally resuming at
+     * [rangeStart] bytes. Follows the same range and etag rules as
+     * [streamBookFile].
+     */
+    suspend fun streamAudioTrack(
+        bookId: String,
+        trackIndex: Int,
+        rangeStart: Long? = null,
+        ifRange: String? = null,
+        consume: suspend (BookFileResponse) -> Unit,
+    ) {
+        call {
+            val token = tokenOrFail()
+            client
+                .prepareGet(
+                    url("/mobile/v1/books/${bookId.encodeURLPathPart()}/tracks/$trackIndex"),
+                ) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Any)
+                    if (rangeStart != null) header(HttpHeaders.Range, "bytes=$rangeStart-")
+                    if (ifRange != null) header(HttpHeaders.IfRange, ifRange)
+                    timeout {
+                        requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                    }
+                }.execute { response ->
+                    val status = response.status.value
+                    checkStatus(response)
+                    if (status != 200 && status != 206) throw NostosError.ServerError(status)
+                    val contentRange = response.headers[HttpHeaders.ContentRange]
+                    val headerLength = response.headers[HttpHeaders.ContentLength]?.toLongOrNull()
+                    val rangeLength = if (status == 206) parseRangeLength(contentRange) else null
+                    val total =
+                        if (status == 206) {
+                            parseTotalLength(contentRange)
+                                ?: (rangeStart?.let { start -> rangeLength?.let { start + it } })
+                                ?: headerLength
+                        } else {
+                            headerLength ?: parseTotalLength(contentRange)
+                        }
+                    val contentLength = if (status == 200) headerLength else rangeLength ?: headerLength
+                    val rawBody = response.bodyAsChannel()
+                    val bodyResponse =
+                        BookFileResponse(
+                            status = status,
+                            etag = response.headers[HttpHeaders.ETag],
+                            totalLength = total,
+                            contentLength = contentLength,
+                            contentRange = contentRange,
+                            body = rawBody,
+                        )
+                    if (contentLength != null && response.headers[HttpHeaders.ContentEncoding] == null) {
+                        streamExactLengthBody(rawBody, contentLength) { wrapped ->
+                            consume(bodyResponse.copy(body = wrapped))
+                        }
+                    } else {
+                        consume(bodyResponse)
+                    }
+                }
+        }
+    }
+
     /** Downloads a cover, optionally as a thumbnail of [width] pixels. */
     suspend fun fetchCover(
         bookId: String,

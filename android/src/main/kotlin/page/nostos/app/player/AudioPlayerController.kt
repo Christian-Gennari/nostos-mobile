@@ -1,0 +1,743 @@
+package page.nostos.app.player
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import page.nostos.app.data.PlaybackPreferencesStore
+import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.AudioAnchorKind
+import page.nostos.shared.repository.AudioChapter
+import page.nostos.shared.repository.AudioPlaybackMath
+import page.nostos.shared.repository.AudioRepository
+import page.nostos.shared.repository.AudioTrack
+import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.LibraryRepository
+import page.nostos.shared.repository.ProgressRepository
+import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.parseAudioSeconds
+
+/** The full state of the audiobook player, read by the player screen and mini player. */
+data class PlayerUiState(
+    val loading: Boolean = false,
+    val loaded: Boolean = false,
+    val error: Boolean = false,
+    val bookId: String? = null,
+    val title: String = "",
+    val author: String? = null,
+    val coverVersion: String? = null,
+    val durationSeconds: Double = 0.0,
+    val positionSeconds: Double = 0.0,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val playbackRate: Float = 1.0f,
+    val chapters: List<AudioChapter> = emptyList(),
+    val currentChapterIndex: Int = -1,
+    val tracks: List<AudioTrack> = emptyList(),
+    val currentTrackIndex: Int = 0,
+    val skipBackwardSeconds: Int = 30,
+    val skipForwardSeconds: Int = 30,
+    val sleepTimerMinutes: Int? = null,
+    val sleepAtChapterEnd: Boolean = false,
+    val sleepRemainingMillis: Long? = null,
+    val clipSavedCount: Int = 0,
+)
+
+/**
+ * The process-wide audiobook player: one ExoPlayer playlist, smart rewind,
+ * sleep timer, periodic position saving, clip capture and speed persistence.
+ * The foreground [NostosAudioService] attaches its MediaLibrarySession to the
+ * same player, so lock-screen, headset and car controls drive it too.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+class AudioPlayerController(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val library: LibraryRepository,
+    private val audio: AudioRepository,
+    private val progress: ProgressRepository,
+    private val annotations: AnnotationRepository,
+    private val preferences: PlaybackPreferencesStore,
+    private val tokenProvider: suspend () -> String?,
+    private val originProvider: () -> String?,
+    private val okHttpClient: OkHttpClient,
+    private val onSyncNeeded: () -> Unit,
+    private val nowMillis: () -> Long = { System.currentTimeMillis() },
+    private val createPlayer: (Context) -> ExoPlayer = { ctx -> defaultPlayer(ctx, okHttpClient) },
+) {
+    private val appContext = context.applicationContext
+    private val mutableState = MutableStateFlow(PlayerUiState())
+    val state: StateFlow<PlayerUiState> = mutableState.asStateFlow()
+
+    private var player: ExoPlayer? = null
+    private var currentBook: Book? = null
+    private var currentTracks: List<AudioTrack> = emptyList()
+    private var loadJob: Job? = null
+    private var adoptJob: Job? = null
+    private var tickerJob: Job? = null
+    private var pausedAtMillis: Long? = null
+    private var lastSavedAtMillis: Long = 0L
+    private var sleepDeadlineMillis: Long? = null
+    private var sleepChapterEndSeconds: Double? = null
+    private var lastTickAtMillis: Long = 0L
+
+    private val listener =
+        object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    applySmartRewindOnResume()
+                } else {
+                    val previous = mutableState.value
+                    if (previous.isPlaying) {
+                        pausedAtMillis = nowMillis()
+                        persistPositionAsync()
+                        lastSavedAtMillis = nowMillis()
+                    }
+                }
+                mutableState.update { it.copy(isPlaying = isPlaying) }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                val buffering = playbackState == Player.STATE_BUFFERING
+                mutableState.update { it.copy(isBuffering = buffering) }
+                if (playbackState == Player.STATE_ENDED) {
+                    lastSavedAtMillis = nowMillis()
+                    persistPositionAsync(ReadingStatus.Finished)
+                    clearSleepTimer()
+                    pausedAtMillis = null
+                    mutableState.update { it.copy(isPlaying = false) }
+                } else if (playbackState == Player.STATE_IDLE && currentBook != null && mutableState.value.isPlaying) {
+                    lastSavedAtMillis = nowMillis()
+                    persistPositionAsync()
+                    mutableState.update { it.copy(isPlaying = false) }
+                }
+            }
+
+            override fun onMediaItemTransition(
+                mediaItem: MediaItem?,
+                reason: Int,
+            ) {
+                updatePositionInState()
+                val bookId = mediaItem?.mediaMetadata?.extras?.getString(AudioPlayerMedia.EXTRA_BOOK_ID)
+                if (bookId != null && currentBook?.id != bookId) {
+                    adoptExternalBook(bookId)
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                mutableState.update { it.copy(error = true, isPlaying = false, isBuffering = false) }
+            }
+        }
+
+    init {
+        mutableState.update {
+            it.copy(
+                skipBackwardSeconds = preferences.skipBackwardSeconds.value,
+                skipForwardSeconds = preferences.skipForwardSeconds.value,
+            )
+        }
+        startTicker()
+    }
+
+    /** Creates the one ExoPlayer used by this controller and the media service. */
+    fun ensurePlayer(): ExoPlayer {
+        val existing = player
+        if (existing != null) return existing
+        val created = createPlayer(appContext)
+        created.addListener(listener)
+        created.setAudioAttributes(
+            AudioAttributes
+                .Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
+                .build(),
+            true,
+        )
+        created.setHandleAudioBecomingNoisy(true)
+        runCatching { created.setWakeMode(C.WAKE_MODE_NETWORK) }
+        if (currentTracks.isNotEmpty()) {
+            created.setPlaybackSpeed(mutableState.value.playbackRate)
+        }
+        player = created
+        return created
+    }
+
+    /** Loads [bookId] and starts (or prepares) playback at [startSeconds] or the saved playhead. */
+    fun playBook(
+        bookId: String,
+        startSeconds: Double? = null,
+    ) {
+        val current = mutableState.value
+        val active = player
+        if (current.bookId == bookId && current.loaded && active != null && active.mediaItemCount > 0) {
+            if (startSeconds != null) seekTo(startSeconds)
+            mutableState.update { it.copy(error = false) }
+            resumePlayback()
+            return
+        }
+        loadJob?.cancel()
+        loadJob =
+            scope.launch {
+                try {
+                    loadAndPlay(bookId, startSeconds)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    mutableState.update { it.copy(loading = false, loaded = false, error = true, isPlaying = false) }
+                }
+            }
+    }
+
+    private suspend fun loadAndPlay(
+        bookId: String,
+        startSeconds: Double?,
+    ) {
+        mutableState.value =
+            PlayerUiState(
+                loading = true,
+                bookId = bookId,
+                skipBackwardSeconds = preferences.skipBackwardSeconds.value,
+                skipForwardSeconds = preferences.skipForwardSeconds.value,
+            )
+        val book = library.book(bookId) ?: error("Unknown book $bookId")
+        val tracks = book.playableTracks
+        if (tracks.isEmpty()) error("Book has no audio tracks")
+        val origin = originProvider().orEmpty()
+        val token = tokenProvider()
+        val playlist = audio.resolvePlaylist(origin, token, book)
+        if (playlist.isEmpty()) error("No audio sources")
+        val progressState = progress.get(bookId)
+        val savedSpeed =
+            preferences.speedFor(bookId)
+                ?: progressState?.playbackRate?.toFloat()?.let(AudioPlaybackMath::clampSpeed)
+                ?: 1.0f
+        if (preferences.speedFor(bookId) == null) preferences.setSpeed(bookId, savedSpeed)
+        val savedPosition =
+            startSeconds
+                ?: progressState?.positionSeconds
+                ?: parseAudioSeconds(progressState?.locator)
+                ?: 0.0
+        val duration = durationOf(book, tracks)
+        val target = if (duration > 0.0) savedPosition.coerceIn(0.0, duration) else savedPosition.coerceAtLeast(0.0)
+        val location = AudioPlaybackMath.locate(tracks, target) ?: error("No audio track for position")
+        val items = AudioPlayerMedia.buildItems(book, playlist)
+        val exo = ensurePlayer()
+        currentBook = book
+        currentTracks = tracks
+        pausedAtMillis = null
+        lastSavedAtMillis = nowMillis()
+        clearSleepTimer()
+        exo.setPlaybackSpeed(savedSpeed)
+        exo.setMediaItems(items, location.listIndex, (location.positionInTrackSeconds * 1000.0).toLong().coerceAtLeast(0L))
+        exo.prepare()
+        progress.openBook(bookId)
+        val chapterIndex = AudioPlaybackMath.chapterIndexAt(book.chapters, target)
+        mutableState.value =
+            PlayerUiState(
+                loaded = true,
+                bookId = book.id,
+                title = book.title,
+                author = book.author,
+                coverVersion = book.coverVersion,
+                durationSeconds = duration,
+                positionSeconds = target,
+                isPlaying = true,
+                playbackRate = savedSpeed,
+                chapters = book.chapters,
+                currentChapterIndex = chapterIndex,
+                tracks = tracks,
+                currentTrackIndex = exo.currentMediaItemIndex.coerceAtLeast(location.listIndex),
+                skipBackwardSeconds = preferences.skipBackwardSeconds.value,
+                skipForwardSeconds = preferences.skipForwardSeconds.value,
+            )
+        exo.playWhenReady = true
+        exo.play()
+        ensureServiceStarted()
+    }
+
+    /** Toggles play and pause. */
+    fun togglePlayPause() {
+        val exo = player ?: return
+        if (exo.isPlaying) {
+            pause()
+        } else {
+            resumePlayback()
+        }
+    }
+
+    /** Starts or resumes playback, applying smart rewind when resuming after a pause. */
+    fun play() {
+        resumePlayback()
+    }
+
+    private fun resumePlayback() {
+        val exo = ensurePlayer()
+        if (currentBook == null) return
+        exo.playWhenReady = true
+        exo.play()
+        ensureServiceStarted()
+    }
+
+    /** Pauses playback and saves the playhead at once. */
+    fun pause() {
+        val exo = player ?: return
+        exo.pause()
+        if (currentBook != null) {
+            persistedAtPause()
+        }
+    }
+
+    private fun persistedAtPause() {
+        pausedAtMillis = nowMillis()
+        lastSavedAtMillis = nowMillis()
+        persistPositionAsync()
+    }
+
+    /** Seeks to whole-book [seconds] and saves the position at once. */
+    fun seekTo(seconds: Double) {
+        seekToInternal(seconds, persist = true)
+    }
+
+    private fun seekToInternal(
+        seconds: Double,
+        persist: Boolean,
+    ) {
+        val exo = player ?: return
+        val tracks = currentTracks
+        if (tracks.isEmpty()) return
+        val duration = mutableState.value.durationSeconds
+        val target =
+            when {
+                !seconds.isFinite() -> 0.0
+                duration > 0.0 -> seconds.coerceIn(0.0, duration)
+                else -> seconds.coerceAtLeast(0.0)
+            }
+        val location = AudioPlaybackMath.locate(tracks, target) ?: return
+        pausedAtMillis = null
+        exo.seekTo(
+            location.listIndex,
+            (location.positionInTrackSeconds * 1000.0).toLong().coerceAtLeast(0L),
+        )
+        mutableState.update { current ->
+            val chapters = current.chapters
+            current.copy(
+                positionSeconds = target,
+                currentChapterIndex = AudioPlaybackMath.chapterIndexAt(chapters, target),
+                currentTrackIndex = location.listIndex,
+            )
+        }
+        if (persist) {
+            lastSavedAtMillis = nowMillis()
+            persistPositionAsync()
+        }
+    }
+
+    /** Detects the chapter for the current playhead. */
+    fun currentChapterIndex(): Int = AudioPlaybackMath.chapterIndexAt(mutableState.value.chapters, currentPositionSeconds())
+
+    /** Skips backward by the configured number of seconds. */
+    fun skipBackward() {
+        skipBy(-preferences.skipBackwardSeconds.value.toDouble())
+    }
+
+    /** Skips forward by the configured number of seconds. */
+    fun skipForward() {
+        skipBy(preferences.skipForwardSeconds.value.toDouble())
+    }
+
+    private fun skipBy(deltaSeconds: Double) {
+        val duration = mutableState.value.durationSeconds
+        val target =
+            (currentPositionSeconds() + deltaSeconds).let {
+                if (duration >
+                    0.0
+                ) {
+                    it.coerceIn(0.0, duration)
+                } else {
+                    it.coerceAtLeast(0.0)
+                }
+            }
+        seekTo(target)
+    }
+
+    /** Jumps to a chapter by list index. */
+    fun skipToChapter(index: Int) {
+        val chapter = mutableState.value.chapters.getOrNull(index) ?: return
+        seekTo(chapter.startSeconds)
+    }
+
+    /** Jumps to the previous chapter, or the start of this one. */
+    fun previousChapter() {
+        val chapters = mutableState.value.chapters
+        if (chapters.isEmpty()) return
+        val currentIndex = currentChapterIndex().coerceAtLeast(0)
+        val current = chapters[currentIndex]
+        val position = currentPositionSeconds()
+        val targetIndex = if (position > current.startSeconds + 3.0) currentIndex else (currentIndex - 1).coerceAtLeast(0)
+        skipToChapter(targetIndex)
+    }
+
+    /** Jumps to the next chapter when one follows. */
+    fun nextChapter() {
+        val chapters = mutableState.value.chapters
+        if (chapters.isEmpty()) return
+        val next = currentChapterIndex() + 1
+        if (next in chapters.indices) skipToChapter(next)
+    }
+
+    /** Saves the per-book playback speed, applies it and queues the progress sync. */
+    fun setSpeed(speed: Float) {
+        val clamped = AudioPlaybackMath.clampSpeed(speed)
+        val book = currentBook
+        if (book != null) preferences.setSpeed(book.id, clamped)
+        player?.setPlaybackSpeed(clamped)
+        mutableState.update { it.copy(playbackRate = clamped) }
+        if (book != null) {
+            persistPositionAsync()
+        }
+    }
+
+    fun setSkipBackwardSeconds(seconds: Int) {
+        preferences.setSkipBackwardSeconds(seconds)
+        mutableState.update { it.copy(skipBackwardSeconds = preferences.skipBackwardSeconds.value) }
+    }
+
+    fun setSkipForwardSeconds(seconds: Int) {
+        preferences.setSkipForwardSeconds(seconds)
+        mutableState.update { it.copy(skipForwardSeconds = preferences.skipForwardSeconds.value) }
+    }
+
+    /** Sets a wall-clock sleep timer of [minutes] minutes; null cancels it. */
+    fun setSleepTimerMinutes(minutes: Int?) {
+        if (minutes == null || minutes <= 0) {
+            clearSleepTimer()
+            return
+        }
+        sleepChapterEndSeconds = null
+        sleepDeadlineMillis = nowMillis() + minutes * 60_000L
+        mutableState.update {
+            it.copy(
+                sleepTimerMinutes = minutes,
+                sleepAtChapterEnd = false,
+                sleepRemainingMillis = sleepDeadlineMillis?.let { deadline -> (deadline - nowMillis()).coerceAtLeast(0L) },
+            )
+        }
+    }
+
+    /** Stops playback when the current chapter ends. */
+    fun setSleepAtChapterEnd() {
+        val stateNow = mutableState.value
+        val duration = stateNow.durationSeconds.takeIf { it > 0.0 }
+        val chapterIndex = AudioPlaybackMath.chapterIndexAt(stateNow.chapters, currentPositionSeconds())
+        val end =
+            if (stateNow.chapters.isNotEmpty() && chapterIndex >= 0) {
+                AudioPlaybackMath.chapterEndSeconds(stateNow.chapters, chapterIndex, duration)
+            } else {
+                val position = currentPositionSeconds()
+                AudioPlaybackMath.chapterEndSeconds(emptyList(), 0, duration).takeIf { it > position + 0.5 }
+                    ?: (
+                        stateNow.tracks.getOrNull(stateNow.currentTrackIndex)?.let { track ->
+                            track.startOffsetSeconds + track.durationSeconds
+                        } ?: position
+                    )
+            }
+        sleepDeadlineMillis = null
+        sleepChapterEndSeconds = end
+        mutableState.update {
+            it.copy(
+                sleepTimerMinutes = null,
+                sleepAtChapterEnd = true,
+                sleepRemainingMillis = null,
+            )
+        }
+    }
+
+    /** Cancels any active sleep timer. */
+    fun cancelSleepTimer() {
+        clearSleepTimer()
+    }
+
+    private fun clearSleepTimer() {
+        sleepDeadlineMillis = null
+        sleepChapterEndSeconds = null
+        mutableState.update {
+            it.copy(
+                sleepTimerMinutes = null,
+                sleepAtChapterEnd = false,
+                sleepRemainingMillis = null,
+            )
+        }
+    }
+
+    /** One-tap capture of the last 30 seconds as a durable annotation clip. */
+    fun saveClip30s(): Job? {
+        val book = currentBook ?: return null
+        val position = currentPositionSeconds()
+        val bounds = AudioPlaybackMath.clipBounds(position)
+        return scope.launch {
+            runCatching {
+                annotations.save(
+                    AnnotationDraft(
+                        bookId = book.id,
+                        kind = AnnotationKind.Passage,
+                        content = "",
+                        sourceAnchorKind = AudioAnchorKind.CLIP,
+                        clipStartSeconds = bounds.first,
+                        clipEndSeconds = bounds.second,
+                    ),
+                )
+            }.onSuccess {
+                onSyncNeeded()
+                mutableState.update { it.copy(clipSavedCount = it.clipSavedCount + 1) }
+            }
+        }
+    }
+
+    /** Stops playback, saves the playhead and stops the foreground service. */
+    fun stop() {
+        val exo = player ?: return
+        exo.pause()
+        clearSleepTimer()
+        persistPositionAsync()
+        runCatching { appContext.stopService(Intent(appContext, NostosAudioService::class.java)) }
+    }
+
+    /** Stops playback and releases the player, for unpairing or replacing local data. */
+    fun release() {
+        loadJob?.cancel()
+        adoptJob?.cancel()
+        tickerJob?.cancel()
+        player?.removeListener(listener)
+        runCatching { player?.release() }
+        player = null
+        currentBook = null
+        currentTracks = emptyList()
+        runCatching { appContext.stopService(Intent(appContext, NostosAudioService::class.java)) }
+        mutableState.value = PlayerUiState()
+    }
+
+    internal fun currentBookId(): String? = currentBook?.id
+
+    private fun startTicker() {
+        tickerJob?.cancel()
+        tickerJob =
+            scope.launch {
+                lastTickAtMillis = nowMillis()
+                while (isActive) {
+                    delay(TICK_MILLIS)
+                    tick()
+                }
+            }
+    }
+
+    private fun tick() {
+        val exo = player ?: return
+        val now = nowMillis()
+        val elapsed = (now - lastTickAtMillis).coerceAtLeast(0L)
+        lastTickAtMillis = now
+        updatePositionInState()
+        if (currentBook == null) return
+        if (exo.isPlaying) {
+            val deadline = sleepDeadlineMillis
+            if (deadline != null) {
+                val remaining = (deadline - now).coerceAtLeast(0L)
+                if (remaining <= 0L) {
+                    exo.pause()
+                    clearSleepTimer()
+                    persistPositionAsync()
+                    return
+                }
+                mutableState.update { it.copy(sleepRemainingMillis = remaining) }
+            }
+            val chapterEnd = sleepChapterEndSeconds
+            if (chapterEnd != null && currentPositionSeconds() >= chapterEnd - 0.05) {
+                exo.pause()
+                clearSleepTimer()
+                persistPositionAsync()
+                return
+            }
+            if (now - lastSavedAtMillis >= POSITION_SAVE_INTERVAL_MILLIS) {
+                lastSavedAtMillis = now
+                persistPositionAsync()
+            }
+        } else if (sleepDeadlineMillis != null) {
+            // Keep the displayed remaining time honest when paused briefly.
+            mutableState.update {
+                it.copy(sleepRemainingMillis = (sleepDeadlineMillis ?: now).let { d -> (d - now).coerceAtLeast(0L) })
+            }
+            if (elapsed <= 0L) return
+        }
+    }
+
+    private fun updatePositionInState() {
+        val exo = player ?: return
+        val current = mutableState.value
+        if (!current.loaded) return
+        val position = currentPositionSeconds()
+        val chapters = current.chapters
+        val chapterIndex = AudioPlaybackMath.chapterIndexAt(chapters, position)
+        val trackIndex = exo.currentMediaItemIndex.coerceAtLeast(0)
+        mutableState.update {
+            it.copy(
+                positionSeconds = position,
+                currentChapterIndex = chapterIndex,
+                currentTrackIndex = trackIndex,
+            )
+        }
+    }
+
+    private fun currentPositionSeconds(): Double {
+        val exo = player ?: return mutableState.value.positionSeconds
+        val tracks = currentTracks
+        if (tracks.isEmpty()) {
+            val ms = exo.currentPosition
+            return if (ms > 0 && ms != C.TIME_UNSET) ms / 1000.0 else 0.0
+        }
+        val index = exo.currentMediaItemIndex.coerceIn(0, tracks.lastIndex)
+        val ms = exo.currentPosition
+        val seconds = if (ms > 0 && ms != C.TIME_UNSET) ms / 1000.0 else 0.0
+        return AudioPlaybackMath.absoluteSeconds(tracks, index, seconds)
+    }
+
+    private fun durationOf(
+        book: Book,
+        tracks: List<AudioTrack>,
+    ): Double {
+        val fromBook = book.totalDurationSeconds ?: 0.0
+        if (fromBook > 0.0) return fromBook
+        val fromTracks =
+            tracks
+                .filter { it.durationSeconds > 0.0 }
+                .maxOfOrNull { it.startOffsetSeconds + it.durationSeconds }
+                ?: 0.0
+        if (fromTracks > 0.0) return fromTracks
+        val ms = player?.duration ?: C.TIME_UNSET
+        return if (ms > 0 && ms != C.TIME_UNSET) ms / 1000.0 else 0.0
+    }
+
+    private fun applySmartRewindOnResume() {
+        val paused = pausedAtMillis ?: return
+        pausedAtMillis = null
+        val pauseDuration = (nowMillis() - paused).coerceAtLeast(0L)
+        val rewind = AudioPlaybackMath.smartRewindSeconds(pauseDuration)
+        if (rewind <= 0.0 || currentBook == null) return
+        val target = (currentPositionSeconds() - rewind).coerceAtLeast(0.0)
+        seekToInternal(target, persist = false)
+    }
+
+    private fun persistPositionAsync(readingStatus: ReadingStatus? = null) {
+        val book = currentBook ?: return
+        val position = currentPositionSeconds()
+        val duration = mutableState.value.durationSeconds.takeIf { it > 0.0 }
+        val status =
+            readingStatus
+                ?: if (duration != null && position >= duration - 0.5) ReadingStatus.Finished else ReadingStatus.Reading
+        val rate = mutableState.value.playbackRate.toDouble()
+        mutableState.update { it.copy(positionSeconds = position) }
+        scope.launch {
+            runCatching {
+                progress.saveAudio(
+                    bookId = book.id,
+                    positionSeconds = position,
+                    durationSeconds = duration,
+                    readingStatus = status,
+                    playbackRate = rate,
+                )
+                onSyncNeeded()
+            }
+        }
+    }
+
+    private fun adoptExternalBook(bookId: String) {
+        if (currentBook?.id == bookId) return
+        adoptJob?.cancel()
+        adoptJob =
+            scope.launch {
+                val book = library.book(bookId) ?: return@launch
+                val progressState = progress.get(bookId)
+                val tracks = book.playableTracks
+                val speed =
+                    preferences.speedFor(bookId)
+                        ?: progressState?.playbackRate?.toFloat()?.let(AudioPlaybackMath::clampSpeed)
+                        ?: 1.0f
+                preferences.setSpeed(bookId, speed)
+                player?.setPlaybackSpeed(speed)
+                currentBook = book
+                currentTracks = tracks
+                lastSavedAtMillis = nowMillis()
+                progress.openBook(bookId)
+                val position = currentPositionSeconds()
+                mutableState.update {
+                    it.copy(
+                        loading = false,
+                        loaded = true,
+                        error = false,
+                        bookId = book.id,
+                        title = book.title,
+                        author = book.author,
+                        coverVersion = book.coverVersion,
+                        durationSeconds = durationOf(book, tracks),
+                        positionSeconds = position,
+                        isPlaying = player?.isPlaying == true,
+                        playbackRate = speed,
+                        chapters = book.chapters,
+                        currentChapterIndex = AudioPlaybackMath.chapterIndexAt(book.chapters, position),
+                        tracks = tracks,
+                        currentTrackIndex = player?.currentMediaItemIndex?.coerceAtLeast(0) ?: 0,
+                        skipBackwardSeconds = preferences.skipBackwardSeconds.value,
+                        skipForwardSeconds = preferences.skipForwardSeconds.value,
+                    )
+                }
+            }
+    }
+
+    private fun ensureServiceStarted() {
+        runCatching {
+            val intent = Intent(appContext, NostosAudioService::class.java)
+            ContextCompat.startForegroundService(appContext, intent)
+        }
+    }
+
+    companion object {
+        const val TICK_MILLIS = 500L
+        const val POSITION_SAVE_INTERVAL_MILLIS = 10_000L
+
+        private fun defaultPlayer(
+            context: Context,
+            okHttpClient: OkHttpClient,
+        ): ExoPlayer {
+            val dataSourceFactory =
+                DefaultDataSource.Factory(
+                    context,
+                    OkHttpDataSource.Factory(okHttpClient),
+                )
+            val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+            return ExoPlayer
+                .Builder(context)
+                .setMediaSourceFactory(mediaSourceFactory)
+                .build()
+        }
+    }
+}

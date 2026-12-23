@@ -34,6 +34,7 @@ import page.nostos.shared.protocol.TopicsSyncResponse
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.AccountStates
 import page.nostos.shared.store.AnnotationEntity
 import page.nostos.shared.store.AnnotationFtsEntity
@@ -840,7 +841,9 @@ class SyncEngine(
                             existing.cfiRange == candidate.cfiRange &&
                                 existing.sourceAnchorKind == candidate.sourceAnchorKind &&
                                 existing.sourceAnchorValue == candidate.sourceAnchorValue &&
-                                existing.passageEnd == candidate.passageEnd
+                                existing.passageEnd == candidate.passageEnd &&
+                                existing.clipStartSeconds == candidate.clipStartSeconds &&
+                                existing.clipEndSeconds == candidate.clipEndSeconds
                         candidate.copy(
                             contextBefore = if (sameText) existing.contextBefore else candidate.contextBefore,
                             contextAfter = if (sameText) existing.contextAfter else candidate.contextAfter,
@@ -947,7 +950,10 @@ class SyncEngine(
         readingStatus: String,
         serverTime: Long,
         directApply: Boolean,
+        positionSeconds: Double? = null,
+        playbackRate: Double? = null,
     ): ProgressEntity {
+        val incomingSeconds = positionSeconds ?: parseAudioSeconds(locator)
         if (existing == null) {
             return ProgressEntity(
                 bookId = bookId,
@@ -956,6 +962,8 @@ class SyncEngine(
                 readingStatus = readingStatus,
                 updatedAtMillis = serverTime,
                 serverUpdatedAtMillis = serverTime,
+                positionSeconds = incomingSeconds,
+                playbackRate = playbackRate,
             )
         }
         return when {
@@ -972,6 +980,8 @@ class SyncEngine(
                         remotePercent = if (remoteNewer) existing.remotePercent else null,
                         remoteReadingStatus = if (remoteNewer) existing.remoteReadingStatus else null,
                         remoteUpdatedAtMillis = if (remoteNewer) existing.remoteUpdatedAtMillis else null,
+                        positionSeconds = incomingSeconds ?: existing.positionSeconds,
+                        playbackRate = playbackRate ?: existing.playbackRate,
                     )
                 } else {
                     // The book is open (or has unsent local progress): offer
@@ -1002,6 +1012,8 @@ class SyncEngine(
                     remotePercent = if (remoteNewer) existing.remotePercent else null,
                     remoteReadingStatus = if (remoteNewer) existing.remoteReadingStatus else null,
                     remoteUpdatedAtMillis = if (remoteNewer) existing.remoteUpdatedAtMillis else null,
+                    positionSeconds = incomingSeconds ?: existing.positionSeconds,
+                    playbackRate = playbackRate ?: existing.playbackRate,
                 )
             }
         }
@@ -1033,6 +1045,8 @@ class SyncEngine(
                 readingStatus = status,
                 serverTime = serverTime,
                 directApply = !openBooks.isOpen(entry.bookId) && !hasUnsentProgress,
+                positionSeconds = entry.positionSeconds ?: entry.audioSeconds,
+                playbackRate = entry.playbackRate,
             )
         if (merged == existing) return
         db.progressDao().upsert(merged)
@@ -1378,6 +1392,8 @@ class SyncEngine(
         readingStatus: String,
         serverTime: Long,
         hasUnsentProgress: Boolean,
+        positionSeconds: Double? = null,
+        playbackRate: Double? = null,
     ): ProgressEntity {
         val existing = db.progressDao().get(bookId)
         val status = ReadingStatus.fromWire(readingStatus).wire
@@ -1391,6 +1407,8 @@ class SyncEngine(
                 readingStatus = status,
                 serverTime = serverTime,
                 directApply = !openBooks.isOpen(bookId) && !hasUnsentProgress,
+                positionSeconds = positionSeconds,
+                playbackRate = playbackRate,
             )
         if (merged != existing) db.progressDao().upsert(merged)
         return merged

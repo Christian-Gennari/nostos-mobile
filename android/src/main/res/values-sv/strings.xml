@@ -534,4 +534,73 @@
     <string name="shortcut_continue_short">Fortsätt: %1$s</string>
     <string name="shortcut_continue_long">Fortsätt läsa %1$s</string>
     <string name="shortcut_disabled_message">Genvägen är inte tillgänglig</string>
+
+    <!-- Lyssna: ljudboksspelare, klipp och utgåvebyte -->
+    <string name="player_notification_channel">Uppspelning av ljudbok</string>
+    <string name="player_save_clip">Spara 30 s-klipp</string>
+    <string name="player_save_clip_30s">Spara klipp (30 s)</string>
+    <string name="player_clip_saved">Klippet sparades</string>
+    <string name="player_continue_listening">Fortsätt lyssna</string>
+    <string name="player_downloaded_audiobooks">Nedladdade ljudböcker</string>
+    <string name="player_play_book">Spela boken</string>
+    <string name="player_chapter_untitled">Namnlöst kapitel</string>
+    <string name="player_chapter_number">%1$d. %2$s</string>
+    <string name="book_action_listen">Lyssna</string>
+    <string name="book_action_continue_listening">Fortsätt lyssna</string>
+    <string name="book_action_continue_reading">Fortsätt läsa</string>
+    <string name="book_listen_progress">%1$d %% lyssnat</string>
+    <string name="player_title">Spelar nu</string>
+    <string name="player_loading">Öppnar ljudboken…</string>
+    <string name="player_error">Ljudboken kunde inte öppnas. Försök igen.</string>
+    <string name="player_play">Spela</string>
+    <string name="player_pause">Pausa</string>
+    <plurals name="player_skip_backward">
+        <item quantity="one">Bakåt %1$d sekund</item>
+        <item quantity="other">Bakåt %1$d sekunder</item>
+    </plurals>
+    <plurals name="player_skip_forward">
+        <item quantity="one">Framåt %1$d sekund</item>
+        <item quantity="other">Framåt %1$d sekunder</item>
+    </plurals>
+    <string name="player_previous_chapter">Föregående kapitel</string>
+    <string name="player_next_chapter">Nästa kapitel</string>
+    <string name="player_speed">Hastighet</string>
+    <string name="player_speed_title">Uppspelningshastighet</string>
+    <string name="player_speed_option">%1$s×</string>
+    <string name="player_skip_settings">Hoppa-knappar</string>
+    <string name="player_skip_backward_setting">Hoppa bakåt</string>
+    <string name="player_skip_forward_setting">Hoppa framåt</string>
+    <plurals name="player_skip_seconds_option">
+        <item quantity="one">%1$d sekund</item>
+        <item quantity="other">%1$d sekunder</item>
+    </plurals>
+    <string name="player_sleep_timer">Insomningstimer</string>
+    <string name="player_sleep_timer_title">Insomningstimer</string>
+    <string name="player_sleep_end_chapter">Slutet av kapitlet</string>
+    <plurals name="player_sleep_minutes">
+        <item quantity="one">%1$d minut</item>
+        <item quantity="other">%1$d minuter</item>
+    </plurals>
+    <string name="player_sleep_off">Av</string>
+    <string name="player_sleep_remaining">Sover om %1$s</string>
+    <string name="player_sleep_at_chapter_end">Stannar i slutet av kapitlet</string>
+    <string name="player_chapters">Kapitel</string>
+    <string name="player_playing_chapter">Kapitel</string>
+    <string name="player_notes">Klipp och anteckningar</string>
+    <string name="player_clips_title">Klipp och anteckningar</string>
+    <string name="player_clips_empty">Spara ett klipp medan du lyssnar. Det visas här, även utan anslutning.</string>
+    <string name="player_clip_range">%1$s – %2$s</string>
+    <string name="player_clip_play">Spela klipp</string>
+    <string name="player_clip_stop">Stoppa klipp</string>
+    <string name="player_clip_edit">Redigera klipp</string>
+    <string name="player_clip_start">Start</string>
+    <string name="player_clip_end">Slut</string>
+    <string name="player_clip_bounds_invalid">Slutet måste vara efter starten.</string>
+    <string name="player_clip_save_failed">Klippet kunde inte sparas. Försök igen.</string>
+    <string name="player_mini_open">Öppna spelaren</string>
+    <string name="player_progress_description">Uppspelningsposition</string>
+    <string name="player_clip_sheet_close">Stäng klippen</string>
+    <string name="player_clip_trim_minus">-5 s</string>
+    <string name="player_clip_trim_plus">+5 s</string>
+    <string name="player_time_progress">%1$s / %2$s</string>
 </resources>

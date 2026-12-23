@@ -49,6 +49,10 @@ data class FakeDownloadBook(
     var version: String = "f1",
     val collectionIds: MutableList<String> = mutableListOf(),
     var sendFingerprint: Boolean = true,
+    var type: String = "ebook",
+    var mediaType: String? = null,
+    var durationSeconds: Double? = null,
+    var trackBytes: List<ByteArray> = emptyList(),
 )
 
 data class FakeFileRequest(
@@ -100,6 +104,18 @@ class FakeDownloadServer {
         val book = books.getValue(bookId)
         book.bytes = bytes
         book.version = version
+        touch()
+    }
+
+    fun setTracks(
+        bookId: String,
+        tracks: List<ByteArray>,
+    ) {
+        val book = books.getValue(bookId)
+        book.trackBytes = tracks
+        book.type = "audiobook"
+        book.mediaType = "audiobook"
+        book.durationSeconds = tracks.size * 10.0
         touch()
     }
 
@@ -163,6 +179,26 @@ class FakeDownloadServer {
                             HttpHeaders.ETag to listOf("\"collections-$revision\""),
                             "X-Nostos-Revision" to listOf(revision),
                         ),
+                    )
+                }
+
+                path.startsWith("/mobile/v1/books/") && path.contains("/tracks/") -> {
+                    val rest = path.removePrefix("/mobile/v1/books/")
+                    val bookId = rest.substringBefore("/tracks/")
+                    val index =
+                        rest.substringAfter("/tracks/").toIntOrNull() ?: return@MockEngine respond("", HttpStatusCode.NotFound, headersOf())
+                    val book = books[bookId] ?: return@MockEngine respond("", HttpStatusCode.NotFound, headersOf())
+                    val bytes = book.trackBytes.getOrNull(index - 1) ?: return@MockEngine respond("", HttpStatusCode.NotFound, headersOf())
+                    val slice = bytes.copyOfRange(0, bytes.size)
+                    respond(
+                        slice,
+                        HttpStatusCode.OK,
+                        Headers.build {
+                            append(HttpHeaders.ContentType, "audio/mpeg")
+                            append(HttpHeaders.ETag, "\"track-$bookId-$index\"")
+                            append(HttpHeaders.AcceptRanges, "bytes")
+                            append(HttpHeaders.ContentLength, slice.size.toString())
+                        },
                     )
                 }
 
@@ -235,12 +271,29 @@ class FakeDownloadServer {
             val item = JSONObject()
             item.put("id", book.id)
             item.put("work_id", book.id)
-            item.put("type", "ebook")
+            item.put("type", book.type)
             item.put("title", book.title)
             if (book.author != null) item.put("author", book.author)
             item.put("format", book.format)
-            item.put("has_file", book.bytes != null)
+            item.put("has_file", book.bytes != null || book.trackBytes.isNotEmpty())
             item.put("collection_ids", JSONArray(book.collectionIds))
+            if (book.mediaType != null) item.put("media_type", book.mediaType)
+            if (book.durationSeconds != null) item.put("duration_seconds", book.durationSeconds)
+            if (book.trackBytes.isNotEmpty()) {
+                val tracks = JSONArray()
+                book.trackBytes.forEachIndexed { index, bytes ->
+                    val track = JSONObject()
+                    track.put("index", index + 1)
+                    track.put("title", "Track ${index + 1}")
+                    track.put("duration_seconds", 10.0)
+                    track.put("start_offset_seconds", index * 10.0)
+                    track.put("size_bytes", bytes.size)
+                    track.put("mime_type", "audio/mpeg")
+                    track.put("etag", "\"track-${book.id}-${index + 1}\"")
+                    tracks.put(track)
+                }
+                item.put("tracks", tracks)
+            }
             if (book.bytes != null && book.sendFingerprint) {
                 val bytes = book.bytes!!
                 item.put("file_etag", "\"${book.version}\"")

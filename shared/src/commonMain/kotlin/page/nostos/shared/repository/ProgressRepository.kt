@@ -43,12 +43,15 @@ class ProgressRepository(
      * Saves a local reading position and queues it for sync in the same
      * transaction. The timestamp uses server time (device clock plus the
      * learned offset), so a wrong phone clock does not win or lose wrongly.
+     * [positionSeconds] and [playbackRate] are kept unless given.
      */
     suspend fun save(
         bookId: String,
         locator: String,
         percent: Double,
         readingStatus: ReadingStatus = ReadingStatus.Reading,
+        positionSeconds: Double? = null,
+        playbackRate: Double? = null,
     ) {
         db.writeTransaction {
             val now = db.effectiveNowMillis(clock)
@@ -56,6 +59,18 @@ class ProgressRepository(
             val unread = readingStatus == ReadingStatus.Unread
             val clampedPercent = if (unread) 0.0 else percent.coerceIn(0.0, 100.0)
             val storedLocator = if (unread) "" else locator
+            val storedSeconds =
+                if (unread) {
+                    null
+                } else {
+                    positionSeconds ?: existing?.positionSeconds ?: parseAudioSeconds(storedLocator)
+                }
+            val storedRate =
+                if (unread) {
+                    existing?.playbackRate
+                } else {
+                    (playbackRate ?: existing?.playbackRate)?.let(::clampPlaybackRate)
+                }
             // Keep an offer until it is accepted, dismissed, or the server
             // confirms our newer position; a page turn alone must not drop it.
             val keepRemote = existing?.remoteUpdatedAtMillis != null
@@ -71,6 +86,8 @@ class ProgressRepository(
                     remotePercent = if (keepRemote) existing.remotePercent else null,
                     remoteReadingStatus = if (keepRemote) existing.remoteReadingStatus else null,
                     remoteUpdatedAtMillis = if (keepRemote) existing.remoteUpdatedAtMillis else null,
+                    positionSeconds = storedSeconds,
+                    playbackRate = storedRate,
                 )
             db.progressDao().upsert(entity)
             db.outboxDao().enqueue(OutboxKinds.PROGRESS, bookId, now)
@@ -103,6 +120,42 @@ class ProgressRepository(
     }
 
     /**
+     * Saves an audiobook playhead, its percent and playback speed in one
+     * local transaction and queues the position for sync.
+     */
+    suspend fun saveAudio(
+        bookId: String,
+        positionSeconds: Double,
+        durationSeconds: Double?,
+        readingStatus: ReadingStatus = ReadingStatus.Reading,
+        playbackRate: Double? = null,
+    ) {
+        val seconds = if (positionSeconds.isFinite()) positionSeconds.coerceAtLeast(0.0) else 0.0
+        val duration = durationSeconds?.takeIf { it.isFinite() && it > 0.0 }
+        val percent =
+            when {
+                readingStatus == ReadingStatus.Finished -> 100.0
+                duration != null -> (seconds / duration * 100.0).coerceIn(0.0, 100.0)
+                else -> 0.0
+            }
+        save(
+            bookId = bookId,
+            locator = "audio:${formatAudioSeconds(seconds)}",
+            percent = percent,
+            readingStatus = readingStatus,
+            positionSeconds = seconds,
+            playbackRate = playbackRate,
+        )
+    }
+
+    private fun clampPlaybackRate(value: Double): Double =
+        if (value.isFinite()) {
+            value.coerceIn(0.5, 3.0)
+        } else {
+            1.0
+        }
+
+    /**
      * Jumps to the offered remote position: it becomes the local position
      * and is queued for sync. Returns false when there is no remote position.
      */
@@ -125,6 +178,7 @@ class ProgressRepository(
                     remotePercent = null,
                     remoteReadingStatus = null,
                     remoteUpdatedAtMillis = null,
+                    positionSeconds = parseAudioSeconds(locator) ?: existing.positionSeconds,
                 )
             db.progressDao().upsert(accepted)
             db.outboxDao().enqueue(OutboxKinds.PROGRESS, bookId, effective)

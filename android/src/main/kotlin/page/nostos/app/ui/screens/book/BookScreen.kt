@@ -73,6 +73,7 @@ import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.util.mentionedTopicKeys
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AudioPlaybackMath
 import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookSummary
@@ -99,6 +100,9 @@ fun BookScreen(
     onRemoveDownload: () -> Unit = {},
     onDownloadOnMobileData: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
+    onListen: (String) -> Unit = {},
+    onHandoff: (String) -> Unit = {},
+    onPlayClip: (Annotation) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -184,6 +188,9 @@ fun BookScreen(
                             onOpenDownloads = onOpenDownloads,
                         ),
                     onRead = onRead,
+                    onListen = onListen,
+                    onHandoff = onHandoff,
+                    onPlayClip = onPlayClip,
                     onOpenBook = onOpenBook,
                     onOpenTopic = onOpenTopic,
                 )
@@ -271,6 +278,9 @@ private fun BookContent(
     onBack: () -> Unit,
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
+    onListen: (String) -> Unit,
+    onHandoff: (String) -> Unit,
+    onPlayClip: (Annotation) -> Unit,
     onOpenBook: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
 ) {
@@ -323,6 +333,8 @@ private fun BookContent(
                     detail = detail,
                     downloadActions = downloadActions,
                     onRead = onRead,
+                    onListen = onListen,
+                    onHandoff = onHandoff,
                 )
             }
             item(key = "book-notes-heading") {
@@ -345,6 +357,7 @@ private fun BookContent(
                     topicNames = annotation.topicIds.mapNotNull { state.topicNames[it] },
                     topicIdsByName = state.topicIdsByName,
                     onOpenTopic = onOpenTopic,
+                    onPlayClip = onPlayClip,
                     isLast = index == state.annotations.lastIndex,
                 )
             }
@@ -365,6 +378,8 @@ private fun BookHeader(
     detail: BookDetail,
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
+    onListen: (String) -> Unit,
+    onHandoff: (String) -> Unit,
 ) {
     val book = detail.book
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -414,6 +429,47 @@ private fun BookHeader(
             detail = detail,
             downloadActions = downloadActions,
             onRead = onRead,
+            onListen = onListen,
+        )
+        EditionHandoffAction(detail = detail, onHandoff = onHandoff)
+    }
+}
+
+@Composable
+private fun EditionHandoffAction(
+    detail: BookDetail,
+    onHandoff: (String) -> Unit,
+) {
+    val book = detail.book
+    val target =
+        when (book.type) {
+            BookType.Ebook -> {
+                detail.editions.firstOrNull { it.type == BookType.Audiobook }
+            }
+
+            BookType.Audiobook -> {
+                detail.editions.firstOrNull { it.type == BookType.Ebook }
+            }
+
+            BookType.Physical -> {
+                null
+            }
+        }
+    if (target == null) return
+    val label =
+        stringResource(
+            if (book.type == BookType.Audiobook) {
+                R.string.book_action_continue_reading
+            } else {
+                R.string.book_action_continue_listening
+            },
+        )
+    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
+        NostosButton(
+            text = label,
+            onClick = { onHandoff(target.id) },
+            style = NostosButtonStyle.Outline,
+            leadingIcon = painterResource(if (book.type == BookType.Audiobook) R.drawable.ic_book else R.drawable.ic_headphones),
         )
     }
 }
@@ -458,6 +514,7 @@ private fun BookAction(
     detail: BookDetail,
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
+    onListen: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val context = LocalContext.current
@@ -487,6 +544,124 @@ private fun BookAction(
                         text = stringResource(R.string.book_download_remove),
                         onClick = downloadActions.onRemoveDownload,
                     )
+                }
+            }
+
+            BookPrimaryAction.Listen -> {
+                val started = book.readingStatus != ReadingStatus.Unread || book.progressPercent > 0.0
+                NostosButton(
+                    text =
+                        stringResource(
+                            if (started) R.string.book_action_continue_listening else R.string.book_action_listen,
+                        ),
+                    onClick = { onListen(book.id) },
+                    leadingIcon = painterResource(R.drawable.ic_headphones),
+                )
+                val listenLine =
+                    when {
+                        book.readingStatus == ReadingStatus.Finished -> {
+                            stringResource(R.string.library_status_finished)
+                        }
+
+                        !started -> {
+                            stringResource(R.string.home_progress_not_started)
+                        }
+
+                        else -> {
+                            stringResource(
+                                R.string.book_listen_progress,
+                                book.progressPercent.roundToInt().coerceIn(0, 100),
+                            )
+                        }
+                    }
+                Text(
+                    text = listenLine,
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+                if (book.hasFile) {
+                    Spacer(Modifier.height(NostosSpacing.small))
+                    if (state.downloaded) {
+                        NostosTextAction(
+                            text = stringResource(R.string.book_download_remove),
+                            onClick = downloadActions.onRemoveDownload,
+                        )
+                    } else {
+                        val downloadLabel =
+                            when {
+                                state.downloadFailure != null -> {
+                                    stringResource(R.string.action_try_again)
+                                }
+
+                                state.waitingForWifi -> {
+                                    stringResource(R.string.book_action_waiting_wifi)
+                                }
+
+                                state.paused -> {
+                                    stringResource(R.string.book_action_resume_download)
+                                }
+
+                                state.downloading && state.downloadPercent != null -> {
+                                    stringResource(R.string.book_action_downloading_percent, state.downloadPercent)
+                                }
+
+                                state.downloading -> {
+                                    stringResource(R.string.book_action_downloading)
+                                }
+
+                                else -> {
+                                    stringResource(R.string.book_action_download)
+                                }
+                            }
+                        NostosButton(
+                            text = downloadLabel,
+                            onClick = {
+                                when {
+                                    state.paused -> downloadActions.onResumeDownload()
+                                    else -> downloadActions.onDownload()
+                                }
+                            },
+                            enabled = !state.downloading && !state.waitingForWifi,
+                            style = NostosButtonStyle.Outline,
+                            leadingIcon = painterResource(R.drawable.ic_download),
+                        )
+                        if (state.waitingForWifi) {
+                            Spacer(Modifier.height(NostosSpacing.small))
+                            NostosButton(
+                                text = stringResource(R.string.downloads_action_download_anyway),
+                                onClick = downloadActions.onDownloadOnMobileData,
+                                style = NostosButtonStyle.Outline,
+                            )
+                        }
+                        if (state.downloading || state.waitingForWifi || state.paused) {
+                            NostosTextAction(
+                                text =
+                                    if (state.downloading) {
+                                        stringResource(R.string.downloads_action_pause)
+                                    } else {
+                                        stringResource(R.string.downloads_action_cancel)
+                                    },
+                                onClick = {
+                                    if (state.downloading) {
+                                        downloadActions.onPauseDownload()
+                                    } else {
+                                        downloadActions.onCancelDownload()
+                                    }
+                                },
+                            )
+                        }
+                        if (state.downloadFailure == DownloadFailure.NoSpace) {
+                            NostosTextAction(
+                                text = stringResource(R.string.downloads_manage_storage),
+                                onClick = downloadActions.onOpenDownloads,
+                            )
+                        }
+                    }
+                }
+                if (state.readNotice) {
+                    Spacer(Modifier.height(NostosSpacing.medium))
+                    QuietNotice(text = stringResource(R.string.book_reader_not_ready))
                 }
             }
 
@@ -584,6 +759,10 @@ private fun BookAction(
             when (state.primaryAction) {
                 BookPrimaryAction.Read -> {
                     readProgressText(book)
+                }
+
+                BookPrimaryAction.Listen -> {
+                    ""
                 }
 
                 BookPrimaryAction.Download -> {
@@ -1015,6 +1194,7 @@ private fun BookAnnotationItem(
     topicNames: List<String>,
     topicIdsByName: Map<String, String>,
     onOpenTopic: (String) -> Unit,
+    onPlayClip: (Annotation) -> Unit,
     isLast: Boolean,
 ) {
     val colors = NostosTheme.colors
@@ -1042,6 +1222,30 @@ private fun BookAnnotationItem(
                 color = if (quote != null) colors.muted else colors.text,
                 onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
             )
+        }
+        val clipStart = annotation.clipStartSeconds
+        val clipEnd = annotation.clipEndSeconds
+        if (clipStart != null && clipEnd != null) {
+            Row(
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text =
+                        stringResource(
+                            R.string.player_clip_range,
+                            AudioPlaybackMath.formatTime(clipStart),
+                            AudioPlaybackMath.formatTime(clipEnd),
+                        ),
+                    modifier = Modifier.weight(1f),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.player_clip_play),
+                    onClick = { onPlayClip(annotation) },
+                )
+            }
         }
         val hasMeta =
             visibleTopicNames.isNotEmpty() ||

@@ -77,6 +77,7 @@ import page.nostos.app.ui.theme.topicKindColor
 import page.nostos.app.ui.util.mentionedTopicKeys
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AudioPlaybackMath
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.TopicKind
 
@@ -103,6 +104,7 @@ fun NotesScreen(
     onApplyEditTopicSuggestion: (String) -> Unit = {},
     onAddEditTopic: (String) -> Unit = {},
     onRemoveEditTopic: (String) -> Unit = {},
+    onPlayClip: (Annotation) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val editing = state.editing
@@ -224,6 +226,7 @@ fun NotesScreen(
                                     topicIdsByName = state.topicIdsByName,
                                     onOpen = { onOpenNote(entry.annotation.bookId, entry.annotation.id) },
                                     onOpenTopic = onOpenTopic,
+                                    onPlayClip = { onPlayClip(entry.annotation) },
                                     onEdit = { onEditNote(entry.annotation.id) },
                                     onDelete = { onDeleteNote(entry.annotation.id) },
                                 )
@@ -369,6 +372,7 @@ private fun NoteRow(
     topicIdsByName: Map<String, String>,
     onOpen: () -> Unit,
     onOpenTopic: (String) -> Unit,
+    onPlayClip: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -415,6 +419,30 @@ private fun NoteRow(
                         color = if (quote != null) colors.muted else colors.text,
                         onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
                     )
+                }
+                val clipStart = annotation.clipStartSeconds
+                val clipEnd = annotation.clipEndSeconds
+                if (clipStart != null && clipEnd != null) {
+                    Row(
+                        modifier = Modifier.padding(top = NostosSpacing.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text =
+                                stringResource(
+                                    R.string.player_clip_range,
+                                    AudioPlaybackMath.formatTime(clipStart),
+                                    AudioPlaybackMath.formatTime(clipEnd),
+                                ),
+                            modifier = Modifier.weight(1f),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                        NostosTextAction(
+                            text = stringResource(R.string.player_clip_play),
+                            onClick = onPlayClip,
+                        )
+                    }
                 }
                 val passages =
                     listOfNotNull(

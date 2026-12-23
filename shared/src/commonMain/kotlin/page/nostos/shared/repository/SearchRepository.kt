@@ -54,7 +54,42 @@ class SearchRepository(
             )
         }
 
-        // The prefix path found nothing: try a bounded typo-tolerant pass.
+        // The exact prefix path found nothing: try a fast short-prefix FTS candidate pass first
+        // so common mid/late-word typos stay in single-digit milliseconds even with 10,000+ notes.
+        val candidateMatch = buildTypoCandidateFtsQuery(tokens.folded)
+        if (candidateMatch != null && candidateMatch != match) {
+            val candidateLimit = 400
+            val candidateBooks =
+                rankBookRows(
+                    db.searchDao().searchBooks(candidateMatch, candidateLimit),
+                    tokens,
+                    safeLimit,
+                    scratch,
+                ) { listOf(it.title, it.author, it.subtitle, it.series, it.description) }
+            val candidateAnnotations =
+                rankAnnotationRows(
+                    db.searchDao().searchAnnotations(candidateMatch, candidateLimit),
+                    tokens,
+                    safeLimit,
+                    scratch,
+                )
+            val candidateTopics =
+                rankTopicRows(
+                    db.searchDao().searchTopics(candidateMatch, candidateLimit),
+                    tokens,
+                    safeLimit,
+                    scratch,
+                )
+            if (candidateBooks.isNotEmpty() || candidateAnnotations.isNotEmpty() || candidateTopics.isNotEmpty()) {
+                return SearchResults(
+                    books = candidateBooks,
+                    annotations = candidateAnnotations,
+                    topics = candidateTopics,
+                )
+            }
+        }
+
+        // Fall back to a full scan when the typo is in the first characters.
         val fallbackBooks =
             rankBookRows(
                 db.searchDao().allBooksForSearch(),
@@ -70,6 +105,21 @@ class SearchRepository(
             annotations = fallbackAnnotations,
             topics = fallbackTopics,
         )
+    }
+
+    private fun buildTypoCandidateFtsQuery(foldedTokens: List<String>): String? {
+        if (foldedTokens.isEmpty()) return null
+        val prefixes =
+            foldedTokens.take(12).map { token ->
+                val prefixLen =
+                    when {
+                        token.length >= 4 -> 3
+                        token.length >= 2 -> 2
+                        else -> token.length
+                    }
+                "${token.take(prefixLen)}*"
+            }
+        return prefixes.joinToString(" AND ")
     }
 
     private fun rankBookRows(

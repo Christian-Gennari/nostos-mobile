@@ -32,6 +32,7 @@ import page.nostos.shared.store.AccountStates as States
         AnnotationTopicEntity::class,
         ProgressEntity::class,
         LocalFileEntity::class,
+        LocalTrackEntity::class,
         OutboxEntity::class,
         SyncCursorEntity::class,
         LibraryPageEntity::class,
@@ -39,7 +40,7 @@ import page.nostos.shared.store.AccountStates as States
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @ConstructedBy(NostosDatabaseConstructor::class)
@@ -62,6 +63,8 @@ abstract class NostosDatabase : RoomDatabase() {
 
     internal abstract fun localFileDao(): LocalFileDao
 
+    internal abstract fun localTrackDao(): LocalTrackDao
+
     internal abstract fun outboxDao(): OutboxDao
 
     internal abstract fun syncCursorDao(): SyncCursorDao
@@ -82,7 +85,7 @@ abstract class NostosDatabase : RoomDatabase() {
 
     companion object {
         /** Schema version written into the exported schema JSON. */
-        const val VERSION: Int = 3
+        const val VERSION: Int = 4
 
         /** Adds the local added-at order for the library. */
         val MIGRATION_1_2: Migration =
@@ -113,8 +116,38 @@ abstract class NostosDatabase : RoomDatabase() {
                 }
             }
 
+        /** Adds audiobook metadata, audio progress, clip bounds and local track downloads. */
+        val MIGRATION_3_4: Migration =
+            object : Migration(3, 4) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "ALTER TABLE `books` ADD COLUMN `mediaType` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `durationSeconds` REAL",
+                            "ALTER TABLE `books` ADD COLUMN `tracksJson` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `chaptersJson` TEXT",
+                            "ALTER TABLE `progress` ADD COLUMN `positionSeconds` REAL",
+                            "ALTER TABLE `progress` ADD COLUMN `playbackRate` REAL",
+                            "ALTER TABLE `annotations` ADD COLUMN `clipStartSeconds` REAL",
+                            "ALTER TABLE `annotations` ADD COLUMN `clipEndSeconds` REAL",
+                            "CREATE TABLE IF NOT EXISTS `local_tracks` (" +
+                                "`bookId` TEXT NOT NULL, `trackIndex` INTEGER NOT NULL, " +
+                                "`state` TEXT NOT NULL, `bytes` INTEGER NOT NULL, `totalBytes` INTEGER, " +
+                                "`etag` TEXT, `localPath` TEXT, `failureReason` TEXT, " +
+                                "`updatedAtMillis` INTEGER NOT NULL, `partialPath` TEXT, " +
+                                "`mimeType` TEXT, `durationSeconds` REAL, `title` TEXT, " +
+                                "`startOffsetSeconds` REAL, PRIMARY KEY(`bookId`, `trackIndex`))",
+                            "CREATE INDEX IF NOT EXISTS `index_local_tracks_bookId` ON `local_tracks` (`bookId`)",
+                            "CREATE INDEX IF NOT EXISTS `index_local_tracks_state` ON `local_tracks` (`state`)",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
         /** Migrations applied when opening an older database. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }
 
