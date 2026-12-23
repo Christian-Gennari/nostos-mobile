@@ -1,0 +1,478 @@
+package page.nostos.app.ui.reader.pdf
+
+import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import page.nostos.app.R
+import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.PlacedState
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi", application = Application::class)
+class PdfReaderScreenTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val context: Application = RuntimeEnvironment.getApplication()
+    private val bookId = "019b6f3e-4444-7000-8000-000000000099"
+
+    private fun string(
+        id: Int,
+        vararg args: Any,
+    ): String = context.getString(id, *args)
+
+    private fun readyState(
+        currentPage: Int = 3,
+        numPages: Int = 10,
+        highlights: List<PdfHighlight> = emptyList(),
+    ): PdfReaderUiState =
+        PdfReaderUiState(
+            bookId = bookId,
+            title = "Report 911",
+            author = "Author",
+            pdfPath = "/tmp/$bookId.pdf",
+            contentReady = true,
+            webReady = true,
+            numPages = numPages,
+            initialPage = currentPage,
+            currentPage = currentPage,
+            highlights = highlights,
+        )
+
+    private fun setScreen(
+        state: PdfReaderUiState,
+        supported: Boolean = true,
+        major: Int? = 124,
+        actions: PdfReaderActions = PdfReaderActions(),
+        webContent: @androidx.compose.runtime.Composable (Modifier) -> Unit = {},
+    ) {
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = state,
+                    webViewSupported = supported,
+                    webViewMajor = major,
+                    actions = actions,
+                    modifier = Modifier.fillMaxSize(),
+                    webContent = webContent,
+                )
+            }
+        }
+    }
+
+    private fun highlight(
+        id: String,
+        page: Int,
+        selectedText: String?,
+        content: String,
+        rects: String,
+        kind: AnnotationKind = if (selectedText == null) AnnotationKind.Note else AnnotationKind.Passage,
+    ): PdfHighlight =
+        PdfHighlightCodec.fromAnnotation(
+            Annotation(
+                id = id,
+                bookId = bookId,
+                kind = kind,
+                selectedText = selectedText,
+                content = content,
+                highlightColour = "amber",
+                cfiRange = """{"pageNumber":$page,"rects":[$rects]}""",
+                sourceAnchorKind = "pdf_page",
+                sourceAnchorValue = page.toString(),
+                contextBefore = null,
+                contextAfter = null,
+                passageTitle = null,
+                passageEnd = null,
+                topicIds = emptyList(),
+                placedState = PlacedState.Placed,
+                createdAtMillis = 1000L,
+                updatedAtMillis = 2000L,
+                deletedAtMillis = null,
+            ),
+        )
+
+    @Test
+    fun unsupportedWebViewShowsClearLocalizedMessage() {
+        var backs = 0
+        setScreen(
+            state = PdfReaderUiState(bookId = bookId, title = "Report 911"),
+            supported = false,
+            major = 79,
+            actions = PdfReaderActions(back = { backs += 1 }),
+        )
+        composeRule.onNodeWithText(string(R.string.pdf_webview_unsupported_title)).assertIsDisplayed()
+        composeRule
+            .onNodeWithText(string(R.string.pdf_webview_unsupported_body, PdfWebViewVersion.MIN_MAJOR))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_webview_unsupported_current, 79)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun unavailablePdfShowsMessageAndBackWorks() {
+        var backs = 0
+        setScreen(
+            state = PdfReaderUiState(bookId = bookId, unavailable = true),
+            actions = PdfReaderActions(back = { backs += 1 }),
+        )
+        composeRule.onNodeWithText(string(R.string.pdf_unavailable_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_unavailable_body)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        assertEquals(1, backs)
+    }
+
+    @Test
+    fun chromeShowsTitlePageActionsMenuAndZoomControls() {
+        var back = 0
+        var contents = 0
+        var notes = 0
+        var goToPage = 0
+        var pageNote = 0
+        var dark = 0
+        var single = 0
+        var zoomIn = 0
+        var zoomOut = 0
+        var fit = 0
+        val actions =
+            PdfReaderActions(
+                back = { back += 1 },
+                openContents = { contents += 1 },
+                openNotes = { notes += 1 },
+                openGoToPage = { goToPage += 1 },
+                openPageNoteEditor = { pageNote += 1 },
+                toggleDarkReading = { dark += 1 },
+                toggleSinglePage = { single += 1 },
+                zoomIn = { zoomIn += 1 },
+                zoomOut = { zoomOut += 1 },
+                fitWidth = { fit += 1 },
+            )
+        setScreen(
+            state = readyState(),
+            actions = actions,
+            webContent = { modifier ->
+                Box(
+                    modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = "Local PDF canvas" },
+                )
+            },
+        )
+        composeRule.onNodeWithText("Report 911").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_page_of, 3, 10)).assertIsDisplayed().performClick()
+        assertEquals(1, goToPage)
+        composeRule.onNodeWithContentDescription("Local PDF canvas").assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_contents_action)).performClick()
+        assertEquals(1, contents)
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_notes_action)).performClick()
+        assertEquals(1, notes)
+
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_action)).assertIsDisplayed().performClick()
+        assertEquals(2, goToPage)
+
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_page_note_action)).performClick()
+        assertEquals(1, pageNote)
+
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_dark_reading_action)).performClick()
+        assertEquals(1, dark)
+
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_single_page_action)).performClick()
+        assertEquals(1, single)
+
+        composeRule.onNodeWithText(string(R.string.pdf_fit_width)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_zoom_in)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_zoom_out)).performClick()
+        assertEquals(1, fit)
+        assertEquals(1, zoomIn)
+        assertEquals(1, zoomOut)
+
+        composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
+        assertEquals(1, back)
+    }
+
+    @Test
+    fun goToPageDialogValidatesInputAndConfirms() {
+        var state by
+            mutableStateOf(
+                readyState(currentPage = 3).copy(
+                    showGoToPage = true,
+                    goToPageInput = "3",
+                ),
+            )
+        val actions =
+            PdfReaderActions(
+                closeGoToPage = { state = state.copy(showGoToPage = false) },
+                updateGoToPageInput = { state = state.copy(goToPageInput = it, goToPageError = false) },
+                confirmGoToPage = {
+                    val page = state.goToPageInput.trim().toIntOrNull()
+                    state =
+                        if (page == null || page < 1 || page > state.numPages) {
+                            state.copy(goToPageError = true)
+                        } else {
+                            state.copy(showGoToPage = false, goToPageInput = page.toString())
+                        }
+                },
+            )
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = state,
+                    webViewSupported = true,
+                    actions = actions,
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_title)).assertIsDisplayed()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("12")
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_go)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_error, 10)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_title)).assertIsDisplayed()
+
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("5")
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_go)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_go_to_page_title)).assertDoesNotExist()
+        assertEquals("5", state.goToPageInput)
+    }
+
+    @Test
+    fun notesSheetListsStoredQuoteTextAndPageNotesAndJumps() {
+        val quote =
+            highlight(
+                id = "h1",
+                page = 4,
+                selectedText = "Remembered words",
+                content = "A note about [[Attention]]",
+                rects = """{"left":0.1,"top":0.2,"width":0.3,"height":0.4}""",
+            )
+        val pageNote =
+            highlight(
+                id = "p1",
+                page = 1,
+                selectedText = null,
+                content = "Page note text",
+                rects = "",
+            )
+        var opened: String? = null
+        var edited: String? = null
+        setScreen(
+            state = readyState(highlights = listOf(pageNote, quote)).copy(showNotes = true),
+            actions =
+                PdfReaderActions(
+                    closeNotes = {},
+                    openNoteFromNotes = { opened = it },
+                    editNoteFromNotes = { edited = it },
+                ),
+        )
+        composeRule.onNodeWithText(string(R.string.pdf_notes_title)).assertIsDisplayed()
+        composeRule.onNodeWithText("Remembered words").assertIsDisplayed()
+        composeRule.onNodeWithText("Page note text").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_page, 4)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_page, 1)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_note_not_located)).assertIsDisplayed()
+
+        composeRule.onNodeWithText("Remembered words").performClick()
+        assertEquals("h1", opened)
+
+        composeRule.onAllNodesWithText(string(R.string.notes_edit_action)).onFirst().performClick()
+        assertEquals("p1", edited)
+    }
+
+    @Test
+    fun contentsSheetListsOutlineAndJumpsToPage() {
+        val outline =
+            listOf(
+                PdfOutlineEntry("Chapter 1", 2, 0),
+                PdfOutlineEntry("Section 1.1", 4, 1),
+            )
+        var jumpTo: Int? = null
+        setScreen(
+            state = readyState().copy(showContents = true, outline = outline),
+            actions = PdfReaderActions(goToPage = { jumpTo = it }),
+        )
+        composeRule.onNodeWithText(string(R.string.pdf_contents_title)).assertIsDisplayed()
+        composeRule.onNodeWithText("Chapter 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Section 1.1").assertIsDisplayed().performClick()
+        assertEquals(4, jumpTo)
+    }
+
+    @Test
+    fun selectionBarShowsPensActionsAndCopiesText() {
+        var pen: String? = null
+        var addNote = 0
+        var savePassage = 0
+        var cancel = 0
+        val state =
+            readyState().copy(
+                selection =
+                    PdfSelection(
+                        pageNumber = 3,
+                        rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
+                        selectedText = "Selected words",
+                        preferTop = false,
+                    ),
+            )
+        setScreen(
+            state = state,
+            actions =
+                PdfReaderActions(
+                    selectSelectionPen = { pen = it },
+                    addNoteToSelection = { addNote += 1 },
+                    saveSelectionPassage = { savePassage += 1 },
+                    cancelSelection = { cancel += 1 },
+                ),
+        )
+        composeRule.onNodeWithText("Selected words").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_amber)).assertIsDisplayed().performClick()
+        assertEquals("amber", pen)
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_sage)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_sky)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_rose)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_add_note)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_save_passage)).performClick()
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        assertEquals(1, addNote)
+        assertEquals(1, savePassage)
+        assertEquals(1, cancel)
+
+        composeRule.onNodeWithText(string(R.string.pdf_copy)).performClick()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(
+            "Selected words",
+            clipboard.primaryClip
+                ?.getItemAt(0)
+                ?.text
+                ?.toString(),
+        )
+    }
+
+    @Test
+    fun editorSheetShowsQuoteTopicSuggestionsPensAndSaves() {
+        var colour: String? = null
+        var topic: String? = null
+        var saved = 0
+        var dismissed = 0
+        val state =
+            readyState().copy(
+                selection =
+                    PdfSelection(
+                        pageNumber = 3,
+                        rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
+                        selectedText = "Selected words",
+                    ),
+                editor =
+                    PdfEditorState(
+                        mode = PdfEditorMode.NewHighlight,
+                        pageNumber = 3,
+                        quote = "Selected words",
+                        text = "A note [[att",
+                        cursor = 12,
+                        colour = "sage",
+                        suggestions = listOf("Attention"),
+                        showPens = true,
+                    ),
+            )
+        setScreen(
+            state = state,
+            actions =
+                PdfReaderActions(
+                    selectEditorColour = { colour = it },
+                    editorInsertTopic = { topic = it },
+                    saveEditor = { saved += 1 },
+                    dismissEditor = { dismissed += 1 },
+                ),
+        )
+        composeRule.onNodeWithText(string(R.string.pdf_add_note_title)).assertIsDisplayed()
+        composeRule.onNodeWithText("Selected words").assertIsDisplayed()
+        composeRule.onNodeWithText("A note [[att").assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_topic_suggestions)).assertIsDisplayed()
+        composeRule.onNodeWithText("Attention").assertIsDisplayed().performClick()
+        assertEquals("Attention", topic)
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_rose)).performClick()
+        assertEquals("rose", colour)
+        composeRule.onNodeWithText(string(R.string.notes_delete_action)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled().performClick()
+        assertEquals(1, saved)
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun remoteBannerAndCrossPageNoticeOfferQuietActions() {
+        var jump = 0
+        var dismissRemote = 0
+        var dismissNotice = 0
+        var state by
+            mutableStateOf(
+                readyState().copy(
+                    remoteOffer = PdfRemoteOffer(pageNumber = 88, yPercent = 0.1, percent = 25.0),
+                    notice = PdfReaderNotice.CrossPageSelection,
+                ),
+            )
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = state,
+                    webViewSupported = true,
+                    actions =
+                        PdfReaderActions(
+                            jumpRemote = {
+                                jump += 1
+                                state = state.copy(remoteOffer = null)
+                            },
+                            dismissRemote = {
+                                dismissRemote += 1
+                                state = state.copy(remoteOffer = null)
+                            },
+                            dismissNotice = {
+                                dismissNotice += 1
+                                state = state.copy(notice = null)
+                            },
+                        ),
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.pdf_remote_banner, 88)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_cross_page_notice)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_remote_jump, 88)).performClick()
+        assertEquals(1, jump)
+        composeRule.onNodeWithText(string(R.string.pdf_remote_banner, 88)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.pdf_remote_dismiss)).performClick()
+        assertEquals(1, dismissNotice)
+        composeRule.onNodeWithText(string(R.string.pdf_cross_page_notice)).assertDoesNotExist()
+    }
+}

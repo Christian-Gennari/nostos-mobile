@@ -1,0 +1,57 @@
+ngx-extended-pdf-viewer
+Copyright 2018-2025 Stephan Rauh
+
+This product includes software developed by Stephan Rauh and contributors.
+
+================================================================================
+
+This product is based on Mozilla PDF.js, which is licensed under the Apache
+License 2.0:
+
+  PDF.js
+  Copyright 2011-2024 Mozilla Foundation and contributors
+  https://github.com/mozilla/pdf.js
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+
+================================================================================
+
+This product bundles a modified version of PDF.js (mypdf.js) that includes
+customizations and enhancements for Angular integration.
+
+--- BEGIN BUNDLED PDF.JS PROVENANCE (generated) ---
+
+  bleeding-edge/
+    based on Mozilla pdf.js 6.5.438 (v6.5.438, commit 0a4153349dc473ba950fc17941c5ca7eda43c1de)
+    built from https://github.com/stephanrauh/pdf.js branch bleeding-edge, commit a80ab7c592b5b985f9374cdf987e320c477b7368
+    bundled build version: 7.0.1323 (fork build number, not an upstream release)
+    security fix applied ahead of upstream: CVE-2026-16633 (merge,
+      fixed upstream in pdf.js 6.2.108) - https://github.com/mozilla/pdf.js/security/advisories/GHSA-hq66-cqwq-w95j
+
+  assets/
+    based on Mozilla pdf.js 6.5.438 (v6.5.438, commit 0a4153349dc473ba950fc17941c5ca7eda43c1de)
+    built from https://github.com/stephanrauh/pdf.js branch 6.5, commit 1e2ce1b3463c68e9a6b7139f9f0377f4d4ade700
+    bundled build version: 6.5.1534 (fork build number, not an upstream release)
+    security fix applied ahead of upstream: CVE-2026-16633 (merge,
+      fixed upstream in pdf.js 6.2.108) - https://github.com/mozilla/pdf.js/security/advisories/GHSA-hq66-cqwq-w95j
+
+  A machine-readable form of the above is published as pdfjs-provenance.json,
+  sbom.json (CycloneDX, incl. pedigree) and vex.json (CycloneDX VEX) inside this
+  package.
+
+--- END BUNDLED PDF.JS PROVENANCE (generated) ---
+
+================================================================================
+
+For a complete list of contributors, please see:
+https://github.com/stephanrauh/ngx-extended-pdf-viewer/graphs/contributors

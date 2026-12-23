@@ -87,6 +87,11 @@ object NostosSizes {
     val quoteRailPaddingStart = 14.dp
     val quoteRailPaddingVertical = 2.dp
 
+    // PDF reader chrome.
+    val pdfPenSize = 28.dp
+    val pdfPenSelectedBorder = 2.dp
+    val pdfSheetListMaxHeight = 420.dp
+
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp
     const val LARGE_TEXT_SCALE = 1.5f

@@ -1,0 +1,68 @@
+package page.nostos.app.ui.reader.pdf
+
+import android.webkit.JavascriptInterface
+
+/**
+ * Events from the local PDF reader page. The page only ever runs bundled
+ * assets; every call is data from the local document, never a command to the
+ * app beyond opening a highlight or reporting a selection.
+ */
+interface PdfReaderBridgeHost {
+    fun initialStateJson(): String
+
+    fun onDocumentReady(numPages: Int)
+
+    fun onOutline(json: String)
+
+    fun onPositionChanged(
+        pageNumber: Int,
+        yPercent: Double,
+        numPages: Int,
+    )
+
+    fun onSelectionChanged(payload: String)
+
+    fun onSelectionCleared()
+
+    fun onCrossPageSelection()
+
+    fun onHighlightTapped(id: String)
+
+    fun onError(message: String)
+}
+
+/** The `@JavascriptInterface` object exposed to the local reader page. */
+class PdfReaderBridge(
+    private val host: PdfReaderBridgeHost,
+) {
+    @JavascriptInterface
+    fun getInitialState(): String = host.initialStateJson()
+
+    @JavascriptInterface
+    fun onDocumentReady(numPages: Int) = host.onDocumentReady(numPages)
+
+    @JavascriptInterface
+    fun onOutline(json: String) = host.onOutline(json)
+
+    @JavascriptInterface
+    fun onPositionChanged(
+        pageNumber: Int,
+        yPercent: Double,
+        numPages: Int,
+    ) = host.onPositionChanged(pageNumber, yPercent, numPages)
+
+    @JavascriptInterface
+    fun onSelectionChanged(payload: String) = host.onSelectionChanged(payload)
+
+    @JavascriptInterface
+    fun onSelectionCleared() = host.onSelectionCleared()
+
+    @JavascriptInterface
+    fun onCrossPageSelection() = host.onCrossPageSelection()
+
+    @JavascriptInterface
+    fun onHighlightTapped(id: String) = host.onHighlightTapped(id)
+
+    @JavascriptInterface
+    fun onError(message: String) = host.onError(message)
+}

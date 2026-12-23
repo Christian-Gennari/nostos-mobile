@@ -1,0 +1,741 @@
+package page.nostos.app.ui.reader.pdf
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import page.nostos.app.testing.MainDispatcherRule
+import page.nostos.app.testing.SampleData
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.LocalFileInfo
+import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.PlacedState
+import page.nostos.shared.repository.ProgressState
+import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.RemotePosition
+import page.nostos.shared.repository.Topic
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PdfReaderViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val bookId = "019b6f3e-4444-7000-8000-000000000099"
+
+    private fun pdfDetail(): BookDetail {
+        val base = SampleData.mobyBook
+        val book = base.copy(id = bookId, title = "Report 911", author = "Author", format = "pdf")
+        return BookDetail(
+            book = book,
+            editions = emptyList(),
+            collections = emptyList(),
+            localFile =
+                LocalFileInfo(
+                    bookId = bookId,
+                    state = LocalFileState.Done,
+                    bytes = 100,
+                    totalBytes = 100,
+                    localPath = "/tmp/$bookId.pdf",
+                    updatedAtMillis = 1,
+                ),
+        )
+    }
+
+    private fun posJson(
+        page: Int,
+        yPercent: Double = 0.0,
+    ): String = PdfHighlightCodec.positionRangeJson(page, yPercent)
+
+    private fun progressState(
+        locator: String,
+        percent: Double = 10.0,
+        remoteLocator: String? = null,
+        remotePercent: Double = 25.0,
+    ): ProgressState =
+        ProgressState(
+            bookId = bookId,
+            locator = locator,
+            percent = percent,
+            readingStatus = ReadingStatus.Reading,
+            updatedAtMillis = 1000L,
+            remotePosition =
+                remoteLocator?.let {
+                    RemotePosition(
+                        locator = it,
+                        percent = remotePercent,
+                        readingStatus = ReadingStatus.Reading,
+                        updatedAtMillis = 2000L,
+                    )
+                },
+        )
+
+    private fun annotation(
+        id: String,
+        cfiRange: String? = """{"pageNumber":4,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}]}""",
+        selectedText: String? = "Stored quote",
+        content: String = "",
+        highlightColour: String? = "amber",
+        sourceAnchorKind: String = "pdf_page",
+        sourceAnchorValue: String? = "4",
+        topicIds: List<String> = emptyList(),
+        kind: AnnotationKind = if (selectedText == null) AnnotationKind.Note else AnnotationKind.Passage,
+    ): Annotation =
+        Annotation(
+            id = id,
+            bookId = bookId,
+            kind = kind,
+            selectedText = selectedText,
+            content = content,
+            highlightColour = highlightColour,
+            cfiRange = cfiRange,
+            sourceAnchorKind = sourceAnchorKind,
+            sourceAnchorValue = sourceAnchorValue,
+            contextBefore = null,
+            contextAfter = null,
+            passageTitle = null,
+            passageEnd = null,
+            topicIds = topicIds,
+            placedState = PlacedState.Placed,
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L,
+            deletedAtMillis = null,
+        )
+
+    private inner class Harness(
+        detail: BookDetail? = pdfDetail(),
+        stored: ProgressState? = progressState(posJson(1)),
+        initialAnnotations: List<Annotation> = emptyList(),
+        topics: List<Topic> = SampleData.topics,
+        initialPage: Int? = null,
+        initialNoteId: String? = null,
+        private val saveFails: Boolean = false,
+    ) {
+        val detailFlow = MutableStateFlow(detail)
+        val annotationsFlow = MutableStateFlow(initialAnnotations)
+        val topicsFlow = MutableStateFlow(topics)
+        val progressFlow = MutableStateFlow(stored)
+        val savedDrafts = mutableListOf<AnnotationDraft>()
+        val deletedIds = mutableListOf<String>()
+        val savedPositions = mutableListOf<Triple<String, String, Double>>()
+        var acceptRemoteCalls = 0
+        var dismissRemoteCalls = 0
+        var syncCalls = 0
+        private var nextId = 0
+
+        val viewModel =
+            PdfReaderViewModel(
+                bookId = bookId,
+                initialPage = initialPage,
+                initialNoteId = initialNoteId,
+                initialDark = false,
+                observeBookDetail = { detailFlow },
+                observeAnnotations = { annotationsFlow },
+                observeTopics = { topicsFlow },
+                observeProgress = { progressFlow },
+                getProgress = { progressFlow.value },
+                saveProgress = { id, locator, percent ->
+                    savedPositions += Triple(id, locator, percent)
+                },
+                acceptRemotePosition = {
+                    acceptRemoteCalls += 1
+                    true
+                },
+                dismissRemotePosition = { dismissRemoteCalls += 1 },
+                saveAnnotation = { draft ->
+                    if (saveFails) error("save failed")
+                    savedDrafts += draft
+                    val id = draft.id ?: "new-${++nextId}"
+                    val existing = annotationsFlow.value.firstOrNull { it.id == id }
+                    val now = 3000L + savedDrafts.size
+                    val entity =
+                        Annotation(
+                            id = id,
+                            bookId = existing?.bookId ?: draft.bookId,
+                            kind = draft.kind,
+                            selectedText = draft.selectedText,
+                            content = draft.content,
+                            highlightColour = draft.highlightColour,
+                            cfiRange = draft.cfiRange,
+                            sourceAnchorKind = draft.sourceAnchorKind,
+                            sourceAnchorValue = draft.sourceAnchorValue,
+                            contextBefore = draft.contextBefore,
+                            contextAfter = draft.contextAfter,
+                            passageTitle = draft.passageTitle,
+                            passageEnd = draft.passageEnd,
+                            topicIds = draft.topicIds,
+                            placedState = PlacedState.Placed,
+                            createdAtMillis = existing?.createdAtMillis ?: now,
+                            updatedAtMillis = now,
+                            deletedAtMillis = null,
+                        )
+                    annotationsFlow.value = annotationsFlow.value.filterNot { it.id == id } + entity
+                    id
+                },
+                deleteAnnotation = { id ->
+                    deletedIds += id
+                    annotationsFlow.value = annotationsFlow.value.filterNot { it.id == id }
+                    true
+                },
+                openBook = {},
+                closeBook = {},
+                scheduleSync = { syncCalls += 1 },
+            )
+    }
+
+    private fun selectionPayload(
+        page: Int = 3,
+        text: String = "Selected words",
+        preferTop: Boolean = true,
+    ): String =
+        """{"pageNumber":$page,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}],"selectedText":"$text","preferTop":$preferTop}"""
+
+    @Test
+    fun restoresStoredPageAndLocalHighlights() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h =
+                Harness(
+                    stored = progressState(posJson(42, 0.25)),
+                    initialAnnotations = listOf(annotation("h1", content = "My note")),
+                )
+            runCurrent()
+            val state = h.viewModel.state.value
+            assertTrue(state.contentReady)
+            assertFalse(state.unavailable)
+            assertEquals("Report 911", state.title)
+            assertEquals("/tmp/$bookId.pdf", state.pdfPath)
+            assertEquals(42, state.initialPage)
+            assertEquals(0.25, state.initialYPercent, 0.0001)
+            assertEquals(42, state.currentPage)
+            assertEquals(1, state.highlights.size)
+            assertEquals("Stored quote", state.highlights.single().selectedText)
+            assertEquals("My note", state.highlights.single().content)
+            assertTrue(state.topicNames.contains("Attention"))
+            val initialState = h.viewModel.initialStateJson()
+            assertTrue(initialState.contains("\"bookUrl\":\"/book.pdf\""))
+            assertTrue(initialState.contains("\"initialPage\":42"))
+            assertTrue(initialState.contains("\"initialYPercent\":0.25"))
+        }
+
+    @Test
+    fun explicitInitialPageAndInitialNoteIdOverrideStoredProgress() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val pageHarness =
+                Harness(stored = progressState(posJson(42, 0.25)), initialPage = 5)
+            runCurrent()
+            assertEquals(5, pageHarness.viewModel.state.value.initialPage)
+            assertEquals(5, pageHarness.viewModel.state.value.currentPage)
+            assertEquals(0.0, pageHarness.viewModel.state.value.initialYPercent, 0.0)
+
+            val noteHarness =
+                Harness(
+                    stored = progressState(posJson(42, 0.25)),
+                    initialAnnotations = listOf(annotation("note-1")),
+                    initialNoteId = "note-1",
+                )
+            runCurrent()
+            assertEquals(4, noteHarness.viewModel.state.value.initialPage)
+            assertEquals(0.2, noteHarness.viewModel.state.value.initialYPercent, 0.0001)
+        }
+
+    @Test
+    fun remoteAheadOfferJumpsAndSchedulesSync() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h =
+                Harness(
+                    stored = progressState(posJson(1), remoteLocator = posJson(88, 0.1), remotePercent = 15.0),
+                )
+            runCurrent()
+            var state = h.viewModel.state.value
+            assertEquals(88, state.remoteOffer?.pageNumber)
+            assertEquals(15.0, state.remoteOffer?.percent ?: 0.0, 0.0)
+
+            h.viewModel.onDocumentReady(100)
+            runCurrent()
+            h.viewModel.jumpToRemote()
+            runCurrent()
+            state = h.viewModel.state.value
+            assertEquals(1, h.acceptRemoteCalls)
+            assertEquals(1, h.syncCalls)
+            assertNull(state.remoteOffer)
+            assertEquals(88, state.jumpRequest?.pageNumber)
+            assertEquals(88, state.currentPage)
+            assertEquals(
+                Triple(bookId, posJson(88, 0.1), 88.0),
+                h.savedPositions.last(),
+            )
+        }
+
+    @Test
+    fun dismissingRemoteOfferHidesItAndCallsRepository() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h =
+                Harness(
+                    stored = progressState(posJson(1), remoteLocator = posJson(60, 0.0), remotePercent = 30.0),
+                )
+            runCurrent()
+            assertEquals(
+                60,
+                h.viewModel.state.value.remoteOffer
+                    ?.pageNumber,
+            )
+            h.viewModel.dismissRemote()
+            runCurrent()
+            assertEquals(1, h.dismissRemoteCalls)
+            assertNull(h.viewModel.state.value.remoteOffer)
+        }
+
+    @Test
+    fun savingASelectionPersistsWebFormatBeforeClearingTheBar() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onSelectionChanged(selectionPayload())
+            h.viewModel.selectSelectionPen("amber")
+            var state = h.viewModel.state.value
+            assertEquals("Selected words", state.selection?.selectedText)
+            assertTrue(state.selection?.preferTop == true)
+            assertEquals("amber", state.selectionPen)
+
+            h.viewModel.saveSelectionPassage()
+            runCurrent()
+            val draft = h.savedDrafts.single()
+            assertEquals(AnnotationKind.Passage, draft.kind)
+            assertEquals("Selected words", draft.selectedText)
+            assertEquals("", draft.content)
+            assertEquals("amber", draft.highlightColour)
+            assertEquals(
+                """{"pageNumber":3,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}]}""",
+                draft.cfiRange,
+            )
+            assertEquals("pdf_page", draft.sourceAnchorKind)
+            assertEquals("3", draft.sourceAnchorValue)
+            assertTrue(draft.topicIds.isEmpty())
+            assertEquals(1, h.syncCalls)
+            state = h.viewModel.state.value
+            assertNull(state.selection)
+            assertTrue(state.clearSelectionSignal > 0)
+            assertTrue(state.highlights.any { it.selectedText == "Selected words" })
+        }
+
+    @Test
+    fun failedSelectionSaveKeepsSelectionAndShowsNotice() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness(saveFails = true)
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onSelectionChanged(selectionPayload())
+            h.viewModel.saveSelectionPassage()
+            runCurrent()
+            val state = h.viewModel.state.value
+            assertFalse(state.saving)
+            assertEquals("Selected words", state.selection?.selectedText)
+            assertEquals(PdfReaderNotice.SaveFailed, state.notice)
+            assertEquals(0, h.syncCalls)
+        }
+
+    @Test
+    fun addNoteOnSelectionSuggestsTopicsAndSavesTheNote() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onSelectionChanged(selectionPayload())
+            h.viewModel.selectSelectionPen("rose")
+            h.viewModel.openEditorForSelection()
+            var editor = h.viewModel.state.value.editor
+            assertEquals(PdfEditorMode.NewHighlight, editor?.mode)
+            assertEquals("Selected words", editor?.quote)
+            assertEquals("rose", editor?.colour)
+            assertTrue(editor?.showPens == true)
+
+            val typed = "A note about [[att"
+            h.viewModel.updateEditorText(typed, typed.length)
+            editor = h.viewModel.state.value.editor
+            assertEquals(listOf("Attention"), editor?.suggestions)
+            h.viewModel.editorInsertTopic("Attention")
+            editor = h.viewModel.state.value.editor
+            assertEquals("A note about [[Attention]] ", editor?.text)
+            assertTrue(editor?.suggestions?.isEmpty() == true)
+
+            h.viewModel.saveEditor()
+            runCurrent()
+            val draft = h.savedDrafts.single()
+            assertEquals(AnnotationKind.Passage, draft.kind)
+            assertEquals("Selected words", draft.selectedText)
+            assertEquals("A note about [[Attention]]", draft.content)
+            assertEquals("rose", draft.highlightColour)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), draft.topicIds)
+            assertEquals(1, h.syncCalls)
+            val state = h.viewModel.state.value
+            assertNull(state.editor)
+            assertNull(state.selection)
+            assertTrue(state.highlights.any { it.selectedText == "Selected words" && it.content == "A note about [[Attention]]" })
+        }
+
+    @Test
+    fun pageNoteHasPageAnchorEmptyRectsAndTopicLinks() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.goToPage(5)
+            runCurrent()
+            h.viewModel.openPageNoteEditor()
+            var editor = h.viewModel.state.value.editor
+            assertEquals(PdfEditorMode.PageNote, editor?.mode)
+            assertEquals(5, editor?.pageNumber)
+            assertFalse(editor?.showPens == true)
+
+            val typed = "Page note [[att"
+            h.viewModel.updateEditorText(typed, typed.length)
+            editor = h.viewModel.state.value.editor
+            assertEquals(listOf("Attention"), editor?.suggestions)
+            h.viewModel.editorInsertTopic("Attention")
+            h.viewModel.saveEditor()
+            runCurrent()
+
+            val draft = h.savedDrafts.single()
+            assertEquals(AnnotationKind.Note, draft.kind)
+            assertNull(draft.selectedText)
+            assertEquals("Page note [[Attention]]", draft.content)
+            assertNull(draft.highlightColour)
+            assertEquals("""{"pageNumber":5,"yPercent":0,"rects":[]}""", draft.cfiRange)
+            assertEquals("pdf_page", draft.sourceAnchorKind)
+            assertEquals("5", draft.sourceAnchorValue)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), draft.topicIds)
+            assertEquals(1, h.syncCalls)
+            val stored =
+                h.viewModel.state.value.highlights
+                    .single()
+            assertNull(stored.selectedText)
+            assertEquals("Page note [[Attention]]", stored.content)
+            assertFalse(stored.paintable)
+        }
+
+    @Test
+    fun editRecolourAndDeletePersistImmediatelyAndKeepStoredQuote() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val original = annotation("h1", content = "Initial note")
+            val h = Harness(initialAnnotations = listOf(original))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+
+            h.viewModel.onHighlightTapped("h1")
+            var editor = h.viewModel.state.value.editor
+            assertEquals(PdfEditorMode.EditHighlight, editor?.mode)
+            assertEquals("Stored quote", editor?.quote)
+            assertEquals("Initial note", editor?.text)
+            assertTrue(editor?.showPens == true)
+
+            h.viewModel.selectEditorColour("rose")
+            runCurrent()
+            val recolour = h.savedDrafts.single()
+            assertEquals("h1", recolour.id)
+            assertEquals("rose", recolour.highlightColour)
+            assertEquals("Stored quote", recolour.selectedText)
+            assertEquals(original.cfiRange, recolour.cfiRange)
+            assertEquals(1, h.syncCalls)
+            assertEquals(
+                "rose",
+                h.viewModel.state.value.highlights
+                    .single()
+                    .colour,
+            )
+
+            val edited = "Better note [[Att"
+            h.viewModel.updateEditorText(edited, edited.length)
+            editor = h.viewModel.state.value.editor
+            assertEquals(listOf("Attention"), editor?.suggestions)
+            h.viewModel.editorInsertTopic("Attention")
+            h.viewModel.saveEditor()
+            runCurrent()
+            val updated = h.savedDrafts.last()
+            assertEquals("h1", updated.id)
+            assertEquals("Better note [[Attention]]", updated.content)
+            assertEquals("rose", updated.highlightColour)
+            assertEquals("Stored quote", updated.selectedText)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), updated.topicIds)
+            assertEquals(original.cfiRange, updated.cfiRange)
+            assertEquals(2, h.syncCalls)
+            assertNull(h.viewModel.state.value.editor)
+            assertEquals(
+                "Better note [[Attention]]",
+                h.viewModel.state.value.highlights
+                    .single()
+                    .content,
+            )
+
+            h.viewModel.onHighlightTapped("h1")
+            h.viewModel.deleteEditorAnnotation()
+            runCurrent()
+            assertEquals(listOf("h1"), h.deletedIds)
+            assertEquals(3, h.syncCalls)
+            assertNull(h.viewModel.state.value.editor)
+            assertTrue(
+                h.viewModel.state.value.highlights
+                    .isEmpty(),
+            )
+        }
+
+    @Test
+    fun goToPageValidatesBoundsAndSavesPosition() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onOutline(
+                """[{"title":"Chapter 1","pageNumber":2,"depth":0},{"title":" Section ","pageNumber":4,"depth":1},{"title":"","pageNumber":6,"depth":0}]""",
+            )
+            val outline = h.viewModel.state.value.outline
+            assertEquals(
+                listOf(PdfOutlineEntry("Chapter 1", 2, 0), PdfOutlineEntry("Section", 4, 1)),
+                outline,
+            )
+
+            assertFalse(h.viewModel.goToPage(0))
+            assertFalse(h.viewModel.goToPage(11))
+            assertTrue(h.viewModel.goToPage(5))
+            runCurrent()
+            var state = h.viewModel.state.value
+            val jump = state.jumpRequest
+            assertEquals(5, jump?.pageNumber)
+            assertEquals(5, state.currentPage)
+            assertEquals(Triple(bookId, posJson(5), 50.0), h.savedPositions.last())
+            h.viewModel.consumeJump(jump!!.id)
+            assertNull(h.viewModel.state.value.jumpRequest)
+
+            h.viewModel.openGoToPage()
+            state = h.viewModel.state.value
+            assertTrue(state.showGoToPage)
+            assertEquals("5", state.goToPageInput)
+            h.viewModel.updateGoToPageInput("11")
+            h.viewModel.confirmGoToPage()
+            state = h.viewModel.state.value
+            assertTrue(state.showGoToPage)
+            assertTrue(state.goToPageError)
+            assertNull(state.jumpRequest)
+
+            h.viewModel.updateGoToPageInput("7")
+            h.viewModel.confirmGoToPage()
+            runCurrent()
+            state = h.viewModel.state.value
+            assertFalse(state.showGoToPage)
+            assertFalse(state.goToPageError)
+            assertEquals(7, state.jumpRequest?.pageNumber)
+            assertEquals(7, state.currentPage)
+        }
+
+    @Test
+    fun notesEntryJumpsToItsPhysicalPageAndClosesTheSheet() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note =
+                annotation(
+                    "n1",
+                    cfiRange = """{"pageNumber":6,"yPercent":0,"rects":[{"left":0.1,"top":0.25,"width":0.2,"height":0.03}]}""",
+                    content = "Unlocated quote note",
+                )
+            val pageNote =
+                annotation(
+                    "p1",
+                    kind = AnnotationKind.Note,
+                    selectedText = null,
+                    cfiRange = """{"pageNumber":1,"yPercent":0,"rects":[]}""",
+                    content = "Page note",
+                    highlightColour = null,
+                )
+            val h = Harness(initialAnnotations = listOf(note, pageNote))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.openNotes()
+            assertTrue(h.viewModel.state.value.showNotes)
+            h.viewModel.openNotesEntry("n1")
+            runCurrent()
+            val state = h.viewModel.state.value
+            assertFalse(state.showNotes)
+            assertEquals(6, state.jumpRequest?.pageNumber)
+            assertEquals(0.25, state.jumpRequest?.yPercent ?: 0.0, 0.0001)
+
+            h.viewModel.openNotesEntry("missing")
+            assertEquals(
+                6,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+        }
+
+    @Test
+    fun positionUpdatesAreDebouncedAndDeduplicated() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onPositionChanged(4, 0.3, 10)
+            runCurrent()
+            assertEquals(4, h.viewModel.state.value.currentPage)
+            assertEquals(0.3, h.viewModel.state.value.currentYPercent, 0.0001)
+            assertTrue(h.savedPositions.isEmpty())
+
+            advanceTimeBy(499)
+            runCurrent()
+            assertTrue(h.savedPositions.isEmpty())
+            advanceTimeBy(2)
+            runCurrent()
+            assertEquals(
+                Triple(bookId, posJson(4, 0.3), 40.0),
+                h.savedPositions.single(),
+            )
+
+            h.viewModel.onPositionChanged(4, 0.3, 10)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals(1, h.savedPositions.size)
+
+            h.viewModel.onPositionChanged(6, 0.0, 10)
+            runCurrent()
+            h.viewModel.flushPosition()
+            assertEquals(2, h.savedPositions.size)
+            assertEquals(posJson(6, 0.0), h.savedPositions.last().second)
+            assertEquals(60.0, h.savedPositions.last().third, 0.0)
+        }
+
+    @Test
+    fun firstPositionReportMatchingTheRestoredPlaceIsNotSavedAgain() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness(stored = progressState(posJson(3, 0.4)))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onPositionChanged(3, 0.4, 10)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertTrue(h.savedPositions.isEmpty())
+            h.viewModel.onPositionChanged(4, 0.0, 10)
+            advanceTimeBy(PdfReaderViewModel.POSITION_SAVE_DELAY_MILLIS + 1)
+            runCurrent()
+            assertEquals(1, h.savedPositions.size)
+            assertEquals(posJson(4, 0.0), h.savedPositions.single().second)
+        }
+
+    @Test
+    fun crossPageSelectionNoticeAndSelectionLifecycle() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onSelectionChanged(selectionPayload())
+            assertTrue(h.viewModel.state.value.selection != null)
+            h.viewModel.onCrossPageSelection()
+            var state = h.viewModel.state.value
+            assertNull(state.selection)
+            assertEquals(PdfReaderNotice.CrossPageSelection, state.notice)
+
+            h.viewModel.dismissNotice()
+            assertNull(h.viewModel.state.value.notice)
+            h.viewModel.onCrossPageSelection()
+            h.viewModel.onSelectionCleared()
+            state = h.viewModel.state.value
+            assertNull(state.selection)
+            assertNull(state.notice)
+
+            h.viewModel.onSelectionChanged(selectionPayload())
+            assertEquals(
+                "Selected words",
+                h.viewModel.state.value.selection
+                    ?.selectedText,
+            )
+            h.viewModel.cancelSelection()
+            state = h.viewModel.state.value
+            assertNull(state.selection)
+            assertTrue(state.clearSelectionSignal > 0)
+        }
+
+    @Test
+    fun togglesReadingPreferences() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            assertFalse(h.viewModel.state.value.darkReading)
+            assertFalse(h.viewModel.state.value.singlePage)
+            h.viewModel.toggleDarkReading()
+            h.viewModel.toggleSinglePage()
+            assertTrue(h.viewModel.state.value.darkReading)
+            assertTrue(h.viewModel.state.value.singlePage)
+            h.viewModel.toggleDarkReading()
+            h.viewModel.toggleSinglePage()
+            assertFalse(h.viewModel.state.value.darkReading)
+            assertFalse(h.viewModel.state.value.singlePage)
+        }
+
+    @Test
+    fun unavailableWhenBookIsMissingOrNotADownloadedPdf() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val epubDetail =
+                pdfDetail().let { detail ->
+                    detail.copy(
+                        book = detail.book.copy(format = "epub"),
+                        localFile =
+                            detail.localFile!!.copy(
+                                localPath = "/tmp/$bookId.epub",
+                                state = LocalFileState.Running,
+                            ),
+                    )
+                }
+            val notPdf = Harness(detail = epubDetail)
+            runCurrent()
+            assertTrue(notPdf.viewModel.state.value.unavailable)
+            assertFalse(notPdf.viewModel.state.value.contentReady)
+
+            val missing = Harness(detail = null)
+            runCurrent()
+            assertTrue(missing.viewModel.state.value.unavailable)
+        }
+
+    @Test
+    fun pdfDetectionUsesFormatOrLocalExtensionAndDownloadState() {
+        val detail = pdfDetail()
+        assertTrue(isPdfDownloaded(detail))
+        assertTrue(isPdfBook(detail.book, detail.localFile))
+        assertTrue(
+            isPdfDownloaded(
+                detail.copy(
+                    book = detail.book.copy(format = "epub"),
+                    localFile = detail.localFile!!.copy(localPath = "/tmp/book.pdf"),
+                ),
+            ),
+        )
+        assertTrue(
+            isPdfBook(
+                detail.book.copy(format = null),
+                LocalFileInfo(bookId = bookId, state = LocalFileState.Done, localPath = "/tmp/book.PDF"),
+            ),
+        )
+        assertFalse(isPdfDownloaded(detail.copy(localFile = detail.localFile!!.copy(state = LocalFileState.Running))))
+        assertFalse(isPdfDownloaded(detail.copy(localFile = null)))
+        assertFalse(
+            isPdfDownloaded(
+                detail.copy(
+                    book = detail.book.copy(format = "epub"),
+                    localFile = detail.localFile!!.copy(localPath = "/tmp/book.epub"),
+                ),
+            ),
+        )
+    }
+}
