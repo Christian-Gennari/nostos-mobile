@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -387,7 +389,20 @@ private fun PhotoSection(
         color = colors.muted,
     )
     Spacer(Modifier.height(NostosSpacing.medium))
-    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val density = LocalDensity.current
+    val windowWidth =
+        with(density) {
+            LocalWindowInfo.current.containerSize.width
+                .toDp()
+        }
+    val stackedButtons =
+        density.fontScale >= NostosSizes.photoButtonStackScale ||
+            windowWidth < NostosSizes.photoButtonMinRowWidth
+    val buttonPadding =
+        PaddingValues(
+            horizontal = NostosSizes.photoButtonHorizontalPadding,
+            vertical = NostosSpacing.medium,
+        )
     val takePhotoButton: @Composable (Modifier) -> Unit = { buttonModifier ->
         NostosButton(
             text = stringResource(R.string.capture_take_photo),
@@ -402,6 +417,10 @@ private fun PhotoSection(
             enabled = !state.photoBusy,
             style = NostosButtonStyle.Outline,
             leadingIcon = painterResource(R.drawable.ic_camera),
+            contentPadding = buttonPadding,
+            leadingIconSpacing = NostosSpacing.xSmall,
+            maxLines = 1,
+            softWrap = false,
             modifier = buttonModifier.testTag("capture-take-photo"),
         )
     }
@@ -416,10 +435,14 @@ private fun PhotoSection(
             enabled = !state.photoBusy,
             style = NostosButtonStyle.Outline,
             leadingIcon = painterResource(R.drawable.ic_image),
+            contentPadding = buttonPadding,
+            leadingIconSpacing = NostosSpacing.xSmall,
+            maxLines = 1,
+            softWrap = false,
             modifier = buttonModifier.testTag("capture-choose-image"),
         )
     }
-    if (largeText) {
+    if (stackedButtons) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),

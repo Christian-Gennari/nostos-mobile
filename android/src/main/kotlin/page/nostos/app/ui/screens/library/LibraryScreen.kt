@@ -524,7 +524,7 @@ private fun LibraryHeaderIcons(
     onOpenToRead: () -> Unit,
 ) {
     NostosTopBarIconButton(
-        painter = painterResource(R.drawable.ic_list),
+        painter = painterResource(R.drawable.ic_bookmark),
         contentDescription = stringResource(R.string.toread_open),
         onClick = onOpenToRead,
     )

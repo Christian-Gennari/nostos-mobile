@@ -140,7 +140,7 @@ class AudioPlayerScreenTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.player_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.player_title)).assertDoesNotExist()
         composeRule.onNodeWithText("Meditations").assertIsDisplayed()
         composeRule.onNodeWithText("Book one").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Book two").performScrollTo().assertIsDisplayed()
@@ -149,13 +149,13 @@ class AudioPlayerScreenTest {
         assertEquals(1, toggles)
 
         composeRule
-            .onNodeWithText(strings.getString(R.string.player_save_clip_30s))
+            .onNodeWithContentDescription(strings.getString(R.string.player_save_clip_30s))
             .performScrollTo()
             .performClick()
         assertEquals(1, saves)
 
         composeRule
-            .onNodeWithText(strings.getString(R.string.book_action_continue_reading))
+            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
             .performScrollTo()
             .performClick()
         assertEquals(1, handoffs)
