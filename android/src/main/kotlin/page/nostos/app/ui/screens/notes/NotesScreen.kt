@@ -75,6 +75,7 @@ import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.components.isExpandedLayout
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.reader.HighlightPen
 import page.nostos.app.ui.reader.PenSelectorRow
 import page.nostos.app.ui.theme.NostosSizes
@@ -724,6 +725,7 @@ private fun NoteRow(
     val colors = NostosTheme.colors
     val annotation = entry.annotation
     val context = LocalContext.current
+    val haptics = rememberNostosHaptics()
     var menuOpen by remember { mutableStateOf(false) }
     val openLabel =
         stringResource(
@@ -867,6 +869,7 @@ private fun NoteRow(
                         text = { Text(stringResource(R.string.notes_delete_action)) },
                         onClick = {
                             menuOpen = false
+                            haptics.confirmAction()
                             onDelete()
                         },
                     )
@@ -916,6 +919,7 @@ private fun UndoBar(
     onUndo: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
         LineDivider()
         Row(
@@ -938,7 +942,10 @@ private fun UndoBar(
             if (!deleted.restoreFailed) {
                 NostosTextAction(
                     text = stringResource(R.string.notes_undo),
-                    onClick = onUndo,
+                    onClick = {
+                        haptics.tapSelection()
+                        onUndo()
+                    },
                 )
             }
         }
@@ -959,6 +966,7 @@ private fun NoteEditorPage(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val openMention = editing.text.lastIndexOf("[[")
     val hasOpenMention = openMention >= 0 && editing.text.lastIndexOf("]]") < openMention
     Box(
@@ -1002,7 +1010,10 @@ private fun NoteEditorPage(
             )
             PenSelectorRow(
                 selected = HighlightPen.fromWire(editing.highlightColour),
-                onSelect = { pen -> onColourChange(pen.wireName) },
+                onSelect = { pen ->
+                    haptics.tapSelection()
+                    onColourChange(pen.wireName)
+                },
                 modifier = Modifier.padding(top = NostosSpacing.xSmall),
             )
             Spacer(Modifier.padding(top = NostosSpacing.medium))
@@ -1069,7 +1080,10 @@ private fun NoteEditorPage(
             Spacer(Modifier.padding(top = NostosSpacing.xLarge))
             NostosButton(
                 text = stringResource(R.string.action_save),
-                onClick = onSave,
+                onClick = {
+                    haptics.confirmAction()
+                    onSave()
+                },
             )
             Spacer(Modifier.padding(top = NostosSpacing.small))
             NostosButton(

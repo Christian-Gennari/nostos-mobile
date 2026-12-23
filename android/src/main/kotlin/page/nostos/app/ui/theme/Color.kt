@@ -17,7 +17,7 @@ val PenInk = Color(0xFF121316)
 
 // Soft inline search-match mark that keeps >= 4.5:1 text contrast in every theme.
 val LightSearchMark = Color(0xFFFFE766)
-val DarkSearchMark = Color(0x59FFE766)
+val DarkSearchMark = Color(0xFF4B3D12)
 
 // Topic kind palette from the web app (--map-kind-1..12 and --map-kind-none).
 val TopicKindLightColors: List<Color> =

@@ -65,6 +65,7 @@ import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -283,6 +284,7 @@ private fun ToReadRow(
     onDelete: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val item = entry.entry
     val book = entry.book
     val linkedId = item.bookId ?: item.linkedBookId
@@ -380,20 +382,29 @@ private fun ToReadRow(
                 NostosChip(
                     label = stringResource(R.string.toread_next_up_toggle),
                     selected = item.isNextUp,
-                    onClick = { onToggleNextUp(!item.isNextUp) },
+                    onClick = {
+                        haptics.tapSelection()
+                        onToggleNextUp(!item.isNextUp)
+                    },
                 )
                 if (item.isNextUp) {
                     NostosIconButton(
                         painter = painterResource(R.drawable.ic_arrow_up),
                         contentDescription = stringResource(R.string.toread_move_up, item.title),
-                        onClick = onMoveUp,
+                        onClick = {
+                            haptics.tapSelection()
+                            onMoveUp()
+                        },
                         enabled = canMoveUp,
                         tint = colors.muted,
                     )
                     NostosIconButton(
                         painter = painterResource(R.drawable.ic_arrow_down),
                         contentDescription = stringResource(R.string.toread_move_down, item.title),
-                        onClick = onMoveDown,
+                        onClick = {
+                            haptics.tapSelection()
+                            onMoveDown()
+                        },
                         enabled = canMoveDown,
                         tint = colors.muted,
                     )
@@ -421,6 +432,7 @@ private fun ToReadRow(
                         text = { Text(stringResource(R.string.toread_delete)) },
                         onClick = {
                             menuOpen = false
+                            haptics.confirmAction()
                             onDelete()
                         },
                     )
@@ -437,6 +449,7 @@ private fun ToReadUndoBar(
     onUndo: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
         LineDivider()
         Row(
@@ -463,7 +476,10 @@ private fun ToReadUndoBar(
             if (!deleted.restoreFailed) {
                 NostosTextAction(
                     text = stringResource(R.string.toread_undo),
-                    onClick = onUndo,
+                    onClick = {
+                        haptics.tapSelection()
+                        onUndo()
+                    },
                 )
             }
         }
@@ -486,6 +502,7 @@ private fun ToReadEditSheet(
     onSelectBook: (BookSummary?) -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onCancel,
@@ -558,7 +575,10 @@ private fun ToReadEditSheet(
                         .toggleable(
                             value = editing.nextUp,
                             role = Role.Switch,
-                            onValueChange = onNextUpChange,
+                            onValueChange = {
+                                haptics.tapSelection()
+                                onNextUpChange(it)
+                            },
                         ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -609,7 +629,10 @@ private fun ToReadEditSheet(
             Spacer(Modifier.height(NostosSpacing.xLarge))
             NostosButton(
                 text = stringResource(R.string.action_save),
-                onClick = onSave,
+                onClick = {
+                    haptics.confirmAction()
+                    onSave()
+                },
                 enabled = !editing.saving,
             )
             Spacer(Modifier.height(NostosSpacing.small))

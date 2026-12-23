@@ -45,6 +45,7 @@ class PenContrastTest {
                 "light" to LightNostosColors,
                 "paper" to PaperNostosColors,
                 "dark" to DarkNostosColors,
+                "true black" to TrueBlackNostosColors,
             )
         for ((name, colors) in themes) {
             val mark = colors.pens.searchMark
@@ -60,7 +61,13 @@ class PenContrastTest {
                 ctaRatio >= 4.5,
             )
         }
-        assertTrue("dark search mark is translucent", DarkNostosPens.searchMark.alpha < 1f)
+        assertTrue("dark search mark is opaque", DarkNostosPens.searchMark.alpha == 1f)
+        assertTrue(
+            "dark search mark is warm editorial amber",
+            DarkNostosPens.searchMark.red > DarkNostosPens.searchMark.blue &&
+                DarkNostosPens.searchMark.green > DarkNostosPens.searchMark.blue,
+        )
+        assertTrue("true black search mark matches dark", TrueBlackNostosPens.searchMark == DarkNostosPens.searchMark)
         assertTrue("dark text on search mark is light", luminance(DarkNostosPens.ink) > 0.5)
         assertTrue("dark primary CTA uses inverted light silver surface", luminance(DarkNostosColors.primary) > 0.7)
         assertTrue("dark primary CTA ink is obsidian dark", luminance(DarkNostosColors.onPrimary) < 0.05)

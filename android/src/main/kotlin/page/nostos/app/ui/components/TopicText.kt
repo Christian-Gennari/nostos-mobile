@@ -85,7 +85,11 @@ private fun AnnotatedString.Builder.appendSearchMarked(
         if (range.first > cursor) append(text.substring(cursor, range.first))
         val start = length
         append(text.substring(range.first, range.last + 1))
-        addStyle(SpanStyle(background = pens.searchMark, color = pens.ink), start, length)
+        addStyle(
+            SpanStyle(background = pens.searchMark, color = pens.ink, fontWeight = FontWeight.Medium),
+            start,
+            length,
+        )
         cursor = range.last + 1
     }
     if (cursor < text.length) append(text.substring(cursor))

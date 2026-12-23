@@ -12,6 +12,7 @@ object ReaderSizes {
     val selectionBarPadding = 10.dp
     val selectionBarShadow = 8.dp
     val penDot = 30.dp
+    val penCheck = 16.dp
     val penBorderSelected = 2.dp
     val sheetMaxWidth = 560.dp
     val sheetMaxHeight = 600.dp

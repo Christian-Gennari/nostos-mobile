@@ -77,6 +77,7 @@ import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -521,6 +522,7 @@ private fun PlayerControls(
     onNextChapter: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.medium),
         horizontalArrangement = Arrangement.Center,
@@ -553,7 +555,10 @@ private fun PlayerControls(
             painterRes = if (player.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
             contentDescription = stringResource(if (player.isPlaying) R.string.player_pause else R.string.player_play),
             stateDescription = stringResource(if (player.isPlaying) R.string.player_state_playing else R.string.player_state_paused),
-            onClick = onTogglePlay,
+            onClick = {
+                haptics.tapSelection()
+                onTogglePlay()
+            },
             background = colors.primary,
             tint = colors.onPrimary,
             size = NostosSizes.playerPlayButton,
@@ -633,6 +638,7 @@ private fun PlayerActions(
     onSaveClip: () -> Unit,
     onContinueReading: (String) -> Unit,
 ) {
+    val haptics = rememberNostosHaptics()
     val largeText = LocalDensity.current.fontScale >= NostosSizes.playerSliderStepScale
     val speedLabel =
         stringResource(
@@ -676,7 +682,10 @@ private fun PlayerActions(
                     iconRes = R.drawable.ic_clip,
                     label = stringResource(R.string.player_action_keep_clip),
                     contentDescription = stringResource(R.string.player_save_clip_30s),
-                    onClick = onSaveClip,
+                    onClick = {
+                        haptics.confirmAction()
+                        onSaveClip()
+                    },
                 ),
             )
             add(
@@ -819,6 +828,7 @@ private fun SpeedSheet(
     onSkipForwardSelect: (Int) -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -856,7 +866,10 @@ private fun SpeedSheet(
                     NostosChip(
                         label = stringResource(R.string.player_speed_option, AudioPlaybackMath.formatSpeed(speed)),
                         selected = selected,
-                        onClick = { onSpeedSelect(speed) },
+                        onClick = {
+                            haptics.tapSelection()
+                            onSpeedSelect(speed)
+                        },
                     )
                 }
             }
@@ -875,7 +888,10 @@ private fun SpeedSheet(
                     NostosChip(
                         label = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
                         selected = player.skipBackwardSeconds == seconds,
-                        onClick = { onSkipBackwardSelect(seconds) },
+                        onClick = {
+                            haptics.tapSelection()
+                            onSkipBackwardSelect(seconds)
+                        },
                     )
                 }
             }
@@ -894,7 +910,10 @@ private fun SpeedSheet(
                     NostosChip(
                         label = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
                         selected = player.skipForwardSeconds == seconds,
-                        onClick = { onSkipForwardSelect(seconds) },
+                        onClick = {
+                            haptics.tapSelection()
+                            onSkipForwardSelect(seconds)
+                        },
                     )
                 }
             }
@@ -912,6 +931,7 @@ private fun SleepSheet(
     onEndOfChapter: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -943,19 +963,28 @@ private fun SleepSheet(
             SleepOptionRow(
                 label = stringResource(R.string.player_sleep_off),
                 selected = player.sleepTimerMinutes == null && !player.sleepAtChapterEnd,
-                onClick = { onMinutesSelect(null) },
+                onClick = {
+                    haptics.tapSelection()
+                    onMinutesSelect(null)
+                },
             )
             AudioDefaults.SLEEP_OPTIONS_MINUTES.forEach { minutes ->
                 SleepOptionRow(
                     label = pluralStringResource(R.plurals.player_sleep_minutes, minutes, minutes),
                     selected = player.sleepTimerMinutes == minutes,
-                    onClick = { onMinutesSelect(minutes) },
+                    onClick = {
+                        haptics.tapSelection()
+                        onMinutesSelect(minutes)
+                    },
                 )
             }
             SleepOptionRow(
                 label = stringResource(R.string.player_sleep_end_chapter),
                 selected = player.sleepAtChapterEnd,
-                onClick = onEndOfChapter,
+                onClick = {
+                    haptics.tapSelection()
+                    onEndOfChapter()
+                },
             )
             Spacer(Modifier.height(NostosSpacing.small))
         }

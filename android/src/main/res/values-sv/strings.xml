@@ -175,8 +175,6 @@
 
     <string name="book_about_heading">Om boken</string>
     <string name="book_action_download">Ladda ner</string>
-    <string name="book_action_downloading">Laddar ner…</string>
-    <string name="book_action_downloading_percent">Laddar ner… %1$d%%</string>
     <string name="book_action_read">Läs</string>
     <string name="book_collections_heading">Samlingar</string>
     <string name="book_detail_format">Format</string>

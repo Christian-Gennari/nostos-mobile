@@ -3,7 +3,6 @@ package page.nostos.app.ui.screens.pairing
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +18,7 @@ import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.ScreenTitle
@@ -148,14 +148,9 @@ fun PairingScreen(
                 }
                 Spacer(Modifier.height(NostosSpacing.xLarge))
                 val progressDescription = stringResource(R.string.pairing_waiting)
-                LinearProgressIndicator(
+                NostosProgressBar(
                     modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(NostosSizes.progressTrack)
-                            .clearAndSetSemantics { contentDescription = progressDescription },
-                    color = colors.primary,
-                    trackColor = colors.border,
+                        Modifier.clearAndSetSemantics { contentDescription = progressDescription },
                 )
                 Spacer(Modifier.height(NostosSpacing.small))
                 Text(
@@ -214,14 +209,9 @@ fun PairingScreen(
                 )
                 Spacer(Modifier.height(NostosSpacing.medium))
                 val checkingDescription = stringResource(R.string.pairing_checking_account)
-                LinearProgressIndicator(
+                NostosProgressBar(
                     modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(NostosSizes.progressTrack)
-                            .clearAndSetSemantics { contentDescription = checkingDescription },
-                    color = colors.primary,
-                    trackColor = colors.border,
+                        Modifier.clearAndSetSemantics { contentDescription = checkingDescription },
                 )
             }
 

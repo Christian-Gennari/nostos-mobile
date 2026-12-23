@@ -76,6 +76,7 @@ import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.isExpandedLayout
+import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -523,6 +524,7 @@ private fun LibraryHeaderIcons(
     onOpenDownloads: () -> Unit,
     onOpenToRead: () -> Unit,
 ) {
+    val haptics = rememberNostosHaptics()
     NostosTopBarIconButton(
         painter = painterResource(R.drawable.ic_bookmark),
         contentDescription = stringResource(R.string.toread_open),
@@ -541,7 +543,10 @@ private fun LibraryHeaderIcons(
                     R.string.library_show_grid
                 },
             ),
-        onClick = onToggleView,
+        onClick = {
+            haptics.tapSelection()
+            onToggleView()
+        },
     )
     NostosTopBarIconButton(
         painter = painterResource(R.drawable.ic_filter),
@@ -563,6 +568,7 @@ private fun LibraryChipRow(
     bleedMargin: Dp = NostosSpacing.screen,
 ) {
     val listState = rememberLazyListState()
+    val haptics = rememberNostosHaptics()
     val fontScale = LocalDensity.current.fontScale
     val selectedIndex = chips.indexOfLast { it.selected }
     LaunchedEffect(selectedIndex, key, fontScale) {
@@ -588,7 +594,10 @@ private fun LibraryChipRow(
             NostosChip(
                 label = chip.label,
                 selected = chip.selected,
-                onClick = chip.onClick,
+                onClick = {
+                    haptics.tapSelection()
+                    chip.onClick()
+                },
             )
         }
     }
