@@ -31,7 +31,14 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build, lint and test
-        run: ./gradlew --no-daemon check :android:assembleDebug
+        run: ./gradlew --no-daemon check :android:assembleDebug :android:assembleRelease :android:verifyReleaseBaselineProfile
+
+      - name: Verify release APK packages the Baseline Profile
+        run: |
+          set -euo pipefail
+          unzip -l android/build/outputs/apk/release/android-release-unsigned.apk | tee /tmp/release-apk-contents.txt
+          grep -q 'assets/dexopt/baseline.prof' /tmp/release-apk-contents.txt
+          grep -q 'assets/dexopt/baseline.profm' /tmp/release-apk-contents.txt
 
       - name: Upload debug APK
         if: ${{ !cancelled() }}

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.zip.ZipFile
 
 plugins {
     alias(libs.plugins.android.application)
@@ -7,6 +8,33 @@ plugins {
     alias(libs.plugins.ktlint)
     alias(libs.plugins.roborazzi)
 }
+
+val nostosVersionName: String =
+    providers
+        .gradleProperty("nostosVersionName")
+        .orElse("0.1.0")
+        .get()
+val nostosVersionCode: Int =
+    providers
+        .gradleProperty("nostosVersionCode")
+        .map { it.toInt() }
+        .orElse(1)
+        .get()
+
+val releaseKeystorePath: String? =
+    providers.environmentVariable("NOSTOS_KEYSTORE_PATH").orNull
+        ?: providers.gradleProperty("nostosKeystorePath").orNull
+val releaseKeystorePassword: String? =
+    providers.environmentVariable("NOSTOS_KEYSTORE_PASSWORD").orNull
+        ?: providers.gradleProperty("nostosKeystorePassword").orNull
+val releaseKeyAlias: String? =
+    providers.environmentVariable("NOSTOS_KEY_ALIAS").orNull
+        ?: providers.gradleProperty("nostosKeyAlias").orNull
+val releaseKeyPassword: String? =
+    providers.environmentVariable("NOSTOS_KEY_PASSWORD").orNull
+        ?: providers.gradleProperty("nostosKeyPassword").orNull
+val releaseSigningConfigured: Boolean =
+    listOf(releaseKeystorePath, releaseKeystorePassword, releaseKeyAlias, releaseKeyPassword).all { !it.isNullOrBlank() }
 
 android {
     namespace = "page.nostos.app"
@@ -21,14 +49,36 @@ android {
         applicationId = "page.nostos.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = nostosVersionCode
+        versionName = nostosVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
@@ -130,6 +180,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.tesseract4android)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.profileinstaller)
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
@@ -158,3 +209,35 @@ dependencies {
 ktlint {
     version.set(libs.versions.ktlint.get())
 }
+
+val verifyReleaseBaselineProfile =
+    tasks.register("verifyReleaseBaselineProfile") {
+        group = "verification"
+        description = "Verifies that the release APK packages the compiled Baseline Profile."
+        dependsOn("assembleRelease")
+        val releaseDir = layout.buildDirectory.dir("outputs/apk/release")
+        inputs.dir(releaseDir)
+        doLast {
+            val dir = releaseDir.get().asFile
+            val apk =
+                dir
+                    .listFiles { file -> file.isFile && file.name.endsWith(".apk") }
+                    ?.firstOrNull()
+                    ?: throw GradleException("No release APK found in ${dir.absolutePath}")
+            val entries =
+                ZipFile(apk)
+                    .use { zip ->
+                        zip
+                            .entries()
+                            .asSequence()
+                            .map { it.name }
+                            .toSet()
+                    }
+            for (required in listOf("assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm")) {
+                if (required !in entries) {
+                    throw GradleException("${apk.name} does not package $required")
+                }
+            }
+            logger.lifecycle("Verified ${apk.name} packages assets/dexopt/baseline.prof and baseline.profm")
+        }
+    }
