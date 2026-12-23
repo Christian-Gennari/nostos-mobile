@@ -34,9 +34,11 @@ import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
+import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsLibraryChoicesStore
+import page.nostos.app.data.SharedPrefsReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
@@ -147,6 +149,9 @@ class AppContainer(
 
     /** The highlight the desk shows for the whole day. */
     val dailyHighlightStore: DailyHighlightStore = SharedPrefsDailyHighlightStore(appContext)
+
+    /** The reader's typography, theme and page choices. */
+    val readerPreferencesStore: ReaderPreferencesStore = SharedPrefsReaderPreferencesStore(appContext)
 
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
@@ -376,6 +381,12 @@ class AppContainer(
         if (home.reconnect != null) return null
         return syncEngine?.requestSync()
     }
+
+    /**
+     * Requests a background sync after a local write such as a highlight or a
+     * page turn. It never blocks the caller and stays quiet when offline.
+     */
+    fun scheduleSync(): Job? = requestSync()
 
     /** Runs one sync and waits; WorkManager uses this. Null when not paired. */
     suspend fun runWorkerSync(): SyncResult? {

@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.sp
 
 /** Spacing tokens in 4 dp steps, so screens carry no numbers of their own. */
 object NostosSpacing {
+    val none = 0.dp
     val hairline = 1.dp
     val xSmall = 4.dp
     val small = 8.dp

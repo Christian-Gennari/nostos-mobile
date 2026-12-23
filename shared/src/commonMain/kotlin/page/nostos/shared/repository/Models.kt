@@ -102,6 +102,8 @@ data class BookSummary(
     val lastReadAtMillis: Long?,
     val favourite: Boolean,
     val rating: Int,
+    /** Book file format such as `epub` or `pdf`; null when unknown. */
+    val format: String? = null,
 )
 
 /** The home desk: the book to continue and the other open books. */

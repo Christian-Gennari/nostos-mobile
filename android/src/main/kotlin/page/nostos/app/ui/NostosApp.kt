@@ -69,6 +69,7 @@ import page.nostos.app.ui.components.LocalReducedMotion
 import page.nostos.app.ui.components.SCREEN_FADE_IN_MILLIS
 import page.nostos.app.ui.components.SCREEN_FADE_OUT_MILLIS
 import page.nostos.app.ui.components.rememberReducedMotion
+import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectEvent
@@ -306,6 +307,7 @@ private fun AppNavHost(
                 }
 
                 composable<HomeRoute> {
+                    val context = LocalContext.current
                     WithCoverTransition(sharedTransitionScope, this) {
                         val viewModel: HomeViewModel = viewModel(factory = factory)
                         val state by viewModel.state.collectAsStateWithLifecycle()
@@ -319,6 +321,13 @@ private fun AppNavHost(
                                 navController.navigate(BookRoute(bookId, highlightId))
                             },
                             onForeground = viewModel::onAppForeground,
+                            onContinue = { book ->
+                                if (book.downloaded && ReaderLauncher.isSupportedEpub(book.format)) {
+                                    ReaderLauncher.open(context, book.id)
+                                } else {
+                                    navController.navigate(BookRoute(book.id, null))
+                                }
+                            },
                         )
                     }
                 }
@@ -348,6 +357,7 @@ private fun AppNavHost(
 
                 composable<BookRoute> { entry ->
                     val route = entry.toRoute<BookRoute>()
+                    val context = LocalContext.current
                     val bookFactory = remember(container, route) { AppViewModelFactory(container, bookRoute = route) }
                     WithCoverTransition(sharedTransitionScope, this) {
                         val viewModel: BookViewModel = viewModel(factory = bookFactory)
@@ -357,7 +367,14 @@ private fun AppNavHost(
                             onBack = { navController.popBackStack() },
                             onRetry = viewModel::retry,
                             onDownload = viewModel::download,
-                            onRead = viewModel::read,
+                            onRead = {
+                                val book = state.detail?.book
+                                if (book != null && ReaderLauncher.isSupportedEpub(book.format)) {
+                                    ReaderLauncher.open(context, book.id)
+                                } else {
+                                    viewModel.read()
+                                }
+                            },
                             onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
                             onOpenTopic = { topicId ->
                                 navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
@@ -368,6 +385,7 @@ private fun AppNavHost(
 
                 composable<NotesRoute> { entry ->
                     val route = entry.toRoute<NotesRoute>()
+                    val context = LocalContext.current
                     val notesFactory =
                         remember(container, route) { AppViewModelFactory(container, notesTopicId = route.topicId) }
                     val viewModel: NotesViewModel = viewModel(factory = notesFactory)
@@ -378,7 +396,12 @@ private fun AppNavHost(
                         onGroupingSelect = viewModel::setGrouping,
                         onClearTopicFocus = viewModel::clearTopicFocus,
                         onOpenNote = { bookId, annotationId ->
-                            navController.navigate(BookRoute(bookId, annotationId))
+                            val entry = state.groups.flatMap { it.notes }.firstOrNull { it.annotation.id == annotationId }
+                            if (entry != null && entry.bookDownloaded && ReaderLauncher.isSupportedEpub(entry.bookFormat)) {
+                                ReaderLauncher.open(context, bookId, annotationId)
+                            } else {
+                                navController.navigate(BookRoute(bookId, annotationId))
+                            }
                         },
                         onEditNote = viewModel::beginEdit,
                         onDeleteNote = viewModel::delete,

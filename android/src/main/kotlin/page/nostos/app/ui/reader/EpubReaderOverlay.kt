@@ -1,0 +1,369 @@
+package page.nostos.app.ui.reader
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import page.nostos.app.R
+import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.reader.epub.EpubCfiBridge
+import page.nostos.app.ui.reader.epub.EpubReaderUiState
+import page.nostos.app.ui.reader.epub.ReaderSheet
+import page.nostos.app.ui.theme.NostosSizes
+import page.nostos.app.ui.theme.NostosSpacing
+import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
+import kotlin.math.roundToInt
+
+/**
+ * All Compose chrome for the EPUB reader. The WebView lives underneath in the
+ * host Activity; this overlay only draws the quiet top bar, footer, selection
+ * bar, sheets and popovers.
+ */
+@Composable
+fun EpubReaderOverlay(
+    state: EpubReaderUiState,
+    actions: EpubReaderActions,
+    modifier: Modifier = Modifier,
+) {
+    val modal =
+        state.sheet != ReaderSheet.None ||
+            state.selection != null ||
+            state.noteDraft != null ||
+            state.annotationEditor != null ||
+            state.footnoteText != null ||
+            state.imageInspect != null
+    BackHandler(enabled = modal) { actions.onBack() }
+    Box(modifier = modifier.fillMaxSize()) {
+        when {
+            state.error -> {
+                ReaderErrorOverlay(onBack = actions.onBack)
+            }
+
+            state.loading -> {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(NostosTheme.colors.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.book_loading),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = NostosTheme.colors.muted,
+                    )
+                }
+            }
+
+            state.imageInspect != null -> {
+                ImageInspectorOverlay(
+                    image = state.imageInspect,
+                    actions = actions,
+                )
+            }
+
+            state.footnoteText != null -> {
+                FootnoteOverlay(
+                    text = state.footnoteText,
+                    actions = actions,
+                )
+            }
+
+            state.annotationEditor != null -> {
+                AnnotationEditorSheet(state = state, actions = actions)
+            }
+
+            state.noteDraft != null -> {
+                NoteDraftSheet(state = state, actions = actions)
+            }
+
+            state.selection != null -> {
+                SelectionBarOverlay(state = state, actions = actions)
+            }
+
+            state.sheet != ReaderSheet.None -> {
+                when (state.sheet) {
+                    ReaderSheet.Toc -> TocSheet(state, actions)
+                    ReaderSheet.Search -> SearchSheet(state, actions)
+                    ReaderSheet.Notes -> NotesSheet(state, actions)
+                    ReaderSheet.Text -> TextSettingsSheet(state, actions)
+                    ReaderSheet.None -> Unit
+                }
+            }
+
+            else -> {
+                val showChrome = state.chromeVisible
+                if (state.remotePercent != null) {
+                    RemoteOfferBanner(
+                        percent = state.remotePercent,
+                        belowTopBar = showChrome,
+                        onJump = actions.onRemoteJump,
+                        onDismiss = actions.onRemoteDismiss,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
+                if (showChrome) {
+                    ReaderTopBar(
+                        title = state.bookTitle,
+                        onBack = actions.onBack,
+                        onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
+                        onNotes = { actions.onOpenSheet(ReaderSheet.Notes) },
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                    ReaderFooter(
+                        state = state,
+                        actions = actions,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderErrorOverlay(onBack: () -> Unit) {
+    val colors = NostosTheme.colors
+    Box(
+        modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = NostosSpacing.medium)) {
+            BackButton(onClick = onBack)
+            Column(modifier = Modifier.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.screen)) {
+                Text(
+                    text = stringResource(R.string.reader_open_failed_title),
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                Spacer(Modifier.height(NostosSpacing.small))
+                Text(
+                    text = stringResource(R.string.reader_open_failed_body),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderTopBar(
+    title: String,
+    onBack: () -> Unit,
+    onSearch: () -> Unit,
+    onNotes: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = ReaderSizes.topBarHeight)
+                    .padding(horizontal = NostosSpacing.medium),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackButton(onClick = onBack)
+            Text(
+                text = title,
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(horizontal = NostosSpacing.small)
+                        .semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_search),
+                contentDescription = stringResource(R.string.reader_search),
+                onClick = onSearch,
+                tint = colors.text,
+            )
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_notes),
+                contentDescription = stringResource(R.string.reader_notes),
+                onClick = onNotes,
+                tint = colors.text,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RemoteOfferBanner(
+    percent: Double,
+    belowTopBar: Boolean,
+    onJump: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .then(if (belowTopBar) Modifier.padding(top = ReaderSizes.topBarHeight) else Modifier)
+                .background(colors.surface),
+    ) {
+        LineDivider()
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .padding(start = NostosSpacing.screen, end = NostosSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.reader_remote_ahead, percent.roundToInt().coerceIn(0, 100)),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+            NostosTextAction(
+                text = stringResource(R.string.reader_remote_jump),
+                onClick = onJump,
+            )
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_close),
+                contentDescription = stringResource(R.string.reader_remote_dismiss),
+                onClick = onDismiss,
+                tint = colors.muted,
+            )
+        }
+        LineDivider()
+    }
+}
+
+@Composable
+private fun ReaderFooter(
+    state: EpubReaderUiState,
+    actions: EpubReaderActions,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    val percent = state.percent.coerceIn(0.0, 100.0)
+    val progressDesc = stringResource(R.string.reader_progress_description)
+    val currentHref = EpubCfiBridge.normalizeHref(state.currentHref)
+    val chapter =
+        state.toc
+            .firstOrNull { entry ->
+                currentHref.isNotEmpty() && EpubCfiBridge.normalizeHref(entry.href) == currentHref
+            }?.title
+            ?.takeIf { it.isNotBlank() }
+            ?: state.bookTitle
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(colors.surface)
+                .navigationBarsPadding(),
+    ) {
+        LineDivider()
+        Column(modifier = Modifier.padding(horizontal = NostosSpacing.screen)) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = NostosSpacing.medium, bottom = NostosSpacing.small)
+                        .height(ReaderSizes.progressBarHeight)
+                        .background(colors.border)
+                        .semantics {
+                            contentDescription = progressDesc
+                            progressBarRangeInfo = ProgressBarRangeInfo((percent / 100.0).toFloat(), 0f..1f)
+                        },
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth((percent / 100.0).toFloat().coerceIn(0f, 1f))
+                            .height(ReaderSizes.progressBarHeight)
+                            .background(colors.primary),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = chapter,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(R.string.reader_percent, percent.roundToInt().coerceIn(0, 100)),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall, bottom = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_list),
+                    label = stringResource(R.string.reader_chrome_contents),
+                    onClick = { actions.onOpenSheet(ReaderSheet.Toc) },
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_search),
+                    label = stringResource(R.string.reader_chrome_search),
+                    onClick = { actions.onOpenSheet(ReaderSheet.Search) },
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_notes),
+                    label = stringResource(R.string.reader_chrome_notes),
+                    onClick = { actions.onOpenSheet(ReaderSheet.Notes) },
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
+                    glyph = stringResource(R.string.reader_text_glyph),
+                    label = stringResource(R.string.reader_chrome_text),
+                    onClick = { actions.onOpenSheet(ReaderSheet.Text) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}

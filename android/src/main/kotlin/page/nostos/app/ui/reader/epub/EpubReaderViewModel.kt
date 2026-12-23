@@ -1,0 +1,1156 @@
+package page.nostos.app.ui.reader.epub
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.readium.r2.shared.publication.Locator
+import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.ui.reader.HighlightPen
+import page.nostos.app.ui.reader.PixelBounds
+import page.nostos.app.ui.reader.ReaderPageMode
+import page.nostos.app.ui.reader.ReaderPreferences
+import page.nostos.app.ui.reader.ReaderTheme
+import page.nostos.app.ui.reader.ReaderTypeface
+import page.nostos.app.ui.util.parseTopicMentions
+import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationDraft
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.LocalFileState
+import page.nostos.shared.repository.PlacedState
+import page.nostos.shared.repository.ProgressState
+import page.nostos.shared.repository.Topic
+
+/** Which reader drawer or sheet is open. */
+enum class ReaderSheet {
+    None,
+    Toc,
+    Search,
+    Notes,
+    Text,
+}
+
+/** How an annotation anchor resolved on this phone. */
+enum class PlacementState {
+    Unknown,
+    Placed,
+    Unplaced,
+}
+
+/** Where the reader should open when the book first loads. */
+sealed interface EpubStartPosition {
+    data object None : EpubStartPosition
+
+    data class Ready(
+        val locator: String?,
+        val percent: Double,
+        val annotationId: String? = null,
+        val quote: String? = null,
+        val contextBefore: String? = null,
+        val contextAfter: String? = null,
+    ) : EpubStartPosition
+}
+
+/** One table-of-contents row, flattened from the publication and its children. */
+data class EpubTocEntry(
+    val id: String,
+    val title: String,
+    val href: String,
+    val depth: Int,
+    val locator: Locator? = null,
+)
+
+/** One in-book search hit. */
+data class ReaderSearchResult(
+    val title: String?,
+    val snippet: String,
+    val locator: Locator,
+)
+
+/** In-book search sheet state. */
+data class ReaderSearchState(
+    val query: String = "",
+    val searching: Boolean = false,
+    val searched: Boolean = false,
+    val results: List<ReaderSearchResult> = emptyList(),
+    val failed: Boolean = false,
+)
+
+/** A captured text selection with its exact CFI, words and context. */
+data class ReaderSelection(
+    val cfi: String,
+    val text: String,
+    val before: String,
+    val after: String,
+    val rect: PixelBounds? = null,
+    val chapterHref: String? = null,
+    val chapterTitle: String? = null,
+    val passageTitle: String? = null,
+)
+
+/** A topic suggestion for an open `[[` mention. */
+data class TopicSuggestion(
+    val id: String,
+    val name: String,
+)
+
+/** A note being written for the current selection. */
+data class ReaderNoteDraft(
+    val selection: ReaderSelection,
+    val content: String = "",
+    val pen: HighlightPen = HighlightPen.Sage,
+    val suggestions: List<TopicSuggestion> = emptyList(),
+    val saving: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** Editing an existing highlight, note or passage. */
+data class ReaderAnnotationEditor(
+    val id: String,
+    val kind: AnnotationKind,
+    val quote: String?,
+    val content: String,
+    val pen: HighlightPen,
+    val suggestions: List<TopicSuggestion> = emptyList(),
+    val saving: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** A one-shot request for the navigator host to move somewhere. */
+data class ReaderNavigationRequest(
+    val id: Long,
+    val href: String? = null,
+    val locator: Locator? = null,
+    val locatorString: String? = null,
+    val percent: Double? = null,
+    val quoteText: String? = null,
+    val quoteBefore: String? = null,
+    val quoteAfter: String? = null,
+)
+
+/** The image inspector overlay content. */
+class ReaderImageInspect(
+    val title: String? = null,
+    val caption: String? = null,
+    val imageBytes: ByteArray? = null,
+)
+
+/** One immutable snapshot of the reader activity. */
+data class EpubReaderUiState(
+    val bookId: String = "",
+    val loading: Boolean = true,
+    val error: Boolean = false,
+    val bookTitle: String = "",
+    val bookAuthor: String? = null,
+    val localPath: String? = null,
+    val startPosition: EpubStartPosition = EpubStartPosition.None,
+    val preferences: ReaderPreferences = ReaderPreferences(),
+    val toc: List<EpubTocEntry> = emptyList(),
+    val currentHref: String? = null,
+    val percent: Double = 0.0,
+    val remotePercent: Double? = null,
+    val remoteLocator: String? = null,
+    val annotations: List<Annotation> = emptyList(),
+    val topics: List<Topic> = emptyList(),
+    val placements: Map<String, PlacementState> = emptyMap(),
+    val selection: ReaderSelection? = null,
+    val selectionPen: HighlightPen = HighlightPen.Sage,
+    val savingSelection: Boolean = false,
+    val noteDraft: ReaderNoteDraft? = null,
+    val annotationEditor: ReaderAnnotationEditor? = null,
+    val sheet: ReaderSheet = ReaderSheet.None,
+    val chromeVisible: Boolean = false,
+    val search: ReaderSearchState = ReaderSearchState(),
+    val navigation: ReaderNavigationRequest? = null,
+    val footnoteText: String? = null,
+    val imageInspect: ReaderImageInspect? = null,
+)
+
+/**
+ * Holds all reader state and side effects outside Readium's WebView so the
+ * reader logic can be unit tested with fake repositories.
+ */
+class EpubReaderViewModel(
+    private val bookId: String,
+    private val initialAnnotationId: String?,
+    private val preferencesStore: ReaderPreferencesStore,
+    private val observeBookDetail: (String) -> Flow<BookDetail?>,
+    private val observeAnnotations: (String) -> Flow<List<Annotation>>,
+    private val observeTopics: () -> Flow<List<Topic>>,
+    private val observeProgress: (String) -> Flow<ProgressState?>,
+    private val getProgress: suspend (String) -> ProgressState?,
+    private val saveProgress: suspend (bookId: String, locator: String, percent: Double) -> Unit,
+    private val acceptRemote: suspend (String) -> Boolean,
+    private val dismissRemote: suspend (String) -> Unit,
+    private val saveAnnotation: suspend (AnnotationDraft) -> String,
+    private val deleteAnnotationRow: suspend (String) -> Boolean,
+    private val setPlacedState: suspend (String, PlacedState) -> Boolean,
+    private val searchPublication: suspend (String) -> List<ReaderSearchResult> = { emptyList() },
+    private val openBook: (String) -> Unit = {},
+    private val closeBook: (String) -> Unit = {},
+    private val scheduleSync: () -> Unit = {},
+) : ViewModel() {
+    private val _state =
+        MutableStateFlow(
+            EpubReaderUiState(
+                bookId = bookId,
+                preferences = preferencesStore.load(),
+            ),
+        )
+    val state: StateFlow<EpubReaderUiState> = _state.asStateFlow()
+
+    private var contentJob: Job? = null
+    private var progressJob: Job? = null
+    private var searchJob: Job? = null
+    private var nextNavigationId = 0L
+    private var lastSavedLocator: String? = null
+    private var lastSavedPercent: Double? = null
+    private var lastKnownLocator: String? = null
+    private var lastKnownPercent: Double = 0.0
+
+    init {
+        openBook(bookId)
+        observeContent()
+        observeProgressChanges()
+        computeStartPosition()
+    }
+
+    private fun observeContent() {
+        contentJob?.cancel()
+        contentJob =
+            viewModelScope.launch {
+                try {
+                    combine(
+                        observeBookDetail(bookId),
+                        observeAnnotations(bookId),
+                        observeTopics(),
+                    ) { detail, annotations, topics -> Triple(detail, annotations, topics) }
+                        .collect { (detail, annotations, topics) ->
+                            val localPath =
+                                detail
+                                    ?.localFile
+                                    ?.takeIf { it.state == LocalFileState.Done }
+                                    ?.localPath
+                                    ?.takeIf { it.isNotBlank() }
+                            val missing = detail == null || localPath == null
+                            _state.update { current ->
+                                val placements = current.placements.toMutableMap()
+                                val liveIds = annotations.map { it.id }.toSet()
+                                placements.keys.retainAll(liveIds)
+                                for (annotation in annotations) {
+                                    if (annotation.placedState == PlacedState.NotPlaced) {
+                                        placements[annotation.id] = PlacementState.Unplaced
+                                    } else if (annotation.id !in placements) {
+                                        placements[annotation.id] = PlacementState.Unknown
+                                    }
+                                }
+                                val noteDraft =
+                                    current.noteDraft?.let { draft ->
+                                        draft.copy(suggestions = topicSuggestions(draft.content, topics))
+                                    }
+                                val editor =
+                                    current.annotationEditor?.let { open ->
+                                        open.copy(suggestions = topicSuggestions(open.content, topics))
+                                    }
+                                current.copy(
+                                    loading = false,
+                                    error = missing,
+                                    bookTitle = detail?.book?.title.orEmpty(),
+                                    bookAuthor = detail?.book?.author,
+                                    localPath = localPath,
+                                    annotations = annotations,
+                                    topics = topics,
+                                    placements = placements,
+                                    noteDraft = noteDraft,
+                                    annotationEditor = editor,
+                                )
+                            }
+                        }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    _state.update { it.copy(loading = false, error = true) }
+                }
+            }
+    }
+
+    private fun observeProgressChanges() {
+        progressJob?.cancel()
+        progressJob =
+            viewModelScope.launch {
+                try {
+                    observeProgress(bookId).collect { progress ->
+                        _state.update { current ->
+                            current.copy(
+                                remotePercent = progress?.remotePosition?.percent,
+                                remoteLocator = progress?.remotePosition?.locator,
+                                percent =
+                                    if (current.currentHref == null && progress != null) {
+                                        progress.percent
+                                    } else {
+                                        current.percent
+                                    },
+                            )
+                        }
+                    }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    // The reader still works from the loaded publication.
+                }
+            }
+    }
+
+    private fun computeStartPosition() {
+        viewModelScope.launch {
+            val annotations =
+                runCatching { observeAnnotations(bookId).first() }
+                    .getOrNull()
+                    .orEmpty()
+            val progress = runCatching { getProgress(bookId) }.getOrNull()
+            val target = initialAnnotationId?.let { id -> annotations.firstOrNull { it.id == id } }
+            val annotationCfi = target?.cfiRange?.takeIf { it.isNotBlank() }
+            val locator = annotationCfi ?: progress?.locator?.takeIf { it.isNotBlank() }
+            val percent = progress?.percent ?: 0.0
+            _state.update { current ->
+                current.copy(
+                    startPosition =
+                        EpubStartPosition.Ready(
+                            locator = locator,
+                            percent = percent,
+                            annotationId = initialAnnotationId,
+                            quote = target?.selectedText,
+                            contextBefore = target?.contextBefore,
+                            contextAfter = target?.contextAfter,
+                        ),
+                    percent = if (current.currentHref == null) percent else current.percent,
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        closeBook(bookId)
+    }
+
+    // Preferences
+
+    fun updatePreferences(preferences: ReaderPreferences) {
+        preferencesStore.save(preferences)
+        _state.update { it.copy(preferences = preferences) }
+    }
+
+    fun setTheme(theme: ReaderTheme) = updatePreferences(state.value.preferences.copy(theme = theme))
+
+    fun setPageMode(mode: ReaderPageMode) = updatePreferences(state.value.preferences.copy(pageMode = mode))
+
+    fun setTypeface(typeface: ReaderTypeface) = updatePreferences(state.value.preferences.copy(typeface = typeface))
+
+    fun stepFontSize(steps: Int) = updatePreferences(state.value.preferences.withFontSizeStep(steps))
+
+    fun stepLineHeight(steps: Int) = updatePreferences(state.value.preferences.withLineHeightStep(steps))
+
+    fun stepMargins(steps: Int) = updatePreferences(state.value.preferences.withMarginsStep(steps))
+
+    fun setVolumeKeysTurnPages(enabled: Boolean) = updatePreferences(state.value.preferences.copy(volumeKeysTurnPages = enabled))
+
+    // Reading position and remote offers
+
+    fun onLocationChanged(
+        locator: String?,
+        percent: Double,
+        href: String? = null,
+    ) {
+        val clamped = percent.coerceIn(0.0, 100.0)
+        val cfi = locator?.trim()?.takeIf { it.isNotEmpty() }
+        lastKnownPercent = clamped
+        if (cfi != null) lastKnownLocator = cfi
+        _state.update { current ->
+            current.copy(
+                currentHref = href ?: current.currentHref,
+                percent = clamped,
+            )
+        }
+        if (cfi == null) return
+        if (cfi == lastSavedLocator && clamped == lastSavedPercent) return
+        lastSavedLocator = cfi
+        lastSavedPercent = clamped
+        viewModelScope.launch {
+            persistPosition(cfi, clamped)
+        }
+    }
+
+    /** Saves the last position even when it did not change, for pause and stop. */
+    fun flushPosition() {
+        val cfi = lastKnownLocator ?: return
+        val percent = lastKnownPercent
+        lastSavedLocator = cfi
+        lastSavedPercent = percent
+        viewModelScope.launch {
+            persistPosition(cfi, percent)
+        }
+    }
+
+    private suspend fun persistPosition(
+        locator: String,
+        percent: Double,
+    ) {
+        val saved =
+            try {
+                saveProgress(bookId, locator, percent)
+                true
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                false
+            }
+        if (saved) scheduleSync()
+    }
+
+    fun jumpToRemoteOffer() {
+        val remoteLocator = state.value.remoteLocator
+        val percent = state.value.remotePercent ?: return
+        viewModelScope.launch {
+            val accepted =
+                try {
+                    acceptRemote(bookId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (!accepted) return@launch
+            scheduleSync()
+            _state.update { current ->
+                current.copy(
+                    remotePercent = null,
+                    remoteLocator = null,
+                    navigation =
+                        ReaderNavigationRequest(
+                            id = ++nextNavigationId,
+                            locatorString = remoteLocator?.takeIf { it.isNotBlank() },
+                            percent = percent,
+                        ),
+                )
+            }
+        }
+    }
+
+    fun dismissRemoteOffer() {
+        _state.update { it.copy(remotePercent = null, remoteLocator = null) }
+        viewModelScope.launch {
+            try {
+                dismissRemote(bookId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // A failed dismiss leaves the local offer for the next sync.
+            }
+        }
+    }
+
+    fun navigationHandled(id: Long) {
+        _state.update { current ->
+            if (current.navigation?.id == id) current.copy(navigation = null) else current
+        }
+    }
+
+    private fun requestNavigation(build: (Long) -> ReaderNavigationRequest) {
+        _state.update { current ->
+            current.copy(
+                navigation = build(++nextNavigationId),
+                sheet = ReaderSheet.None,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    // Table of contents and search
+
+    fun setTableOfContents(entries: List<EpubTocEntry>) {
+        _state.update { it.copy(toc = entries) }
+    }
+
+    fun openTocEntry(entry: EpubTocEntry) {
+        requestNavigation { id ->
+            ReaderNavigationRequest(
+                id = id,
+                href = entry.href,
+                locator = entry.locator,
+            )
+        }
+    }
+
+    fun openSheet(sheet: ReaderSheet) {
+        _state.update { it.copy(sheet = sheet, chromeVisible = true) }
+    }
+
+    fun closeSheet() {
+        _state.update { it.copy(sheet = ReaderSheet.None) }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _state.update { it.copy(search = it.search.copy(query = query)) }
+    }
+
+    fun submitSearch() {
+        val query =
+            state.value.search.query
+                .trim()
+        searchJob?.cancel()
+        if (query.isEmpty()) {
+            _state.update { it.copy(search = ReaderSearchState(query = it.search.query)) }
+            return
+        }
+        _state.update { current ->
+            current.copy(
+                search =
+                    current.search.copy(
+                        searching = true,
+                        searched = false,
+                        failed = false,
+                        results = emptyList(),
+                    ),
+            )
+        }
+        searchJob =
+            viewModelScope.launch {
+                val outcome =
+                    try {
+                        Result.success(searchPublication(query))
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (error: Throwable) {
+                        Result.failure(error)
+                    }
+                _state.update { current ->
+                    if (current.search.query.trim() != query) {
+                        current
+                    } else {
+                        outcome.fold(
+                            onSuccess = { results ->
+                                current.copy(
+                                    search =
+                                        current.search.copy(
+                                            searching = false,
+                                            searched = true,
+                                            failed = false,
+                                            results = results,
+                                        ),
+                                )
+                            },
+                            onFailure = {
+                                current.copy(
+                                    search =
+                                        current.search.copy(
+                                            searching = false,
+                                            searched = true,
+                                            failed = true,
+                                            results = emptyList(),
+                                        ),
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+    }
+
+    fun openSearchResult(result: ReaderSearchResult) {
+        requestNavigation { id ->
+            ReaderNavigationRequest(
+                id = id,
+                href = result.locator.href.toString(),
+                locator = result.locator,
+            )
+        }
+    }
+
+    // Chrome
+
+    fun toggleChrome() {
+        _state.update { current ->
+            if (current.sheet != ReaderSheet.None ||
+                current.selection != null ||
+                current.noteDraft != null ||
+                current.annotationEditor != null ||
+                current.imageInspect != null ||
+                current.footnoteText != null
+            ) {
+                current
+            } else {
+                current.copy(chromeVisible = !current.chromeVisible)
+            }
+        }
+    }
+
+    fun hideChrome() {
+        _state.update { it.copy(chromeVisible = false) }
+    }
+
+    // Selection and highlights
+
+    fun onSelectionCaptured(selection: ReaderSelection) {
+        _state.update { current ->
+            current.copy(
+                selection = selection,
+                savingSelection = false,
+                noteDraft = null,
+                annotationEditor = null,
+                sheet = ReaderSheet.None,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    fun selectPen(pen: HighlightPen) {
+        _state.update { current ->
+            current.copy(
+                selectionPen = pen,
+                noteDraft = current.noteDraft?.copy(pen = pen, failed = false),
+            )
+        }
+    }
+
+    fun saveHighlight(pen: HighlightPen = state.value.selectionPen) {
+        saveSelection(kind = AnnotationKind.Note, pen = pen, content = "")
+    }
+
+    fun savePassage(pen: HighlightPen = state.value.selectionPen) {
+        saveSelection(kind = AnnotationKind.Passage, pen = pen, content = "")
+    }
+
+    private fun saveSelection(
+        kind: AnnotationKind,
+        pen: HighlightPen,
+        content: String,
+    ) {
+        val current = state.value
+        val selection = current.selection ?: return
+        if (current.savingSelection) return
+        _state.update { it.copy(savingSelection = true, selectionPen = pen) }
+        viewModelScope.launch {
+            val draft =
+                AnnotationDraft(
+                    bookId = bookId,
+                    kind = kind,
+                    selectedText = selection.text,
+                    content = content,
+                    highlightColour = pen.wireName,
+                    cfiRange = selection.cfi,
+                    sourceAnchorKind = EPUB_CFI_ANCHOR,
+                    sourceAnchorValue = null,
+                    contextBefore = selection.before,
+                    contextAfter = selection.after,
+                    passageTitle = selection.passageTitle ?: selection.chapterTitle,
+                    topicIds = linkedTopicIds(content, state.value.topics),
+                )
+            val saved =
+                try {
+                    saveAnnotation(draft)
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                _state.update { latest ->
+                    if (latest.selection == selection) {
+                        latest.copy(
+                            selection = null,
+                            noteDraft = null,
+                            savingSelection = false,
+                        )
+                    } else {
+                        latest.copy(savingSelection = false)
+                    }
+                }
+            } else {
+                _state.update { it.copy(savingSelection = false) }
+            }
+        }
+    }
+
+    fun dismissSelection() {
+        if (state.value.savingSelection) return
+        _state.update { it.copy(selection = null, noteDraft = null, savingSelection = false) }
+    }
+
+    fun beginNoteFromSelection() {
+        val current = state.value
+        val selection = current.selection ?: return
+        val pen = current.selectionPen
+        _state.update {
+            it.copy(
+                noteDraft =
+                    ReaderNoteDraft(
+                        selection = selection,
+                        content = "",
+                        pen = pen,
+                        suggestions = topicSuggestions("", current.topics),
+                        saving = false,
+                        failed = false,
+                    ),
+            )
+        }
+    }
+
+    fun updateNoteDraft(content: String) {
+        _state.update { current ->
+            val draft = current.noteDraft ?: return@update current
+            current.copy(
+                noteDraft =
+                    draft.copy(
+                        content = content,
+                        suggestions = topicSuggestions(content, current.topics),
+                        failed = false,
+                    ),
+            )
+        }
+    }
+
+    fun applyNoteTopicSuggestion(suggestion: TopicSuggestion) {
+        val draft = state.value.noteDraft ?: return
+        val updated = insertTopicMention(draft.content, suggestion.name)
+        updateNoteDraft(updated)
+    }
+
+    fun saveNoteDraft() {
+        val current = state.value
+        val draft = current.noteDraft ?: return
+        if (draft.saving) return
+        _state.update { it.copy(noteDraft = draft.copy(saving = true, failed = false)) }
+        viewModelScope.launch {
+            val annotation =
+                AnnotationDraft(
+                    bookId = bookId,
+                    kind = AnnotationKind.Note,
+                    selectedText = draft.selection.text,
+                    content = draft.content,
+                    highlightColour = draft.pen.wireName,
+                    cfiRange = draft.selection.cfi,
+                    sourceAnchorKind = EPUB_CFI_ANCHOR,
+                    sourceAnchorValue = null,
+                    contextBefore = draft.selection.before,
+                    contextAfter = draft.selection.after,
+                    passageTitle = draft.selection.passageTitle ?: draft.selection.chapterTitle,
+                    topicIds = linkedTopicIds(draft.content, state.value.topics),
+                )
+            val saved =
+                try {
+                    saveAnnotation(annotation)
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                _state.update { latest ->
+                    latest.copy(
+                        selection = null,
+                        noteDraft = null,
+                        savingSelection = false,
+                    )
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        noteDraft = latest.noteDraft?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelNoteDraft() {
+        if (state.value.noteDraft?.saving == true) return
+        _state.update { it.copy(selection = null, noteDraft = null) }
+    }
+
+    // Existing annotation editor
+
+    fun openAnnotationEditor(id: String) {
+        val current = state.value
+        val annotation = current.annotations.firstOrNull { it.id == id } ?: return
+        val editor =
+            ReaderAnnotationEditor(
+                id = annotation.id,
+                kind = annotation.kind,
+                quote = annotation.selectedText?.takeIf { it.isNotBlank() },
+                content = annotation.content,
+                pen = HighlightPen.fromWire(annotation.highlightColour),
+                suggestions = topicSuggestions(annotation.content, current.topics),
+            )
+        _state.update {
+            it.copy(
+                annotationEditor = editor,
+                selection = null,
+                noteDraft = null,
+                sheet = ReaderSheet.None,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    fun updateAnnotationEditorContent(content: String) {
+        _state.update { current ->
+            val editor = current.annotationEditor ?: return@update current
+            current.copy(
+                annotationEditor =
+                    editor.copy(
+                        content = content,
+                        suggestions = topicSuggestions(content, current.topics),
+                        failed = false,
+                    ),
+            )
+        }
+    }
+
+    fun updateAnnotationEditorColour(pen: HighlightPen) {
+        _state.update { current ->
+            val editor = current.annotationEditor ?: return@update current
+            current.copy(annotationEditor = editor.copy(pen = pen, failed = false))
+        }
+    }
+
+    fun applyAnnotationEditorTopicSuggestion(suggestion: TopicSuggestion) {
+        val editor = state.value.annotationEditor ?: return
+        updateAnnotationEditorContent(insertTopicMention(editor.content, suggestion.name))
+    }
+
+    fun recolorAnnotation(
+        id: String,
+        pen: HighlightPen,
+    ) {
+        val current = state.value
+        val annotation = current.annotations.firstOrNull { it.id == id } ?: return
+        val draft = annotation.toDraft(colour = pen.wireName)
+        _state.update { latest ->
+            latest.copy(
+                annotationEditor =
+                    latest.annotationEditor
+                        ?.takeIf { it.id == id }
+                        ?.copy(pen = pen, failed = false),
+            )
+        }
+        viewModelScope.launch {
+            val saved =
+                try {
+                    saveAnnotation(draft)
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        annotationEditor =
+                            latest.annotationEditor
+                                ?.takeIf { it.id == id }
+                                ?.copy(failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveAnnotationEditor() {
+        val current = state.value
+        val editor = current.annotationEditor ?: return
+        val annotation = current.annotations.firstOrNull { it.id == editor.id } ?: return
+        if (editor.saving) return
+        _state.update { it.copy(annotationEditor = editor.copy(saving = true, failed = false)) }
+        val keepExistingLinks = editor.content == annotation.content
+        val linked =
+            if (keepExistingLinks) {
+                annotation.topicIds
+            } else {
+                linkedTopicIds(editor.content, current.topics)
+            }
+        val draft =
+            annotation.toDraft(
+                colour = editor.pen.wireName,
+                content = editor.content,
+                topicIds = linked,
+            )
+        viewModelScope.launch {
+            val saved =
+                try {
+                    saveAnnotation(draft)
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                _state.update { latest ->
+                    if (latest.annotationEditor?.id == editor.id) {
+                        latest.copy(annotationEditor = null)
+                    } else {
+                        latest
+                    }
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        annotationEditor =
+                            latest.annotationEditor
+                                ?.takeIf { it.id == editor.id }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    fun deleteAnnotationEditor() {
+        val editor = state.value.annotationEditor ?: return
+        deleteAnnotationById(editor.id)
+    }
+
+    fun deleteAnnotation(id: String) {
+        deleteAnnotationById(id)
+    }
+
+    private fun deleteAnnotationById(id: String) {
+        viewModelScope.launch {
+            val deleted =
+                try {
+                    deleteAnnotationRow(id)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (deleted) {
+                scheduleSync()
+                _state.update { current ->
+                    current.copy(
+                        annotationEditor =
+                            if (current.annotationEditor?.id == id) {
+                                null
+                            } else {
+                                current.annotationEditor
+                            },
+                        placements = current.placements - id,
+                    )
+                }
+            } else {
+                _state.update { current ->
+                    current.copy(
+                        annotationEditor =
+                            current.annotationEditor
+                                ?.takeIf { it.id == id }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissAnnotationEditor() {
+        if (state.value.annotationEditor?.saving == true) return
+        _state.update { it.copy(annotationEditor = null) }
+    }
+
+    // Placement tracking keeps unplaced highlights visible in the list.
+
+    fun applyPlacementResults(
+        placedIds: Set<String>,
+        unplacedIds: Set<String>,
+    ) {
+        val current = state.value
+        val placements = current.placements.toMutableMap()
+        placedIds.forEach { id -> placements[id] = PlacementState.Placed }
+        unplacedIds.forEach { id -> placements[id] = PlacementState.Unplaced }
+        _state.update { it.copy(placements = placements) }
+        if (unplacedIds.isNotEmpty()) {
+            viewModelScope.launch {
+                for (id in unplacedIds) {
+                    val annotation = state.value.annotations.firstOrNull { it.id == id } ?: continue
+                    if (annotation.placedState == PlacedState.NotPlaced) continue
+                    try {
+                        setPlacedState(id, PlacedState.NotPlaced)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        // Placement is local metadata; the note stays visible either way.
+                    }
+                }
+            }
+        }
+    }
+
+    fun jumpToAnnotation(id: String) {
+        val current = state.value
+        val annotation = current.annotations.firstOrNull { it.id == id } ?: return
+        val cfi = annotation.cfiRange?.takeIf { it.isNotBlank() }
+        val unplaced =
+            current.placements[id] == PlacementState.Unplaced ||
+                annotation.placedState == PlacedState.NotPlaced
+        if (unplaced || cfi == null) {
+            openAnnotationEditor(id)
+            return
+        }
+        requestNavigation { navId ->
+            ReaderNavigationRequest(
+                id = navId,
+                locatorString = cfi,
+                quoteText = annotation.selectedText,
+                quoteBefore = annotation.contextBefore,
+                quoteAfter = annotation.contextAfter,
+            )
+        }
+    }
+
+    // Footnote and image overlays
+
+    fun showFootnote(text: String) {
+        _state.update {
+            it.copy(
+                footnoteText = text,
+                sheet = ReaderSheet.None,
+                selection = null,
+                noteDraft = null,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    fun dismissFootnote() {
+        _state.update { it.copy(footnoteText = null) }
+    }
+
+    fun onOpenFailed() {
+        _state.update { it.copy(loading = false, error = true) }
+    }
+
+    fun updateImageBytes(bytes: ByteArray?) {
+        _state.update { current ->
+            val image = current.imageInspect ?: return@update current
+            current.copy(
+                imageInspect =
+                    ReaderImageInspect(
+                        title = image.title,
+                        caption = image.caption,
+                        imageBytes = bytes,
+                    ),
+            )
+        }
+    }
+
+    fun showImage(image: ReaderImageInspect) {
+        _state.update {
+            it.copy(
+                imageInspect = image,
+                sheet = ReaderSheet.None,
+                selection = null,
+                noteDraft = null,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    fun dismissImage() {
+        _state.update { it.copy(imageInspect = null) }
+    }
+
+    private fun Annotation.toDraft(
+        colour: String? = highlightColour,
+        content: String = this.content,
+        topicIds: List<String> = this.topicIds,
+    ): AnnotationDraft =
+        AnnotationDraft(
+            id = id,
+            bookId = bookId,
+            kind = kind,
+            selectedText = selectedText,
+            content = content,
+            highlightColour = colour,
+            cfiRange = cfiRange,
+            sourceAnchorKind = sourceAnchorKind,
+            sourceAnchorValue = sourceAnchorValue,
+            contextBefore = contextBefore,
+            contextAfter = contextAfter,
+            passageTitle = passageTitle,
+            passageEnd = passageEnd,
+            topicIds = topicIds,
+        )
+
+    private fun linkedTopicIds(
+        content: String,
+        topics: List<Topic>,
+    ): List<String> {
+        if (content.isBlank() || topics.isEmpty()) return emptyList()
+        val mentioned =
+            parseTopicMentions(content)
+                .mapNotNull { it.topicName }
+                .map(::topicNameKey)
+                .toSet()
+        if (mentioned.isEmpty()) return emptyList()
+        return topics.filter { topicNameKey(it.name) in mentioned }.map { it.id }.distinct()
+    }
+
+    companion object {
+        const val EPUB_CFI_ANCHOR = "epub_cfi"
+
+        /**
+         * Suggests known topics for the unfinished `[[` mention at the end of
+         * [content]. Prefix matches come first, then alphabetical.
+         */
+        fun topicSuggestions(
+            content: String,
+            topics: List<Topic>,
+            limit: Int = 5,
+        ): List<TopicSuggestion> {
+            val open = content.lastIndexOf("[[")
+            if (open < 0) return emptyList()
+            val close = content.lastIndexOf("]]")
+            if (close > open) return emptyList()
+            val fragment = content.substring(open + 2)
+            if (fragment.contains('\n') || fragment.contains(']') || fragment.contains('[')) return emptyList()
+            val query = topicNameKey(fragment)
+            return topics
+                .sortedWith(
+                    compareBy<Topic>(
+                        { if (topicNameKey(it.name).startsWith(query)) 0 else 1 },
+                        { topicNameKey(it.name) },
+                    ),
+                ).filter { query.isEmpty() || topicNameKey(it.name).contains(query) }
+                .take(limit)
+                .map { TopicSuggestion(it.id, it.name) }
+        }
+
+        /** Replaces the unfinished `[[...` token at the end with `[[Name]] `. */
+        fun insertTopicMention(
+            content: String,
+            topicName: String,
+        ): String {
+            val open = content.lastIndexOf("[[")
+            if (open < 0) return content
+            val close = content.lastIndexOf("]]")
+            if (close > open) return content
+            return content.substring(0, open) + "[[$topicName]] "
+        }
+    }
+}

@@ -64,7 +64,7 @@ internal interface BookDao {
 
     @Query(
         """
-        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
@@ -102,7 +102,7 @@ internal interface BookDao {
 
     @Query(
         """
-        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
@@ -116,7 +116,7 @@ internal interface BookDao {
 
     @Query(
         """
-        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
@@ -478,7 +478,7 @@ internal interface SearchDao {
 
     @Query(
         """
-        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.hasFile,
+        SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
                b.lastReadAtMillis, b.favourite, b.rating
