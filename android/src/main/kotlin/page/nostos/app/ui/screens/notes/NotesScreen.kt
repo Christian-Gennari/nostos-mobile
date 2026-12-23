@@ -105,6 +105,7 @@ fun NotesScreen(
     onAddEditTopic: (String) -> Unit = {},
     onRemoveEditTopic: (String) -> Unit = {},
     onPlayClip: (Annotation) -> Unit = {},
+    onOpenCapture: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val editing = state.editing
@@ -149,6 +150,7 @@ fun NotesScreen(
                         onQueryChange = onQueryChange,
                         onGroupingSelect = onGroupingSelect,
                         onClearTopicFocus = onClearTopicFocus,
+                        onOpenCapture = onOpenCapture,
                     )
                 }
                 when {
@@ -248,10 +250,23 @@ private fun NotesHeader(
     onQueryChange: (String) -> Unit,
     onGroupingSelect: (NotesGrouping) -> Unit,
     onClearTopicFocus: () -> Unit,
+    onOpenCapture: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
-        ScreenTitle(text = stringResource(R.string.nav_notes))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ScreenTitle(
+                text = stringResource(R.string.nav_notes),
+                modifier = Modifier.weight(1f),
+            )
+            NostosTextAction(
+                text = stringResource(R.string.capture_open),
+                onClick = onOpenCapture,
+            )
+        }
         Spacer(Modifier.padding(top = NostosSpacing.medium))
         SearchField(
             value = state.query,

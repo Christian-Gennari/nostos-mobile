@@ -461,6 +461,11 @@ fun createDownloadKit(
                 page.nostos.shared.store
                     .openNostosDatabase(testContext, name, AndroidSQLiteDriver())
             },
+            captureDatabaseName = "$dbName-capture",
+            openCaptureDatabase = { testContext, name ->
+                page.nostos.shared.store
+                    .openCaptureDatabase(testContext, name, AndroidSQLiteDriver())
+            },
             downloadPreferences = prefs,
             diskSpaceChecker = disk,
             downloadNetworkChecker = network,

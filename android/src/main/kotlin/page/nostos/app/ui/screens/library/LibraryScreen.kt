@@ -104,6 +104,7 @@ fun LibraryScreen(
     onOpenDownloads: () -> Unit = {},
     onDownloadCollection: (String) -> Unit = {},
     onRemoveCollectionDownloads: (String) -> Unit = {},
+    onOpenToRead: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -150,6 +151,7 @@ fun LibraryScreen(
                         onOpenDownloads = onOpenDownloads,
                         onDownloadCollection = onDownloadCollection,
                         onRemoveCollectionDownloads = onRemoveCollectionDownloads,
+                        onOpenToRead = onOpenToRead,
                     )
                 }
                 libraryContentRows(
@@ -195,6 +197,7 @@ fun LibraryScreen(
                         onOpenDownloads = onOpenDownloads,
                         onDownloadCollection = onDownloadCollection,
                         onRemoveCollectionDownloads = onRemoveCollectionDownloads,
+                        onOpenToRead = onOpenToRead,
                     )
                 }
                 libraryGridContent(
@@ -377,6 +380,7 @@ private fun LibraryHeader(
     onOpenDownloads: () -> Unit,
     onDownloadCollection: (String) -> Unit,
     onRemoveCollectionDownloads: (String) -> Unit,
+    onOpenToRead: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         if (largeText) {
@@ -391,6 +395,7 @@ private fun LibraryHeader(
                     onToggleView = onToggleView,
                     onToggleOptions = onToggleOptions,
                     onOpenDownloads = onOpenDownloads,
+                    onOpenToRead = onOpenToRead,
                 )
             }
         } else {
@@ -407,6 +412,7 @@ private fun LibraryHeader(
                     onToggleView = onToggleView,
                     onToggleOptions = onToggleOptions,
                     onOpenDownloads = onOpenDownloads,
+                    onOpenToRead = onOpenToRead,
                 )
             }
         }
@@ -508,7 +514,13 @@ private fun LibraryHeaderIcons(
     onToggleView: () -> Unit,
     onToggleOptions: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenToRead: () -> Unit,
 ) {
+    NostosTopBarIconButton(
+        painter = painterResource(R.drawable.ic_list),
+        contentDescription = stringResource(R.string.toread_open),
+        onClick = onOpenToRead,
+    )
     NostosTopBarIconButton(
         painter =
             painterResource(

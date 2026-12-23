@@ -56,6 +56,7 @@ import page.nostos.app.AppContainer
 import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
 import page.nostos.app.navigation.BookRoute
+import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
 import page.nostos.app.navigation.DownloadsRoute
 import page.nostos.app.navigation.HomeRoute
@@ -66,11 +67,13 @@ import page.nostos.app.navigation.PlayerRoute
 import page.nostos.app.navigation.SearchRoute
 import page.nostos.app.navigation.SettingsRoute
 import page.nostos.app.navigation.SyncProgressRoute
+import page.nostos.app.navigation.ToReadRoute
 import page.nostos.app.navigation.TopLevelDestination
 import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.player.ClipPlayerBar
 import page.nostos.app.player.MiniPlayerBar
+import page.nostos.app.ui.capture.CaptureHost
 import page.nostos.app.ui.components.CoverSharedTransition
 import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.components.LocalCoverSharedTransition
@@ -103,6 +106,8 @@ import page.nostos.app.ui.screens.settings.SettingsScreen
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
+import page.nostos.app.ui.screens.toread.ToReadScreen
+import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
@@ -392,6 +397,8 @@ private fun AppNavHost(
                                     navController.navigate(BookRoute(book.id, null))
                                 }
                             },
+                            onOpenCapture = { navController.navigate(CaptureRoute()) },
+                            onOpenToRead = { navController.navigate(ToReadRoute) },
                         )
                     }
                 }
@@ -418,6 +425,7 @@ private fun AppNavHost(
                             onOpenDownloads = { navController.navigate(DownloadsRoute) },
                             onDownloadCollection = viewModel::downloadCollection,
                             onRemoveCollectionDownloads = viewModel::removeCollectionDownloads,
+                            onOpenToRead = { navController.navigate(ToReadRoute) },
                         )
                     }
                 }
@@ -439,6 +447,45 @@ private fun AppNavHost(
                         onRequestRemoveCollection = viewModel::requestRemoveCollection,
                         onConfirmPrompt = viewModel::confirmPrompt,
                         onCancelPrompt = viewModel::cancelPrompt,
+                    )
+                }
+
+                composable<ToReadRoute> {
+                    val viewModel: ToReadViewModel = viewModel(factory = factory)
+                    val state by viewModel.state.collectAsStateWithLifecycle()
+                    ToReadScreen(
+                        state = state,
+                        onBack = { navController.popBackStack() },
+                        onRetry = viewModel::retry,
+                        onAdd = viewModel::openAdd,
+                        onEdit = viewModel::openEdit,
+                        onSaveEdit = viewModel::saveEdit,
+                        onCancelEdit = viewModel::cancelEdit,
+                        onTitleChange = viewModel::updateEditTitle,
+                        onAuthorChange = viewModel::updateEditAuthor,
+                        onNotesChange = viewModel::updateEditNotes,
+                        onRecommendedByChange = viewModel::updateEditRecommendedBy,
+                        onIsbnChange = viewModel::updateEditIsbn,
+                        onNextUpChange = viewModel::updateEditNextUp,
+                        onSelectBook = viewModel::selectEditBook,
+                        onToggleNextUp = viewModel::toggleNextUp,
+                        onMoveUp = viewModel::moveUp,
+                        onMoveDown = viewModel::moveDown,
+                        onOpenEntry = { entry ->
+                            val bookId = entry.entry.bookId ?: entry.entry.linkedBookId
+                            if (bookId != null) navController.navigate(BookRoute(bookId))
+                        },
+                        onDelete = viewModel::delete,
+                        onUndoDelete = viewModel::undoDelete,
+                    )
+                }
+
+                composable<CaptureRoute> { entry ->
+                    val route = entry.toRoute<CaptureRoute>()
+                    CaptureHost(
+                        container = container,
+                        initialText = route.initialText,
+                        onBack = { navController.popBackStack() },
                     )
                 }
 
@@ -619,6 +666,7 @@ private fun AppNavHost(
                             container.playerController.pause()
                             container.clipPlayerController.play(annotation.bookId, annotation)
                         },
+                        onOpenCapture = { navController.navigate(CaptureRoute()) },
                     )
                 }
 

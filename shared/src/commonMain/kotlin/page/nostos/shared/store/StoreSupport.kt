@@ -210,9 +210,14 @@ internal fun placedStateFor(
 ): PlacedState =
     when {
         !cfiRange.isNullOrBlank() -> PlacedState.Placed
-        sourceAnchorKind == "pdf_page" && (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> PlacedState.Placed
+
+        (sourceAnchorKind == "pdf_page" || sourceAnchorKind == "page") &&
+            (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> PlacedState.Placed
+
         AudioAnchorKind.isAudio(sourceAnchorKind) && parseAudioSeconds(sourceAnchorValue) != null -> PlacedState.Placed
+
         !selectedText.isNullOrBlank() -> PlacedState.NotPlaced
+
         else -> PlacedState.Unknown
     }
 

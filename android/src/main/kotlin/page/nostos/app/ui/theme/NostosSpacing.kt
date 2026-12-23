@@ -91,6 +91,9 @@ object NostosSizes {
     val pdfPenSize = 28.dp
     val pdfPenSelectedBorder = 2.dp
     val pdfSheetListMaxHeight = 420.dp
+    val sheetListMaxHeight = 420.dp
+    val scannerPreviewHeight = 260.dp
+    val photoThumbnailMaxHeight = 180.dp
 
     // Audiobook player controls.
     val playerPlayButton = 64.dp

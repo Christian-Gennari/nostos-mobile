@@ -2,6 +2,7 @@ package page.nostos.app.ui.screens.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -42,6 +43,7 @@ import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuietNotice
@@ -72,6 +74,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     onForeground: () -> Unit = {},
     onContinue: (BookSummary) -> Unit = {},
+    onOpenCapture: () -> Unit = {},
+    onOpenToRead: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onForeground() }
@@ -123,6 +127,24 @@ fun HomeScreen(
                             color = colors.muted,
                         )
                     }
+                }
+                Spacer(Modifier.height(NostosSpacing.small))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                ) {
+                    NostosChip(
+                        label = stringResource(R.string.home_quick_capture),
+                        selected = false,
+                        onClick = onOpenCapture,
+                        painter = painterResource(R.drawable.ic_notes),
+                    )
+                    NostosChip(
+                        label = stringResource(R.string.home_to_read),
+                        selected = false,
+                        onClick = onOpenToRead,
+                        painter = painterResource(R.drawable.ic_list),
+                    )
                 }
                 state.reconnect?.let { reason ->
                     Spacer(Modifier.height(NostosSpacing.large))

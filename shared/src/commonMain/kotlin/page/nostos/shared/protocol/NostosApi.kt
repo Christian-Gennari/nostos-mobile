@@ -12,11 +12,14 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.accept
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
+import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
@@ -501,6 +504,174 @@ class NostosApi(
                 throw NostosError.MalformedAnswer(failure)
             }
         }
+
+    /** Reads the whole To read list. */
+    suspend fun readingList(): ReadingListResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/reading-list")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Creates a To read list entry and returns it with its server id. */
+    suspend fun createReadingListEntry(request: SaveReadingListRequest): ReadingListEntryDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/reading-list") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Edits a To read list entry and returns the saved row. */
+    suspend fun updateReadingListEntry(
+        id: String,
+        request: SaveReadingListRequest,
+    ): ReadingListEntryDto =
+        call {
+            val response =
+                authenticatedJson("PATCH", "/mobile/v1/reading-list/${id.encodeURLPathPart()}") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Replaces the Next up shelf order and returns the full list. */
+    suspend fun reorderReadingList(ids: List<String>): ReadingListResponse =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/reading-list/order") {
+                    setBody(ReadingListOrderRequest(ids = ids, order = ids))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Deletes one To read list entry. */
+    suspend fun deleteReadingListEntry(id: String) {
+        call {
+            val response =
+                authenticatedJson("DELETE", "/mobile/v1/reading-list/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Creates or matches a server book from phone metadata. */
+    suspend fun createBook(request: CreateBookRequest): CreateBookResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/books") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Starts a resumable file upload for a book. */
+    suspend fun createBookUpload(
+        bookId: String,
+        request: UploadCreateRequest,
+    ): UploadStatusResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads the current state and offset of a resumable upload. */
+    suspend fun bookUploadStatus(
+        bookId: String,
+        uploadId: String,
+    ): UploadStatusResponse =
+        call {
+            val response =
+                authenticatedGet(
+                    "/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads/${uploadId.encodeURLPathPart()}",
+                )
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Appends one raw chunk at [offset] of a resumable upload. */
+    suspend fun appendBookUploadChunk(
+        bookId: String,
+        uploadId: String,
+        offset: Long,
+        chunk: ByteArray,
+    ): UploadStatusResponse =
+        call {
+            val token = tokenOrFail()
+            val response =
+                client.patch(
+                    url("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads/${uploadId.encodeURLPathPart()}"),
+                ) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    header("Upload-Offset", offset.toString())
+                    header(HttpHeaders.ContentType, "application/octet-stream")
+                    accept(ContentType.Application.Json)
+                    setBody(chunk)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Completes a resumable upload after every byte was sent. */
+    suspend fun completeBookUpload(
+        bookId: String,
+        uploadId: String,
+    ): UploadCompleteResponse =
+        call {
+            val response =
+                authenticatedPost(
+                    "/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads/${uploadId.encodeURLPathPart()}/complete",
+                ) {}
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Deletes an unfinished resumable upload on the server. */
+    suspend fun deleteBookUpload(
+        bookId: String,
+        uploadId: String,
+    ) {
+        call {
+            val response =
+                authenticatedJson(
+                    "DELETE",
+                    "/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads/${uploadId.encodeURLPathPart()}",
+                ) {}
+            checkStatus(response)
+        }
+    }
+
+    /**
+     * Sends an authenticated JSON request with an arbitrary method, for the
+     * PATCH, PUT and DELETE routes that have no dedicated Ktor shortcut here.
+     */
+    private suspend fun authenticatedJson(
+        method: String,
+        path: String,
+        configure: HttpRequestBuilder.() -> Unit,
+    ): HttpResponse {
+        val token = tokenOrFail()
+        val builder: HttpRequestBuilder.() -> Unit = {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            contentType(ContentType.Application.Json)
+            accept(ContentType.Application.Json)
+            configure()
+        }
+        return when (method) {
+            "PATCH" -> client.patch(url(path), builder)
+            "PUT" -> client.put(url(path), builder)
+            "DELETE" -> client.delete(url(path), builder)
+            else -> error("Unsupported method: $method")
+        }
+    }
 
     private suspend fun authenticatedGet(
         path: String,
