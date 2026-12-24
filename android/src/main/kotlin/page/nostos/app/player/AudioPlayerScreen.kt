@@ -27,6 +27,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +39,7 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -131,6 +133,7 @@ fun AudioPlayerScreen(
     onContinueReading: (String) -> Unit,
     modifier: Modifier = Modifier,
     onClearClipError: () -> Unit = {},
+    onDeleteClip: (Annotation) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val player = state.player
@@ -166,23 +169,43 @@ fun AudioPlayerScreen(
             ) {
                 BackButton(onClick = onBack)
                 Spacer(Modifier.weight(1f))
-                if (player.loaded && player.sleepTimerMinutes != null) {
-                    Text(
-                        text =
+                val sleepBadge =
+                    when {
+                        player.loaded && player.sleepTimerMinutes != null -> {
                             stringResource(
                                 R.string.player_sleep_remaining,
                                 AudioPlaybackMath.formatTime((player.sleepRemainingMillis ?: 0L) / 1000.0),
-                            ),
-                        style = NostosType.detailMuted,
-                        color = colors.muted,
-                    )
-                }
-                if (player.loaded && player.sleepAtChapterEnd) {
-                    Text(
-                        text = stringResource(R.string.player_sleep_at_chapter_end),
-                        style = NostosType.detailMuted,
-                        color = colors.muted,
-                    )
+                            )
+                        }
+
+                        player.loaded && player.sleepAtChapterEnd -> {
+                            stringResource(R.string.player_sleep_at_chapter_end)
+                        }
+
+                        else -> {
+                            null
+                        }
+                    }
+                if (sleepBadge != null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .heightIn(min = NostosSizes.touchTarget)
+                                .clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(R.string.player_sleep_timer_title),
+                                    onClick = { showSleepSheet = true },
+                                ).padding(horizontal = NostosSpacing.xSmall),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = sleepBadge,
+                            style = NostosType.detailMuted,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             when {
@@ -335,6 +358,7 @@ fun AudioPlayerScreen(
             },
             onPlayClip = onPlayClip,
             onEditClip = onEditClip,
+            onDeleteClip = onDeleteClip,
             onClearError = onClearClipError,
         )
     }
@@ -432,77 +456,79 @@ private fun PlayerProgress(
     val colors = NostosTheme.colors
     val duration = player.durationSeconds.coerceAtLeast(0.0)
     val max = if (duration > 0.0) duration.toFloat() else 1f
-    var dragValue by remember(player.bookId) { mutableStateOf<Float?>(null) }
+    var dragValue by remember(player.bookId, max) { mutableStateOf<Float?>(null) }
     val position = (dragValue ?: player.positionSeconds.toFloat()).coerceIn(0f, max)
     val progressDescription = stringResource(R.string.player_progress_description)
-    val sliderState = rememberSliderState(position, 0, 0f..max)
-    LaunchedEffect(sliderState, position, duration) {
-        if (!sliderState.isDragging) {
-            sliderState.value = position
-        }
-    }
     val trackColor = if (duration > 0.0) colors.primary else colors.lightText
     Column(modifier = Modifier.fillMaxWidth()) {
-        Slider(
-            state = sliderState,
-            onValueChange = { value -> dragValue = value },
-            enabled = duration > 0.0,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = NostosSizes.playerSliderHeight)
-                    .semantics { contentDescription = progressDescription },
-            onValueChangeFinished = {
-                onSeek(sliderState.value.toDouble())
-                dragValue = null
-            },
-            thumb = {
-                Box(
-                    modifier = Modifier.size(NostosSizes.playerSliderHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(NostosSizes.playerSliderThumbSize)
-                                .background(trackColor, CircleShape),
-                    )
+        key(player.bookId, max) {
+            val sliderState = rememberSliderState(position, 0, 0f..max)
+            LaunchedEffect(sliderState, position, duration) {
+                if (!sliderState.isDragging) {
+                    sliderState.value = position
                 }
-            },
-            track = { state ->
-                val range = state.trackRange.endInclusive - state.trackRange.start
-                val fraction =
-                    if (range > 0f) {
-                        ((state.value - state.trackRange.start) / range).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(NostosSizes.playerSliderHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
+            }
+            Slider(
+                state = sliderState,
+                onValueChange = { value -> dragValue = value },
+                enabled = duration > 0.0,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = NostosSizes.playerSliderHeight)
+                        .semantics { contentDescription = progressDescription },
+                onValueChangeFinished = {
+                    onSeek(sliderState.value.toDouble())
+                    dragValue = null
+                },
+                thumb = {
                     Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(NostosSizes.playerSliderTrackHeight)
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(colors.border),
+                        modifier = Modifier.size(NostosSizes.playerSliderHeight),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier =
                                 Modifier
-                                    .fillMaxWidth(fraction)
-                                    .fillMaxHeight()
-                                    .background(trackColor),
+                                    .size(NostosSizes.playerSliderThumbSize)
+                                    .background(trackColor, CircleShape),
                         )
                     }
-                }
-            },
-        )
+                },
+                track = { state ->
+                    val range = state.trackRange.endInclusive - state.trackRange.start
+                    val fraction =
+                        if (range > 0f) {
+                            ((state.value - state.trackRange.start) / range).coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(NostosSizes.playerSliderHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(NostosSizes.playerSliderTrackHeight)
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(colors.border),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth(fraction)
+                                        .fillMaxHeight()
+                                        .background(trackColor),
+                            )
+                        }
+                    }
+                },
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -545,8 +571,8 @@ private fun PlayerControls(
                 onClick = onPreviousChapter,
                 tint = colors.muted,
             )
+            Spacer(Modifier.width(NostosSpacing.small))
         }
-        Spacer(Modifier.width(NostosSpacing.small))
         PlaybackCircleButton(
             painterRes = R.drawable.ic_rewind_seconds,
             contentDescription =
@@ -843,8 +869,10 @@ private fun SpeedSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
         contentColor = colors.text,
+        scrimColor = colors.scrim,
     ) {
         Column(
             modifier =
@@ -946,8 +974,10 @@ private fun SleepSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
         contentColor = colors.text,
+        scrimColor = colors.scrim,
     ) {
         Column(
             modifier =
@@ -1047,16 +1077,20 @@ private fun ClipsSheet(
     onDismiss: () -> Unit,
     onPlayClip: (Annotation) -> Unit,
     onEditClip: (Annotation, Double, Double, String, List<String>) -> Unit,
+    onDeleteClip: (Annotation) -> Unit,
     onClearError: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingDelete by remember { mutableStateOf<Annotation?>(null) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
         contentColor = colors.text,
+        scrimColor = colors.scrim,
     ) {
         Column(
             modifier =
@@ -1083,7 +1117,7 @@ private fun ClipsSheet(
                     text = stringResource(R.string.player_clip_save_failed),
                     modifier = Modifier.padding(top = NostosSpacing.small),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+                    color = colors.error,
                 )
             }
             Spacer(Modifier.height(NostosSpacing.small))
@@ -1122,12 +1156,49 @@ private fun ClipsSheet(
                                 onClearError()
                                 editingId = annotation.id
                             },
+                            onDelete = { pendingDelete = annotation },
                         )
                     }
                     LineDivider(modifier = Modifier.padding(vertical = NostosSpacing.small))
                 }
             }
         }
+    }
+    pendingDelete?.let { clip ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.muted,
+            title = {
+                Text(
+                    text = stringResource(R.string.audio_clip_delete_confirm_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.audio_clip_delete_confirm_body),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+            },
+            confirmButton = {
+                NostosTextAction(
+                    text = stringResource(R.string.audio_clip_delete),
+                    onClick = {
+                        pendingDelete = null
+                        if (editingId == clip.id) editingId = null
+                        onDeleteClip(clip)
+                    },
+                )
+            },
+            dismissButton = {
+                NostosTextAction(
+                    text = stringResource(R.string.action_cancel),
+                    onClick = { pendingDelete = null },
+                )
+            },
+        )
     }
 }
 
@@ -1138,6 +1209,7 @@ private fun ClipSummary(
     topics: List<Topic>,
     onPlay: () -> Unit,
     onEdit: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val start = annotation.clipStartSeconds ?: parseAudioSeconds(annotation.sourceAnchorValue)
@@ -1183,10 +1255,19 @@ private fun ClipSummary(
                 topicNames.forEach { name -> TopicLabel(name) }
             }
         }
-        if (start != null && end != null) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (start != null && end != null) {
+                NostosTextAction(
+                    text = stringResource(R.string.player_clip_edit),
+                    onClick = onEdit,
+                )
+            }
             NostosTextAction(
-                text = stringResource(R.string.player_clip_edit),
-                onClick = onEdit,
+                text = stringResource(R.string.audio_clip_delete),
+                onClick = onDelete,
             )
         }
     }
@@ -1206,6 +1287,7 @@ private fun ClipEditor(
     var startText by remember(annotation.id) { mutableStateOf(formatAudioSeconds(initialStart)) }
     var endText by remember(annotation.id) { mutableStateOf(formatAudioSeconds(initialEnd)) }
     var content by remember(annotation.id) { mutableStateOf(annotation.content) }
+    var selectedTopicIds by remember(annotation.id) { mutableStateOf(annotation.topicIds.toSet()) }
     var invalid by remember(annotation.id) { mutableStateOf(false) }
     val parsedStart = parseClockDurationSeconds(startText) ?: parseAudioSeconds(startText)
     val parsedEnd = parseClockDurationSeconds(endText) ?: parseAudioSeconds(endText)
@@ -1307,7 +1389,7 @@ private fun ClipEditor(
                 text = stringResource(R.string.player_clip_bounds_invalid),
                 modifier = Modifier.padding(top = NostosSpacing.xSmall),
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
+                color = colors.error,
             )
         }
         Spacer(Modifier.height(NostosSpacing.small))
@@ -1316,26 +1398,39 @@ private fun ClipEditor(
             onValueChange = { content = it },
             label = stringResource(R.string.notes_edit_label),
         )
-        Spacer(Modifier.height(NostosSpacing.small))
-        Text(
-            text = stringResource(R.string.reader_topic_suggestions),
-            style = NostosType.detailMuted,
-            color = colors.muted,
-        )
         if (topics.isNotEmpty()) {
+            Spacer(Modifier.height(NostosSpacing.small))
+            Text(
+                text = stringResource(R.string.reader_topic_suggestions),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
             Spacer(Modifier.height(NostosSpacing.xSmall))
+            val mentionedKeys = mentionedTopicKeys(content)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
             ) {
                 topics.take(12).forEach { topic ->
+                    val key = topicNameKey(topic.name)
+                    val isSelected = topic.id in selectedTopicIds || key in mentionedKeys
                     NostosChip(
                         label = topic.name,
-                        selected = topicNameKey(topic.name) in mentionedTopicKeys(content),
+                        selected = isSelected,
                         onClick = {
                             val mention = "[[${topic.name}]]"
-                            if (topicNameKey(topic.name) !in mentionedTopicKeys(content)) {
-                                content = if (content.isBlank()) mention else "$content $mention"
+                            if (isSelected) {
+                                selectedTopicIds = selectedTopicIds - topic.id
+                                content =
+                                    content
+                                        .replace(Regex("\\[\\[${Regex.escape(topic.name)}\\]\\]", RegexOption.IGNORE_CASE), "")
+                                        .replace(Regex("[ \\t]{2,}"), " ")
+                                        .trim()
+                            } else {
+                                selectedTopicIds = selectedTopicIds + topic.id
+                                if (key !in mentionedTopicKeys(content)) {
+                                    content = if (content.isBlank()) mention else "$content $mention"
+                                }
                             }
                         },
                     )
@@ -1355,7 +1450,7 @@ private fun ClipEditor(
                     val topicIds =
                         (
                             topics.filter { topicNameKey(it.name) in mentioned }.map { it.id } +
-                                annotation.topicIds
+                                selectedTopicIds
                         ).distinct()
                     onSave(start, end, content, topicIds)
                 }

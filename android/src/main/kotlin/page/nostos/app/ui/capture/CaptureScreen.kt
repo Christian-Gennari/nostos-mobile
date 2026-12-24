@@ -24,9 +24,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +49,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -53,6 +61,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -128,7 +138,7 @@ fun CaptureScreen(
         if (state.savedNotice != null) onSaved()
     }
     Box(
-        modifier = modifier.fillMaxSize().background(colors.background),
+        modifier = modifier.fillMaxSize().background(colors.background).imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -262,7 +272,12 @@ private fun BookSelectionRow(
             color = colors.muted,
         )
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .clip(RoundedCornerShape(NostosSizes.corner))
+                    .clickable(role = Role.Button, onClick = onChooseBook),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -318,7 +333,15 @@ private fun NoteSection(
             text = stringResource(R.string.capture_note_required),
             modifier = Modifier.padding(top = NostosSpacing.small),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
+        )
+    }
+    if (state.noteSaveError) {
+        Text(
+            text = stringResource(R.string.capture_save_failed),
+            modifier = Modifier.padding(top = NostosSpacing.small),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -327,13 +350,14 @@ private fun NoteSection(
         onValueChange = { value -> onPageChange(value.filter { it.isDigit() }) },
         label = stringResource(R.string.capture_page_label),
         isError = state.notePageError,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
     if (state.notePageError) {
         Text(
             text = stringResource(R.string.capture_page_error),
             modifier = Modifier.padding(top = NostosSpacing.xSmall),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -472,7 +496,7 @@ private fun PhotoSection(
             text = stringResource(R.string.capture_photo_error),
             modifier = Modifier.padding(top = NostosSpacing.medium),
             style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     if (state.ocrLines.isNotEmpty()) {
@@ -514,7 +538,7 @@ private fun PhotoSection(
             text = stringResource(R.string.capture_quote_required),
             modifier = Modifier.padding(top = NostosSpacing.small),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -522,6 +546,11 @@ private fun PhotoSection(
         value = state.photoNote,
         onValueChange = onNoteChange,
         label = stringResource(R.string.capture_note_optional_label),
+    )
+    TopicAutocompleteChips(
+        text = state.photoNote,
+        topics = state.topics,
+        onTextChange = onNoteChange,
     )
     Spacer(Modifier.height(NostosSpacing.medium))
     BookSelectionRow(
@@ -535,13 +564,14 @@ private fun PhotoSection(
         onValueChange = { value -> onPageChange(value.filter { it.isDigit() }) },
         label = stringResource(R.string.capture_page_label),
         isError = state.photoPageError,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
     if (state.photoPageError) {
         Text(
             text = stringResource(R.string.capture_page_error),
             modifier = Modifier.padding(top = NostosSpacing.xSmall),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     if (state.photoSaveError) {
@@ -549,7 +579,7 @@ private fun PhotoSection(
             text = stringResource(R.string.capture_save_failed),
             modifier = Modifier.padding(top = NostosSpacing.small),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -674,6 +704,8 @@ private fun BookSection(
         label = stringResource(R.string.capture_isbn_label),
         placeholder = stringResource(R.string.capture_isbn_placeholder),
         isError = state.bookError == CaptureBookError.InvalidIsbn,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { if (!state.bookLookupBusy) onLookup() }),
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small),
@@ -699,7 +731,7 @@ private fun BookSection(
         Text(
             text = stringResource(R.string.capture_lookup_failed),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     if (state.bookError == CaptureBookError.InvalidIsbn) {
@@ -707,7 +739,7 @@ private fun BookSection(
             text = stringResource(R.string.capture_invalid_isbn),
             modifier = Modifier.padding(top = NostosSpacing.xSmall),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -722,7 +754,7 @@ private fun BookSection(
             text = stringResource(R.string.capture_book_title_required),
             modifier = Modifier.padding(top = NostosSpacing.xSmall),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -736,7 +768,7 @@ private fun BookSection(
             text = stringResource(R.string.capture_save_failed),
             modifier = Modifier.padding(top = NostosSpacing.small),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -793,7 +825,7 @@ private fun PendingBooksSection(
                         },
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
-                    color = colors.muted,
+                    color = if (book.state == PendingBookState.Failed) colors.error else colors.muted,
                 )
                 if (book.state == PendingBookState.Uploading) {
                     Spacer(Modifier.height(NostosSpacing.xSmall))
@@ -822,8 +854,7 @@ private fun UploadProgress(percent: Int) {
                 .height(NostosSizes.progressTrack)
                 .background(
                     colors.surfaceAlt,
-                    androidx.compose.foundation.shape
-                        .RoundedCornerShape(percent = 50),
+                    RoundedCornerShape(percent = 50),
                 ),
     ) {
         Box(
@@ -833,8 +864,7 @@ private fun UploadProgress(percent: Int) {
                     .height(NostosSizes.progressTrack)
                     .background(
                         colors.accent,
-                        androidx.compose.foundation.shape
-                            .RoundedCornerShape(percent = 50),
+                        RoundedCornerShape(percent = 50),
                     ),
         )
     }
@@ -869,13 +899,17 @@ private fun CaptureBookPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
         contentColor = colors.text,
+        scrimColor = colors.scrim,
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xLarge),
         ) {
@@ -891,25 +925,39 @@ private fun CaptureBookPickerSheet(
                 placeholder = stringResource(R.string.capture_book_search),
             )
             Spacer(Modifier.height(NostosSpacing.small))
-            Column(
+            LazyColumn(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = NostosSizes.sheetListMaxHeight)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = NostosSizes.sheetListMaxHeight),
             ) {
-                PickerRow(
-                    label = stringResource(R.string.capture_no_book),
-                    selected = selectedBookId == null,
-                    onClick = { onSelect(null) },
-                )
-                matches.forEach { book ->
-                    PickerRow(
-                        label = book.title,
-                        subtitle = book.author,
-                        selected = book.id == selectedBookId,
-                        onClick = { onSelect(book.id) },
-                    )
+                if (needle.isEmpty()) {
+                    item(key = "capture-no-book") {
+                        PickerRow(
+                            label = stringResource(R.string.capture_no_book),
+                            selected = selectedBookId == null,
+                            onClick = { onSelect(null) },
+                        )
+                    }
+                }
+                if (matches.isEmpty() && needle.isNotEmpty()) {
+                    item(key = "capture-books-empty") {
+                        Text(
+                            text = stringResource(R.string.capture_books_empty),
+                            modifier = Modifier.padding(vertical = NostosSpacing.medium),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted,
+                        )
+                    }
+                } else {
+                    items(items = matches, key = { it.id }) { book ->
+                        PickerRow(
+                            label = book.title,
+                            subtitle = book.author,
+                            selected = book.id == selectedBookId,
+                            onClick = { onSelect(book.id) },
+                        )
+                    }
                 }
             }
         }

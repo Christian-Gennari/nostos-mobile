@@ -9,11 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.ui.components.HelpNotice
@@ -54,8 +59,15 @@ fun ConnectScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val anyChecking = state.checking || state.checkingTarget != null
+    val checkingCloud =
+        state.checkingTarget == ConnectTarget.Cloud ||
+            (state.checking && state.checkingTarget == null && !state.ownServerOpen)
+    val checkingOwn =
+        state.checkingTarget == ConnectTarget.OwnServer ||
+            (state.checking && state.checkingTarget == null && state.ownServerOpen)
     Box(
-        modifier = modifier.fillMaxSize().background(colors.background),
+        modifier = modifier.fillMaxSize().background(colors.background).imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         BoxWithConstraints(
@@ -113,19 +125,19 @@ fun ConnectScreen(
 
                 NostosButton(
                     text =
-                        if (state.checking) {
+                        if (checkingCloud) {
                             stringResource(R.string.connect_checking)
                         } else {
                             stringResource(R.string.connect_cloud)
                         },
                     onClick = onConnectCloud,
-                    enabled = !state.checking,
+                    enabled = !anyChecking,
                 )
                 Spacer(Modifier.height(NostosSpacing.medium))
                 NostosButton(
                     text = stringResource(R.string.connect_use_own),
                     onClick = onToggleOwnServer,
-                    enabled = !state.checking,
+                    enabled = !anyChecking,
                     style = NostosButtonStyle.Outline,
                 )
 
@@ -137,7 +149,7 @@ fun ConnectScreen(
                         onValueChange = onAddressChange,
                         label = stringResource(R.string.connect_server_address_label),
                         placeholder = stringResource(R.string.connect_server_address_placeholder),
-                        enabled = !state.checking,
+                        enabled = !anyChecking,
                         isError = addressError != null,
                         supportingText =
                             addressError?.let { error ->
@@ -148,18 +160,25 @@ fun ConnectScreen(
                                     stringResource(help.body)
                                 }
                             },
+                        keyboardOptions =
+                            KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                autoCorrectEnabled = false,
+                                imeAction = ImeAction.Go,
+                            ),
+                        keyboardActions = KeyboardActions(onGo = { onSubmitOwnServer() }),
                     )
                     if (state.httpWarning == null) {
                         Spacer(Modifier.height(NostosSpacing.small))
                         NostosButton(
                             text =
-                                if (state.checking) {
+                                if (checkingOwn) {
                                     stringResource(R.string.connect_checking)
                                 } else {
                                     stringResource(R.string.connect_continue)
                                 },
                             onClick = onSubmitOwnServer,
-                            enabled = !state.checking,
+                            enabled = !anyChecking,
                         )
                     }
                 }

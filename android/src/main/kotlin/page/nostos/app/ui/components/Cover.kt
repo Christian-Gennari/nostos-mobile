@@ -148,6 +148,7 @@ private fun CoverPlaceholder(
                     color = colors.muted,
                     textAlign = TextAlign.Center,
                     maxLines = 4,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     autoSize =
                         TextAutoSize.StepBased(
                             minFontSize = NostosSizes.coverTitleMinFontSize,
@@ -163,6 +164,7 @@ private fun CoverPlaceholder(
                         color = colors.lightText,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                         autoSize =
                             TextAutoSize.StepBased(
                                 minFontSize = NostosSizes.coverAuthorMinFontSize,

@@ -120,7 +120,6 @@
     <string name="sync_running">Syncing…</string>
 
     <!-- Home -->
-    <string name="home_open_settings">Open settings</string>
     <string name="home_signed_out_notice">Signed out by the server. Your notes and changes stay on this phone.</string>
     <string name="home_key_lost_notice">Your sign-in could not be read on this phone. Your notes and changes stay here.</string>
 
@@ -607,7 +606,6 @@
     <string name="player_clip_save_failed">The clip could not be saved. Try again.</string>
     <string name="player_mini_open">Open player</string>
     <string name="player_progress_description">Playback position</string>
-    <string name="player_clip_sheet_close">Close clips</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>
     <string name="player_time_progress">%1$s / %2$s</string>
@@ -692,7 +690,7 @@
     <string name="toread_empty_title">Your to-read list is empty</string>
     <string name="toread_empty_body">Add books you want to read next. It works offline and syncs later.</string>
     <string name="toread_section_next_up">Next up</string>
-    <string name="toread_section_later">To read</string>
+    <string name="toread_section_later">Someday</string>
     <string name="toread_pending_notice">Saved on this phone. Changes sync when you are online.</string>
     <string name="toread_next_up_toggle">Next up</string>
     <string name="toread_move_up">Move %1$s up</string>
@@ -923,4 +921,27 @@
         <item quantity="other">You have %1$d unsent changes on this phone. Open Settings to sync first, or sign out and discard them.</item>
     </plurals>
     <string name="account_menu_open_settings_to_sync">Open Settings</string>
+    <string name="account_menu_signing_out">Signing out…</string>
+
+    <!-- App-wide polish audit -->
+    <string name="search_ask_nostos">Ask Nostos about “%1$s”</string>
+    <string name="settings_version">App version</string>
+    <string name="pairing_copy_code">Copy code</string>
+    <string name="pairing_code_copied">Code copied</string>
+    <string name="book_remove_download_title">Remove download?</string>
+    <string name="book_remove_download_body">This deletes the file from this phone. Your highlights and notes stay in Nostos.</string>
+    <string name="book_detail_narrator">Narrator</string>
+    <string name="book_detail_duration">Duration</string>
+    <string name="book_detail_file_size">File size</string>
+    <plurals name="brain_topic_notes_narrowed">
+        <item quantity="one">%1$d of %2$d note</item>
+        <item quantity="other">%1$d of %2$d notes</item>
+    </plurals>
+    <string name="brain_topic_save_error">Could not save topic changes.</string>
+    <string name="brain_map_all_hidden_title">All topics are hidden</string>
+    <string name="brain_map_all_hidden_body">Adjust your map filters to bring topics back into view.</string>
+    <string name="capture_books_empty">No matching books.</string>
+    <string name="audio_clip_delete">Delete</string>
+    <string name="audio_clip_delete_confirm_title">Delete this clip?</string>
+    <string name="audio_clip_delete_confirm_body">This removes the clip and its note from your library.</string>
 </resources>

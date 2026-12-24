@@ -162,7 +162,7 @@ class ScreenSemanticsTest {
             .onNodeWithText("Tuesday evening")
             .assert(headingMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.home_open_settings))
+            .onNodeWithContentDescription(strings.getString(R.string.home_to_read))
             .assert(buttonMatcher())
         composeRule.onNodeWithText(strings.getString(R.string.sync_running)).assertDoesNotExist()
         val before =

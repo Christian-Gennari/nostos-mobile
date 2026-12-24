@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,13 +30,13 @@ fun QuietNotice(
     val colors = NostosTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
         LineDivider()
-        Spacer(Modifier.padding(top = NostosSpacing.medium))
+        Spacer(Modifier.height(NostosSpacing.medium))
         Text(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
             color = colors.muted,
         )
-        Spacer(Modifier.padding(top = NostosSpacing.medium))
+        Spacer(Modifier.height(NostosSpacing.medium))
         LineDivider()
     }
 }
@@ -49,28 +50,30 @@ fun HelpNotice(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
-    actions: @Composable ColumnScope.() -> Unit = {},
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
     Column(modifier = modifier.fillMaxWidth()) {
         LineDivider()
-        Spacer(Modifier.padding(top = NostosSpacing.medium))
+        Spacer(Modifier.height(NostosSpacing.medium))
         Text(
             text = title,
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
         )
-        Spacer(Modifier.padding(top = NostosSpacing.xSmall))
+        Spacer(Modifier.height(NostosSpacing.xSmall))
         Text(
             text = body,
             style = MaterialTheme.typography.bodyLarge,
             color = colors.muted,
         )
-        Column(
-            modifier = Modifier.padding(top = NostosSpacing.medium),
-            content = actions,
-        )
+        if (actions != null) {
+            Column(
+                modifier = Modifier.padding(top = NostosSpacing.medium),
+                content = actions,
+            )
+        }
         LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
     }
 }
@@ -79,7 +82,7 @@ fun HelpNotice(
 fun HelpTextNotice(
     help: HelpText,
     modifier: Modifier = Modifier,
-    actions: @Composable ColumnScope.() -> Unit = {},
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     HelpNotice(
         title = stringResource(help.title),
@@ -104,10 +107,18 @@ fun helpTitleText(help: HelpText): String = stringResource(help.title)
 fun helpBodyText(help: HelpText): String {
     val quantity = help.bodyQuantity
     return when {
-        quantity != null && help.bodyArg != null -> pluralStringResource(help.body, quantity, help.bodyArg)
-        quantity != null -> pluralStringResource(help.body, quantity, quantity)
-        help.bodyArg != null -> stringResource(help.body, help.bodyArg)
-        else -> stringResource(help.body)
+        quantity != null -> {
+            val arg: Any = help.bodyArg?.toIntOrNull() ?: help.bodyArg ?: quantity
+            pluralStringResource(help.body, quantity, arg)
+        }
+
+        help.bodyArg != null -> {
+            stringResource(help.body, help.bodyArg)
+        }
+
+        else -> {
+            stringResource(help.body)
+        }
     }
 }
 
@@ -149,10 +160,10 @@ fun errorHelp(error: NostosError): HelpText =
             val seconds = error.retryAfterSeconds
             if (seconds != null && seconds > 0) {
                 HelpText(
-                    R.string.error_rate_limited_title,
-                    R.plurals.error_rate_limited_body,
-                    seconds.toString(),
-                    seconds.toInt(),
+                    title = R.string.error_rate_limited_title,
+                    body = R.plurals.error_rate_limited_body,
+                    bodyArg = seconds.toString(),
+                    bodyQuantity = seconds.toInt(),
                 )
             } else {
                 HelpText(R.string.error_rate_limited_title, R.string.error_rate_limited_body_soon)

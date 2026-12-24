@@ -103,7 +103,7 @@ fun SyncProgressScreen(
                         NostosButton(
                             text = stringResource(R.string.action_try_again),
                             onClick = onRetry,
-                            style = NostosButtonStyle.Outline,
+                            style = NostosButtonStyle.Primary,
                         )
                     }
                 } else if (state.done) {
@@ -170,6 +170,7 @@ fun SyncProgressScreen(
                 NostosButton(
                     text = stringResource(R.string.action_go_home),
                     onClick = onGoHome,
+                    style = if (state.done) NostosButtonStyle.Primary else NostosButtonStyle.Outline,
                 )
             }
         }

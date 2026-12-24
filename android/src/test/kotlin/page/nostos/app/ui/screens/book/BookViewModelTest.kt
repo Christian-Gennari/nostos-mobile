@@ -114,7 +114,20 @@ class BookViewModelTest {
             runCurrent()
             pdf.read()
             runCurrent()
-            assertTrue(pdf.state.value.readNotice)
+            assertFalse(pdf.state.value.readNotice)
+
+            val unsupported =
+                viewModel(
+                    detail =
+                        SampleData.mobyDetail.copy(
+                            book = SampleData.mobyBook.copy(format = "mobi"),
+                        ),
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { unsupported.state.collect {} }
+            runCurrent()
+            unsupported.read()
+            runCurrent()
+            assertTrue(unsupported.state.value.readNotice)
 
             val running =
                 viewModel(

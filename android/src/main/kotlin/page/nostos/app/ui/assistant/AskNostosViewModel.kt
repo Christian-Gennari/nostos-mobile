@@ -669,6 +669,43 @@ class AskNostosViewModel(
         return null
     }
 
+    /** Toggles whether a review changeset step will be included when applied. */
+    fun toggleChangesetStep(
+        changesetId: String,
+        stepIndex: Int,
+    ) {
+        if (_state.value.busyChangesetId != null) return
+        _state.update { current ->
+            current.copy(
+                items =
+                    current.items.map { item ->
+                        val changeset = (item as? AskNostosItem.Assistant)?.changeset
+                        if (item is AskNostosItem.Assistant &&
+                            changeset != null &&
+                            changeset.changesetId == changesetId &&
+                            changeset.status == CHANGESET_REVIEW
+                        ) {
+                            item.copy(
+                                changeset =
+                                    changeset.copy(
+                                        steps =
+                                            changeset.steps.map { step ->
+                                                if (step.index == stepIndex && step.skippedReason == null) {
+                                                    step.copy(included = !step.included)
+                                                } else {
+                                                    step
+                                                }
+                                            },
+                                    ),
+                            )
+                        } else {
+                            item
+                        }
+                    },
+            )
+        }
+    }
+
     /** Applies a review changeset, leaving out unchecked steps. */
     fun applyChangeset(changesetId: String) {
         val changeset = findChangeset(changesetId) ?: return

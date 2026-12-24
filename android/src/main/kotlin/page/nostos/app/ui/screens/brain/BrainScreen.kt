@@ -210,8 +210,9 @@ fun BrainScreen(
         }
     }
     val hideChromeForMapFocus = state.place == BrainPlace.Map && state.selectedTopicId == null && mapFocusMode
+    val hideChromeForTopicDetail = !expanded && state.selectedTopicId != null
     Column(modifier = modifier.fillMaxSize().background(colors.background)) {
-        if (!hideChromeForMapFocus) {
+        if (!hideChromeForMapFocus && !hideChromeForTopicDetail) {
             BrainHeader(onOpenCapture = onOpenCapture)
             BrainPlacesBar(state = state, onPlaceSelect = onPlaceSelect)
         }
@@ -526,12 +527,14 @@ private fun BrainNotesList(
     val colors = NostosTheme.colors
     var orderMenuOpen by remember { mutableStateOf(false) }
     var bookMenuOpen by remember { mutableStateOf(false) }
-    val nonDefaultOrder = state.grouping == NotesGrouping.ByTopic || state.order != NotesOrder.Newest
+    val nonDefaultOrder = state.grouping == NotesGrouping.ByTopic || state.order != NotesOrder.ByBook
     val selectedBookTitle =
-        state.availableBooks
-            .firstOrNull { it.bookId == state.bookFilterId }
-            ?.title
-            ?.ifBlank { stringResource(R.string.notes_unknown_book) }
+        state.bookFilterId?.let { filterId ->
+            (
+                state.availableBooks.firstOrNull { it.bookId == filterId }?.title
+                    ?: state.allEntries.firstOrNull { it.annotation.bookId == filterId }?.bookTitle
+            ).orEmpty().ifBlank { stringResource(R.string.notes_unknown_book) }
+        }
 
     Column(modifier = modifier) {
         Column(
@@ -649,11 +652,11 @@ private fun BrainNotesList(
                             when {
                                 state.grouping == NotesGrouping.ByTopic -> stringResource(R.string.notes_group_by_topic)
                                 state.order == NotesOrder.Oldest -> stringResource(R.string.brain_sort_oldest)
-                                else -> stringResource(R.string.notes_group_by_book)
+                                else -> stringResource(R.string.brain_sort_newest)
                             }
                         CompactDismissiblePill(
                             label = "$orderLabel ×",
-                            onClick = { onOrderSelect(NotesOrder.Newest) },
+                            onClick = { onOrderSelect(NotesOrder.ByBook) },
                         )
                     }
                     if (selectedBookTitle != null) {
@@ -1286,6 +1289,7 @@ private fun BrainExpandedContent(
                         onOpenTopic = onOpenTopic,
                         onPlayClip = onPlayClip,
                         onEdit = { onEditNote(selectedEntry.annotation.id) },
+                        onDelete = { onDeleteNote(selectedEntry.annotation.id) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

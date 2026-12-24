@@ -160,12 +160,19 @@ class AppViewModelFactory(
                                 )
                             }
                         },
+                        deleteClip = { id ->
+                            container.runInAppScope {
+                                val deleted = container.annotationRepository.delete(id)
+                                if (deleted) container.scheduleSync()
+                                deleted
+                            }
+                        },
                     )
                 }
 
                 modelClass.isAssignableFrom(NotesViewModel::class.java) -> {
                     NotesViewModel(
-                        observeAnnotations = { container.annotationRepository.observeRecent(limit = 500) },
+                        observeAnnotations = { container.annotationRepository.observeRecent(limit = 5_000) },
                         observeBooks = { container.libraryRepository.observeLibrary() },
                         observeTopics = { container.topicRepository.observeAll() },
                         saveNoteText = { id, content ->

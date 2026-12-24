@@ -170,17 +170,20 @@ class DownloadsScreenTest {
             assertEquals(listOf(false), wifiChanges)
 
             composeRule
-                .onNode(hasText("Middlemarch") and hasTestTag("downloaded-book-done-1"))
+                .onNode(hasText("Middlemarch") and hasAnyAncestor(hasTestTag("downloaded-book-done-1")))
+                .performScrollTo()
                 .assertIsDisplayed()
             composeRule
                 .onNode(
                     hasText(strings.getString(R.string.downloads_action_remove_download)) and
                         hasAnyAncestor(hasTestTag("downloaded-book-done-1")),
-                ).performClick()
+                ).performScrollTo()
+                .performClick()
             assertEquals(listOf("done-1"), removed)
 
             composeRule
                 .onNode(hasText(strings.getString(R.string.downloads_clear_all)) and hasClickAction())
+                .performScrollTo()
                 .performClick()
             assertEquals(1, clearRequests)
             assertClickablesHaveRole()
@@ -358,18 +361,15 @@ class DownloadsScreenTest {
             composeRule.waitForIdle()
             composeRule
                 .onNodeWithText(strings.getString(R.string.downloads_remove_collection_confirm_title, "Classics"))
-                .performScrollTo()
                 .assertIsDisplayed()
             composeRule
                 .onNode(
                     hasText(strings.getString(R.string.downloads_remove_collection_action)) and
                         hasAnyAncestor(hasTestTag("downloads-prompt")),
-                ).performScrollTo()
-                .performClick()
+                ).performClick()
             assertEquals(1, confirmed)
             composeRule
                 .onNodeWithText(strings.getString(R.string.action_cancel))
-                .performScrollTo()
                 .performClick()
             assertEquals(1, cancelled)
 
@@ -386,7 +386,6 @@ class DownloadsScreenTest {
             composeRule.onNodeWithText(strings.getString(R.string.downloads_empty_title)).performScrollTo().assertIsDisplayed()
             composeRule
                 .onNodeWithText(strings.getString(R.string.downloads_clear_confirm_title))
-                .performScrollTo()
                 .assertIsDisplayed()
             composeRule
                 .onAllNodesWithText(strings.getString(R.string.downloads_clear_confirm_action))

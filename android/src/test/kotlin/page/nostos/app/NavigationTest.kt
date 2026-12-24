@@ -328,7 +328,9 @@ class NavigationTest {
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_search)).performClick()
         waitForText(strings.getString(R.string.search_prompt_title))
 
-        // Open the You account popup again from Search and navigate to Settings.
+        // Navigate back from Search to the dock, then open You again to reach Settings.
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
+        waitForText(strings.getString(R.string.notes_empty_title))
         composeRule.onNodeWithText(strings.getString(R.string.nav_account)).performClick()
         waitForText(strings.getString(R.string.account_menu_settings))
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).performClick()

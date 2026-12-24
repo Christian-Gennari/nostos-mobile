@@ -40,7 +40,7 @@ object NostosSizes {
     val progressTrack = 3.dp
     val contentMaxWidth = 560.dp
     val tabletContentMaxWidth = 720.dp
-    val connectTopGap = 240.dp
+    val sheetCorner = 20.dp
     val codeLetterSpacing = 2.sp
 
     // Covers keep the 2:3 shape and 6 dp radius (--radius-lg) from the web app.

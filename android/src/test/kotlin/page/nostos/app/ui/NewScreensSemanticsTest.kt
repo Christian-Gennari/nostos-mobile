@@ -223,7 +223,7 @@ class NewScreensSemanticsTest {
         composeRule.onNodeWithText("Tuesday evening").assert(headingMatcher())
         composeRule.onNodeWithText(strings.getString(R.string.home_continue)).assert(buttonMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.home_open_settings))
+            .onNodeWithContentDescription(strings.getString(R.string.home_to_read))
             .assert(buttonMatcher())
         composeRule
             .onNode(hasText("Middlemarch") and hasClickAction())

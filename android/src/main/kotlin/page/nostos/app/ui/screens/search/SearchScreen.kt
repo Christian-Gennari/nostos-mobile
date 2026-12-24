@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -24,8 +25,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -34,6 +40,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
+import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpText
@@ -72,8 +79,17 @@ fun SearchScreen(
     onOpenNote: (bookId: String, annotationId: String) -> Unit,
     onOpenTopic: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onAskQuery: ((String) -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(onBack) {
+        if (onBack != null && state.query.isBlank()) {
+            runCatching { focusRequester.requestFocus() }
+        }
+    }
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
@@ -88,19 +104,27 @@ fun SearchScreen(
                 PaddingValues(
                     start = NostosSpacing.screen,
                     end = NostosSpacing.screen,
-                    top = NostosSpacing.xLarge,
+                    top = if (onBack != null) NostosSpacing.medium else NostosSpacing.xLarge,
                     bottom = NostosSpacing.xScreen,
                 ),
         ) {
             item(key = "search-header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
+                    if (onBack != null) {
+                        BackButton(onClick = onBack)
+                        Spacer(Modifier.height(NostosSpacing.small))
+                    }
                     ScreenTitle(text = stringResource(R.string.nav_search))
-                    Spacer(Modifier.padding(top = NostosSpacing.medium))
+                    Spacer(Modifier.height(NostosSpacing.medium))
                     SearchField(
                         value = state.query,
                         onValueChange = onQueryChange,
                         placeholder = stringResource(R.string.search_placeholder),
-                        onSearch = onSubmitSearch,
+                        onSearch = {
+                            keyboard?.hide()
+                            onSubmitSearch()
+                        },
+                        modifier = Modifier.focusRequester(focusRequester),
                     )
                 }
             }
@@ -117,7 +141,7 @@ fun SearchScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.search_recent_heading),
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.weight(1f).semantics { heading() },
                                     style = MaterialTheme.typography.titleMedium,
                                     color = colors.text,
                                 )
@@ -139,6 +163,7 @@ fun SearchScreen(
                                         selected = false,
                                         onClick = {
                                             onQueryChange(recent)
+                                            keyboard?.hide()
                                             onSubmitSearch()
                                         },
                                     )
@@ -184,10 +209,22 @@ fun SearchScreen(
 
                 state.isEmpty -> {
                     item(key = "search-empty") {
+                        val trimmed = state.query.trim()
                         EmptyState(
                             title = stringResource(R.string.search_no_matches_title),
-                            body = stringResource(R.string.search_no_matches_body, state.query.trim()),
+                            body = stringResource(R.string.search_no_matches_body, trimmed),
                         ) {
+                            if (onAskQuery != null && trimmed.isNotEmpty()) {
+                                NostosButton(
+                                    text = stringResource(R.string.search_ask_nostos, trimmed),
+                                    onClick = {
+                                        keyboard?.hide()
+                                        onAskQuery(trimmed)
+                                    },
+                                    leadingIcon = painterResource(R.drawable.ic_sparkle),
+                                )
+                                Spacer(Modifier.height(NostosSpacing.small))
+                            }
                             NostosButton(
                                 text = stringResource(R.string.search_clear),
                                 onClick = { onQueryChange("") },

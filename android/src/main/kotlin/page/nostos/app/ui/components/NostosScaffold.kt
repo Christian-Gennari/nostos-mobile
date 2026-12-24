@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -178,7 +179,7 @@ fun SelectableRow(
             if (selected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check),
-                    contentDescription = stringResource(R.string.settings_selected),
+                    contentDescription = null,
                     tint = colors.text,
                 )
             }
@@ -193,44 +194,66 @@ fun TopicLabel(
     name: String,
     modifier: Modifier = Modifier,
     kind: TopicKind? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(percent = 50)
-    Box(
-        modifier =
-            modifier
-                .background(colors.surfaceAlt, shape)
-                .border(NostosSpacing.hairline, colors.border, shape)
-                .padding(
-                    horizontal = NostosSizes.topicLabelPaddingHorizontal,
-                    vertical = NostosSizes.topicLabelPaddingVertical,
-                ),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+    val pill: @Composable (Modifier) -> Unit = { pillModifier ->
+        Box(
+            modifier =
+                pillModifier
+                    .clip(shape)
+                    .background(colors.surfaceAlt, shape)
+                    .border(NostosSpacing.hairline, colors.border, shape)
+                    .padding(
+                        horizontal = NostosSizes.topicLabelPaddingHorizontal,
+                        vertical = NostosSizes.topicLabelPaddingVertical,
+                    ),
         ) {
-            if (kind != null) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(NostosSizes.badgeSize)
-                            .background(topicKindColor(kind.colorKey), RoundedCornerShape(percent = 50)),
-                )
-            }
-            Text(
-                text = name,
-                style = NostosType.detailMuted,
-                color = colors.muted,
-            )
-            if (kind != null && kind.name.isNotBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                if (kind != null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(NostosSizes.badgeSize)
+                                .background(topicKindColor(kind.colorKey), RoundedCornerShape(percent = 50)),
+                    )
+                }
                 Text(
-                    text = kind.name,
+                    text = name,
                     style = NostosType.detailMuted,
-                    color = colors.lightText,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (kind != null && kind.name.isNotBlank()) {
+                    Text(
+                        text = kind.name,
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
+    }
+    if (onClick != null) {
+        Box(
+            modifier =
+                modifier
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .widthIn(min = NostosSizes.touchTarget)
+                    .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            pill(Modifier)
+        }
+    } else {
+        pill(modifier)
     }
 }
 
@@ -255,7 +278,7 @@ fun EmptyState(
                     .size(NostosSizes.emptyMarkSize),
             tint = colors.lightText,
         )
-        Spacer(Modifier.padding(top = NostosSpacing.large))
+        Spacer(Modifier.height(NostosSpacing.large))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
@@ -268,7 +291,7 @@ fun EmptyState(
             color = colors.muted,
         )
         if (action != null) {
-            Spacer(Modifier.padding(top = NostosSpacing.xLarge))
+            Spacer(Modifier.height(NostosSpacing.xLarge))
             action()
         }
     }
@@ -296,6 +319,8 @@ fun NostosNavigationRail(
                     .width(NostosSizes.navRailWidth)
                     .fillMaxHeight()
                     .background(colors.dockSurface)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(vertical = NostosSpacing.medium),
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
             horizontalAlignment = Alignment.CenterHorizontally,

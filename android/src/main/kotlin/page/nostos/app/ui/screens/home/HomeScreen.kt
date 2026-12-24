@@ -71,12 +71,13 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeScreen(
     state: HomeUiState,
-    onOpenSettings: () -> Unit,
     onConnectAgain: () -> Unit,
     onRefresh: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenBook: (bookId: String, highlightId: String?) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {},
+    onRetry: () -> Unit = onRefresh,
     onForeground: () -> Unit = {},
     onContinue: (BookSummary) -> Unit = {},
     onOpenCapture: () -> Unit = {},
@@ -130,11 +131,6 @@ fun HomeScreen(
                                 onClick = onOpenToRead,
                             )
                             NostosTopBarIconButton(
-                                painter = painterResource(R.drawable.ic_settings),
-                                contentDescription = stringResource(R.string.home_open_settings),
-                                onClick = onOpenSettings,
-                            )
-                            NostosTopBarIconButton(
                                 painter = painterResource(R.drawable.ic_plus),
                                 contentDescription = stringResource(R.string.home_quick_capture),
                                 onClick = onOpenCapture,
@@ -154,11 +150,6 @@ fun HomeScreen(
                                 painter = painterResource(R.drawable.ic_bookmark),
                                 contentDescription = stringResource(R.string.home_to_read),
                                 onClick = onOpenToRead,
-                            )
-                            NostosTopBarIconButton(
-                                painter = painterResource(R.drawable.ic_settings),
-                                contentDescription = stringResource(R.string.home_open_settings),
-                                onClick = onOpenSettings,
                             )
                         }
                     }
@@ -180,7 +171,6 @@ fun HomeScreen(
                     }
                     Spacer(Modifier.height(NostosSpacing.xSmall))
                     state.reconnect?.let { reason ->
-                        Spacer(Modifier.height(NostosSpacing.medium))
                         QuietNotice(
                             text =
                                 stringResource(
@@ -210,7 +200,7 @@ fun HomeScreen(
                             ) {
                                 NostosButton(
                                     text = stringResource(R.string.action_try_again),
-                                    onClick = onRefresh,
+                                    onClick = onRetry,
                                     style = NostosButtonStyle.Outline,
                                 )
                             }
@@ -259,6 +249,7 @@ fun HomeScreen(
                         else -> {
                             CurrentBook(
                                 book = state.current,
+                                onOpen = { onOpenBook(state.current.id, null) },
                                 onContinue = { onContinue(state.current) },
                             )
                             if (state.openBooks.isNotEmpty()) {
@@ -393,8 +384,10 @@ private fun greetingText(
 @Composable
 private fun CurrentBook(
     book: BookSummary,
+    onOpen: () -> Unit,
     onContinue: () -> Unit,
 ) {
+    val openLabel = stringResource(R.string.home_open_book, book.title)
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         val stacked =
             maxWidth < NostosSizes.heroMinRowWidth ||
@@ -406,12 +399,20 @@ private fun CurrentBook(
                     coverVersion = book.coverVersion,
                     title = book.title,
                     author = book.author,
-                    modifier = Modifier.width(NostosSizes.homeCoverWidth),
+                    modifier =
+                        Modifier
+                            .width(NostosSizes.homeCoverWidth)
+                            .clickable(
+                                onClickLabel = openLabel,
+                                role = Role.Button,
+                                onClick = onOpen,
+                            ),
                     contentDescription = coverDescription(book.title, book.author),
                     sharedKey = "cover-${book.id}",
                 )
                 CurrentBookInfo(
                     book = book,
+                    onOpen = onOpen,
                     onContinue = onContinue,
                     modifier = Modifier.padding(top = NostosSpacing.large),
                 )
@@ -426,12 +427,20 @@ private fun CurrentBook(
                     coverVersion = book.coverVersion,
                     title = book.title,
                     author = book.author,
-                    modifier = Modifier.width(NostosSizes.homeCoverWidth),
+                    modifier =
+                        Modifier
+                            .width(NostosSizes.homeCoverWidth)
+                            .clickable(
+                                onClickLabel = openLabel,
+                                role = Role.Button,
+                                onClick = onOpen,
+                            ),
                     contentDescription = coverDescription(book.title, book.author),
                     sharedKey = "cover-${book.id}",
                 )
                 CurrentBookInfo(
                     book = book,
+                    onOpen = onOpen,
                     onContinue = onContinue,
                     modifier =
                         Modifier
@@ -446,30 +455,43 @@ private fun CurrentBook(
 @Composable
 private fun CurrentBookInfo(
     book: BookSummary,
+    onOpen: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val openLabel = stringResource(R.string.home_open_book, book.title)
     Column(modifier = modifier) {
-        Text(
-            text = book.title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.text,
-        )
-        if (!book.author.isNullOrBlank()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        onClickLabel = openLabel,
+                        role = Role.Button,
+                        onClick = onOpen,
+                    ).semantics(mergeDescendants = true) { role = Role.Button },
+        ) {
             Text(
-                text = book.author.orEmpty(),
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.muted,
+                text = book.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+            )
+            if (!book.author.isNullOrBlank()) {
+                Text(
+                    text = book.author.orEmpty(),
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                )
+            }
+            Text(
+                text = progressText(book),
+                modifier = Modifier.padding(top = NostosSpacing.small),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
             )
         }
-        Text(
-            text = progressText(book),
-            modifier = Modifier.padding(top = NostosSpacing.small),
-            style = NostosType.detailMuted,
-            color = colors.lightText,
-        )
         Spacer(Modifier.height(NostosSpacing.small))
         NostosCompactButton(
             text = stringResource(R.string.home_continue),
@@ -530,12 +552,12 @@ private fun OpenBookRow(
                 painterResource(
                     when {
                         book.type == BookType.Audiobook -> R.drawable.ic_headphones
-                        book.type == BookType.Physical -> R.drawable.ic_bookmark
                         book.format.equals("pdf", ignoreCase = true) -> R.drawable.ic_file_text
                         else -> R.drawable.ic_book
                     },
                 ),
             contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
             tint = colors.lightText,
         )
     }
@@ -602,10 +624,22 @@ private fun HomeHighlightSection(
 
 @Composable
 private fun progressText(book: BookSummary): String =
-    if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
-        stringResource(R.string.home_progress_not_started)
-    } else {
-        stringResource(R.string.home_progress_read, book.progressPercent.roundToInt().coerceIn(0, 100))
+    when {
+        book.readingStatus == ReadingStatus.Finished -> {
+            stringResource(R.string.library_status_finished)
+        }
+
+        book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0 -> {
+            stringResource(R.string.home_progress_not_started)
+        }
+
+        book.type == BookType.Audiobook -> {
+            stringResource(R.string.book_listen_progress, book.progressPercent.roundToInt().coerceIn(0, 100))
+        }
+
+        else -> {
+            stringResource(R.string.home_progress_read, book.progressPercent.roundToInt().coerceIn(0, 100))
+        }
     }
 
 @Composable
@@ -613,7 +647,6 @@ private fun openBookProgressText(book: BookSummary): String {
     if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
         return stringResource(R.string.home_progress_not_started)
     }
-    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
     val typeLabel =
         stringResource(
             when (book.type) {
@@ -622,5 +655,9 @@ private fun openBookProgressText(book: BookSummary): String {
                 BookType.Physical -> R.string.book_type_physical
             },
         )
+    if (book.readingStatus == ReadingStatus.Finished) {
+        return stringResource(R.string.book_meta_join, typeLabel, stringResource(R.string.library_status_finished))
+    }
+    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
     return stringResource(R.string.home_open_progress, typeLabel, percent)
 }

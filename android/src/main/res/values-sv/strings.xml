@@ -120,7 +120,6 @@
     <string name="sync_running">Synkar…</string>
 
     <!-- Home -->
-    <string name="home_open_settings">Öppna inställningar</string>
     <string name="home_signed_out_notice">Servern har loggat ut den här telefonen. Dina anteckningar och ändringar finns kvar.</string>
     <string name="home_key_lost_notice">Din inloggning kunde inte läsas på den här telefonen. Dina anteckningar och ändringar finns kvar här.</string>
 
@@ -607,7 +606,6 @@
     <string name="player_clip_save_failed">Klippet kunde inte sparas. Försök igen.</string>
     <string name="player_mini_open">Öppna spelaren</string>
     <string name="player_progress_description">Uppspelningsposition</string>
-    <string name="player_clip_sheet_close">Stäng klippen</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>
     <string name="player_time_progress">%1$s / %2$s</string>
@@ -692,7 +690,7 @@
     <string name="toread_empty_title">Listan Att läsa är tom</string>
     <string name="toread_empty_body">Lägg till böcker du vill läsa härnäst. Det fungerar offline och synkas senare.</string>
     <string name="toread_section_next_up">Härnäst</string>
-    <string name="toread_section_later">Att läsa</string>
+    <string name="toread_section_later">Någon gång</string>
     <string name="toread_pending_notice">Sparat i telefonen. Ändringar synkas när du är online.</string>
     <string name="toread_next_up_toggle">Härnäst</string>
     <string name="toread_move_up">Flytta %1$s upp</string>
@@ -923,4 +921,27 @@
         <item quantity="other">Du har %1$d osynkade ändringar på den här telefonen. Öppna Inställningar för att synka först, eller logga ut och kassera dem.</item>
     </plurals>
     <string name="account_menu_open_settings_to_sync">Öppna Inställningar</string>
+    <string name="account_menu_signing_out">Loggar ut…</string>
+
+    <!-- App-wide polish audit -->
+    <string name="search_ask_nostos">Fråga Nostos om ”%1$s”</string>
+    <string name="settings_version">Appversion</string>
+    <string name="pairing_copy_code">Kopiera kod</string>
+    <string name="pairing_code_copied">Kod kopierad</string>
+    <string name="book_remove_download_title">Ta bort nedladdning?</string>
+    <string name="book_remove_download_body">Filen tas bort från den här telefonen. Dina markeringar och anteckningar finns kvar i Nostos.</string>
+    <string name="book_detail_narrator">Uppläsare</string>
+    <string name="book_detail_duration">Speltid</string>
+    <string name="book_detail_file_size">Filstorlek</string>
+    <plurals name="brain_topic_notes_narrowed">
+        <item quantity="one">%1$d av %2$d anteckning</item>
+        <item quantity="other">%1$d av %2$d anteckningar</item>
+    </plurals>
+    <string name="brain_topic_save_error">Kunde inte spara ändringarna för ämnet.</string>
+    <string name="brain_map_all_hidden_title">Alla ämnen är dolda</string>
+    <string name="brain_map_all_hidden_body">Justera kartans filter för att visa ämnen igen.</string>
+    <string name="capture_books_empty">Inga matchande böcker.</string>
+    <string name="audio_clip_delete">Ta bort</string>
+    <string name="audio_clip_delete_confirm_title">Ta bort det här klippet?</string>
+    <string name="audio_clip_delete_confirm_body">Detta tar bort klippet och dess anteckning från ditt bibliotek.</string>
 </resources>

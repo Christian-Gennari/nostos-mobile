@@ -64,40 +64,48 @@ fun MiniPlayerBar(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(
-                        onClickLabel = openLabel,
-                        role = Role.Button,
-                        onClick = onOpen,
-                    ).semantics(mergeDescendants = true) {
-                        role = Role.Button
-                    }.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
+                    .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BookCover(
-                bookId = bookId,
-                coverVersion = state.coverVersion,
-                title = state.title,
-                author = state.author,
-                modifier = Modifier.width(NostosSizes.rowCoverWidth),
-                contentDescription = null,
-            )
-            Spacer(Modifier.width(NostosSpacing.medium))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            Row(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clickable(
+                            onClickLabel = openLabel,
+                            role = Role.Button,
+                            onClick = onOpen,
+                        ).semantics(mergeDescendants = true) {
+                            role = Role.Button
+                        },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BookCover(
+                    bookId = bookId,
+                    coverVersion = state.coverVersion,
+                    title = state.title,
+                    author = state.author,
+                    modifier = Modifier.width(NostosSizes.rowCoverWidth),
+                    contentDescription = null,
                 )
-                if (!chapter.isNullOrBlank()) {
+                Spacer(Modifier.width(NostosSpacing.medium))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = chapter,
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (!chapter.isNullOrBlank()) {
+                        Text(
+                            text = chapter,
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
             NostosIconButton(

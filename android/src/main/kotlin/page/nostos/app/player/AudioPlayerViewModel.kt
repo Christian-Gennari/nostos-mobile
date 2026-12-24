@@ -43,6 +43,7 @@ class AudioPlayerViewModel(
         content: String,
         topicIds: List<String>,
     ) -> Boolean,
+    private val deleteClip: suspend (String) -> Boolean = { false },
 ) : ViewModel() {
     private val clipEditFailed = MutableStateFlow(false)
     private val bookIdFlow = player.state.map { it.bookId }.distinctUntilChanged()
@@ -150,6 +151,16 @@ class AudioPlayerViewModel(
                     updateClip(annotation.id, startSeconds, endSeconds, content, topicIds)
                 }.getOrDefault(false)
             clipEditFailed.value = !saved
+        }
+    }
+
+    fun deleteClip(id: String) {
+        clipEditFailed.value = false
+        viewModelScope.launch {
+            val deleted = runCatching { deleteClip.invoke(id) }.getOrDefault(false)
+            if (!deleted) {
+                clipEditFailed.value = true
+            }
         }
     }
 }

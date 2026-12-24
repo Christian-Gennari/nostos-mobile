@@ -221,7 +221,7 @@ class BookViewModel(
                 ?.detail
                 ?.book
                 ?.format
-        readNotice.value = !ReaderLauncher.isSupportedEpub(format)
+        readNotice.value = !ReaderLauncher.isSupportedFormat(format)
         onRead()
     }
 

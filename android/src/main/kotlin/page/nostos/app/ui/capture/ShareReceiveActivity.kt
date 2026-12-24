@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -76,12 +78,20 @@ class ShareReceiveActivity : ComponentActivity() {
             setContent {
                 val theme by container.themeStore.themeMode.collectAsStateWithLifecycle()
                 NostosTheme(themeMode = theme) {
-                    CaptureHost(
-                        container = container,
-                        initialText = text,
-                        onBack = { finish() },
-                        onSaved = { finish() },
-                    )
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .background(NostosTheme.colors.background)
+                                .safeDrawingPadding(),
+                    ) {
+                        CaptureHost(
+                            container = container,
+                            initialText = text,
+                            onBack = { finish() },
+                            onSaved = { finish() },
+                        )
+                    }
                 }
             }
             return
@@ -238,7 +248,7 @@ private fun shareStream(intent: Intent?): Uri? {
 private fun ShareFilePreparing(onClose: () -> Unit) {
     val colors = NostosTheme.colors
     Box(
-        modifier = Modifier.fillMaxSize().background(colors.background),
+        modifier = Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -270,7 +280,7 @@ private fun ShareMessageScreen(
 ) {
     val colors = NostosTheme.colors
     Box(
-        modifier = Modifier.fillMaxSize().background(colors.background),
+        modifier = Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -315,7 +325,12 @@ private fun ShareFileForm(
     var isbn by remember(staged.stagingPath) { mutableStateOf("") }
     var error by remember(staged.stagingPath) { mutableStateOf(false) }
     Box(
-        modifier = Modifier.fillMaxSize().background(colors.background),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .safeDrawingPadding()
+                .imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -368,7 +383,7 @@ private fun ShareFileForm(
                     text = stringResource(R.string.capture_book_title_required),
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+                    color = colors.error,
                 )
             }
             Spacer(Modifier.height(NostosSpacing.medium))

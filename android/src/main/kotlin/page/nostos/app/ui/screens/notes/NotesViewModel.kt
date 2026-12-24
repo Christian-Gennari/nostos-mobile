@@ -179,6 +179,7 @@ data class NotesUiState(
     val topicDetail: BrainTopicDetail? = null,
     val triage: BrainTriageState? = null,
     val allEntries: List<NoteEntry> = emptyList(),
+    val topicSaveError: Boolean = false,
 )
 
 private data class NotesContent(
@@ -260,6 +261,7 @@ class NotesViewModel(
     private val content = MutableStateFlow<NotesContent?>(null)
     private val error = MutableStateFlow(false)
     private val loadingVisible = MutableStateFlow(false)
+    private val topicSaveError = MutableStateFlow(false)
     private val editing = MutableStateFlow(restoreEditing(savedState))
     private val undo = MutableStateFlow<DeletedNote?>(null)
     private var observeJob: Job? = null
@@ -454,6 +456,7 @@ class NotesViewModel(
         currentSelectedTopicId: String?,
         currentWithTopicId: String?,
         currentTriageSession: TriageSession?,
+        hasTopicSaveError: Boolean,
     ): NotesUiState {
         val allEntries = currentContent?.let { entriesFor(it) }.orEmpty()
         val needle = currentQuery.trim().lowercase(Locale.ROOT)
@@ -650,7 +653,7 @@ class NotesViewModel(
         val triage =
             currentTriageSession?.let { session ->
                 val entry = allEntries.firstOrNull { it.annotation.id == session.currentId }
-                val quickTopics =
+                val baseTopics =
                     allTopics
                         .sortedWith(
                             compareByDescending<BrainTopicSummary> { it.noteCount }
@@ -658,12 +661,21 @@ class NotesViewModel(
                                 .thenBy { topicNameKey(it.topic.name) },
                         ).take(TRIAGE_TOPIC_LIMIT)
                         .map { summary -> NoteTopic(summary.topic.id, summary.topic.name, summary.kind) }
+                val baseIds = baseTopics.mapTo(mutableSetOf()) { it.id }
+                val extraSelected =
+                    session.selectedTopicIds
+                        .filter { it !in baseIds }
+                        .mapNotNull { id ->
+                            allTopicsById[id]?.let { summary ->
+                                NoteTopic(summary.topic.id, summary.topic.name, summary.kind)
+                            }
+                        }
                 BrainTriageState(
                     index = session.index,
                     total = session.noteIds.size,
                     note = entry,
                     selectedTopicIds = session.selectedTopicIds,
-                    topics = quickTopics,
+                    topics = extraSelected + baseTopics,
                     failed = session.failed,
                 )
             }
@@ -697,6 +709,7 @@ class NotesViewModel(
             topicDetail = topicDetail,
             triage = triage,
             allEntries = allEntries,
+            topicSaveError = hasTopicSaveError,
         )
     }
 
@@ -720,7 +733,9 @@ class NotesViewModel(
             contentPart,
             topicPart,
             detailPart,
-            combine(error, loadingVisible) { hasError, showLoading -> hasError to showLoading },
+            combine(error, loadingVisible, topicSaveError) { hasError, showLoading, hasTopicError ->
+                Triple(hasError, showLoading, hasTopicError)
+            },
         ) { inputs, topicsInput, detailInput, flags ->
             buildState(
                 currentContent = inputs.content,
@@ -740,6 +755,7 @@ class NotesViewModel(
                 currentSelectedTopicId = topicsInput.selectedTopicId,
                 currentWithTopicId = detailInput.withTopicId,
                 currentTriageSession = detailInput.triage,
+                hasTopicSaveError = flags.third,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -819,6 +835,7 @@ class NotesViewModel(
 
     /** Shows the notes for one topic, for example from a `[[topic]]` mention. */
     fun openTopic(topicId: String) {
+        topicSaveError.value = false
         focusTopicId.value = topicId
         grouping.value = NotesGrouping.ByTopic
         selectedTopicId.value = topicId
@@ -829,6 +846,7 @@ class NotesViewModel(
     }
 
     fun clearTopicFocus() {
+        topicSaveError.value = false
         focusTopicId.value = null
         selectedTopicId.value = null
         withTopicId.value = null
@@ -838,6 +856,7 @@ class NotesViewModel(
 
     /** Leaves a topic page and returns to the Brain's normal places. */
     fun closeTopicDetail() {
+        topicSaveError.value = false
         selectedTopicId.value = null
         withTopicId.value = null
         focusTopicId.value = null
@@ -861,6 +880,7 @@ class NotesViewModel(
         val currentContent = content.value ?: return
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         val description = text.trim().takeIf { it.isNotEmpty() }
+        topicSaveError.value = false
         viewModelScope.launch {
             try {
                 saveTopic(
@@ -875,7 +895,7 @@ class NotesViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
-                // Keep the old words; the next flow update shows what is stored.
+                topicSaveError.value = true
             }
         }
     }
@@ -887,6 +907,7 @@ class NotesViewModel(
     ) {
         val currentContent = content.value ?: return
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
+        topicSaveError.value = false
         viewModelScope.launch {
             try {
                 saveTopic(
@@ -901,7 +922,7 @@ class NotesViewModel(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
-                // Keep the old kind; a later sync or attempt can set it again.
+                topicSaveError.value = true
             }
         }
     }
@@ -984,7 +1005,7 @@ class NotesViewModel(
             return
         }
         val annotation = entry.annotation
-        val topicIds = (annotation.topicIds + session.selectedTopicIds).distinct()
+        val topicIds = session.selectedTopicIds.distinct()
         viewModelScope.launch {
             val saved =
                 try {
@@ -1019,10 +1040,16 @@ class NotesViewModel(
     fun triagePrevious() {
         val session = triageSession.value ?: return
         if (session.index <= 0) return
+        val previousIndex = session.index - 1
+        val previousTopicIds =
+            session.noteIds
+                .getOrNull(previousIndex)
+                ?.let(::triageTopicIdsForNote)
+                .orEmpty()
         triageSession.value =
             session.copy(
-                index = session.index - 1,
-                selectedTopicIds = emptyList(),
+                index = previousIndex,
+                selectedTopicIds = previousTopicIds,
                 failed = false,
             )
     }
@@ -1030,6 +1057,13 @@ class NotesViewModel(
     fun triageExit() {
         triageSession.value = null
     }
+
+    private fun triageTopicIdsForNote(noteId: String): List<String> =
+        content.value
+            ?.annotations
+            ?.firstOrNull { it.id == noteId }
+            ?.topicIds
+            .orEmpty()
 
     private fun currentTriageEntry(session: TriageSession): NoteEntry? {
         val id = session.currentId ?: return null
@@ -1043,9 +1077,14 @@ class NotesViewModel(
             if (next >= session.noteIds.size) {
                 null
             } else {
+                val nextTopicIds =
+                    session.noteIds
+                        .getOrNull(next)
+                        ?.let(::triageTopicIdsForNote)
+                        .orEmpty()
                 session.copy(
                     index = next,
-                    selectedTopicIds = emptyList(),
+                    selectedTopicIds = nextTopicIds,
                     failed = false,
                 )
             }

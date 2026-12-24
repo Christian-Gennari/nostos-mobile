@@ -363,9 +363,6 @@ class AccessibilityAndAdaptiveTest {
         }
         composeRule.onNodeWithText("Tuesday evening").assert(headingMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.home_open_settings))
-            .assert(buttonMatcher())
-        composeRule
             .onNodeWithContentDescription(strings.getString(R.string.home_quick_capture))
             .assert(buttonMatcher())
         composeRule

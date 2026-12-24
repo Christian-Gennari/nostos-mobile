@@ -1,5 +1,6 @@
 package page.nostos.app.ui.screens.brain
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -130,15 +134,19 @@ fun BrainKindPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
+        contentColor = colors.text,
+        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.32f else 0.54f),
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = NostosSpacing.screen)
-                    .padding(bottom = NostosSpacing.xScreen),
+                    .padding(bottom = NostosSpacing.large),
         ) {
             Text(
                 text = stringResource(R.string.brain_topic_kind_picker_title),
@@ -149,14 +157,14 @@ fun BrainKindPickerSheet(
             Spacer(Modifier.padding(top = NostosSpacing.small))
             KindPickerRow(
                 label = stringResource(R.string.brain_topic_kind_none),
-                swatch = topicKindColor(null),
+                swatch = topicKindColor(null, colors.isLight),
                 selected = selectedKindId == null,
                 onClick = { onSelect(null) },
             )
             kinds.forEach { kind ->
                 KindPickerRow(
                     label = kind.name,
-                    swatch = topicKindColor(kind.colorKey),
+                    swatch = topicKindColor(kind.colorKey, colors.isLight),
                     selected = selectedKindId == kind.id,
                     onClick = { onSelect(kind.id) },
                 )
@@ -168,7 +176,7 @@ fun BrainKindPickerSheet(
 @Composable
 private fun KindPickerRow(
     label: String,
-    swatch: androidx.compose.ui.graphics.Color,
+    swatch: Color,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -203,7 +211,7 @@ private fun KindPickerRow(
         if (selected) {
             Icon(
                 painter = painterResource(R.drawable.ic_check),
-                contentDescription = stringResource(R.string.settings_selected),
+                contentDescription = null,
                 modifier = Modifier.size(NostosSizes.iconSmall),
                 tint = colors.text,
             )
@@ -230,6 +238,7 @@ fun BrainTopicDetailView(
 ) {
     val colors = NostosTheme.colors
     val detail = state.topicDetail
+    BackHandler(onBack = onBack)
     if (detail == null) {
         Box(
             modifier = modifier.fillMaxSize().background(colors.background),
@@ -255,7 +264,12 @@ fun BrainTopicDetailView(
     var editingWords by rememberSaveable(detail.topic.id) { mutableStateOf(false) }
     var wordsDraft by rememberSaveable(detail.topic.id) { mutableStateOf("") }
     LazyColumn(
-        modifier = modifier.fillMaxSize().background(colors.background).testTag("brain-topic-detail"),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .background(colors.background)
+                .imePadding()
+                .testTag("brain-topic-detail"),
         contentPadding =
             PaddingValues(bottom = NostosSpacing.xScreen),
     ) {
@@ -270,26 +284,24 @@ fun BrainTopicDetailView(
                 BackButton(onClick = onBack)
                 ScreenTitle(text = detail.topic.name)
                 Spacer(Modifier.padding(top = NostosSpacing.small))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = pluralStringResource(R.plurals.brain_topic_notes_count, detail.noteCount, detail.noteCount),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                    Text(
-                        text = " · ",
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                    Text(
-                        text = pluralStringResource(R.plurals.brain_topic_books_count, detail.bookCount, detail.bookCount),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
+                val notesCountLabel =
+                    if (detail.withTopicId != null) {
+                        pluralStringResource(
+                            R.plurals.brain_topic_notes_narrowed,
+                            detail.noteCount,
+                            detail.narrowedCount,
+                            detail.noteCount,
+                        )
+                    } else {
+                        pluralStringResource(R.plurals.brain_topic_notes_count, detail.noteCount, detail.noteCount)
+                    }
+                val booksCountLabel =
+                    pluralStringResource(R.plurals.brain_topic_books_count, detail.bookCount, detail.bookCount)
+                Text(
+                    text = stringResource(R.string.book_meta_join, notesCountLabel, booksCountLabel),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
                 detail.withTopicName?.let { withName ->
                     Spacer(Modifier.padding(top = NostosSpacing.small))
                     BrainSharedFilterChip(
@@ -303,6 +315,14 @@ fun BrainTopicDetailView(
                     onClick = { showKindPicker = true },
                     modifier = Modifier.testTag("brain-topic-kind-pill"),
                 )
+                if (state.topicSaveError) {
+                    Text(
+                        text = stringResource(R.string.brain_topic_save_error),
+                        modifier = Modifier.padding(top = NostosSpacing.small),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.error,
+                    )
+                }
             }
         }
         item(key = "topic-words") {
