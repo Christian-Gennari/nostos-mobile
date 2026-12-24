@@ -152,6 +152,10 @@
     <string name="settings_theme_mist">Mist</string>
     <string name="settings_theme_study">Writer\'s Study</string>
     <string name="settings_theme_dark">Dark</string>
+    <string name="settings_section_language">Language</string>
+    <string name="settings_language_system">Follow system</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_swedish">Svenska</string>
     <string name="settings_selected">Selected</string>
     <string name="settings_section_unpair">Unpair</string>
     <string name="settings_unpair">Unpair this phone</string>

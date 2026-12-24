@@ -152,6 +152,10 @@
     <string name="settings_theme_mist">Dimma</string>
     <string name="settings_theme_study">Skrivarlya</string>
     <string name="settings_theme_dark">Mörkt</string>
+    <string name="settings_section_language">Språk</string>
+    <string name="settings_language_system">Följ systemet</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_swedish">Svenska</string>
     <string name="settings_selected">Vald</string>
     <string name="settings_section_unpair">Koppla från</string>
     <string name="settings_unpair">Koppla från den här telefonen</string>

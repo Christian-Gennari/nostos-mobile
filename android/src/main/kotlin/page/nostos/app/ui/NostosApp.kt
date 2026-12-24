@@ -1,5 +1,7 @@
 package page.nostos.app.ui
 
+import android.app.Activity
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -121,6 +123,9 @@ import android.graphics.Color as AndroidColor
 fun NostosApp(container: AppContainer) {
     val themeMode by container.themeStore.themeMode.collectAsStateWithLifecycle()
     val launchState by container.launchState.collectAsStateWithLifecycle()
+    LaunchedEffect(container) {
+        container.languageStore.refresh()
+    }
     val dark = themeMode.isDark()
     val reducedMotion = rememberReducedMotion()
     val view = LocalView.current
@@ -716,6 +721,13 @@ private fun AppNavHost(
                                 onUnpairAnyway = viewModel::unpairAnywayClicked,
                                 onOpenDownloads = { navController.navigate(DownloadsRoute) },
                                 onWifiOnlyChange = viewModel::setWifiOnlyDownloads,
+                                onLanguageSelect = { language ->
+                                    val changed = state.language != language
+                                    viewModel.selectLanguage(language)
+                                    if (changed && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                                        (context as? Activity)?.recreate()
+                                    }
+                                },
                             )
                         }
                     }

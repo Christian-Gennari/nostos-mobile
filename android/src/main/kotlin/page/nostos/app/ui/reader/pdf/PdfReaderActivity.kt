@@ -23,6 +23,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.NostosApplication
+import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
 import java.io.File
@@ -48,6 +49,10 @@ class PdfReaderActivity :
                 return createViewModel() as T
             }
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.wrapWithAppLanguage())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -72,6 +72,7 @@ import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
@@ -175,6 +176,10 @@ class EpubReaderActivity : FragmentActivity() {
                 }
             }
         ViewModelProvider(this, factory)[EpubReaderViewModel::class.java]
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.wrapWithAppLanguage())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

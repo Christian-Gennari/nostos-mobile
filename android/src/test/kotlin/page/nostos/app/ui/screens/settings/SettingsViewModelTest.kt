@@ -12,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import page.nostos.app.LaunchState
+import page.nostos.app.data.AppLanguage
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.auth.AccountState
@@ -40,8 +41,10 @@ class SettingsViewModelTest {
         val status = MutableStateFlow(SyncStatus())
         val launch = MutableStateFlow<LaunchState>(LaunchState.Home(null))
         val theme = MutableStateFlow(ThemeMode.System)
+        val language = MutableStateFlow(AppLanguage.System)
         val wifiOnly = MutableStateFlow(true)
         val wifiOnlyCalls = mutableListOf<Boolean>()
+        val languageCalls = mutableListOf<AppLanguage>()
         var syncNowCalls = 0
         val themeCalls = mutableListOf<ThemeMode>()
         var unpairCalls = 0
@@ -67,6 +70,11 @@ class SettingsViewModelTest {
                 onWifiOnlyChange = {
                     wifiOnlyCalls += it
                     wifiOnly.value = it
+                },
+                languageFlow = language,
+                onLanguageSelect = {
+                    languageCalls += it
+                    language.value = it
                 },
             )
     }
@@ -106,6 +114,34 @@ class SettingsViewModelTest {
             runCurrent()
             assertEquals(listOf(ThemeMode.Dark), fixture.themeCalls)
             assertEquals(ThemeMode.Dark, viewModel.state.value.theme)
+        }
+
+    @Test
+    fun selectLanguageUpdatesStateAndIgnoresTheAlreadySelectedLanguage(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(AppLanguage.System, viewModel.state.value.language)
+
+            viewModel.selectLanguage(AppLanguage.System)
+            runCurrent()
+            assertEquals(emptyList<AppLanguage>(), fixture.languageCalls)
+
+            viewModel.selectLanguage(AppLanguage.Swedish)
+            runCurrent()
+            assertEquals(listOf(AppLanguage.Swedish), fixture.languageCalls)
+            assertEquals(AppLanguage.Swedish, viewModel.state.value.language)
+
+            viewModel.selectLanguage(AppLanguage.Swedish)
+            runCurrent()
+            assertEquals(listOf(AppLanguage.Swedish), fixture.languageCalls)
+
+            viewModel.selectLanguage(AppLanguage.English)
+            runCurrent()
+            assertEquals(listOf(AppLanguage.Swedish, AppLanguage.English), fixture.languageCalls)
+            assertEquals(AppLanguage.English, viewModel.state.value.language)
         }
 
     @Test

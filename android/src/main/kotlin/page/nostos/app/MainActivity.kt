@@ -1,14 +1,20 @@
 package page.nostos.app
 
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import page.nostos.app.data.NostosDeepLink
+import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.NostosApp
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.wrapWithAppLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

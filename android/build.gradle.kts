@@ -105,6 +105,14 @@ android {
         compose = true
     }
 
+    bundle {
+        language {
+            // The in-app language switcher applies locales on device, so every
+            // language resource must be present in the base APK.
+            enableSplit = false
+        }
+    }
+
     dependenciesInfo {
         includeInApk = false
         includeInBundle = false
