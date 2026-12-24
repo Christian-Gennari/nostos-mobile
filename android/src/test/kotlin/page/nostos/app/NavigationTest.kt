@@ -320,8 +320,19 @@ class NavigationTest {
 
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
         waitForText(strings.getString(R.string.notes_empty_title))
-        composeRule.onNodeWithText(strings.getString(R.string.nav_search)).performClick()
+
+        // Open the You account popup from the 5th dock slot and navigate to Search everything.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_account)).performClick()
+        waitForText(strings.getString(R.string.account_menu_search))
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_search)).performClick()
         waitForText(strings.getString(R.string.search_prompt_title))
+
+        // Open the You account popup again from Search and navigate to Settings.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_account)).performClick()
+        waitForText(strings.getString(R.string.account_menu_settings))
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).performClick()
+        waitForText(strings.getString(R.string.settings_title))
         seeded = false
     }
 

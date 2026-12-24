@@ -4,15 +4,20 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
@@ -34,6 +39,8 @@ import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosItem
 import page.nostos.app.ui.assistant.AskNostosPanel
 import page.nostos.app.ui.assistant.AskNostosUiState
+import page.nostos.app.ui.components.AccountDockProfile
+import page.nostos.app.ui.components.AccountMenuSheetContent
 import page.nostos.app.ui.components.NostosNavigationBar
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
@@ -80,6 +87,8 @@ class UxParityScreenshotsTest {
 
     private enum class Scene {
         DockHome,
+        AccountSheetCloud,
+        AccountSheetSelfHosted,
         AskEmpty,
         AskConversation,
         BrainNotes,
@@ -93,6 +102,20 @@ class UxParityScreenshotsTest {
 
     private var scene by mutableStateOf(Scene.DockHome)
     private var theme by mutableStateOf(ThemeMode.Light)
+
+    private val cloudAccountProfile =
+        AccountDockProfile(
+            origin = "https://app.nostos.page",
+            deviceName = "Pixel 10",
+            isCloud = true,
+        )
+
+    private val selfHostedAccountProfile =
+        AccountDockProfile(
+            origin = "https://books.example.com",
+            deviceName = "Pixel 10",
+            isCloud = false,
+        )
 
     private val kinds =
         listOf(
@@ -307,6 +330,8 @@ class UxParityScreenshotsTest {
 
         listOf(ThemeMode.Light to "light", ThemeMode.Dark to "dark").forEach { (mode, suffix) ->
             capture("ux-dock-home-$suffix.png", Scene.DockHome, mode)
+            capture("ux-account-sheet-$suffix.png", Scene.AccountSheetCloud, mode)
+            capture("ux-account-sheet-selfhosted-$suffix.png", Scene.AccountSheetSelfHosted, mode)
             capture("ux-ask-empty-$suffix.png", Scene.AskEmpty, mode)
             capture("ux-ask-chat-$suffix.png", Scene.AskConversation, mode)
             capture("ux-brain-notes-$suffix.png", Scene.BrainNotes, mode)
@@ -367,7 +392,69 @@ class UxParityScreenshotsTest {
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
+                        accountProfile = cloudAccountProfile,
+                        accountSelected = false,
+                        onAccountClick = {},
                     )
+                }
+            }
+
+            Scene.AccountSheetCloud, Scene.AccountSheetSelfHosted -> {
+                val profile =
+                    if (current == Scene.AccountSheetCloud) cloudAccountProfile else selfHostedAccountProfile
+                val colors = NostosTheme.colors
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .background(colors.background),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Spacer(Modifier.weight(1f))
+                        NostosNavigationBar(
+                            currentDestination = navDestinationFor(HomeRoute::class.qualifiedName!!),
+                            onSelect = {},
+                            askSelected = false,
+                            onAskClick = {},
+                            accountProfile = profile,
+                            accountSelected = true,
+                            onAccountClick = {},
+                        )
+                    }
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.36f)),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                                    .background(colors.surface),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .padding(top = 10.dp, bottom = 6.dp)
+                                        .size(width = 36.dp, height = 4.dp)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(colors.border),
+                            )
+                            AccountMenuSheetContent(
+                                profile = profile,
+                                onOpenSearch = {},
+                                onOpenSettings = {},
+                                onOpenDownloads = {},
+                                onOpenBilling = {},
+                                onConnectAgain = {},
+                                onSignOut = {},
+                            )
+                        }
+                    }
                 }
             }
 
@@ -452,6 +539,9 @@ class UxParityScreenshotsTest {
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
+                        accountProfile = cloudAccountProfile,
+                        accountSelected = false,
+                        onAccountClick = {},
                     )
                 }
             }
@@ -464,6 +554,9 @@ class UxParityScreenshotsTest {
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
+                        accountProfile = cloudAccountProfile,
+                        accountSelected = false,
+                        onAccountClick = {},
                     )
                 }
             }
@@ -476,6 +569,9 @@ class UxParityScreenshotsTest {
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
+                        accountProfile = cloudAccountProfile,
+                        accountSelected = false,
+                        onAccountClick = {},
                     )
                 }
             }
@@ -502,6 +598,9 @@ class UxParityScreenshotsTest {
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
+                        accountProfile = cloudAccountProfile,
+                        accountSelected = false,
+                        onAccountClick = {},
                     )
                 }
             }
