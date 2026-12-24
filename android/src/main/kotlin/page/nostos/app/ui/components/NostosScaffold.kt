@@ -282,6 +282,9 @@ fun NostosNavigationRail(
     modifier: Modifier = Modifier,
     askSelected: Boolean = false,
     onAskClick: (() -> Unit)? = null,
+    accountProfile: AccountDockProfile? = null,
+    accountSelected: Boolean = false,
+    onAccountClick: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
     val leading = TopLevelDestination.entries.take(2)
@@ -300,7 +303,7 @@ fun NostosNavigationRail(
             leading.forEach { destination ->
                 NavRailDestinationItem(
                     destination = destination,
-                    selected = !askSelected && currentDestination.isIn(destination),
+                    selected = !askSelected && !accountSelected && currentDestination.isIn(destination),
                     onClick = { onSelect(destination) },
                 )
             }
@@ -314,8 +317,17 @@ fun NostosNavigationRail(
             trailing.forEach { destination ->
                 NavRailDestinationItem(
                     destination = destination,
-                    selected = !askSelected && currentDestination.isIn(destination),
+                    selected = !askSelected && !accountSelected && currentDestination.isIn(destination),
                     onClick = { onSelect(destination) },
+                )
+            }
+            if (onAccountClick != null) {
+                Spacer(Modifier.weight(1f))
+                NavAccountItem(
+                    profile = accountProfile,
+                    selected = accountSelected,
+                    onClick = onAccountClick,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.small),
                 )
             }
         }
@@ -373,7 +385,7 @@ private fun NavRailDestinationItem(
 
 /**
  * The phone bottom navigation bar matching the Nostos mobile web dock:
- * Home | Library | Ask (centered brand-accent pill) | Brain | Search.
+ * Home | Library | Ask (centered brand-accent pill) | Brain | You (account popup).
  */
 @Composable
 fun NostosNavigationBar(
@@ -382,6 +394,9 @@ fun NostosNavigationBar(
     modifier: Modifier = Modifier,
     askSelected: Boolean = false,
     onAskClick: (() -> Unit)? = null,
+    accountProfile: AccountDockProfile? = null,
+    accountSelected: Boolean = false,
+    onAccountClick: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
     val leading = TopLevelDestination.entries.take(2)
@@ -406,7 +421,7 @@ fun NostosNavigationBar(
             leading.forEach { destination ->
                 NavBarDestinationItem(
                     destination = destination,
-                    selected = !askSelected && currentDestination.isIn(destination),
+                    selected = !askSelected && !accountSelected && currentDestination.isIn(destination),
                     onClick = { onSelect(destination) },
                     modifier = Modifier.weight(1f),
                 )
@@ -421,8 +436,16 @@ fun NostosNavigationBar(
             trailing.forEach { destination ->
                 NavBarDestinationItem(
                     destination = destination,
-                    selected = !askSelected && currentDestination.isIn(destination),
+                    selected = !askSelected && !accountSelected && currentDestination.isIn(destination),
                     onClick = { onSelect(destination) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (onAccountClick != null) {
+                NavAccountItem(
+                    profile = accountProfile,
+                    selected = accountSelected,
+                    onClick = onAccountClick,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -562,6 +585,69 @@ private fun NavAskItem(
             text = label,
             style = NostosType.navLabelSelected,
             color = colors.accent,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun NavAccountItem(
+    profile: AccountDockProfile?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    val label = stringResource(R.string.nav_account)
+    val openLabel = stringResource(R.string.nav_account_open)
+    val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
+    val shape = RoundedCornerShape(percent = 50)
+    Column(
+        modifier =
+            modifier
+                .heightIn(min = NostosSizes.touchTarget)
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = openLabel,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) {
+                    contentDescription = label
+                    stateDescription = state
+                }.padding(vertical = 2.dp)
+                .testTag("nostos-nav-account"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .size(width = 52.dp, height = 28.dp)
+                    .background(
+                        if (selected) colors.dockPill else Color.Transparent,
+                        shape,
+                    ).then(
+                        if (selected) {
+                            Modifier.border(NostosSpacing.hairline, colors.border.copy(alpha = 0.75f), shape)
+                        } else {
+                            Modifier
+                        },
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            AccountAvatar(
+                profile = profile,
+                size = 24.dp,
+                highlighted = selected,
+            )
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = label,
+            style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
+            color = if (selected) colors.text else colors.muted,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

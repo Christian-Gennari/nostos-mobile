@@ -880,6 +880,8 @@ class AccessibilityAndAdaptiveTest {
                     NostosNavigationRail(
                         currentDestination = null,
                         onSelect = { destination -> selected = destination.name },
+                        onAskClick = {},
+                        onAccountClick = {},
                     )
                 }
             }
@@ -908,7 +910,7 @@ class AccessibilityAndAdaptiveTest {
             R.string.nav_home,
             R.string.nav_library,
             R.string.nav_notes,
-            R.string.nav_search,
+            R.string.nav_account,
         )
 
     @Test

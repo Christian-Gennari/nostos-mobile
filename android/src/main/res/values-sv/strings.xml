@@ -904,4 +904,23 @@
     <string name="settings_theme_caption_study">Varm espressomörk</string>
     <string name="settings_theme_caption_dark">Djup kolmörk</string>
     <string name="settings_theme_caption_true_black">Sant svart för OLED</string>
+
+    <!-- Account dock button & popup sheet -->
+    <string name="nav_account">Du</string>
+    <string name="nav_account_open">Öppna kontomeny</string>
+    <string name="account_menu_your_account">Ditt konto</string>
+    <string name="account_menu_cloud_name">Nostos Cloud</string>
+    <string name="account_menu_search">Sök i allt</string>
+    <string name="account_menu_settings">Inställningar</string>
+    <string name="account_menu_downloads">Nedladdningar</string>
+    <string name="account_menu_billing">Konto och betalning</string>
+    <string name="account_menu_sign_out">Logga ut</string>
+    <string name="account_menu_signed_out_badge">Utloggad</string>
+    <string name="account_menu_sign_out_title">Logga ut på den här telefonen?</string>
+    <string name="account_menu_sign_out_body">Tar bort nedladdade böcker, anteckningar och den här telefonens koppling. Ditt bibliotek finns kvar på servern.</string>
+    <plurals name="account_menu_sign_out_pending_body">
+        <item quantity="one">Du har %1$d osynkad ändring på den här telefonen. Öppna Inställningar för att synka först, eller logga ut och kassera den.</item>
+        <item quantity="other">Du har %1$d osynkade ändringar på den här telefonen. Öppna Inställningar för att synka först, eller logga ut och kassera dem.</item>
+    </plurals>
+    <string name="account_menu_open_settings_to_sync">Öppna Inställningar</string>
 </resources>

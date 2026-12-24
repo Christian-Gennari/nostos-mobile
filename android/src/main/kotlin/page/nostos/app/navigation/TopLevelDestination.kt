@@ -6,7 +6,7 @@ import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import page.nostos.app.R
 
-/** The four places at the bottom of the app. */
+/** The three primary tab places in the dock, alongside Ask and You. */
 enum class TopLevelDestination(
     val route: Any,
     @StringRes val label: Int,
@@ -28,12 +28,5 @@ enum class TopLevelDestination(
         R.drawable.ic_brain,
         R.drawable.ic_brain_filled,
         { it.hasRoute<NotesRoute>() },
-    ),
-    Search(
-        SearchRoute,
-        R.string.nav_search,
-        R.drawable.ic_search,
-        R.drawable.ic_search_filled,
-        { it.hasRoute<SearchRoute>() },
     ),
 }

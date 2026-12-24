@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -56,6 +57,9 @@ import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
+import page.nostos.app.ReconnectReason
+import page.nostos.app.data.NOSTOS_CLOUD_ACCOUNT_URL
+import page.nostos.app.data.isNostosCloudOrigin
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
@@ -78,6 +82,9 @@ import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.capture.CaptureHost
+import page.nostos.app.ui.components.AccountDockProfile
+import page.nostos.app.ui.components.AccountMenuSheet
+import page.nostos.app.ui.components.AccountSignOutDialog
 import page.nostos.app.ui.components.AdaptiveWidthClass
 import page.nostos.app.ui.components.CoverSharedTransition
 import page.nostos.app.ui.components.LocalCoverImageProvider
@@ -121,6 +128,7 @@ import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
+import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
 import page.nostos.shared.protocol.AssistantSourceReferenceWire
 import page.nostos.shared.repository.BookType
@@ -225,15 +233,33 @@ private fun AppNavHost(
         navController.navigate(PlayerRoute(bookId)) { launchSingleTop = true }
         container.consumePendingPlayer()
     }
+    val session by container.sessionStore.state.collectAsStateWithLifecycle()
     val showBottomBar =
         launchState is LaunchState.Home &&
             currentDestination != null &&
-            TopLevelDestination.entries.any { currentDestination.isIn(it) }
+            (
+                TopLevelDestination.entries.any { currentDestination.isIn(it) } ||
+                    currentDestination.hierarchy.any { it.hasRoute<SearchRoute>() }
+            )
     val onPlayerScreen = currentDestination?.route?.startsWith(PlayerRoute::class.qualifiedName.orEmpty()) == true
     val showMiniPlayer = playerState.bookId != null && playerState.loaded && !onPlayerScreen
     val askViewModel: AskNostosViewModel =
         viewModel(factory = remember(container) { AskNostosViewModel.factory(container) })
     var askOpen by rememberSaveable { mutableStateOf(false) }
+    var accountMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
+    var signOutBusy by remember { mutableStateOf(false) }
+    val accountProfile =
+        remember(session, launchState) {
+            AccountDockProfile(
+                origin = session?.origin,
+                deviceName = session?.deviceName,
+                isCloud = isNostosCloudOrigin(session?.origin),
+                signedOutByServer =
+                    session?.accountState == AccountState.SignedOutByServer ||
+                        (launchState as? LaunchState.Home)?.reconnect == ReconnectReason.SignedOutByServer,
+            )
+        }
     val destinationRoute = currentDestination?.route.orEmpty()
     val isHomeRoute = destinationRoute.startsWith(HomeRoute::class.qualifiedName.orEmpty())
     val isLibraryRoute = destinationRoute.startsWith(LibraryRoute::class.qualifiedName.orEmpty())
@@ -380,6 +406,10 @@ private fun AppNavHost(
         }
     }
     val togglePlay = { container.playerController.togglePlayPause() }
+    val openAccountMenu: () -> Unit = {
+        askOpen = false
+        accountMenuOpen = true
+    }
     SharedTransitionLayout {
         val sharedTransitionScope = this
         Scaffold(
@@ -401,6 +431,9 @@ private fun AppNavHost(
                                 onSelect = navController::navigateToTopLevel,
                                 askSelected = askOpen,
                                 onAskClick = openAskNostos,
+                                accountProfile = accountProfile,
+                                accountSelected = accountMenuOpen,
+                                onAccountClick = openAccountMenu,
                             )
                         }
                     }
@@ -414,6 +447,9 @@ private fun AppNavHost(
                         onSelect = navController::navigateToTopLevel,
                         askSelected = askOpen,
                         onAskClick = openAskNostos,
+                        accountProfile = accountProfile,
+                        accountSelected = accountMenuOpen,
+                        onAccountClick = openAccountMenu,
                     )
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -896,6 +932,57 @@ private fun AppNavHost(
                 onDismiss = { askOpen = false },
                 onOpenEvidence = openAskEvidence,
                 onOpenSource = openAskSource,
+            )
+        }
+        if (accountMenuOpen) {
+            AccountMenuSheet(
+                profile = accountProfile,
+                onDismiss = { accountMenuOpen = false },
+                onOpenSearch = {
+                    navController.navigate(SearchRoute) { launchSingleTop = true }
+                },
+                onOpenSettings = {
+                    navController.navigate(SettingsRoute) { launchSingleTop = true }
+                },
+                onOpenDownloads = {
+                    navController.navigate(DownloadsRoute) { launchSingleTop = true }
+                },
+                onOpenBilling = {
+                    openPairingPage(context, NOSTOS_CLOUD_ACCOUNT_URL)
+                },
+                onConnectAgain = navigateConnectAgain,
+                onSignOut = {
+                    scope.launch {
+                        signOutPromptPending = container.pendingChangesCount()
+                    }
+                },
+            )
+        }
+        val pendingForSignOut = signOutPromptPending
+        if (pendingForSignOut != null) {
+            AccountSignOutDialog(
+                pendingChanges = pendingForSignOut,
+                busy = signOutBusy,
+                onDismiss = { signOutPromptPending = null },
+                onOpenSettingsToSync = {
+                    signOutPromptPending = null
+                    navController.navigate(SettingsRoute) { launchSingleTop = true }
+                },
+                onConfirmSignOut = {
+                    scope.launch {
+                        signOutBusy = true
+                        try {
+                            container.unpair()
+                            signOutPromptPending = null
+                            navController.navigate(ConnectRoute) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        } finally {
+                            signOutBusy = false
+                        }
+                    }
+                },
             )
         }
     }
