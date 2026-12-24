@@ -130,7 +130,6 @@ fun EpubReaderOverlay(
                         title = state.bookTitle,
                         onBack = actions.onBack,
                         onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
-                        onNotes = { actions.onOpenSheet(ReaderSheet.Notes) },
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                     ReaderFooter(
@@ -176,7 +175,6 @@ private fun ReaderTopBar(
     title: String,
     onBack: () -> Unit,
     onSearch: () -> Unit,
-    onNotes: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
@@ -212,12 +210,6 @@ private fun ReaderTopBar(
                 painter = painterResource(R.drawable.ic_search),
                 contentDescription = stringResource(R.string.reader_search),
                 onClick = onSearch,
-                tint = colors.text,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_notes),
-                contentDescription = stringResource(R.string.reader_notes),
-                onClick = onNotes,
                 tint = colors.text,
             )
         }
@@ -346,12 +338,6 @@ private fun ReaderFooter(
                     modifier = Modifier.weight(1f),
                 )
                 ReaderIconAction(
-                    painter = painterResource(R.drawable.ic_search),
-                    label = stringResource(R.string.reader_chrome_search),
-                    onClick = { actions.onOpenSheet(ReaderSheet.Search) },
-                    modifier = Modifier.weight(1f),
-                )
-                ReaderIconAction(
                     painter = painterResource(R.drawable.ic_notes),
                     label = stringResource(R.string.reader_chrome_notes),
                     onClick = { actions.onOpenSheet(ReaderSheet.Notes) },
@@ -363,6 +349,14 @@ private fun ReaderFooter(
                     onClick = { actions.onOpenSheet(ReaderSheet.Text) },
                     modifier = Modifier.weight(1f),
                 )
+                state.audioEditionId?.let { audioId ->
+                    ReaderIconAction(
+                        painter = painterResource(R.drawable.ic_headphones),
+                        label = stringResource(R.string.reader_chrome_listen),
+                        onClick = { actions.onSwitchToAudio(audioId) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

@@ -42,6 +42,7 @@ import page.nostos.app.data.DownloadNetworkChecker
 import page.nostos.app.data.DownloadOutcome
 import page.nostos.app.data.DownloadPreferences
 import page.nostos.app.data.DownloadWorkScheduler
+import page.nostos.app.data.LanguageStore
 import page.nostos.app.data.LibraryChoicesStore
 import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
@@ -77,6 +78,7 @@ import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.AssistantRepository
 import page.nostos.shared.repository.AudioRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
@@ -137,6 +139,7 @@ class AppContainer(
     val sessionStore: SessionStore = AndroidSessionStore(context),
     val tokenStore: AndroidTokenStore = AndroidTokenStore(context),
     val themeStore: ThemeStore = ThemeStore(context),
+    val languageStore: LanguageStore = LanguageStore(context),
     private val pairingKeyManager: AndroidPairingKeyManager = AndroidPairingKeyManager(context),
     private val deviceNameProvider: DeviceNameProvider = AndroidDeviceNameProvider(context),
     private val engineFactory: (() -> HttpClientEngine)? = null,
@@ -247,6 +250,8 @@ class AppContainer(
         private set
     lateinit var accountRepository: AccountRepository
         private set
+    lateinit var assistantRepository: AssistantRepository
+        private set
     lateinit var downloadManager: BookDownloadManager
         private set
     lateinit var audioRepository: AudioRepository
@@ -287,6 +292,9 @@ class AppContainer(
     private val mutableLaunchTarget = MutableStateFlow<AppLaunchTarget>(AppLaunchTarget.None)
     val launchTarget: StateFlow<AppLaunchTarget> = mutableLaunchTarget.asStateFlow()
 
+    private val mutablePendingPlayer = MutableStateFlow<String?>(null)
+    val pendingPlayer: StateFlow<String?> = mutablePendingPlayer.asStateFlow()
+
     init {
         bindRepositories()
     }
@@ -300,6 +308,16 @@ class AppContainer(
     /** Marks the pending launch target as handled after navigation or reader launch. */
     fun consumeLaunchTarget() {
         mutableLaunchTarget.value = AppLaunchTarget.None
+    }
+
+    /** Asks the app shell to open the audiobook player for [bookId]. */
+    fun requestPlayer(bookId: String) {
+        mutablePendingPlayer.value = bookId
+    }
+
+    /** Marks the pending player screen as handled after navigation. */
+    fun consumePendingPlayer() {
+        mutablePendingPlayer.value = null
     }
 
     /** Called from [NostosApplication] on process start. */
@@ -387,6 +405,12 @@ class AppContainer(
         progressRepository = ProgressRepository(database, clock, openBooks)
         searchRepository = SearchRepository(database)
         accountRepository = AccountRepository(database)
+        assistantRepository =
+            AssistantRepository(
+                apiProvider = { api },
+                sessionStore = sessionStore,
+                tokenStore = tokenStore,
+            )
         audioRepository = AudioRepository(database, clock)
         playerController =
             AudioPlayerController(

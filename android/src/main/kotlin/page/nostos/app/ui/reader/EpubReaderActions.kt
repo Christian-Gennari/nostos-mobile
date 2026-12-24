@@ -20,6 +20,7 @@ class EpubReaderActions(
     val onSaveHighlight: () -> Unit = {},
     val onSavePassage: () -> Unit = {},
     val onAddNote: () -> Unit = {},
+    val onAskNostos: () -> Unit = {},
     val onCopySelection: () -> Unit = {},
     val onDismissSelection: () -> Unit = {},
     val onNoteContentChange: (String) -> Unit = {},
@@ -42,4 +43,5 @@ class EpubReaderActions(
     val onLineHeightStep: (Int) -> Unit = {},
     val onMarginsStep: (Int) -> Unit = {},
     val onVolumeKeysChange: (Boolean) -> Unit = {},
+    val onSwitchToAudio: (String) -> Unit = {},
 )

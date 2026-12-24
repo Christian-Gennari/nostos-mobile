@@ -20,6 +20,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
+import page.nostos.app.data.AppLanguage
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.DetailRow
 import page.nostos.app.ui.components.HelpNotice
@@ -60,6 +61,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onOpenDownloads: () -> Unit = {},
     onWifiOnlyChange: (Boolean) -> Unit = {},
+    onLanguageSelect: (AppLanguage) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -207,6 +209,20 @@ fun SettingsScreen(
             )
         }
 
+        SectionHeading(text = stringResource(R.string.settings_section_language))
+        AppLanguage.entries.forEach { language ->
+            SelectableRow(
+                label = stringResource(languageLabel(language)),
+                selected = state.language == language,
+                onClick = {
+                    if (state.language != language) {
+                        haptics.tapSelection()
+                        onLanguageSelect(language)
+                    }
+                },
+            )
+        }
+
         SectionHeading(text = stringResource(R.string.settings_section_unpair))
         when (val prompt = state.prompt) {
             null -> {
@@ -328,9 +344,19 @@ private fun themeLabel(mode: ThemeMode): Int =
     when (mode) {
         ThemeMode.System -> R.string.settings_theme_system
         ThemeMode.Light -> R.string.settings_theme_light
-        ThemeMode.Paper -> R.string.settings_theme_paper
+        ThemeMode.Sepia -> R.string.settings_theme_sepia
+        ThemeMode.Mist -> R.string.settings_theme_mist
+        ThemeMode.Study -> R.string.settings_theme_study
         ThemeMode.Dark -> R.string.settings_theme_dark
         ThemeMode.TrueBlack -> R.string.settings_theme_true_black
+    }
+
+@StringRes
+private fun languageLabel(language: AppLanguage): Int =
+    when (language) {
+        AppLanguage.System -> R.string.settings_language_system
+        AppLanguage.English -> R.string.settings_language_english
+        AppLanguage.Swedish -> R.string.settings_language_swedish
     }
 
 @Composable

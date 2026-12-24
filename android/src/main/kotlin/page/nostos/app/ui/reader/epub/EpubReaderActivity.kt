@@ -14,9 +14,14 @@ import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
@@ -49,6 +54,8 @@ import org.readium.r2.navigator.HyperlinkNavigator
 import org.readium.r2.navigator.Selection
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
+import org.readium.r2.navigator.epub.css.FontStyle
+import org.readium.r2.navigator.epub.css.FontWeight
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.FontFamily
@@ -66,14 +73,18 @@ import org.readium.r2.shared.util.mediatype.MediaType
 import org.readium.r2.shared.util.toUrl
 import org.readium.r2.streamer.PublicationOpener
 import org.readium.r2.streamer.parser.DefaultPublicationParser
+import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.data.wrapWithAppLanguage
+import page.nostos.app.ui.assistant.AskNostosContext
+import page.nostos.app.ui.assistant.AskNostosHost
+import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
 import page.nostos.app.ui.reader.ReaderLauncher
-import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.ReadingStartMath
 import page.nostos.app.ui.reader.pageTurnForVolumeKey
 import page.nostos.app.ui.reader.themeMode
@@ -83,6 +94,7 @@ import page.nostos.app.ui.theme.BluePen
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.RosePen
 import page.nostos.app.ui.theme.SagePen
+import page.nostos.app.ui.theme.isDark
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
@@ -118,6 +130,12 @@ class EpubReaderActivity : FragmentActivity() {
     private var pendingProgression: Double? = null
     private var pendingProgressionChapter: Int = -1
     private var suppressSaves = false
+    private var askContext by mutableStateOf<AskNostosContext?>(null)
+
+    private val assistantViewModel: AskNostosViewModel by lazy {
+        val container = (application as NostosApplication).container
+        ViewModelProvider(this, AskNostosViewModel.factory(container))[AskNostosViewModel::class.java]
+    }
 
     private val viewModel: EpubReaderViewModel by lazy {
         val container = (application as NostosApplication).container
@@ -174,6 +192,10 @@ class EpubReaderActivity : FragmentActivity() {
         ViewModelProvider(this, factory)[EpubReaderViewModel::class.java]
     }
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.wrapWithAppLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val initialTheme =
             (application as NostosApplication)
@@ -181,7 +203,7 @@ class EpubReaderActivity : FragmentActivity() {
                 .readerPreferencesStore
                 .load()
                 .theme
-        val dark = initialTheme == ReaderTheme.Dark
+        val dark = initialTheme.isDark
         enableEdgeToEdge(
             statusBarStyle = systemBarStyle(dark),
             navigationBarStyle = systemBarStyle(dark),
@@ -218,7 +240,7 @@ class EpubReaderActivity : FragmentActivity() {
         overlay.setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val themeMode = state.preferences.theme.themeMode()
-            val darkMode = state.preferences.theme == ReaderTheme.Dark
+            val darkMode = state.preferences.theme.isDark
             val view = LocalView.current
             SideEffect {
                 val activity = view.context as? FragmentActivity
@@ -231,10 +253,36 @@ class EpubReaderActivity : FragmentActivity() {
                 }
             }
             NostosTheme(themeMode = themeMode) {
-                EpubReaderOverlay(
-                    state = state,
-                    actions = remember { actions },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    EpubReaderOverlay(
+                        state = state,
+                        actions = remember { actions },
+                    )
+                    askContext?.let { context ->
+                        AskNostosHost(
+                            viewModel = assistantViewModel,
+                            context = context,
+                            onDismiss = { askContext = null },
+                            onOpenEvidence = { evidence ->
+                                val handle = evidence.handle
+                                val noteId = handle.noteId
+                                val currentBookId = viewModel.state.value.bookId
+                                if (noteId != null && (handle.bookId == null || handle.bookId == currentBookId)) {
+                                    viewModel.jumpToAnnotation(noteId)
+                                }
+                            },
+                            onOpenSource = { source ->
+                                if (source.bookId.isNotBlank() && source.bookId != viewModel.state.value.bookId) {
+                                    ReaderLauncher.open(
+                                        context = this@EpubReaderActivity,
+                                        bookId = source.bookId,
+                                        format = source.format,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
         observeViewModel()
@@ -262,6 +310,7 @@ class EpubReaderActivity : FragmentActivity() {
             onSaveHighlight = { viewModel.saveHighlight() },
             onSavePassage = { viewModel.savePassage() },
             onAddNote = viewModel::beginNoteFromSelection,
+            onAskNostos = { openAskNostos() },
             onCopySelection = { copySelection() },
             onDismissSelection = viewModel::dismissSelection,
             onNoteContentChange = viewModel::updateNoteDraft,
@@ -284,9 +333,28 @@ class EpubReaderActivity : FragmentActivity() {
             onLineHeightStep = viewModel::stepLineHeight,
             onMarginsStep = viewModel::stepMargins,
             onVolumeKeysChange = viewModel::setVolumeKeysTurnPages,
+            onSwitchToAudio = ::switchToAudio,
         )
 
+    private fun switchToAudio(audioEditionId: String) {
+        val container = (application as NostosApplication).container
+        val sourceBookId = intent.getStringExtra(ReaderLauncher.EXTRA_BOOK_ID).orEmpty()
+        lifecycleScope.launch {
+            container.continueInEdition(sourceBookId, audioEditionId)
+            container.requestPlayer(audioEditionId)
+            startActivity(
+                Intent(this@EpubReaderActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+            finish()
+        }
+    }
+
     private fun handleBack() {
+        if (askContext != null) {
+            askContext = null
+            return
+        }
         val state = viewModel.state.value
         when {
             state.imageInspect != null -> viewModel.dismissImage()
@@ -297,6 +365,22 @@ class EpubReaderActivity : FragmentActivity() {
             state.sheet != ReaderSheet.None -> viewModel.closeSheet()
             else -> finish()
         }
+    }
+
+    private fun openAskNostos() {
+        val state = viewModel.state.value
+        val selection = state.selection ?: return
+        askContext =
+            AskNostosContext(
+                surface = "reader",
+                route = "/reader/${state.bookId}",
+                bookId = state.bookId,
+                bookTitle = state.bookTitle.trim().takeIf { it.isNotEmpty() },
+                bookFormat = "ebook",
+                readerType = "epub",
+                epubCfi = selection.cfi,
+                selectedText = selection.text,
+            )
     }
 
     private fun copySelection() {
@@ -466,7 +550,19 @@ class EpubReaderActivity : FragmentActivity() {
     private fun navigatorConfiguration(): EpubNavigatorFragment.Configuration =
         EpubNavigatorFragment
             .Configuration(
-                servedAssets = listOf("newsreader_regular.ttf", "hanken_grotesk_regular.ttf"),
+                servedAssets =
+                    listOf(
+                        "libron_regular.ttf",
+                        "libron_italic.ttf",
+                        "libron_bold.ttf",
+                        "libron_bold_italic.ttf",
+                        "newsreader_regular.ttf",
+                        "newsreader_medium.ttf",
+                        "newsreader_semibold.ttf",
+                        "hanken_grotesk_regular.ttf",
+                        "hanken_grotesk_medium.ttf",
+                        "hanken_grotesk_semibold.ttf",
+                    ),
                 disablePageTurnsWhileScrolling = false,
                 selectionActionModeCallback =
                     NostosSelectionActionModeCallback(
@@ -480,14 +576,61 @@ class EpubReaderActivity : FragmentActivity() {
                     ),
                 shouldApplyInsetsPadding = true,
             ).apply {
+                addFontFamilyDeclaration(FontFamily("Libron")) {
+                    addFontFace {
+                        addSource("libron_regular.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.NORMAL)
+                    }
+                    addFontFace {
+                        addSource("libron_italic.ttf")
+                        setFontStyle(FontStyle.ITALIC)
+                        setFontWeight(FontWeight.NORMAL)
+                    }
+                    addFontFace {
+                        addSource("libron_bold.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.BOLD)
+                    }
+                    addFontFace {
+                        addSource("libron_bold_italic.ttf")
+                        setFontStyle(FontStyle.ITALIC)
+                        setFontWeight(FontWeight.BOLD)
+                    }
+                }
                 addFontFamilyDeclaration(FontFamily("Newsreader")) {
-                    addFontFace { addSource("newsreader_regular.ttf") }
+                    addFontFace {
+                        addSource("newsreader_regular.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.NORMAL)
+                    }
+                    addFontFace {
+                        addSource("newsreader_medium.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.MEDIUM)
+                    }
+                    addFontFace {
+                        addSource("newsreader_semibold.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.SEMI_BOLD)
+                    }
                 }
-                addFontFamilyDeclaration(FontFamily("Literata")) {
-                    addFontFace { addSource("newsreader_regular.ttf") }
-                }
-                addFontFamilyDeclaration(FontFamily("Inter")) {
-                    addFontFace { addSource("hanken_grotesk_regular.ttf") }
+                addFontFamilyDeclaration(FontFamily("Hanken Grotesk")) {
+                    addFontFace {
+                        addSource("hanken_grotesk_regular.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.NORMAL)
+                    }
+                    addFontFace {
+                        addSource("hanken_grotesk_medium.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.MEDIUM)
+                    }
+                    addFontFace {
+                        addSource("hanken_grotesk_semibold.ttf")
+                        setFontStyle(FontStyle.NORMAL)
+                        setFontWeight(FontWeight.SEMI_BOLD)
+                    }
                 }
             }
 

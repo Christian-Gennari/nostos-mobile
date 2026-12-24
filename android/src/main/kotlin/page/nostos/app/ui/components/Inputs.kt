@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -30,6 +32,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
@@ -210,6 +213,9 @@ fun NostosChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     painter: Painter? = null,
+    swatchBackground: Color? = null,
+    swatchAccent: Color? = null,
+    labelFontFamily: FontFamily? = null,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(percent = 50)
@@ -257,9 +263,27 @@ fun NostosChip(
                     tint = content,
                 )
             }
+            if (swatchBackground != null) {
+                Box(
+                    modifier =
+                        Modifier
+                            .size(NostosSizes.iconSmall)
+                            .background(swatchBackground, CircleShape)
+                            .border(
+                                NostosSpacing.hairline,
+                                swatchAccent ?: colors.border,
+                                CircleShape,
+                            ),
+                )
+            }
             Text(
                 text = label,
-                style = NostosType.chipLabel,
+                style =
+                    if (labelFontFamily != null) {
+                        NostosType.chipLabel.copy(fontFamily = labelFontFamily)
+                    } else {
+                        NostosType.chipLabel
+                    },
                 color = content,
             )
         }

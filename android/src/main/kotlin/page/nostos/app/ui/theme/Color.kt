@@ -61,14 +61,22 @@ fun topicKindIndex(colorKey: String?): Int? {
     return match.groupValues[1].toInt() - 1
 }
 
+/** Resolves a topic kind colour key against the selected theme's web palette. */
+fun topicKindColor(
+    colorKey: String?,
+    isLight: Boolean,
+): Color {
+    val palette = if (isLight) TopicKindLightColors else TopicKindDarkColors
+    val index = topicKindIndex(colorKey)
+    if (index == null) return if (isLight) TopicKindLightNone else TopicKindDarkNone
+    return palette.getOrElse(index) { if (isLight) TopicKindLightNone else TopicKindDarkNone }
+}
+
 /** Resolves a topic kind colour key against the current theme's web palette. */
 @Composable
 fun topicKindColor(colorKey: String?): Color {
     val colors = NostosTheme.colors
-    val palette = if (colors.isLight) TopicKindLightColors else TopicKindDarkColors
-    val index = topicKindIndex(colorKey)
-    if (index == null) return if (colors.isLight) TopicKindLightNone else TopicKindDarkNone
-    return palette.getOrElse(index) { if (colors.isLight) TopicKindLightNone else TopicKindDarkNone }
+    return topicKindColor(colorKey, colors.isLight)
 }
 
 /** The highlight rail pens and inline search-match mark for one theme. */
@@ -92,7 +100,7 @@ internal val LightNostosPens =
         searchMark = LightSearchMark,
     )
 
-internal val PaperNostosPens =
+internal val SepiaNostosPens =
     LightNostosPens.copy(ink = Color(0xFF2B2118))
 
 internal val DarkNostosPens =
@@ -104,6 +112,14 @@ internal val DarkNostosPens =
         ink = Color(0xFFF0F1F4),
         searchMark = DarkSearchMark,
     )
+
+/** Mist's cool slate ink on the dark editorial mark. */
+internal val MistNostosPens =
+    DarkNostosPens.copy(ink = Color(0xFFDDE0E6))
+
+/** Writer's Study's warm cream ink on the dark amber mark. */
+internal val StudyNostosPens =
+    DarkNostosPens.copy(ink = Color(0xFFF1E6D3))
 
 internal val TrueBlackNostosPens =
     DarkNostosPens.copy(ink = Color(0xFFF2F3F5))
@@ -149,7 +165,8 @@ internal val LightNostosColors =
         pens = LightNostosPens,
     )
 
-internal val PaperNostosColors =
+/** Sepia: warm cream parchment with brown-black ink and the brand forest accent. */
+internal val SepiaNostosColors =
     NostosColors(
         isLight = true,
         background = Color(0xFFFBF5EB),
@@ -164,9 +181,51 @@ internal val PaperNostosColors =
         onPrimary = Color(0xFFFEFBF5),
         accent = NostosBrand,
         dockSurface = Color(0xFFFEFBF5),
-        dockPill = Color(0xFFEFE7D9),
+        dockPill = Color(0xFFEDE4D6),
         coverScrim = Color(0x14000000),
-        pens = PaperNostosPens,
+        pens = SepiaNostosPens,
+    )
+
+/** Mist: the cool slate dark palette from the Studio page themes. */
+internal val MistNostosColors =
+    NostosColors(
+        isLight = false,
+        background = Color(0xFF16181C),
+        surface = Color(0xFF1E2026),
+        surfaceAlt = Color(0xFF24272D),
+        text = Color(0xFFC8CCD4),
+        muted = Color(0xFFA9ADB6),
+        lightText = Color(0xFF989DA7),
+        border = Color(0xFF33363D),
+        controlBorder = Color(0xFF6A7284),
+        primary = Color(0xFFDDE0E6),
+        onPrimary = Color(0xFF16181C),
+        accent = Color(0xFF8494B0),
+        dockSurface = Color(0xFF272A31),
+        dockPill = Color(0xFF383C45),
+        coverScrim = Color(0x14FFFFFF),
+        pens = MistNostosPens,
+    )
+
+/** Writer's Study: warm espresso paper with cream ink and an amber accent. */
+internal val StudyNostosColors =
+    NostosColors(
+        isLight = false,
+        background = Color(0xFF141210),
+        surface = Color(0xFF1A1814),
+        surfaceAlt = Color(0xFF201D18),
+        text = Color(0xFFE4D5BF),
+        muted = Color(0xFFBCAE96),
+        lightText = Color(0xFF9C917C),
+        border = Color(0xFF3A342C),
+        controlBorder = Color(0xFF7D6E58),
+        primary = Color(0xFFF1E6D3),
+        onPrimary = Color(0xFF141210),
+        accent = Color(0xFFC9953E),
+        dockSurface = Color(0xFF24201B),
+        dockPill = Color(0xFF3B342B),
+        coverScrim = Color(0x14FFFFFF),
+        pens = StudyNostosPens,
     )
 
 internal val DarkNostosColors =

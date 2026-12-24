@@ -65,6 +65,7 @@ import page.nostos.app.ui.util.DayPart
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AnnotationSearchHit
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.ReadingStatus
@@ -390,6 +391,59 @@ class NewScreensSemanticsTest {
             .onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes))
             .assertDoesNotExist()
         assertOneHeading()
+    }
+
+    @Test
+    fun libraryShowsQuietEditionIndicatorOnGridAndListForMultiEditionWorks() {
+        val base = libraryState()
+        val grouped =
+            base.books.map { book ->
+                if (book.id == SampleData.MIDDLEMARCH_ID) {
+                    book.copy(
+                        editionCount = 2,
+                        editionTypes = listOf(BookType.Ebook, BookType.Audiobook),
+                    )
+                } else {
+                    book
+                }
+            }
+        var state by mutableStateOf(base.copy(books = grouped))
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                LibraryScreen(
+                    state = state,
+                    onQueryChange = {},
+                    onToggleView = {},
+                    onToggleOptions = {},
+                    onSortSelect = {},
+                    onTypeToggle = {},
+                    onStatusToggle = {},
+                    onDownloadedToggle = {},
+                    onCollectionToggle = {},
+                    onClearFilters = {},
+                    onClearSearchAndFilters = {},
+                    onSync = {},
+                    onRetry = {},
+                    onOpenBook = {},
+                )
+            }
+        }
+        val editionsLabel = strings.resources.getQuantityString(R.plurals.book_editions_count, 2, 2)
+        composeRule
+            .onAllNodesWithText(editionsLabel, useUnmergedTree = true)
+            .assertCountEquals(1)
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.book_type_audiobook), useUnmergedTree = true)
+            .assertCountEquals(1)
+
+        composeRule.runOnIdle { state = state.copy(view = LibraryView.List) }
+        composeRule.waitForIdle()
+        composeRule
+            .onAllNodesWithText(editionsLabel, useUnmergedTree = true)
+            .assertCountEquals(1)
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.book_type_audiobook), useUnmergedTree = true)
+            .assertCountEquals(1)
     }
 
     @Test

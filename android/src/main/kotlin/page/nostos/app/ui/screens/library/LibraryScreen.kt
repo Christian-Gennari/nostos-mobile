@@ -925,7 +925,7 @@ private fun LibraryGridTile(
             overflow = TextOverflow.Ellipsis,
         )
         Row(
-            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+            modifier = Modifier.padding(top = NostosSpacing.xSmall).fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (book.downloaded) {
@@ -939,12 +939,53 @@ private fun LibraryGridTile(
             }
             Text(
                 text = book.author.orEmpty(),
+                modifier = Modifier.weight(1f),
                 style = NostosType.detailMuted,
                 color = colors.lightText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (book.editionCount > 1) {
+            EditionIndicator(
+                book = book,
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+            )
+        }
+    }
+}
+
+/**
+ * A quiet marker for a work with several editions. It sits beside the author
+ * or progress line so covers stay clean. The headphones icon appears when the
+ * work also has an audiobook edition.
+ */
+@Composable
+private fun EditionIndicator(
+    book: BookSummary,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Row(
+        modifier = modifier.testTag("library-edition-indicator"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (BookType.Audiobook in book.editionTypes) {
+            Icon(
+                painter = painterResource(R.drawable.ic_headphones),
+                contentDescription = stringResource(R.string.book_type_audiobook),
+                modifier = Modifier.size(NostosSizes.iconTiny),
+                tint = colors.lightText,
+            )
+            Spacer(Modifier.width(NostosSpacing.xSmall))
+        }
+        Text(
+            text = pluralStringResource(R.plurals.book_editions_count, book.editionCount, book.editionCount),
+            style = NostosType.detailMuted,
+            color = colors.lightText,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -1016,12 +1057,21 @@ private fun LibraryListRow(
                         )
                     }
                 }
-                Text(
-                    text = listProgressLabel(book),
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
+                Row(
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = listProgressLabel(book),
+                        modifier = Modifier.weight(1f),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
+                    if (book.editionCount > 1) {
+                        Spacer(Modifier.width(NostosSpacing.small))
+                        EditionIndicator(book = book)
+                    }
+                }
             }
         }
         if (showDivider) LineDivider()

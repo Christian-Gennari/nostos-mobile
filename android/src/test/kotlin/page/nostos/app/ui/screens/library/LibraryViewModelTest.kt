@@ -260,6 +260,36 @@ class LibraryViewModelTest {
         }
 
     @Test
+    fun multiEditionWorkKeepsEditionMetadataAndAppearsOnceInSearch(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val grouped =
+                SampleData.summaries
+                    .first { it.id == SampleData.MIDDLEMARCH_ID }
+                    .copy(
+                        editionCount = 2,
+                        editionTypes = listOf(BookType.Ebook, BookType.Audiobook),
+                    )
+            val other = SampleData.summaries.first { it.id == SampleData.MOBY_ID }
+            val fake = FakeLibrary(books = listOf(grouped, other), count = 2)
+            val viewModel = createViewModel(fake)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            assertEquals(2, viewModel.state.value.totalCount)
+            assertEquals(2, viewModel.state.value.books.size)
+            val books = viewModel.state.value.books
+            val shown = books.first { it.id == SampleData.MIDDLEMARCH_ID }
+            assertEquals(2, shown.editionCount)
+            assertEquals(listOf(BookType.Ebook, BookType.Audiobook), shown.editionTypes)
+
+            viewModel.updateQuery("eliot")
+            runCurrent()
+            val searched = viewModel.state.value.books
+            assertEquals(listOf(SampleData.MIDDLEMARCH_ID), searched.map { it.id })
+            assertEquals(2, searched.single().editionCount)
+        }
+
+    @Test
     fun selectedCollectionExposesDownloadAndRemoveActions(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val downloads = mutableListOf<String>()

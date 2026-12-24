@@ -43,7 +43,9 @@ class PenContrastTest {
         val themes =
             listOf(
                 "light" to LightNostosColors,
-                "paper" to PaperNostosColors,
+                "sepia" to SepiaNostosColors,
+                "mist" to MistNostosColors,
+                "study" to StudyNostosColors,
                 "dark" to DarkNostosColors,
                 "true black" to TrueBlackNostosColors,
             )
@@ -85,8 +87,11 @@ class PenContrastTest {
         val themes =
             listOf(
                 "light" to LightNostosColors,
-                "paper" to PaperNostosColors,
+                "sepia" to SepiaNostosColors,
+                "mist" to MistNostosColors,
+                "study" to StudyNostosColors,
                 "dark" to DarkNostosColors,
+                "true black" to TrueBlackNostosColors,
             )
         for ((name, colors) in themes) {
             val onBackground = contrast(colors.accent, colors.background)
@@ -100,6 +105,8 @@ class PenContrastTest {
                 onSurface >= 4.5,
             )
             assertNotEquals("$name accent should stay distinct from neutral text", colors.text, colors.accent)
+        }
+        for ((name, colors) in listOf("light" to LightNostosColors, "sepia" to SepiaNostosColors, "dark" to DarkNostosColors)) {
             assertTrue(
                 "$name accent should read as sage green",
                 colors.accent.green > colors.accent.red && colors.accent.green > colors.accent.blue,

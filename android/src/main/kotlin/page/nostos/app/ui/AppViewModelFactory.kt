@@ -196,6 +196,9 @@ class AppViewModelFactory(
                                 )
                             }
                         },
+                        saveTopic = { draft ->
+                            container.runInAppScope { container.topicRepository.save(draft) }
+                        },
                     )
                 }
 
@@ -287,6 +290,8 @@ class AppViewModelFactory(
                         onUnpair = { container.unpair() },
                         wifiOnlyFlow = container.downloadPreferences.wifiOnly,
                         onWifiOnlyChange = { container.downloadPreferences.setWifiOnly(it) },
+                        languageFlow = container.languageStore.language,
+                        onLanguageSelect = { container.languageStore.setLanguage(it) },
                     )
                 }
 

@@ -1,0 +1,476 @@
+package page.nostos.app.ui.screens.notes
+
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import page.nostos.app.testing.MainDispatcherRule
+import page.nostos.app.testing.SampleData
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.TopicDraft
+import page.nostos.shared.repository.TopicKind
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class BrainViewModelTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val personKind =
+        TopicKind(
+            id = "kind-1",
+            name = "Person",
+            normalizedName = "PERSON",
+            colorKey = "kind-1",
+            sortOrder = 1,
+        )
+
+    private class FakeBrain {
+        val annotations = MutableStateFlow(SampleData.annotations)
+        val books = MutableStateFlow(SampleData.summaries)
+        val topics = MutableStateFlow(SampleData.topics)
+        val kinds = MutableStateFlow<List<TopicKind>>(emptyList())
+        val noteDrafts = mutableListOf<NoteEditDraft>()
+        val topicDrafts = mutableListOf<TopicDraft>()
+        var failSave = false
+        var nextTopic = 1
+
+        suspend fun saveNote(draft: NoteEditDraft): Boolean {
+            if (failSave) return false
+            noteDrafts += draft
+            annotations.value =
+                annotations.value.map { annotation ->
+                    if (annotation.id == draft.id) {
+                        annotation.copy(
+                            content = draft.content,
+                            topicIds = draft.topicIds,
+                            highlightColour = draft.highlightColour,
+                        )
+                    } else {
+                        annotation
+                    }
+                }
+            return true
+        }
+
+        suspend fun saveTopic(draft: TopicDraft): String {
+            topicDrafts += draft
+            val id = draft.id
+            if (id == null) {
+                val trimmed = draft.name.trim()
+                val existing = topics.value.firstOrNull { it.normalizedName == trimmed.uppercase() }
+                if (existing != null) return existing.id
+                val createdId = "new-topic-${nextTopic++}"
+                topics.value =
+                    topics.value +
+                    Topic(
+                        id = createdId,
+                        name = trimmed,
+                        normalizedName = trimmed.uppercase(),
+                        description = draft.description,
+                        kindId = draft.kindId,
+                        kindSource = draft.kindSource,
+                    )
+                return createdId
+            }
+            topics.value =
+                topics.value.map { topic ->
+                    if (topic.id == id) {
+                        topic.copy(
+                            description = draft.description?.trim()?.takeIf { it.isNotEmpty() },
+                            kindId = draft.kindId,
+                            kindSource = draft.kindSource,
+                        )
+                    } else {
+                        topic
+                    }
+                }
+            return id
+        }
+
+        fun viewModel(
+            savedState: SavedStateHandle = SavedStateHandle(),
+            initialTopicId: String? = null,
+        ): NotesViewModel =
+            NotesViewModel(
+                observeAnnotations = { annotations },
+                observeBooks = { books },
+                observeTopics = { topics },
+                observeTopicKinds = { kinds },
+                saveNoteText = { _, _ -> true },
+                deleteNote = { true },
+                restoreNote = { true },
+                savedState = savedState,
+                initialTopicId = initialTopicId,
+                saveNote = ::saveNote,
+                saveTopic = ::saveTopic,
+            )
+    }
+
+    private fun unsortedAnnotation(
+        id: String,
+        updatedAtMillis: Long,
+        content: String = "Unsorted thought",
+    ): Annotation =
+        SampleData.annotations
+            .first()
+            .copy(
+                id = id,
+                bookId = SampleData.MIDDLEMARCH_ID,
+                kind = AnnotationKind.Note,
+                selectedText = "Quote for $id",
+                content = content,
+                topicIds = emptyList(),
+                updatedAtMillis = updatedAtMillis,
+                createdAtMillis = updatedAtMillis,
+            )
+
+    @Test
+    fun placesFiltersCountsBookFilterAndOrderWork(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            val untagged = unsortedAnnotation("untagged", SampleData.DECEMBER_10 + 5_000)
+            fake.annotations.value = SampleData.annotations + untagged
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            var state = viewModel.state.value
+            assertEquals(6, state.totalNotes)
+            assertEquals(2, state.passagesCount)
+            assertEquals(1, state.unsortedCount)
+            assertTrue(state.availableBooks.any { it.bookId == SampleData.MIDDLEMARCH_ID })
+
+            viewModel.setPlace(BrainPlace.Passages)
+            runCurrent()
+            state = viewModel.state.value
+            assertEquals(
+                listOf(SampleData.ANNOTATION_ISHMAEL, SampleData.ANNOTATION_UNHISTORIC),
+                state.groups.flatMap { it.notes }.map { it.annotation.id },
+            )
+            assertTrue(state.groups.flatMap { it.notes }.all { it.annotation.kind == AnnotationKind.Passage })
+
+            viewModel.setPlace(BrainPlace.Unsorted)
+            runCurrent()
+            state = viewModel.state.value
+            assertEquals(listOf("untagged"), state.groups.flatMap { it.notes }.map { it.annotation.id })
+
+            viewModel.setPlace(BrainPlace.All)
+            viewModel.setBookFilter(SampleData.MIDDLEMARCH_ID)
+            runCurrent()
+            state = viewModel.state.value
+            assertEquals(SampleData.MIDDLEMARCH_ID, state.bookFilterId)
+            assertEquals(
+                setOf("untagged", SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_UNHISTORIC),
+                state.groups
+                    .flatMap { it.notes }
+                    .map { it.annotation.id }
+                    .toSet(),
+            )
+
+            viewModel.setBookFilter(null)
+            viewModel.setOrder(NotesOrder.Newest)
+            runCurrent()
+            state = viewModel.state.value
+            val flatNewest = state.groups.single()
+            assertEquals(NotesViewModel.FLAT_GROUP_KEY, flatNewest.key)
+            assertEquals(6, flatNewest.notes.size)
+            assertEquals(
+                "untagged",
+                flatNewest.notes
+                    .first()
+                    .annotation.id,
+            )
+            assertTrue(flatNewest.notes.zipWithNext().all { (a, b) -> a.annotation.updatedAtMillis >= b.annotation.updatedAtMillis })
+
+            viewModel.setOrder(NotesOrder.Oldest)
+            runCurrent()
+            val flatOldest =
+                viewModel.state.value.groups
+                    .single()
+            assertEquals(
+                SampleData.ANNOTATION_UNHISTORIC,
+                flatOldest.notes
+                    .first()
+                    .annotation.id,
+            )
+            assertTrue(flatOldest.notes.zipWithNext().all { (a, b) -> a.annotation.updatedAtMillis <= b.annotation.updatedAtMillis })
+        }
+
+    @Test
+    fun sortOneByOneAdvancesTagsSkipsAndCreatesTopics(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            val first = unsortedAnnotation("unsorted-1", SampleData.DECEMBER_10 + 2_000)
+            val second = unsortedAnnotation("unsorted-2", SampleData.DECEMBER_10 + 1_000)
+            fake.annotations.value = SampleData.annotations + first + second
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.startTriage()
+            runCurrent()
+            var triage = viewModel.state.value.triage
+            assertNotNull(triage)
+            assertEquals(2, triage!!.total)
+            assertEquals(0, triage.index)
+            assertEquals("unsorted-1", triage.note?.annotation?.id)
+
+            viewModel.triageToggleTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            assertEquals(
+                listOf(SampleData.TOPIC_ATTENTION),
+                viewModel.state.value.triage
+                    ?.selectedTopicIds,
+            )
+
+            viewModel.triageSaveAndNext()
+            runCurrent()
+            assertEquals(1, fake.noteDrafts.size)
+            assertEquals("unsorted-1", fake.noteDrafts.single().id)
+            assertTrue(
+                fake.noteDrafts
+                    .single()
+                    .topicIds
+                    .contains(SampleData.TOPIC_ATTENTION),
+            )
+            triage = viewModel.state.value.triage
+            assertNotNull(triage)
+            assertEquals(1, triage!!.index)
+            assertEquals("unsorted-2", triage.note?.annotation?.id)
+            assertTrue(triage.selectedTopicIds.isEmpty())
+
+            viewModel.triagePrevious()
+            runCurrent()
+            assertEquals(
+                0,
+                viewModel.state.value.triage
+                    ?.index,
+            )
+            viewModel.triageSkipNext()
+            runCurrent()
+            assertEquals(
+                1,
+                viewModel.state.value.triage
+                    ?.index,
+            )
+
+            viewModel.triageAddTopic("  Fresh idea  ")
+            runCurrent()
+            val created = fake.topics.value.first { it.name == "Fresh idea" }
+            assertEquals("Fresh idea", fake.topicDrafts.last().name)
+            assertTrue(
+                viewModel.state.value.triage!!
+                    .selectedTopicIds
+                    .contains(created.id),
+            )
+
+            viewModel.triageSaveAndNext()
+            runCurrent()
+            assertNull(viewModel.state.value.triage)
+            assertEquals(2, fake.noteDrafts.size)
+            assertTrue(
+                fake.noteDrafts
+                    .last()
+                    .topicIds
+                    .contains(created.id),
+            )
+            val tagged = fake.annotations.value.first { it.id == "unsorted-1" }
+            assertTrue(tagged.topicIds.contains(SampleData.TOPIC_ATTENTION))
+        }
+
+    @Test
+    fun triageFailureKeepsNoteAndSelection(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.annotations.value = SampleData.annotations + unsortedAnnotation("unsorted-1", SampleData.DECEMBER_10 + 2_000)
+            fake.failSave = true
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.startTriage()
+            viewModel.triageToggleTopic(SampleData.TOPIC_MEMORY)
+            runCurrent()
+            viewModel.triageSaveAndNext()
+            runCurrent()
+            val failed = viewModel.state.value.triage
+            assertNotNull(failed)
+            assertTrue(failed!!.failed)
+            assertEquals(0, failed.index)
+            assertEquals(listOf(SampleData.TOPIC_MEMORY), failed.selectedTopicIds)
+
+            fake.failSave = false
+            viewModel.triageSaveAndNext()
+            runCurrent()
+            assertNull(viewModel.state.value.triage)
+            assertEquals(1, fake.noteDrafts.size)
+        }
+
+    @Test
+    fun topicDetailEditsWordsKindAndNarrowsByCoTopic(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.kinds.value = listOf(personKind)
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.openTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            var detail = viewModel.state.value.topicDetail
+            assertNotNull(detail)
+            assertEquals(SampleData.TOPIC_ATTENTION, viewModel.state.value.selectedTopicId)
+            assertEquals(3, detail!!.noteCount)
+            assertEquals(3, detail.bookCount)
+            assertEquals(3, detail.notes.size)
+            assertEquals(
+                "Memory",
+                detail.oftenWith
+                    .first()
+                    .topic.name,
+            )
+            assertEquals(1, detail.oftenWith.first().sharedNotes)
+
+            viewModel.setTopicWith(SampleData.TOPIC_MEMORY)
+            runCurrent()
+            detail = viewModel.state.value.topicDetail
+            assertEquals(SampleData.TOPIC_MEMORY, detail?.withTopicId)
+            assertEquals("Memory", detail?.withTopicName)
+            assertEquals(listOf(SampleData.ANNOTATION_CREATURE), detail?.notes?.map { it.annotation.id })
+            assertEquals(1, detail?.narrowedCount)
+
+            viewModel.setTopicWith(SampleData.TOPIC_MEMORY)
+            runCurrent()
+            detail = viewModel.state.value.topicDetail
+            assertNull(detail?.withTopicId)
+            assertEquals(3, detail?.notes?.size)
+
+            viewModel.saveTopicDescription(SampleData.TOPIC_ATTENTION, "  Owning our focus  ")
+            runCurrent()
+            assertEquals("Owning our focus", fake.topicDrafts.last().description)
+            assertEquals(SampleData.TOPIC_ATTENTION, fake.topicDrafts.last().id)
+            assertEquals(
+                "Owning our focus",
+                viewModel.state.value.topicDetail
+                    ?.topic
+                    ?.description,
+            )
+
+            viewModel.setTopicKind(SampleData.TOPIC_ATTENTION, personKind.id)
+            runCurrent()
+            assertEquals(personKind.id, fake.topicDrafts.last().kindId)
+            assertEquals("reader", fake.topicDrafts.last().kindSource)
+            assertEquals(
+                personKind.id,
+                viewModel.state.value.topicDetail
+                    ?.kind
+                    ?.id,
+            )
+            assertEquals(
+                personKind.id,
+                viewModel.state.value.allTopics
+                    .first { it.topic.id == SampleData.TOPIC_ATTENTION }
+                    .topic.kindId,
+            )
+
+            viewModel.setTopicKind(SampleData.TOPIC_ATTENTION, null)
+            runCurrent()
+            assertNull(fake.topicDrafts.last().kindId)
+            assertNull(fake.topicDrafts.last().kindSource)
+            assertNull(
+                viewModel.state.value.topicDetail
+                    ?.kind,
+            )
+
+            viewModel.saveTopicDescription(SampleData.TOPIC_ATTENTION, "   ")
+            runCurrent()
+            assertNull(fake.topicDrafts.last().description)
+            assertNull(
+                viewModel.state.value.topicDetail
+                    ?.topic
+                    ?.description,
+            )
+
+            viewModel.closeTopicDetail()
+            runCurrent()
+            val closed = viewModel.state.value
+            assertNull(closed.selectedTopicId)
+            assertNull(closed.topicDetail)
+            assertNull(closed.focusTopicId)
+            assertEquals(NotesGrouping.ByBook, closed.grouping)
+            assertEquals(NotesOrder.ByBook, closed.order)
+        }
+
+    @Test
+    fun topicListSearchSortAndKindFilter(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.kinds.value = listOf(personKind)
+            fake.topics.value =
+                SampleData.topics.map { topic ->
+                    if (topic.id == SampleData.TOPIC_ATTENTION) topic.copy(kindId = personKind.id, kindSource = "reader") else topic
+                }
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(
+                listOf("Attention", "Memory", "Moral luck", "Freedom"),
+                viewModel.state.value.topics
+                    .map { it.topic.name },
+            )
+            assertEquals(
+                3,
+                viewModel.state.value.topics
+                    .first()
+                    .noteCount,
+            )
+
+            viewModel.updateTopicQuery("mem")
+            runCurrent()
+            assertEquals(
+                listOf("Memory"),
+                viewModel.state.value.topics
+                    .map { it.topic.name },
+            )
+            viewModel.updateTopicQuery("")
+            runCurrent()
+
+            viewModel.setTopicKindFilter(personKind.id)
+            runCurrent()
+            assertEquals(
+                listOf("Attention"),
+                viewModel.state.value.topics
+                    .map { it.topic.name },
+            )
+            viewModel.setTopicKindFilter(NotesViewModel.NO_KIND_FILTER)
+            runCurrent()
+            assertEquals(
+                listOf("Memory", "Moral luck", "Freedom"),
+                viewModel.state.value.topics
+                    .map { it.topic.name },
+            )
+            viewModel.setTopicKindFilter(null)
+            viewModel.setTopicSort(NotesTopicSort.Alphabetical)
+            runCurrent()
+            assertEquals(
+                listOf("Attention", "Freedom", "Memory", "Moral luck"),
+                viewModel.state.value.topics
+                    .map { it.topic.name },
+            )
+            assertFalse(
+                viewModel.state.value.topics
+                    .any { it.topic.name == "Unknown" },
+            )
+        }
+}

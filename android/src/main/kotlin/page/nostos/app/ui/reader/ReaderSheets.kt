@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import page.nostos.app.R
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
@@ -63,6 +64,9 @@ import page.nostos.app.ui.reader.epub.EpubTocEntry
 import page.nostos.app.ui.reader.epub.PlacementState
 import page.nostos.app.ui.reader.epub.ReaderImageInspect
 import page.nostos.app.ui.reader.epub.ReaderSearchResult
+import page.nostos.app.ui.theme.HankenGroteskFontFamily
+import page.nostos.app.ui.theme.LibronFontFamily
+import page.nostos.app.ui.theme.NewsreaderFontFamily
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -537,18 +541,13 @@ fun TextSettingsSheet(
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
         ) {
             ReaderTheme.entries.forEach { theme ->
+                val themeColors = theme.nostosColors()
                 NostosChip(
-                    label =
-                        stringResource(
-                            when (theme) {
-                                ReaderTheme.Light -> R.string.reader_theme_light
-                                ReaderTheme.Paper -> R.string.reader_theme_paper
-                                ReaderTheme.Dark -> R.string.reader_theme_dark
-                                ReaderTheme.TrueBlack -> R.string.reader_theme_true_black
-                            },
-                        ),
+                    label = stringResource(readerThemeLabel(theme)),
                     selected = preferences.theme == theme,
                     onClick = { actions.onThemeSelect(theme) },
+                    swatchBackground = themeColors.background,
+                    swatchAccent = themeColors.accent,
                 )
             }
         }
@@ -578,17 +577,10 @@ fun TextSettingsSheet(
         ) {
             ReaderTypeface.entries.forEach { typeface ->
                 NostosChip(
-                    label =
-                        stringResource(
-                            when (typeface) {
-                                ReaderTypeface.Literata -> R.string.reader_typeface_literata
-                                ReaderTypeface.Newsreader -> R.string.reader_typeface_newsreader
-                                ReaderTypeface.Inter -> R.string.reader_typeface_inter
-                                ReaderTypeface.System -> R.string.reader_typeface_system
-                            },
-                        ),
+                    label = stringResource(readerTypefaceLabel(typeface)),
                     selected = preferences.typeface == typeface,
                     onClick = { actions.onTypefaceSelect(typeface) },
+                    labelFontFamily = readerTypefacePreview(typeface),
                 )
             }
         }
@@ -648,6 +640,36 @@ fun TextSettingsSheet(
         }
     }
 }
+
+@androidx.annotation.StringRes
+private fun readerThemeLabel(theme: ReaderTheme): Int =
+    when (theme) {
+        ReaderTheme.Light -> R.string.reader_theme_light
+        ReaderTheme.Sepia -> R.string.reader_theme_sepia
+        ReaderTheme.Mist -> R.string.reader_theme_mist
+        ReaderTheme.Study -> R.string.reader_theme_study
+        ReaderTheme.Dark -> R.string.reader_theme_dark
+        ReaderTheme.TrueBlack -> R.string.reader_theme_true_black
+    }
+
+@androidx.annotation.StringRes
+private fun readerTypefaceLabel(typeface: ReaderTypeface): Int =
+    when (typeface) {
+        ReaderTypeface.Libron -> R.string.reader_typeface_libron
+        ReaderTypeface.Publisher -> R.string.reader_typeface_publisher
+        ReaderTypeface.Newsreader -> R.string.reader_typeface_newsreader
+        ReaderTypeface.Sans -> R.string.reader_typeface_sans
+        ReaderTypeface.Mono -> R.string.reader_typeface_mono
+    }
+
+private fun readerTypefacePreview(typeface: ReaderTypeface): FontFamily =
+    when (typeface) {
+        ReaderTypeface.Libron -> LibronFontFamily
+        ReaderTypeface.Publisher -> FontFamily.Serif
+        ReaderTypeface.Newsreader -> NewsreaderFontFamily
+        ReaderTypeface.Sans -> HankenGroteskFontFamily
+        ReaderTypeface.Mono -> FontFamily.Monospace
+    }
 
 @Composable
 private fun SettingsSectionTitle(text: String) {

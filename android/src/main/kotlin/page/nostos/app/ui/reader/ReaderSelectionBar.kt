@@ -3,7 +3,6 @@ package page.nostos.app.ui.reader
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -141,13 +140,19 @@ fun SelectionBarOverlay(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Box(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 NostosTextAction(
                     text = stringResource(R.string.reader_action_save_passage),
                     onClick = actions.onSavePassage,
+                    enabled = !state.savingSelection,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.reader_action_ask),
+                    onClick = actions.onAskNostos,
                     enabled = !state.savingSelection,
                 )
             }

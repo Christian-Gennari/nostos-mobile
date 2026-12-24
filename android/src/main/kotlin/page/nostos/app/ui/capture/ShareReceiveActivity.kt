@@ -1,5 +1,6 @@
 package page.nostos.app.ui.capture
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -43,6 +44,7 @@ import page.nostos.app.data.StagedSharedFile
 import page.nostos.app.data.classifySharedFile
 import page.nostos.app.data.displayNameOf
 import page.nostos.app.data.stageSharedFile
+import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
@@ -59,6 +61,10 @@ import java.io.File
  * for offline book creation and resumable upload.
  */
 class ShareReceiveActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.wrapWithAppLanguage())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

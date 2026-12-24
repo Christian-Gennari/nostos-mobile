@@ -40,6 +40,7 @@ import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.LocalFileInfo
@@ -243,6 +244,35 @@ class LibraryScreenshotsTest {
         }
         capture("library-placeholders-light.png", ThemeMode.Light)
         capture("library-placeholders-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun editionIndicatorScreenshots() {
+        showLibrary = true
+        setContent()
+        val grouped =
+            SampleData.summaries
+                .filter { it.id != SampleData.MIDDLEMARCH_AUDIO_ID }
+                .map { book ->
+                    if (book.id == SampleData.MIDDLEMARCH_ID) {
+                        book.copy(
+                            editionCount = 2,
+                            editionTypes = listOf(BookType.Ebook, BookType.Audiobook),
+                        )
+                    } else {
+                        book
+                    }
+                }
+        composeRule.runOnIdle {
+            libraryState = sampleLibraryState().copy(books = grouped, totalCount = grouped.size)
+        }
+        capture("library-editions-light.png", ThemeMode.Light)
+        capture("library-editions-dark.png", ThemeMode.Dark)
+        composeRule.runOnIdle {
+            libraryState = libraryState.copy(view = LibraryView.List)
+        }
+        capture("library-editions-list-light.png", ThemeMode.Light)
+        capture("library-editions-list-dark.png", ThemeMode.Dark)
     }
 
     @Test

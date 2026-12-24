@@ -125,6 +125,10 @@ data class BookSummary(
     val rating: Int,
     /** Book file format such as `epub` or `pdf`; null when unknown. */
     val format: String? = null,
+    /** Number of editions of this work in the observed list; 1 for a single edition. */
+    val editionCount: Int = 1,
+    /** Distinct edition types of this work, in a stable order. */
+    val editionTypes: List<BookType> = listOf(type),
 )
 
 /** The home desk: the book to continue and the other open books. */

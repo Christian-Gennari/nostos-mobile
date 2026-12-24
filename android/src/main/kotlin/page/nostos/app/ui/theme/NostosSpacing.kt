@@ -98,6 +98,20 @@ object NostosSizes {
     val scannerPreviewHeight = 260.dp
     val photoThumbnailMaxHeight = 180.dp
 
+    // Ask Nostos floating trigger and chat sheet.
+    val askFabHeight = 40.dp
+    val askFabPaddingHorizontal = 14.dp
+    val askFabGap = 6.dp
+    val askFabIcon = 16.dp
+    val askHeaderIcon = 20.dp
+    val askMessageMaxWidth = 300.dp
+    val askBubbleCorner = 16.dp
+    val askBubbleTailCorner = 4.dp
+    val askCardCorner = 12.dp
+    val askListMarkerWidth = 22.dp
+    val askEvidenceMinHeight = 52.dp
+    val askProgressWidth = 32.dp
+
     // Audiobook player controls.
     val playerPlayButton = 64.dp
     val playerControlButton = 52.dp

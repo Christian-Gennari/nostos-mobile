@@ -50,7 +50,7 @@ internal interface BookDao {
     @Query("SELECT id, addedAtMillis FROM books WHERE id IN (:ids)")
     suspend fun addedAtByIds(ids: List<String>): List<BookAddedAtRow>
 
-    @Query("SELECT COUNT(*) FROM books")
+    @Query("SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books")
     fun observeCount(): Flow<Int>
 
     @Query("SELECT * FROM books WHERE id = :id")
@@ -128,7 +128,7 @@ internal interface BookDao {
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
-               b.lastReadAtMillis, b.favourite, b.rating
+               b.lastReadAtMillis, b.favourite, b.rating, b.addedAtMillis
         FROM books b
         WHERE (:collectionId IS NULL OR EXISTS (
                 SELECT 1 FROM book_collections bc
@@ -140,14 +140,6 @@ internal interface BookDao {
                         SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE'))
                 OR (:downloaded = 0 AND NOT EXISTS (
                         SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE')))
-        ORDER BY
-            CASE WHEN :sort = 'TITLE' THEN b.title END COLLATE NOCASE ASC,
-            CASE WHEN :sort = 'AUTHOR' THEN b.author END COLLATE NOCASE ASC,
-            CASE WHEN :sort = 'RECENT' THEN b.lastReadAtMillis END DESC,
-            CASE WHEN :sort = 'ADDED' THEN b.addedAtMillis END DESC,
-            b.title COLLATE NOCASE ASC,
-            b.id ASC
-        LIMIT :limit OFFSET :offset
         """,
     )
     fun observeLibrary(
@@ -155,10 +147,6 @@ internal interface BookDao {
         type: String?,
         status: String?,
         downloaded: Int?,
-        sort: String,
-        /** A negative limit returns every matching row. */
-        limit: Int,
-        offset: Int,
     ): Flow<List<BookSummaryRow>>
 
     @Query(
@@ -166,21 +154,20 @@ internal interface BookDao {
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
-               b.lastReadAtMillis, b.favourite, b.rating
+               b.lastReadAtMillis, b.favourite, b.rating, b.addedAtMillis
         FROM books b
         WHERE b.readingStatus = 'reading' AND b.lastReadAtMillis IS NOT NULL
         ORDER BY b.lastReadAtMillis DESC, b.id ASC
-        LIMIT :limit
         """,
     )
-    fun observeDesk(limit: Int): Flow<List<BookSummaryRow>>
+    fun observeDesk(): Flow<List<BookSummaryRow>>
 
     @Query(
         """
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
-               b.lastReadAtMillis, b.favourite, b.rating
+               b.lastReadAtMillis, b.favourite, b.rating, b.addedAtMillis
         FROM books b
         WHERE b.workId = :workId AND b.id != :excludeId
         ORDER BY b.title COLLATE NOCASE ASC, b.id ASC

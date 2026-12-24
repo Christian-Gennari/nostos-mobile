@@ -23,8 +23,9 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.NostosApplication
+import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.theme.NostosTheme
-import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.ui.theme.isDark
 import java.io.File
 
 /**
@@ -48,6 +49,10 @@ class PdfReaderActivity :
                 return createViewModel() as T
             }
         }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.wrapWithAppLanguage())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -234,21 +239,15 @@ class PdfReaderActivity :
         )
     }
 
-    private fun initialDark(): Boolean =
-        when (container.themeStore.themeMode.value) {
-            ThemeMode.Dark, ThemeMode.TrueBlack -> {
-                true
-            }
-
-            ThemeMode.Light, ThemeMode.Paper -> {
-                false
-            }
-
-            ThemeMode.System -> {
-                (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-                    Configuration.UI_MODE_NIGHT_YES
-            }
-        }
+    private fun initialDark(): Boolean {
+        val systemDark =
+            (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        return container
+            .themeStore
+            .themeMode.value
+            .isDark(systemDark)
+    }
 
     companion object {
         private const val EXTRA_BOOK_ID = "page.nostos.app.extra.PDF_BOOK_ID"

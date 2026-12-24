@@ -428,7 +428,7 @@ private fun NotesExpandedContent(
 }
 
 @Composable
-private fun NoteDetailPane(
+internal fun NoteDetailPane(
     entry: NoteEntry,
     topicIdsByName: Map<String, String>,
     onOpenNote: (bookId: String, annotationId: String) -> Unit,
@@ -557,7 +557,7 @@ private fun NoteDetailPane(
 }
 
 @Composable
-private fun NotesPanePrompt() {
+internal fun NotesPanePrompt() {
     val colors = NostosTheme.colors
     Box(
         modifier = Modifier.fillMaxSize().padding(NostosSpacing.screen),
@@ -669,7 +669,7 @@ private fun NotesHeader(
 }
 
 @Composable
-private fun NotesGroupHeader(
+internal fun NotesGroupHeader(
     group: NoteGroup,
     grouping: NotesGrouping,
 ) {
@@ -724,7 +724,7 @@ private fun NotesGroupHeader(
 }
 
 @Composable
-private fun TopicKindDot(
+internal fun TopicKindDot(
     kind: TopicKind,
     modifier: Modifier = Modifier,
 ) {
@@ -738,7 +738,7 @@ private fun TopicKindDot(
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun NoteRow(
+internal fun NoteRow(
     entry: NoteEntry,
     topicIdsByName: Map<String, String>,
     selected: Boolean,
@@ -940,7 +940,7 @@ private fun shareNoteText(
 }
 
 @Composable
-private fun UndoBar(
+internal fun UndoBar(
     deleted: DeletedNote,
     onUndo: () -> Unit,
 ) {
@@ -980,7 +980,7 @@ private fun UndoBar(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NoteEditorPage(
+internal fun NoteEditorPage(
     editing: NoteEditState,
     onTextChange: (String) -> Unit,
     onColourChange: (String) -> Unit,

@@ -575,7 +575,7 @@ class ScreenshotTest {
                         SettingsUiState(
                             account = sampleAccount,
                             pendingChanges = 0,
-                            theme = ThemeMode.Paper,
+                            theme = ThemeMode.Sepia,
                         ),
                     onBack = {},
                     onConnectAgain = {},
@@ -812,7 +812,7 @@ class ScreenshotTest {
         capture("settings-light.png", Preview.Settings, ThemeMode.Light)
         capture("settings-dark.png", Preview.Settings, ThemeMode.Dark)
         capture("settings-200-light.png", Preview.Settings, ThemeMode.Light, 2f)
-        capture("settings-paper.png", Preview.SettingsPaper, ThemeMode.Paper)
+        capture("settings-paper.png", Preview.SettingsPaper, ThemeMode.Sepia)
         lightAndDark("settings-signed-out", Preview.SettingsSignedOut)
         capture("settings-main-bottom-light.png", Preview.Settings, ThemeMode.Light, scrollToBottom = true)
         capture("settings-main-bottom-dark.png", Preview.Settings, ThemeMode.Dark, scrollToBottom = true)
