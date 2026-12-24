@@ -17,8 +17,10 @@ import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.Topic
+import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.repository.TopicKind
 import java.util.Locale
 
@@ -27,6 +29,73 @@ enum class NotesGrouping {
     ByBook,
     ByTopic,
 }
+
+/** Ordering of a note list. */
+enum class NotesOrder {
+    Newest,
+    Oldest,
+    ByBook,
+}
+
+/** A place inside the Brain. */
+enum class BrainPlace {
+    All,
+    Passages,
+    Unsorted,
+    Topics,
+    Map,
+}
+
+/** How the topic list is sorted. */
+enum class NotesTopicSort {
+    MostUsed,
+    Alphabetical,
+}
+
+/** A book that has notes in the current place. */
+data class NoteBookFilter(
+    val bookId: String,
+    val title: String,
+    val noteCount: Int,
+)
+
+/** A topic with its kind, note count and newest activity. */
+data class BrainTopicSummary(
+    val topic: Topic,
+    val kind: TopicKind?,
+    val noteCount: Int,
+    val bookCount: Int,
+    val updatedAtMillis: Long,
+)
+
+/** Another topic that shares notes with the selected topic. */
+data class BrainCoTopic(
+    val topic: NoteTopic,
+    val sharedNotes: Int,
+)
+
+/** The topic page inside the Brain. */
+data class BrainTopicDetail(
+    val topic: Topic,
+    val kind: TopicKind?,
+    val noteCount: Int,
+    val bookCount: Int,
+    val notes: List<NoteEntry>,
+    val oftenWith: List<BrainCoTopic>,
+    val withTopicId: String? = null,
+    val withTopicName: String? = null,
+    val narrowedCount: Int = notes.size,
+)
+
+/** One unsorted note in the Sort one by one flow. */
+data class BrainTriageState(
+    val index: Int,
+    val total: Int,
+    val note: NoteEntry?,
+    val selectedTopicIds: List<String>,
+    val topics: List<NoteTopic>,
+    val failed: Boolean = false,
+)
 
 /** A topic chip on a note, with its web kind and colour key when known. */
 data class NoteTopic(
@@ -80,7 +149,7 @@ data class DeletedNote(
     val restoreFailed: Boolean = false,
 )
 
-/** One immutable state for the Notes tab. */
+/** One immutable state for the Brain tab. */
 data class NotesUiState(
     val loaded: Boolean = false,
     val loading: Boolean = false,
@@ -94,6 +163,22 @@ data class NotesUiState(
     val focusTopicName: String? = null,
     val editing: NoteEditState? = null,
     val undo: DeletedNote? = null,
+    val place: BrainPlace = BrainPlace.All,
+    val order: NotesOrder = NotesOrder.ByBook,
+    val bookFilterId: String? = null,
+    val availableBooks: List<NoteBookFilter> = emptyList(),
+    val passagesCount: Int = 0,
+    val unsortedCount: Int = 0,
+    val allTopics: List<BrainTopicSummary> = emptyList(),
+    val topicKinds: List<TopicKind> = emptyList(),
+    val topicQuery: String = "",
+    val topicSort: NotesTopicSort = NotesTopicSort.MostUsed,
+    val topicKindFilter: String? = null,
+    val topics: List<BrainTopicSummary> = emptyList(),
+    val selectedTopicId: String? = null,
+    val topicDetail: BrainTopicDetail? = null,
+    val triage: BrainTriageState? = null,
+    val allEntries: List<NoteEntry> = emptyList(),
 )
 
 private data class NotesContent(
@@ -101,6 +186,40 @@ private data class NotesContent(
     val books: List<BookSummary>,
     val topics: List<Topic>,
     val kinds: List<TopicKind>,
+)
+
+private data class TriageSession(
+    val noteIds: List<String>,
+    val index: Int,
+    val selectedTopicIds: List<String>,
+    val failed: Boolean = false,
+) {
+    val currentId: String?
+        get() = noteIds.getOrNull(index)
+}
+
+private data class ContentInput(
+    val content: NotesContent?,
+    val query: String,
+    val grouping: NotesGrouping,
+    val order: NotesOrder,
+    val place: BrainPlace,
+)
+
+private data class TopicInput(
+    val bookFilterId: String?,
+    val topicQuery: String,
+    val topicSort: NotesTopicSort,
+    val topicKindFilter: String?,
+    val selectedTopicId: String?,
+)
+
+private data class DetailInput(
+    val focusTopicId: String?,
+    val withTopicId: String?,
+    val editing: NoteEditState?,
+    val undo: DeletedNote?,
+    val triage: TriageSession?,
 )
 
 class NotesViewModel(
@@ -116,6 +235,9 @@ class NotesViewModel(
     private val saveNote: suspend (NoteEditDraft) -> Boolean = { draft ->
         saveNoteText(draft.id, draft.content)
     },
+    private val saveTopic: suspend (TopicDraft) -> String = {
+        throw IllegalStateException("Saving topics is not available")
+    },
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val grouping =
@@ -125,6 +247,15 @@ class NotesViewModel(
                 ?.let { stored -> NotesGrouping.entries.firstOrNull { it.name == stored } }
                 ?: if (initialTopicId != null) NotesGrouping.ByTopic else NotesGrouping.ByBook,
         )
+    private val order = MutableStateFlow(savedEnum(KEY_ORDER, NotesOrder.ByBook))
+    private val place = MutableStateFlow(savedEnum(KEY_PLACE, BrainPlace.All))
+    private val bookFilterId = MutableStateFlow(savedState.get<String>(KEY_BOOK_FILTER))
+    private val topicQuery = MutableStateFlow(savedState.get<String>(KEY_TOPIC_QUERY).orEmpty())
+    private val topicSort = MutableStateFlow(savedEnum(KEY_TOPIC_SORT, NotesTopicSort.MostUsed))
+    private val topicKindFilter = MutableStateFlow(savedState.get<String>(KEY_TOPIC_KIND_FILTER))
+    private val selectedTopicId = MutableStateFlow(savedState.get<String>(KEY_SELECTED_TOPIC) ?: initialTopicId)
+    private val withTopicId = MutableStateFlow<String?>(null)
+    private val triageSession = MutableStateFlow<TriageSession?>(null)
     private val focusTopicId = MutableStateFlow(savedState.get<String>(KEY_FOCUS_TOPIC) ?: initialTopicId)
     private val content = MutableStateFlow<NotesContent?>(null)
     private val error = MutableStateFlow(false)
@@ -138,6 +269,7 @@ class NotesViewModel(
         if (initialTopicId != null) {
             savedState[KEY_FOCUS_TOPIC] = initialTopicId
             savedState[KEY_GROUPING] = NotesGrouping.ByTopic.name
+            savedState[KEY_SELECTED_TOPIC] = initialTopicId
         }
         startObserving()
         viewModelScope.launch {
@@ -145,6 +277,15 @@ class NotesViewModel(
             if (content.value == null && !error.value) loadingVisible.value = true
         }
     }
+
+    private inline fun <reified T : Enum<T>> savedEnum(
+        key: String,
+        default: T,
+    ): T =
+        savedState
+            .get<String>(key)
+            ?.let { stored -> enumValues<T>().firstOrNull { it.name == stored } }
+            ?: default
 
     private fun restoreEditing(state: SavedStateHandle): NoteEditState? {
         val id = state.get<String>(KEY_EDIT_ID) ?: return null
@@ -304,41 +445,229 @@ class NotesViewModel(
         currentUndo: DeletedNote?,
         hasError: Boolean,
         showLoading: Boolean,
+        currentOrder: NotesOrder,
+        currentPlace: BrainPlace,
+        currentBookFilterId: String?,
+        currentTopicQuery: String,
+        currentTopicSort: NotesTopicSort,
+        currentTopicKindFilter: String?,
+        currentSelectedTopicId: String?,
+        currentWithTopicId: String?,
+        currentTriageSession: TriageSession?,
     ): NotesUiState {
         val allEntries = currentContent?.let { entriesFor(it) }.orEmpty()
         val needle = currentQuery.trim().lowercase(Locale.ROOT)
         val topicsById = currentContent?.topics?.associateBy { it.id }.orEmpty()
         val kindsById = currentContent?.kinds?.associateBy { it.id }.orEmpty()
+        val kinds = currentContent?.kinds.orEmpty()
+
+        val noteCountByTopic = mutableMapOf<String, Int>()
+        val booksByTopic = mutableMapOf<String, MutableSet<String>>()
+        val updatedByTopic = mutableMapOf<String, Long>()
+        for (entry in allEntries) {
+            for (topicId in entry.annotation.topicIds.distinct()) {
+                noteCountByTopic[topicId] = (noteCountByTopic[topicId] ?: 0) + 1
+                booksByTopic.getOrPut(topicId) { mutableSetOf() }.add(entry.annotation.bookId)
+                updatedByTopic[topicId] = maxOf(updatedByTopic[topicId] ?: 0L, entry.annotation.updatedAtMillis)
+            }
+        }
+        val allTopics =
+            currentContent
+                ?.topics
+                .orEmpty()
+                .map { topic ->
+                    BrainTopicSummary(
+                        topic = topic,
+                        kind = kindFor(topic, kindsById),
+                        noteCount = noteCountByTopic[topic.id] ?: 0,
+                        bookCount = booksByTopic[topic.id]?.size ?: 0,
+                        updatedAtMillis = updatedByTopic[topic.id] ?: 0L,
+                    )
+                }
+        val allTopicsById = allTopics.associateBy { it.topic.id }
+        val passagesCount = allEntries.count { it.annotation.kind == AnnotationKind.Passage }
+        val unsortedCount = allEntries.count { it.topics.isEmpty() }
+        val placeEntries =
+            when (currentPlace) {
+                BrainPlace.Passages -> allEntries.filter { it.annotation.kind == AnnotationKind.Passage }
+                BrainPlace.Unsorted -> allEntries.filter { it.topics.isEmpty() }
+                else -> allEntries
+            }
+        val availableBooks =
+            placeEntries
+                .groupBy { it.annotation.bookId }
+                .map { (bookId, notes) ->
+                    NoteBookFilter(
+                        bookId = bookId,
+                        title = notes.first().bookTitle.orEmpty(),
+                        noteCount = notes.size,
+                    )
+                }.sortedWith(compareBy<NoteBookFilter> { it.title.lowercase(Locale.ROOT) }.thenBy { it.bookId })
+        val bookFiltered =
+            if (currentBookFilterId == null) {
+                placeEntries
+            } else {
+                placeEntries.filter { it.annotation.bookId == currentBookFilterId }
+            }
         val focused =
-            allEntries.filter { entry ->
+            bookFiltered.filter { entry ->
                 currentFocusTopicId == null || entry.annotation.topicIds.contains(currentFocusTopicId)
             }
         val searched = focused.filter { entry -> matchesQuery(entry, needle) }
         val groups =
-            if (currentFocusTopicId != null && currentGrouping == NotesGrouping.ByTopic) {
-                if (searched.isEmpty()) {
+            when {
+                currentFocusTopicId != null && currentGrouping == NotesGrouping.ByTopic -> {
+                    if (searched.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val topic = topicsById[currentFocusTopicId]
+                        listOf(
+                            NoteGroup(
+                                key = "topic:$currentFocusTopicId",
+                                title = currentFocusTopicId.let { topicsById[it]?.name },
+                                subtitle = null,
+                                notes =
+                                    searched.sortedWith(
+                                        compareByDescending<NoteEntry> { it.annotation.updatedAtMillis }
+                                            .thenBy { it.annotation.id },
+                                    ),
+                                kind = topic?.let { kindFor(it, kindsById) },
+                            ),
+                        )
+                    }
+                }
+
+                currentContent == null -> {
                     emptyList()
-                } else {
-                    val topic = topicsById[currentFocusTopicId]
-                    listOf(
-                        NoteGroup(
-                            key = "topic:$currentFocusTopicId",
-                            title = currentFocusTopicId.let { topicsById[it]?.name },
-                            subtitle = null,
-                            notes =
-                                searched.sortedWith(
+                }
+
+                currentGrouping == NotesGrouping.ByTopic -> {
+                    groupEntries(searched, NotesGrouping.ByTopic, topicsById, kindsById)
+                }
+
+                currentOrder == NotesOrder.ByBook -> {
+                    groupEntries(searched, NotesGrouping.ByBook, topicsById, kindsById)
+                }
+
+                else -> {
+                    if (searched.isEmpty()) {
+                        emptyList()
+                    } else {
+                        val sorted =
+                            searched.sortedWith(
+                                if (currentOrder == NotesOrder.Oldest) {
+                                    compareBy<NoteEntry> { it.annotation.updatedAtMillis }.thenBy { it.annotation.id }
+                                } else {
                                     compareByDescending<NoteEntry> { it.annotation.updatedAtMillis }
-                                        .thenBy { it.annotation.id },
-                                ),
-                            kind = topic?.let { kindFor(it, kindsById) },
-                        ),
+                                        .thenBy { it.annotation.id }
+                                },
+                            )
+                        listOf(NoteGroup(key = FLAT_GROUP_KEY, title = null, subtitle = null, notes = sorted))
+                    }
+                }
+            }
+
+        val topicNeedle = currentTopicQuery.trim().lowercase(Locale.ROOT)
+        val topics =
+            allTopics
+                .filter { summary ->
+                    val kindFilter = currentTopicKindFilter
+                    val kindOk =
+                        kindFilter == null ||
+                            if (kindFilter == NO_KIND_FILTER) {
+                                summary.topic.kindId == null
+                            } else {
+                                summary.topic.kindId == kindFilter
+                            }
+                    val queryOk =
+                        topicNeedle.isEmpty() ||
+                            summary.topic.name
+                                .lowercase(Locale.ROOT)
+                                .contains(topicNeedle) ||
+                            summary.topic.description
+                                ?.lowercase(Locale.ROOT)
+                                ?.contains(topicNeedle) == true
+                    kindOk && queryOk
+                }.sortedWith(
+                    if (currentTopicSort == NotesTopicSort.Alphabetical) {
+                        compareBy<BrainTopicSummary> { topicNameKey(it.topic.name) }
+                    } else {
+                        compareByDescending<BrainTopicSummary> { it.noteCount }
+                            .thenBy { topicNameKey(it.topic.name) }
+                    },
+                )
+
+        val topicDetail =
+            currentSelectedTopicId?.let { selectedId ->
+                val summary = allTopicsById[selectedId]
+                if (summary == null) {
+                    null
+                } else {
+                    val topicEntries = allEntries.filter { entry -> entry.annotation.topicIds.contains(selectedId) }
+                    val coCounts = mutableMapOf<String, Int>()
+                    for (entry in topicEntries) {
+                        for (topicId in entry.annotation.topicIds.distinct()) {
+                            if (topicId != selectedId) coCounts[topicId] = (coCounts[topicId] ?: 0) + 1
+                        }
+                    }
+                    val oftenWith =
+                        coCounts
+                            .mapNotNull { (topicId, shared) ->
+                                val other = allTopicsById[topicId] ?: return@mapNotNull null
+                                BrainCoTopic(
+                                    topic = NoteTopic(other.topic.id, other.topic.name, other.kind),
+                                    sharedNotes = shared,
+                                )
+                            }.sortedWith(
+                                compareByDescending<BrainCoTopic> { it.sharedNotes }
+                                    .thenBy { topicNameKey(it.topic.name) },
+                            ).take(OFTEN_WITH_LIMIT)
+                    val narrowed =
+                        if (currentWithTopicId == null) {
+                            topicEntries
+                        } else {
+                            topicEntries.filter { it.annotation.topicIds.contains(currentWithTopicId) }
+                        }
+                    val sortedNotes =
+                        narrowed.sortedWith(
+                            compareByDescending<NoteEntry> { it.annotation.updatedAtMillis }
+                                .thenBy { it.annotation.id },
+                        )
+                    BrainTopicDetail(
+                        topic = summary.topic,
+                        kind = summary.kind,
+                        noteCount = summary.noteCount,
+                        bookCount = summary.bookCount,
+                        notes = sortedNotes,
+                        oftenWith = oftenWith,
+                        withTopicId = currentWithTopicId,
+                        withTopicName = currentWithTopicId?.let { allTopicsById[it]?.topic?.name },
+                        narrowedCount = sortedNotes.size,
                     )
                 }
-            } else if (currentContent == null) {
-                emptyList()
-            } else {
-                groupEntries(searched, currentGrouping, topicsById, kindsById)
             }
+
+        val triage =
+            currentTriageSession?.let { session ->
+                val entry = allEntries.firstOrNull { it.annotation.id == session.currentId }
+                val quickTopics =
+                    allTopics
+                        .sortedWith(
+                            compareByDescending<BrainTopicSummary> { it.noteCount }
+                                .thenByDescending { it.updatedAtMillis }
+                                .thenBy { topicNameKey(it.topic.name) },
+                        ).take(TRIAGE_TOPIC_LIMIT)
+                        .map { summary -> NoteTopic(summary.topic.id, summary.topic.name, summary.kind) }
+                BrainTriageState(
+                    index = session.index,
+                    total = session.noteIds.size,
+                    note = entry,
+                    selectedTopicIds = session.selectedTopicIds,
+                    topics = quickTopics,
+                    failed = session.failed,
+                )
+            }
+
         return NotesUiState(
             loaded = currentContent != null,
             loading = showLoading && currentContent == null && !hasError,
@@ -352,45 +681,84 @@ class NotesViewModel(
             focusTopicName = currentFocusTopicId?.let { topicsById[it]?.name },
             editing = currentEditing,
             undo = currentUndo,
+            place = currentPlace,
+            order = currentOrder,
+            bookFilterId = currentBookFilterId,
+            availableBooks = availableBooks,
+            passagesCount = passagesCount,
+            unsortedCount = unsortedCount,
+            allTopics = allTopics,
+            topicKinds = kinds,
+            topicQuery = currentTopicQuery,
+            topicSort = currentTopicSort,
+            topicKindFilter = currentTopicKindFilter,
+            topics = topics,
+            selectedTopicId = currentSelectedTopicId,
+            topicDetail = topicDetail,
+            triage = triage,
+            allEntries = allEntries,
         )
     }
 
+    private val contentPart: Flow<ContentInput> =
+        combine(content, query, grouping, order, place) { currentContent, currentQuery, currentGrouping, currentOrder, currentPlace ->
+            ContentInput(currentContent, currentQuery, currentGrouping, currentOrder, currentPlace)
+        }
+
+    private val topicPart: Flow<TopicInput> =
+        combine(bookFilterId, topicQuery, topicSort, topicKindFilter, selectedTopicId) { filter, tQuery, tSort, tKind, selected ->
+            TopicInput(filter, tQuery, tSort, tKind, selected)
+        }
+
+    private val detailPart: Flow<DetailInput> =
+        combine(focusTopicId, withTopicId, editing, undo, triageSession) { focus, with, edit, deleted, triage ->
+            DetailInput(focus, with, edit, deleted, triage)
+        }
+
     val state: StateFlow<NotesUiState> =
         combine(
-            content,
-            query,
-            grouping,
-        ) { currentContent, currentQuery, currentGrouping -> Triple(currentContent, currentQuery, currentGrouping) }
-            .combine(
-                combine(focusTopicId, editing, undo) { focus, edit, deleted -> Triple(focus, edit, deleted) },
-            ) { (currentContent, currentQuery, currentGrouping), (focus, edit, deleted) ->
-                Triple(currentContent, currentQuery, currentGrouping) to Triple(focus, edit, deleted)
-            }.combine(
-                combine(error, loadingVisible) { hasError, showLoading -> hasError to showLoading },
-            ) { (contentPart, other), (hasError, showLoading) ->
-                val (currentContent, currentQuery, currentGrouping) = contentPart
-                val (focus, edit, deleted) = other
-                buildState(
-                    currentContent = currentContent,
-                    currentQuery = currentQuery,
-                    currentGrouping = currentGrouping,
-                    currentFocusTopicId = focus,
-                    currentEditing = edit,
-                    currentUndo = deleted,
-                    hasError = hasError,
-                    showLoading = showLoading,
-                )
-            }.stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000),
-                initialValue =
-                    NotesUiState(
-                        query = query.value,
-                        grouping = grouping.value,
-                        focusTopicId = focusTopicId.value,
-                        editing = editing.value,
-                    ),
+            contentPart,
+            topicPart,
+            detailPart,
+            combine(error, loadingVisible) { hasError, showLoading -> hasError to showLoading },
+        ) { inputs, topicsInput, detailInput, flags ->
+            buildState(
+                currentContent = inputs.content,
+                currentQuery = inputs.query,
+                currentGrouping = inputs.grouping,
+                currentFocusTopicId = detailInput.focusTopicId,
+                currentEditing = detailInput.editing,
+                currentUndo = detailInput.undo,
+                hasError = flags.first,
+                showLoading = flags.second,
+                currentOrder = inputs.order,
+                currentPlace = inputs.place,
+                currentBookFilterId = topicsInput.bookFilterId,
+                currentTopicQuery = topicsInput.topicQuery,
+                currentTopicSort = topicsInput.topicSort,
+                currentTopicKindFilter = topicsInput.topicKindFilter,
+                currentSelectedTopicId = topicsInput.selectedTopicId,
+                currentWithTopicId = detailInput.withTopicId,
+                currentTriageSession = detailInput.triage,
             )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue =
+                NotesUiState(
+                    query = query.value,
+                    grouping = grouping.value,
+                    focusTopicId = focusTopicId.value,
+                    editing = editing.value,
+                    place = place.value,
+                    order = order.value,
+                    bookFilterId = bookFilterId.value,
+                    topicQuery = topicQuery.value,
+                    topicSort = topicSort.value,
+                    topicKindFilter = topicKindFilter.value,
+                    selectedTopicId = selectedTopicId.value,
+                ),
+        )
 
     fun updateQuery(value: String) {
         query.value = value
@@ -399,20 +767,288 @@ class NotesViewModel(
 
     fun setGrouping(value: NotesGrouping) {
         grouping.value = value
+        if (value == NotesGrouping.ByBook) order.value = NotesOrder.ByBook
         savedState[KEY_GROUPING] = value.name
+        savedState[KEY_ORDER] = order.value.name
+    }
+
+    fun setOrder(value: NotesOrder) {
+        order.value = value
+        grouping.value = NotesGrouping.ByBook
+        savedState[KEY_ORDER] = value.name
+        savedState[KEY_GROUPING] = NotesGrouping.ByBook.name
+    }
+
+    fun setPlace(value: BrainPlace) {
+        place.value = value
+        savedState[KEY_PLACE] = value.name
+        selectedTopicId.value = null
+        withTopicId.value = null
+        focusTopicId.value = null
+        savedState.remove<String>(KEY_SELECTED_TOPIC)
+        savedState.remove<String>(KEY_FOCUS_TOPIC)
+    }
+
+    fun setBookFilter(bookId: String?) {
+        bookFilterId.value = bookId
+        if (bookId == null) {
+            savedState.remove<String>(KEY_BOOK_FILTER)
+        } else {
+            savedState[KEY_BOOK_FILTER] = bookId
+        }
+    }
+
+    fun updateTopicQuery(value: String) {
+        topicQuery.value = value
+        savedState[KEY_TOPIC_QUERY] = value
+    }
+
+    fun setTopicSort(value: NotesTopicSort) {
+        topicSort.value = value
+        savedState[KEY_TOPIC_SORT] = value.name
+    }
+
+    fun setTopicKindFilter(value: String?) {
+        topicKindFilter.value = value
+        if (value == null) {
+            savedState.remove<String>(KEY_TOPIC_KIND_FILTER)
+        } else {
+            savedState[KEY_TOPIC_KIND_FILTER] = value
+        }
     }
 
     /** Shows the notes for one topic, for example from a `[[topic]]` mention. */
     fun openTopic(topicId: String) {
         focusTopicId.value = topicId
         grouping.value = NotesGrouping.ByTopic
+        selectedTopicId.value = topicId
+        withTopicId.value = null
         savedState[KEY_FOCUS_TOPIC] = topicId
         savedState[KEY_GROUPING] = NotesGrouping.ByTopic.name
+        savedState[KEY_SELECTED_TOPIC] = topicId
     }
 
     fun clearTopicFocus() {
         focusTopicId.value = null
+        selectedTopicId.value = null
+        withTopicId.value = null
         savedState.remove<String>(KEY_FOCUS_TOPIC)
+        savedState.remove<String>(KEY_SELECTED_TOPIC)
+    }
+
+    /** Leaves a topic page and returns to the Brain's normal places. */
+    fun closeTopicDetail() {
+        selectedTopicId.value = null
+        withTopicId.value = null
+        focusTopicId.value = null
+        grouping.value = NotesGrouping.ByBook
+        order.value = NotesOrder.ByBook
+        savedState.remove<String>(KEY_SELECTED_TOPIC)
+        savedState.remove<String>(KEY_FOCUS_TOPIC)
+        savedState[KEY_GROUPING] = NotesGrouping.ByBook.name
+        savedState[KEY_ORDER] = NotesOrder.ByBook.name
+    }
+
+    fun setTopicWith(topicId: String?) {
+        withTopicId.value = if (topicId == null || withTopicId.value == topicId) null else topicId
+    }
+
+    /** Saves the reader's own words about a topic; empty text clears them. */
+    fun saveTopicDescription(
+        topicId: String,
+        text: String,
+    ) {
+        val currentContent = content.value ?: return
+        val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
+        val description = text.trim().takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            try {
+                saveTopic(
+                    TopicDraft(
+                        id = topic.id,
+                        name = topic.name,
+                        description = description,
+                        kindId = topic.kindId,
+                        kindSource = if (topic.kindId != null) topic.kindSource else null,
+                    ),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Keep the old words; the next flow update shows what is stored.
+            }
+        }
+    }
+
+    /** Sets or clears a topic's kind as the reader's own choice (`kindSource = reader`). */
+    fun setTopicKind(
+        topicId: String,
+        kindId: String?,
+    ) {
+        val currentContent = content.value ?: return
+        val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
+        viewModelScope.launch {
+            try {
+                saveTopic(
+                    TopicDraft(
+                        id = topic.id,
+                        name = topic.name,
+                        description = topic.description,
+                        kindId = kindId,
+                        kindSource = if (kindId != null) KIND_SOURCE_READER else null,
+                    ),
+                )
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Keep the old kind; a later sync or attempt can set it again.
+            }
+        }
+    }
+
+    fun startTriage() {
+        val currentContent = content.value ?: return
+        val entries = entriesFor(currentContent)
+        val needle = query.value.trim().lowercase(Locale.ROOT)
+        val bookId = bookFilterId.value
+        val unsorted =
+            entries
+                .filter { it.topics.isEmpty() }
+                .filter { bookId == null || it.annotation.bookId == bookId }
+                .filter { matchesQuery(it, needle) }
+        val ordered =
+            when (order.value) {
+                NotesOrder.Oldest -> {
+                    unsorted.sortedWith(compareBy<NoteEntry> { it.annotation.updatedAtMillis }.thenBy { it.annotation.id })
+                }
+
+                NotesOrder.ByBook -> {
+                    unsorted.sortedWith(
+                        compareBy<NoteEntry> { it.bookTitle.orEmpty().lowercase(Locale.ROOT) }
+                            .thenByDescending { it.annotation.updatedAtMillis }
+                            .thenBy { it.annotation.id },
+                    )
+                }
+
+                NotesOrder.Newest -> {
+                    unsorted
+                }
+            }
+        val ids = ordered.map { it.annotation.id }
+        if (ids.isEmpty()) return
+        triageSession.value = TriageSession(noteIds = ids, index = 0, selectedTopicIds = emptyList())
+    }
+
+    fun triageToggleTopic(topicId: String) {
+        val session = triageSession.value ?: return
+        val selected =
+            if (topicId in session.selectedTopicIds) {
+                session.selectedTopicIds - topicId
+            } else {
+                session.selectedTopicIds + topicId
+            }
+        triageSession.value = session.copy(selectedTopicIds = selected, failed = false)
+    }
+
+    /** Finds or creates a topic by name and selects it for the current unsorted note. */
+    fun triageAddTopic(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        if (triageSession.value == null) return
+        viewModelScope.launch {
+            val id =
+                try {
+                    saveTopic(TopicDraft(name = trimmed))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            val latest = triageSession.value ?: return@launch
+            if (id == null) {
+                triageSession.value = latest.copy(failed = true)
+                return@launch
+            }
+            if (id !in latest.selectedTopicIds) {
+                triageSession.value = latest.copy(selectedTopicIds = latest.selectedTopicIds + id, failed = false)
+            }
+        }
+    }
+
+    /** Links the selected topics to the current note and moves on. */
+    fun triageSaveAndNext() {
+        val session = triageSession.value ?: return
+        val entry = currentTriageEntry(session)
+        if (entry == null) {
+            advanceTriage(session)
+            return
+        }
+        val annotation = entry.annotation
+        val topicIds = (annotation.topicIds + session.selectedTopicIds).distinct()
+        viewModelScope.launch {
+            val saved =
+                try {
+                    saveNote(
+                        NoteEditDraft(
+                            id = annotation.id,
+                            content = annotation.content,
+                            topicIds = topicIds,
+                            highlightColour = annotation.highlightColour,
+                        ),
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            val latest = triageSession.value ?: return@launch
+            if (latest.index != session.index || latest.currentId != session.currentId) return@launch
+            if (saved) {
+                advanceTriage(latest)
+            } else {
+                triageSession.value = latest.copy(failed = true)
+            }
+        }
+    }
+
+    fun triageSkipNext() {
+        val session = triageSession.value ?: return
+        advanceTriage(session)
+    }
+
+    fun triagePrevious() {
+        val session = triageSession.value ?: return
+        if (session.index <= 0) return
+        triageSession.value =
+            session.copy(
+                index = session.index - 1,
+                selectedTopicIds = emptyList(),
+                failed = false,
+            )
+    }
+
+    fun triageExit() {
+        triageSession.value = null
+    }
+
+    private fun currentTriageEntry(session: TriageSession): NoteEntry? {
+        val id = session.currentId ?: return null
+        val currentContent = content.value ?: return null
+        return entriesFor(currentContent).firstOrNull { it.annotation.id == id }
+    }
+
+    private fun advanceTriage(session: TriageSession) {
+        val next = session.index + 1
+        triageSession.value =
+            if (next >= session.noteIds.size) {
+                null
+            } else {
+                session.copy(
+                    index = next,
+                    selectedTopicIds = emptyList(),
+                    failed = false,
+                )
+            }
     }
 
     private fun topicOptions(currentContent: NotesContent): List<NoteTopic> {
@@ -704,10 +1340,22 @@ class NotesViewModel(
         const val KEY_EDIT_BOOK = "notes_edit_book"
         const val KEY_EDIT_COLOUR = "notes_edit_colour"
         const val KEY_EDIT_TOPICS = "notes_edit_topics"
+        const val KEY_ORDER = "notes_order"
+        const val KEY_PLACE = "brain_place"
+        const val KEY_BOOK_FILTER = "brain_book_filter"
+        const val KEY_TOPIC_QUERY = "brain_topic_query"
+        const val KEY_TOPIC_SORT = "brain_topic_sort"
+        const val KEY_TOPIC_KIND_FILTER = "brain_topic_kind_filter"
+        const val KEY_SELECTED_TOPIC = "brain_selected_topic"
+        const val NO_KIND_FILTER = "none"
+        const val KIND_SOURCE_READER = "reader"
+        const val FLAT_GROUP_KEY = "notes:flat"
         const val LOADING_DELAY_MILLIS = 300L
         const val UNDO_MILLIS = 6_000L
         const val UNGROUPED_KEY = "notes:ungrouped"
         const val MAX_SUGGESTIONS = 12
+        const val OFTEN_WITH_LIMIT = 8
+        const val TRIAGE_TOPIC_LIMIT = 24
         private const val TOPIC_FIELD_SEPARATOR = '\u001F'
         private const val TOPIC_ROW_SEPARATOR = '\n'
 

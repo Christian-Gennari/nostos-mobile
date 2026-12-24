@@ -25,8 +25,8 @@ enum class TopLevelDestination(
     Notes(
         NotesRoute(),
         R.string.nav_notes,
-        R.drawable.ic_notes,
-        R.drawable.ic_notes_filled,
+        R.drawable.ic_brain,
+        R.drawable.ic_brain_filled,
         { it.hasRoute<NotesRoute>() },
     ),
     Search(

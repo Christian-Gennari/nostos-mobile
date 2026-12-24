@@ -196,6 +196,9 @@ class AppViewModelFactory(
                                 )
                             }
                         },
+                        saveTopic = { draft ->
+                            container.runInAppScope { container.topicRepository.save(draft) }
+                        },
                     )
                 }
 
