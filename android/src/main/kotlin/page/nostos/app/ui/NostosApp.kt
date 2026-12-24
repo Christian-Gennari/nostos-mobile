@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -76,7 +75,6 @@ import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.player.ClipPlayerBar
 import page.nostos.app.player.MiniPlayerBar
 import page.nostos.app.ui.assistant.AskNostosContext
-import page.nostos.app.ui.assistant.AskNostosFab
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.capture.CaptureHost
@@ -119,7 +117,6 @@ import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadViewModel
-import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
@@ -267,9 +264,7 @@ private fun AppNavHost(
                 }
             }
     }
-    val showAskFab =
-        launchState is LaunchState.Home &&
-            (isHomeRoute || isLibraryRoute || isNotesRoute || isSearchRoute || isBookRoute)
+    val showAskInDock = launchState is LaunchState.Home
     val askContext =
         remember(isHomeRoute, isLibraryRoute, isNotesRoute, isSearchRoute, isBookRoute, bookRoute?.bookId, routeBook, notesRoute?.topicId) {
             when {
@@ -303,6 +298,15 @@ private fun AppNavHost(
                     AskNostosContext(surface = "home", route = "/home")
                 }
             }
+        }
+    val openAskNostos: (() -> Unit)? =
+        if (showAskInDock) {
+            {
+                askViewModel.updateContext(askContext)
+                askOpen = true
+            }
+        } else {
+            null
         }
     val openAskEvidence: (AssistantEvidenceReferenceWire) -> Unit = { evidence ->
         val handle = evidence.handle
@@ -395,6 +399,8 @@ private fun AppNavHost(
                             NostosNavigationBar(
                                 currentDestination = currentDestination,
                                 onSelect = navController::navigateToTopLevel,
+                                askSelected = askOpen,
+                                onAskClick = openAskNostos,
                             )
                         }
                     }
@@ -406,6 +412,8 @@ private fun AppNavHost(
                     NostosNavigationRail(
                         currentDestination = currentDestination,
                         onSelect = navController::navigateToTopLevel,
+                        askSelected = askOpen,
+                        onAskClick = openAskNostos,
                     )
                 }
                 Column(modifier = Modifier.weight(1f).fillMaxSize()) {
@@ -866,15 +874,6 @@ private fun AppNavHost(
                                     },
                                 )
                             }
-                        }
-                        if (showAskFab) {
-                            AskNostosFab(
-                                onClick = {
-                                    askViewModel.updateContext(askContext)
-                                    askOpen = true
-                                },
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(NostosSpacing.large),
-                            )
                         }
                     }
                     if (useRail) {

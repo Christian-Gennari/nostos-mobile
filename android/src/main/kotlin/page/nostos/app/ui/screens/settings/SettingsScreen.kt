@@ -21,10 +21,12 @@ import androidx.compose.ui.semantics.Role
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.AppLanguage
+import page.nostos.app.ui.components.AppThemeSwatchPicker
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.DetailRow
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpTextNotice
+import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosProgressBar
@@ -198,16 +200,16 @@ fun SettingsScreen(
         )
 
         SectionHeading(text = stringResource(R.string.settings_section_appearance))
-        ThemeMode.entries.forEach { mode ->
-            SelectableRow(
-                label = stringResource(themeLabel(mode)),
-                selected = state.theme == mode,
-                onClick = {
-                    haptics.tapSelection()
-                    onThemeSelect(mode)
-                },
-            )
-        }
+        AppThemeSwatchPicker(
+            selected = state.theme,
+            onSelect = { mode ->
+                haptics.tapSelection()
+                onThemeSelect(mode)
+            },
+            modifier = Modifier.padding(vertical = NostosSpacing.xSmall),
+        )
+        Spacer(Modifier.height(NostosSpacing.small))
+        LineDivider()
 
         SectionHeading(text = stringResource(R.string.settings_section_language))
         AppLanguage.entries.forEach { language ->
@@ -338,18 +340,6 @@ fun SettingsScreen(
 private fun SyncProgressLine() {
     NostosProgressBar()
 }
-
-@StringRes
-private fun themeLabel(mode: ThemeMode): Int =
-    when (mode) {
-        ThemeMode.System -> R.string.settings_theme_system
-        ThemeMode.Light -> R.string.settings_theme_light
-        ThemeMode.Sepia -> R.string.settings_theme_sepia
-        ThemeMode.Mist -> R.string.settings_theme_mist
-        ThemeMode.Study -> R.string.settings_theme_study
-        ThemeMode.Dark -> R.string.settings_theme_dark
-        ThemeMode.TrueBlack -> R.string.settings_theme_true_black
-    }
 
 @StringRes
 private fun languageLabel(language: AppLanguage): Int =

@@ -6,11 +6,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
@@ -56,6 +57,7 @@ import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuoteBlock
+import page.nostos.app.ui.components.ReaderThemeSwatchPicker
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
@@ -519,7 +521,6 @@ private fun AnnotationDrawerRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TextSettingsSheet(
     state: EpubReaderUiState,
@@ -535,45 +536,35 @@ fun TextSettingsSheet(
             title = stringResource(R.string.reader_text_title),
             onClose = actions.onCloseSheet,
         )
-        SettingsSectionTitle(stringResource(R.string.reader_theme_title))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        ) {
-            ReaderTheme.entries.forEach { theme ->
-                val themeColors = theme.nostosColors()
-                NostosChip(
-                    label = stringResource(readerThemeLabel(theme)),
-                    selected = preferences.theme == theme,
-                    onClick = { actions.onThemeSelect(theme) },
-                    swatchBackground = themeColors.background,
-                    swatchAccent = themeColors.accent,
-                )
-            }
-        }
-        SettingsSectionTitle(stringResource(R.string.reader_page_mode_title))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        ) {
-            ReaderPageMode.entries.forEach { mode ->
-                NostosChip(
-                    label =
+        SettingsSectionTitle(stringResource(R.string.reader_theme_title), topPadding = false)
+        ReaderThemeSwatchPicker(
+            selected = preferences.theme,
+            onSelect = actions.onThemeSelect,
+        )
+        Spacer(Modifier.padding(top = NostosSpacing.medium))
+        ReaderSegmentedToggle(
+            options =
+                ReaderPageMode.entries.map { mode ->
+                    mode to
                         stringResource(
                             when (mode) {
                                 ReaderPageMode.Paginated -> R.string.reader_page_mode_paginated
                                 ReaderPageMode.Scrolling -> R.string.reader_page_mode_scrolling
                             },
-                        ),
-                    selected = preferences.pageMode == mode,
-                    onClick = { actions.onPageModeSelect(mode) },
-                )
-            }
-        }
+                        )
+                },
+            selected = preferences.pageMode,
+            onSelect = actions.onPageModeSelect,
+        )
+        LineDivider(modifier = Modifier.padding(top = NostosSpacing.large))
         SettingsSectionTitle(stringResource(R.string.reader_typeface_title))
-        FlowRow(
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             ReaderTypeface.entries.forEach { typeface ->
                 NostosChip(
@@ -609,6 +600,7 @@ fun TextSettingsSheet(
             onDecrease = { actions.onMarginsStep(-1) },
             onIncrease = { actions.onMarginsStep(1) },
         )
+        LineDivider(modifier = Modifier.padding(top = NostosSpacing.small))
         val volumeTitle = stringResource(R.string.reader_volume_keys_title)
         Row(
             modifier =
@@ -641,16 +633,61 @@ fun TextSettingsSheet(
     }
 }
 
-@androidx.annotation.StringRes
-private fun readerThemeLabel(theme: ReaderTheme): Int =
-    when (theme) {
-        ReaderTheme.Light -> R.string.reader_theme_light
-        ReaderTheme.Sepia -> R.string.reader_theme_sepia
-        ReaderTheme.Mist -> R.string.reader_theme_mist
-        ReaderTheme.Study -> R.string.reader_theme_study
-        ReaderTheme.Dark -> R.string.reader_theme_dark
-        ReaderTheme.TrueBlack -> R.string.reader_theme_true_black
+@Composable
+private fun <T> ReaderSegmentedToggle(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val containerShape = RoundedCornerShape(percent = 50)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(colors.surfaceAlt, containerShape)
+                .border(NostosSpacing.hairline, colors.border, containerShape)
+                .padding(NostosSpacing.xSmall),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { (value, label) ->
+            val isSelected = value == selected
+            val itemShape = RoundedCornerShape(percent = 50)
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 40.dp)
+                        .background(
+                            if (isSelected) colors.surface else Color.Transparent,
+                            itemShape,
+                        ).then(
+                            if (isSelected) {
+                                Modifier.border(NostosSpacing.hairline, colors.border, itemShape)
+                            } else {
+                                Modifier
+                            },
+                        ).clickable(
+                            role = Role.Button,
+                            onClickLabel = label,
+                            onClick = { onSelect(value) },
+                        ).semantics {
+                            role = Role.Button
+                            this.selected = isSelected
+                        },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = if (isSelected) NostosType.navLabelSelected else NostosType.chipLabel,
+                    color = if (isSelected) colors.text else colors.muted,
+                    maxLines = 1,
+                )
+            }
+        }
     }
+}
 
 @androidx.annotation.StringRes
 private fun readerTypefaceLabel(typeface: ReaderTypeface): Int =
@@ -672,13 +709,18 @@ private fun readerTypefacePreview(typeface: ReaderTypeface): FontFamily =
     }
 
 @Composable
-private fun SettingsSectionTitle(text: String) {
+private fun SettingsSectionTitle(
+    text: String,
+    topPadding: Boolean = true,
+) {
     Text(
         text = text,
         modifier =
             Modifier
-                .padding(top = NostosSpacing.large, bottom = NostosSpacing.xSmall)
-                .semantics { heading() },
+                .padding(
+                    top = if (topPadding) NostosSpacing.medium else NostosSpacing.xSmall,
+                    bottom = NostosSpacing.xSmall,
+                ).semantics { heading() },
         style = NostosType.sectionLabel,
         color = NostosTheme.colors.text,
     )

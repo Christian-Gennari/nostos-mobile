@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,24 +24,24 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,7 +51,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.nostos.app.R
 import page.nostos.app.ui.components.LineDivider
@@ -71,7 +75,7 @@ import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
 import page.nostos.shared.protocol.AssistantSourceReferenceWire
 import page.nostos.shared.protocol.AssistantSuggestionWire
 
-/** The full interactive Ask Nostos sheet, wired to its ViewModel. */
+/** The full interactive Ask Nostos panel, wired to its ViewModel. */
 @Composable
 fun AskNostosHost(
     viewModel: AskNostosViewModel,
@@ -106,7 +110,9 @@ fun AskNostosHost(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Full-screen opaque Ask Nostos modal matching the web mobile assistant panel.
+ */
 @Composable
 fun AskNostosSheet(
     state: AskNostosUiState,
@@ -124,33 +130,77 @@ fun AskNostosSheet(
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties =
+            DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+    ) {
+        AskNostosPanel(
+            state = state,
+            onDismiss = onDismiss,
+            onSend = onSend,
+            onAnswerContinuation = onAnswerContinuation,
+            onStop = onStop,
+            onRetry = onRetry,
+            onNewConversation = onNewConversation,
+            onRetryAvailability = onRetryAvailability,
+            onApplyChangeset = onApplyChangeset,
+            onDiscardChangeset = onDiscardChangeset,
+            onUndoChangeset = onUndoChangeset,
+            onEvidenceClick = onEvidenceClick,
+            onSourceClick = onSourceClick,
+            modifier = modifier,
+        )
+    }
+}
+
+/**
+ * Full-screen Ask Nostos content surface (also directly renderable in tests/screenshots).
+ */
+@Composable
+fun AskNostosPanel(
+    state: AskNostosUiState,
+    onDismiss: () -> Unit,
+    onSend: (String) -> Boolean,
+    onAnswerContinuation: (String, Boolean) -> Boolean,
+    onStop: () -> Unit,
+    onRetry: () -> Unit,
+    onNewConversation: () -> Unit,
+    onRetryAvailability: () -> Unit,
+    onApplyChangeset: (String) -> Unit,
+    onDiscardChangeset: (String) -> Unit,
+    onUndoChangeset: (String) -> Unit,
+    onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
+    onSourceClick: (AssistantSourceReferenceWire) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var input by rememberSaveable { mutableStateOf("") }
     val pendingPrompt = state.pendingAnchorPrompt
     val streaming = state.isStreaming
     val available = state.availability == AskNostosAvailability.Available
     val skipAnswer = stringResource(R.string.ask_anchor_skip_answer)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        modifier = modifier,
-        containerColor = colors.surface,
+    Surface(
+        modifier = modifier.fillMaxSize().testTag("ask-nostos-panel"),
+        color = colors.background,
         contentColor = colors.text,
     ) {
         Column(
             modifier =
                 Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
+                    .fillMaxSize()
+                    .statusBarsPadding()
                     .imePadding(),
         ) {
             AskSheetHeader(
                 context = state.context,
                 onNewConversation = onNewConversation,
                 onDismiss = onDismiss,
-                newConversationEnabled = !streaming,
+                newConversationEnabled = !streaming && state.items.isNotEmpty(),
             )
             LineDivider()
             when (state.availability) {
@@ -227,6 +277,7 @@ fun AskNostosSheet(
                             },
                         )
                     }
+                    LineDivider()
                     ComposerBar(
                         input = input,
                         onInputChange = { input = it },
@@ -258,55 +309,53 @@ private fun AskSheetHeader(
     newConversationEnabled: Boolean,
 ) {
     val colors = NostosTheme.colors
+    val markShape = RoundedCornerShape(8.dp)
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = NostosSpacing.small, vertical = NostosSpacing.small),
+                .heightIn(min = 56.dp)
+                .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.weight(1f).padding(start = NostosSpacing.small),
+            modifier = Modifier.weight(1f).padding(start = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_sparkle),
-                contentDescription = null,
-                modifier = Modifier.size(NostosSizes.askHeaderIcon),
-                tint = colors.text,
-            )
+            Box(
+                modifier =
+                    Modifier
+                        .size(28.dp)
+                        .background(colors.accent.copy(alpha = 0.14f), markShape)
+                        .border(NostosSpacing.hairline, colors.accent.copy(alpha = 0.28f), markShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_sparkle_filled),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = colors.accent,
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.ask_nostos),
                     modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.titleMedium,
                     color = colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 val book = context.bookTitle?.trim()?.takeIf { it.isNotEmpty() }
                 if (book != null) {
-                    val badgeShape = RoundedCornerShape(percent = 50)
-                    Box(
-                        modifier =
-                            Modifier
-                                .padding(top = NostosSpacing.xSmall)
-                                .background(colors.surfaceAlt, badgeShape)
-                                .border(NostosSpacing.hairline, colors.border, badgeShape)
-                                .padding(
-                                    horizontal = NostosSpacing.small,
-                                    vertical = NostosSpacing.xSmall,
-                                ),
-                    ) {
-                        Text(
-                            text = book,
-                            style = NostosType.detailMuted,
-                            color = colors.muted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+                    Text(
+                        text = book,
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -315,7 +364,7 @@ private fun AskSheetHeader(
             contentDescription = stringResource(R.string.ask_new_chat),
             onClick = onNewConversation,
             enabled = newConversationEnabled,
-            tint = colors.text,
+            tint = if (newConversationEnabled) colors.text else colors.lightText,
         )
         NostosIconButton(
             painter = painterResource(R.drawable.ic_close),
@@ -358,6 +407,7 @@ private fun AvailabilityState(
                     text = body,
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.muted,
+                    textAlign = TextAlign.Center,
                 )
             }
             if (actionLabel != null && onAction != null) {
@@ -449,30 +499,37 @@ private fun EmptyConversation(
 ) {
     val colors = NostosTheme.colors
     val prompts = starterPrompts(context)
-    Column(
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.xLarge),
-        verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = stringResource(R.string.ask_empty_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.text,
-        )
-        Text(
-            text = stringResource(R.string.ask_starter_hint),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
-        )
-        prompts.forEach { prompt ->
-            StarterPromptChip(
-                text = prompt,
-                enabled = enabled,
-                onClick = { onSend(prompt) },
+        Column(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = stringResource(R.string.ask_empty_title),
+                style = MaterialTheme.typography.headlineLarge,
+                color = colors.text,
+                textAlign = TextAlign.Center,
             )
+            Spacer(Modifier.height(NostosSpacing.xLarge))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                prompts.forEachIndexed { index, prompt ->
+                    if (index > 0) {
+                        LineDivider(color = colors.border.copy(alpha = 0.7f))
+                    }
+                    StarterPromptRow(
+                        text = prompt,
+                        enabled = enabled,
+                        onClick = { onSend(prompt) },
+                    )
+                }
+            }
         }
     }
 }
@@ -539,20 +596,18 @@ private fun starterPrompts(context: AskNostosContext): List<String> {
 }
 
 @Composable
-private fun StarterPromptChip(
+private fun StarterPromptRow(
     text: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.askCardCorner)
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = NostosSizes.touchTarget)
-                .background(colors.surfaceAlt, shape)
-                .border(NostosSpacing.hairline, colors.border, shape)
+                .clip(RoundedCornerShape(8.dp))
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -561,21 +616,21 @@ private fun StarterPromptChip(
                 ).semantics {
                     role = Role.Button
                     contentDescription = text
-                }.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
+                }.padding(vertical = NostosSpacing.medium, horizontal = NostosSpacing.xSmall),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_sparkle),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconSmall),
-            tint = colors.muted,
-        )
         Text(
             text = text,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
-            color = colors.text,
+            color = colors.muted,
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_arrow_right),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = colors.lightText,
         )
     }
 }
@@ -1172,12 +1227,14 @@ private fun ComposerBar(
     onStop: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val sendEnabled = enabled && !streaming && input.isNotBlank()
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .background(colors.surface)
                 .navigationBarsPadding()
-                .padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.small),
+                .padding(horizontal = NostosSpacing.large, vertical = NostosSpacing.small),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
     ) {
@@ -1203,12 +1260,17 @@ private fun ComposerBar(
                 )
             },
             maxLines = 4,
-            shape = RoundedCornerShape(NostosSizes.askCardCorner),
+            shape = RoundedCornerShape(22.dp),
             textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions =
+                KeyboardActions(
+                    onSend = {
+                        if (sendEnabled) onSend()
+                    },
+                ),
             colors = nostosTextFieldColors(),
         )
-        val sendEnabled = enabled && !streaming && input.isNotBlank()
         ComposerActionButton(
             streaming = streaming,
             enabled = streaming || sendEnabled,
