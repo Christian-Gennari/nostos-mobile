@@ -80,7 +80,7 @@ class SpeedBudgetTest {
                             }
                         BookEntity(
                             id = bookId(index),
-                            workId = "019b6f3e-5555-7000-8000-${(index / 2).toString().padStart(12, '0')}",
+                            workId = "019b6f3e-5555-7000-8000-${index.toString().padStart(12, '0')}",
                             type = type,
                             title =
                                 when (index) {

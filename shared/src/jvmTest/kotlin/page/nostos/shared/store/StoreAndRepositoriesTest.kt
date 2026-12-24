@@ -564,10 +564,12 @@ class StoreAndRepositoriesTest {
             )
 
             val all = device.library.observeLibrary(sort = LibrarySort.Recent, limit = 50).first()
-            assertEquals(listOf(delta.id, beta.id, alpha.id, gamma.id), all.map { it.id })
+            assertEquals(listOf(delta.id, beta.id, gamma.id), all.map { it.id })
+            val grouped = all.first { it.id == delta.id }
+            assertEquals(2, grouped.editionCount)
+            assertEquals(listOf(BookType.Ebook), grouped.editionTypes)
             assertEquals(
                 listOf(
-                    "Alpha",
                     "Alpha Second Edition",
                     "Beta",
                     "Gamma",
@@ -579,7 +581,6 @@ class StoreAndRepositoriesTest {
             assertEquals(
                 listOf(
                     "Ann",
-                    "Ann",
                     "Bob",
                     "Cid",
                 ),
@@ -589,7 +590,8 @@ class StoreAndRepositoriesTest {
             )
 
             val byCollection = device.library.observeLibrary(LibraryFilter(collectionId = "c1")).first()
-            assertEquals(setOf(alpha.id, delta.id), byCollection.map { it.id }.toSet())
+            assertEquals(listOf(delta.id), byCollection.map { it.id })
+            assertEquals(2, byCollection.single().editionCount)
             assertEquals(
                 setOf(beta.id),
                 device.library
@@ -620,16 +622,11 @@ class StoreAndRepositoriesTest {
                     .map { it.id },
             )
             assertEquals(
-                setOf(
-                    alpha.id,
-                    delta.id,
-                ),
+                listOf(delta.id),
                 device.library
                     .observeLibrary(LibraryFilter(status = ReadingStatus.Reading))
                     .first()
-                    .map {
-                        it.id
-                    }.toSet(),
+                    .map { it.id },
             )
             assertEquals(
                 listOf(alpha.id),
@@ -657,16 +654,18 @@ class StoreAndRepositoriesTest {
                     .map { it.id },
             )
             assertEquals(
-                listOf(alpha.id),
+                listOf(gamma.id),
                 device.library
                     .observeLibrary(limit = 1, offset = 2)
                     .first()
                     .map { it.id },
             )
+            assertEquals(3, device.library.observeBookCount().first())
 
             val desk = device.library.observeHomeDesk().first()
             assertEquals(delta.id, desk.current?.id)
-            assertEquals(listOf(alpha.id), desk.open.map { it.id })
+            assertEquals(2, desk.current?.editionCount)
+            assertTrue(desk.open.isEmpty())
 
             val collections = device.library.observeCollections().first()
             assertEquals(listOf("Favorites", "SciFi"), collections.map { it.name })

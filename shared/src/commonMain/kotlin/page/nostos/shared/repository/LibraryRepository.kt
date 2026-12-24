@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import page.nostos.shared.store.BookSummaryRow
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.toBook
 import page.nostos.shared.store.toCollection
@@ -24,16 +25,25 @@ import page.nostos.shared.store.writeTransaction
 class LibraryRepository(
     private val db: NostosDatabase,
 ) {
-    /** The book to continue and the other open books, newest first. */
+    /** The book to continue and the other open books, newest first, one entry per work. */
     fun observeHomeDesk(limit: Int = 20): Flow<HomeDesk> =
-        db.bookDao().observeDesk(limit.coerceIn(1, 100)).map { rows ->
-            val summaries = rows.map { it.toSummary() }
+        db.bookDao().observeDesk().map { rows ->
+            val summaries =
+                rows
+                    .groupBy { workKeyOf(it.workId, it.id) }
+                    .values
+                    .map { members -> members.toWorkSummary(members.minWith(deskEditionComparator)) }
+                    .sortedWith(
+                        compareBy<BookSummary> { it.lastReadAtMillis == null }
+                            .thenByDescending { it.lastReadAtMillis ?: 0L }
+                            .thenBy { it.id },
+                    ).take(limit.coerceIn(1, 100))
             HomeDesk(current = summaries.firstOrNull(), open = summaries.drop(1))
         }
 
     /**
-     * The library grid, light rows only, filtered and sorted in SQL. A
-     * `limit` of zero or less returns every matching book.
+     * The library grid, light rows only, filtered in SQL and collapsed by
+     * work id. A `limit` of zero or less returns every matching work.
      */
     fun observeLibrary(
         filter: LibraryFilter = LibraryFilter(),
@@ -48,12 +58,28 @@ class LibraryRepository(
                 type = filter.type?.wire,
                 status = filter.status?.wire,
                 downloaded = filter.downloaded?.let { if (it) 1 else 0 },
-                sort = sort.name.uppercase(),
-                limit = if (limit <= 0) -1 else limit,
-                offset = offset.coerceAtLeast(0),
-            ).map { rows -> rows.map { it.toSummary() } }
+            ).map { rows ->
+                val collapsed =
+                    rows
+                        .groupBy { workKeyOf(it.workId, it.id) }
+                        .values
+                        .map { members ->
+                            val primary = members.minWith(primaryEditionComparator)
+                            CollapsedWork(
+                                summary = members.toWorkSummary(primary),
+                                maxLastReadAtMillis = members.maxOfOrNull { it.lastReadAtMillis ?: Long.MIN_VALUE }?.takeIf {
+                                    it != Long.MIN_VALUE
+                                },
+                                maxAddedAtMillis = members.maxOf { it.addedAtMillis },
+                            )
+                        }.sortedWith(librarySortComparator(sort))
+                val start = offset.coerceAtLeast(0)
+                val paged = collapsed.drop(start)
+                val limited = if (limit > 0) paged.take(limit) else paged
+                limited.map { it.summary }
+            }
 
-    /** How many books the phone has in total, regardless of any filter. */
+    /** How many distinct works the phone has in total, regardless of any filter. */
     fun observeBookCount(): Flow<Int> = db.bookDao().observeCount()
 
     /** All collections, ordered by name. */
@@ -190,3 +216,91 @@ class LibraryRepository(
             db.localFileDao().failRunning(LocalFileFailureReasons.INTERRUPTED, nowMillis)
         }
 }
+
+private data class CollapsedWork(
+    val summary: BookSummary,
+    val maxLastReadAtMillis: Long?,
+    val maxAddedAtMillis: Long,
+)
+
+/** The shared key of editions of one work; a blank work id leaves the edition alone. */
+internal fun workKeyOf(
+    workId: String,
+    id: String,
+): String = workId.takeIf { it.isNotBlank() } ?: id
+
+private fun List<BookSummaryRow>.toWorkSummary(primary: BookSummaryRow): BookSummary {
+    val present = mapTo(mutableSetOf()) { BookType.fromWire(it.type) }
+    val editionTypes = BookType.entries.filter { it in present }
+    return primary.toSummary().copy(
+        editionCount = size,
+        editionTypes = editionTypes.ifEmpty { listOf(BookType.fromWire(primary.type)) },
+    )
+}
+
+private fun editionPriority(type: BookType): Int =
+    when (type) {
+        BookType.Ebook -> 0
+        BookType.Audiobook -> 1
+        BookType.Physical -> 2
+    }
+
+private val primaryEditionComparator: Comparator<BookSummaryRow> =
+    Comparator { a, b ->
+        val aLast = a.lastReadAtMillis
+        val bLast = b.lastReadAtMillis
+        when {
+            aLast != null && bLast != null && aLast != bLast -> return@Comparator bLast.compareTo(aLast)
+            aLast != null && bLast == null -> return@Comparator -1
+            aLast == null && bLast != null -> return@Comparator 1
+        }
+        val aProgress = a.progressPercent.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val bProgress = b.progressPercent.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        if (aProgress != bProgress) return@Comparator bProgress.compareTo(aProgress)
+        if (a.downloaded != b.downloaded) return@Comparator if (a.downloaded) -1 else 1
+        if (a.hasFile != b.hasFile) return@Comparator if (a.hasFile) -1 else 1
+        val aType = editionPriority(BookType.fromWire(a.type))
+        val bType = editionPriority(BookType.fromWire(b.type))
+        if (aType != bType) return@Comparator aType.compareTo(bType)
+        a.id.compareTo(b.id)
+    }
+
+private val deskEditionComparator: Comparator<BookSummaryRow> =
+    Comparator { a, b ->
+        val aLast = a.lastReadAtMillis
+        val bLast = b.lastReadAtMillis
+        when {
+            aLast != null && bLast != null && aLast != bLast -> return@Comparator bLast.compareTo(aLast)
+            aLast != null && bLast == null -> return@Comparator -1
+            aLast == null && bLast != null -> return@Comparator 1
+        }
+        a.id.compareTo(b.id)
+    }
+
+private fun librarySortComparator(sort: LibrarySort): Comparator<CollapsedWork> =
+    when (sort) {
+        LibrarySort.Title -> {
+            compareBy<CollapsedWork>({ it.summary.title.lowercase() }, { it.summary.id })
+        }
+
+        LibrarySort.Author -> {
+            compareBy<CollapsedWork>(
+                { it.summary.author.orEmpty().lowercase() },
+                { it.summary.title.lowercase() },
+                { it.summary.id },
+            )
+        }
+
+        LibrarySort.Recent -> {
+            compareBy<CollapsedWork> { it.maxLastReadAtMillis == null }
+                .thenByDescending { it.maxLastReadAtMillis ?: Long.MIN_VALUE }
+                .thenBy { it.summary.title.lowercase() }
+                .thenBy { it.summary.id }
+        }
+
+        LibrarySort.Added -> {
+            compareByDescending<CollapsedWork> { it.maxAddedAtMillis }
+                .thenBy { it.summary.title.lowercase() }
+                .thenBy { it.summary.id }
+        }
+    }

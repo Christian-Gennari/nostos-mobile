@@ -21,6 +21,7 @@ internal data class BookSummaryRow(
     val lastReadAtMillis: Long?,
     val favourite: Boolean,
     val rating: Int,
+    val addedAtMillis: Long,
 )
 
 internal data class BookAddedAtRow(
