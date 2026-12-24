@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.LaunchState
 import page.nostos.app.ReconnectReason
+import page.nostos.app.data.AppLanguage
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountInfo
@@ -45,6 +46,7 @@ data class SettingsUiState(
     val lastSyncError: NostosError? = null,
     val reconnect: ReconnectReason? = null,
     val theme: ThemeMode = ThemeMode.System,
+    val language: AppLanguage = AppLanguage.System,
     val wifiOnlyDownloads: Boolean = true,
     val prompt: UnpairPrompt? = null,
 )
@@ -64,6 +66,8 @@ class SettingsViewModel(
     private val onUnpair: suspend () -> Unit,
     private val wifiOnlyFlow: StateFlow<Boolean> = MutableStateFlow(true),
     private val onWifiOnlyChange: (Boolean) -> Unit = {},
+    private val languageFlow: StateFlow<AppLanguage> = MutableStateFlow(AppLanguage.System),
+    private val onLanguageSelect: (AppLanguage) -> Unit = {},
 ) : ViewModel() {
     private val prompt = MutableStateFlow<UnpairPrompt?>(null)
     private val mutableEvents = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 1)
@@ -95,12 +99,15 @@ class SettingsViewModel(
             settingsState.copy(theme = theme)
         }.combine(wifiOnlyFlow) { settingsState, wifiOnly ->
             settingsState.copy(wifiOnlyDownloads = wifiOnly)
+        }.combine(languageFlow) { settingsState, language ->
+            settingsState.copy(language = language)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue =
                 SettingsUiState(
                     theme = themeFlow.value,
+                    language = languageFlow.value,
                     wifiOnlyDownloads = wifiOnlyFlow.value,
                     reconnect = (launchStateFlow.value as? LaunchState.Home)?.reconnect,
                     syncing = syncStatusFlow.value.running,
@@ -131,6 +138,11 @@ class SettingsViewModel(
 
     fun selectTheme(mode: ThemeMode) {
         onThemeSelect(mode)
+    }
+
+    fun selectLanguage(language: AppLanguage) {
+        if (languageFlow.value == language) return
+        onLanguageSelect(language)
     }
 
     fun setWifiOnlyDownloads(enabled: Boolean) {

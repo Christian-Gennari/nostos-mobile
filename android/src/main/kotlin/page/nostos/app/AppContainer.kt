@@ -42,6 +42,7 @@ import page.nostos.app.data.DownloadNetworkChecker
 import page.nostos.app.data.DownloadOutcome
 import page.nostos.app.data.DownloadPreferences
 import page.nostos.app.data.DownloadWorkScheduler
+import page.nostos.app.data.LanguageStore
 import page.nostos.app.data.LibraryChoicesStore
 import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
@@ -137,6 +138,7 @@ class AppContainer(
     val sessionStore: SessionStore = AndroidSessionStore(context),
     val tokenStore: AndroidTokenStore = AndroidTokenStore(context),
     val themeStore: ThemeStore = ThemeStore(context),
+    val languageStore: LanguageStore = LanguageStore(context),
     private val pairingKeyManager: AndroidPairingKeyManager = AndroidPairingKeyManager(context),
     private val deviceNameProvider: DeviceNameProvider = AndroidDeviceNameProvider(context),
     private val engineFactory: (() -> HttpClientEngine)? = null,
