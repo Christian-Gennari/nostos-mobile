@@ -196,8 +196,15 @@ fun ReaderIconAction(
     painter: Painter? = null,
     glyph: String? = null,
     selected: Boolean = false,
+    accent: Boolean = false,
 ) {
     val colors = NostosTheme.colors
+    val tint =
+        when {
+            accent -> colors.accent
+            selected -> colors.text
+            else -> colors.muted
+        }
     Column(
         modifier =
             modifier
@@ -215,21 +222,21 @@ fun ReaderIconAction(
             Text(
                 text = glyph,
                 style = NostosType.sectionLabel,
-                color = if (selected) colors.text else colors.muted,
+                color = tint,
             )
         } else if (painter != null) {
             Icon(
                 painter = painter,
                 contentDescription = null,
                 modifier = Modifier.size(NostosSizes.iconMedium),
-                tint = if (selected) colors.text else colors.muted,
+                tint = tint,
             )
         }
         Text(
             text = label,
             modifier = Modifier.padding(top = NostosSpacing.xSmall),
-            style = NostosType.navLabelSelected.takeIf { selected } ?: MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.text else colors.muted,
+            style = NostosType.navLabelSelected.takeIf { selected || accent } ?: MaterialTheme.typography.labelMedium,
+            color = tint,
             textAlign = TextAlign.Center,
             maxLines = 1,
         )

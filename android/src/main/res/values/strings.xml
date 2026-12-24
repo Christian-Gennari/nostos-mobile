@@ -383,7 +383,6 @@
     <string name="reader_theme_mist">Mist</string>
     <string name="reader_theme_study">Writer\'s Study</string>
     <string name="reader_theme_dark">Dark</string>
-    <string name="reader_page_mode_title">Page layout</string>
     <string name="reader_page_mode_paginated">Pages</string>
     <string name="reader_page_mode_scrolling">Scrolling</string>
     <string name="reader_typeface_title">Typeface</string>
@@ -745,7 +744,6 @@
     <string name="ask_offline_title">Can\'t reach your server</string>
     <string name="ask_offline_body">Check your connection, then try again.</string>
     <string name="ask_empty_title">What’s on your mind?</string>
-    <string name="ask_starter_hint">Try one of these</string>
     <string name="ask_composer_hint">Ask about your books and notes…</string>
     <string name="ask_composer_answer_hint">Type your answer…</string>
     <string name="ask_send">Send</string>
@@ -867,7 +865,6 @@
     <string name="brain_map_find_no_matches">No topics found</string>
     <string name="brain_map_legend_no_kind">No kind (%1$d)</string>
     <string name="brain_map_legend_kind">%1$s (%2$d)</string>
-    <string name="brain_map_show_all_kinds">Show all kinds</string>
     <string name="brain_map_empty_title">No topics on the map yet</string>
     <string name="brain_map_empty_body">Add topics to notes to see how they connect.</string>
     <string name="brain_map_loading">Drawing the map…</string>
@@ -876,4 +873,36 @@
     <string name="brain_map_around">Map around this</string>
     <string name="brain_select_topic_title">Choose a topic</string>
     <string name="brain_select_topic_body">Select a topic in the list to see its notes here.</string>
+
+    <!-- UX Parity: Dock, Reader Ask, Brain Map HUD, Compact Toolbars & Theme Swatches -->
+    <string name="nav_ask">Ask</string>
+    <string name="reader_chrome_ask">Ask</string>
+    <string name="brain_map_controls">Controls</string>
+    <string name="brain_map_controls_title">Map controls</string>
+    <string name="brain_map_fit">Fit to view</string>
+    <string name="brain_map_center_selection">Center on selection</string>
+    <string name="brain_map_focus_enter">Focus mode</string>
+    <string name="brain_map_focus_exit">Exit focus mode</string>
+    <string name="brain_map_reset">Reset view</string>
+    <plurals name="brain_map_hidden_kinds">
+        <item quantity="one">%1$d hidden</item>
+        <item quantity="other">%1$d hidden</item>
+    </plurals>
+    <string name="brain_map_show_all">Show all</string>
+    <string name="brain_map_kinds_label">Kinds</string>
+    <plurals name="brain_map_showing_count">
+        <item quantity="one">Showing %1$d of %2$d topic</item>
+        <item quantity="other">Showing %1$d of %2$d topics</item>
+    </plurals>
+    <string name="brain_map_clear_scope">Show all topics</string>
+    <string name="brain_order_menu">Order notes</string>
+    <string name="brain_book_filter_menu">Filter by book</string>
+    <string name="brain_topic_sort_menu">Sort topics</string>
+    <string name="settings_theme_system_caption">Follows your device theme</string>
+    <string name="settings_theme_caption_light">Light paper</string>
+    <string name="settings_theme_caption_sepia">Warm cream paper</string>
+    <string name="settings_theme_caption_mist">Cool slate dark</string>
+    <string name="settings_theme_caption_study">Warm espresso dark</string>
+    <string name="settings_theme_caption_dark">Deep charcoal dark</string>
+    <string name="settings_theme_caption_true_black">True black for OLED</string>
 </resources>

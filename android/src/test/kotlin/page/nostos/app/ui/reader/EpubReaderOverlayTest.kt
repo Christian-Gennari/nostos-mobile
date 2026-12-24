@@ -545,8 +545,7 @@ class EpubReaderOverlayTest {
         )
         composeRule.onNodeWithText(strings.getString(R.string.reader_text_title)).assert(headingMatcher())
         composeRule
-            .onNodeWithText(strings.getString(R.string.reader_theme_dark))
-            .assert(buttonMatcher())
+            .onNodeWithContentDescription(strings.getString(R.string.reader_theme_dark))
             .performClick()
         assertEquals(ReaderTheme.Dark, theme)
         composeRule
@@ -555,23 +554,19 @@ class EpubReaderOverlayTest {
             .performClick()
         assertEquals(ReaderPageMode.Scrolling, pageMode)
         composeRule
-            .onNodeWithText(strings.getString(R.string.reader_theme_sepia))
-            .assert(buttonMatcher())
+            .onNodeWithContentDescription(strings.getString(R.string.reader_theme_sepia))
             .performClick()
         assertEquals(ReaderTheme.Sepia, theme)
         composeRule
-            .onNodeWithText(strings.getString(R.string.reader_theme_mist))
-            .assert(buttonMatcher())
+            .onNodeWithContentDescription(strings.getString(R.string.reader_theme_mist))
             .performClick()
         assertEquals(ReaderTheme.Mist, theme)
         composeRule
-            .onNodeWithText(strings.getString(R.string.reader_theme_study))
-            .assert(buttonMatcher())
+            .onNodeWithContentDescription(strings.getString(R.string.reader_theme_study))
             .performClick()
         assertEquals(ReaderTheme.Study, theme)
         composeRule
-            .onNodeWithText(strings.getString(R.string.reader_theme_dark))
-            .assert(buttonMatcher())
+            .onNodeWithContentDescription(strings.getString(R.string.reader_theme_dark))
             .performClick()
         assertEquals(ReaderTheme.Dark, theme)
         composeRule

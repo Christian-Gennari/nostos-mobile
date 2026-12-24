@@ -344,6 +344,13 @@ private fun ReaderFooter(
                     modifier = Modifier.weight(1f),
                 )
                 ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_sparkle_filled),
+                    label = stringResource(R.string.reader_chrome_ask),
+                    onClick = actions.onAskNostos,
+                    accent = true,
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
                     glyph = stringResource(R.string.reader_text_glyph),
                     label = stringResource(R.string.reader_chrome_text),
                     onClick = { actions.onOpenSheet(ReaderSheet.Text) },

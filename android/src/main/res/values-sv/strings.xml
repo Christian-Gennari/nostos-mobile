@@ -383,7 +383,6 @@
     <string name="reader_theme_mist">Dimma</string>
     <string name="reader_theme_study">Skrivarlya</string>
     <string name="reader_theme_dark">Mörkt</string>
-    <string name="reader_page_mode_title">Sidlayout</string>
     <string name="reader_page_mode_paginated">Sidor</string>
     <string name="reader_page_mode_scrolling">Rullning</string>
     <string name="reader_typeface_title">Typsnitt</string>
@@ -745,7 +744,6 @@
     <string name="ask_offline_title">Kan inte nå din server</string>
     <string name="ask_offline_body">Kontrollera anslutningen och försök igen.</string>
     <string name="ask_empty_title">Vad har du i tankarna?</string>
-    <string name="ask_starter_hint">Prova något av detta</string>
     <string name="ask_composer_hint">Fråga om dina böcker och anteckningar…</string>
     <string name="ask_composer_answer_hint">Skriv ditt svar…</string>
     <string name="ask_send">Skicka</string>
@@ -867,7 +865,6 @@
     <string name="brain_map_find_no_matches">Inga ämnen hittades</string>
     <string name="brain_map_legend_no_kind">Ingen typ (%1$d)</string>
     <string name="brain_map_legend_kind">%1$s (%2$d)</string>
-    <string name="brain_map_show_all_kinds">Visa alla typer</string>
     <string name="brain_map_empty_title">Inga ämnen på kartan än</string>
     <string name="brain_map_empty_body">Lägg till ämnen i anteckningar för att se hur de hänger ihop.</string>
     <string name="brain_map_loading">Ritar kartan…</string>
@@ -876,4 +873,36 @@
     <string name="brain_map_around">Karta runt detta</string>
     <string name="brain_select_topic_title">Välj ett ämne</string>
     <string name="brain_select_topic_body">Välj ett ämne i listan för att se dess anteckningar här.</string>
+
+    <!-- UX Parity: Dock, Reader Ask, Brain Map HUD, Compact Toolbars & Theme Swatches -->
+    <string name="nav_ask">Fråga</string>
+    <string name="reader_chrome_ask">Fråga</string>
+    <string name="brain_map_controls">Kontroller</string>
+    <string name="brain_map_controls_title">Kartkontroller</string>
+    <string name="brain_map_fit">Anpassa till vy</string>
+    <string name="brain_map_center_selection">Centrera på valt</string>
+    <string name="brain_map_focus_enter">Fokusläge</string>
+    <string name="brain_map_focus_exit">Lämna fokusläge</string>
+    <string name="brain_map_reset">Återställ vy</string>
+    <plurals name="brain_map_hidden_kinds">
+        <item quantity="one">%1$d dold</item>
+        <item quantity="other">%1$d dolda</item>
+    </plurals>
+    <string name="brain_map_show_all">Visa alla</string>
+    <string name="brain_map_kinds_label">Typer</string>
+    <plurals name="brain_map_showing_count">
+        <item quantity="one">Visar %1$d av %2$d ämne</item>
+        <item quantity="other">Visar %1$d av %2$d ämnen</item>
+    </plurals>
+    <string name="brain_map_clear_scope">Visa alla ämnen</string>
+    <string name="brain_order_menu">Sortera anteckningar</string>
+    <string name="brain_book_filter_menu">Filtrera på bok</string>
+    <string name="brain_topic_sort_menu">Sortera ämnen</string>
+    <string name="settings_theme_system_caption">Följer enhetens tema</string>
+    <string name="settings_theme_caption_light">Ljust papper</string>
+    <string name="settings_theme_caption_sepia">Varmt gräddpapper</string>
+    <string name="settings_theme_caption_mist">Sval skiffermörk</string>
+    <string name="settings_theme_caption_study">Varm espressomörk</string>
+    <string name="settings_theme_caption_dark">Djup kolmörk</string>
+    <string name="settings_theme_caption_true_black">Sant svart för OLED</string>
 </resources>

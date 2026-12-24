@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phosphor crosshair-simple (regular), MIT licence: https://github.com/phosphor-icons/core -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="256"
+    android:viewportHeight="256">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm8,191.63V192a8,8,0,0,0-16,0v23.63a88.15,88.15,0,0,1-79.63-79.63H64a8,8,0,0,0,0-16H40.37A88.15,88.15,0,0,1,120,40.37V64a8,8,0,0,0,16,0V40.37A88.15,88.15,0,0,1,215.63,120H192a8,8,0,0,0,0,16h23.63A88.15,88.15,0,0,1,136,215.63Z" />
+</vector>

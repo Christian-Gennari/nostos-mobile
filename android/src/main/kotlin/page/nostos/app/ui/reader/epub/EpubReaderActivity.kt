@@ -369,7 +369,7 @@ class EpubReaderActivity : FragmentActivity() {
 
     private fun openAskNostos() {
         val state = viewModel.state.value
-        val selection = state.selection ?: return
+        val selection = state.selection
         askContext =
             AskNostosContext(
                 surface = "reader",
@@ -378,8 +378,8 @@ class EpubReaderActivity : FragmentActivity() {
                 bookTitle = state.bookTitle.trim().takeIf { it.isNotEmpty() },
                 bookFormat = "ebook",
                 readerType = "epub",
-                epubCfi = selection.cfi,
-                selectedText = selection.text,
+                epubCfi = selection?.cfi,
+                selectedText = selection?.text,
             )
     }
 
