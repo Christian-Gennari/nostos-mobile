@@ -61,14 +61,22 @@ fun topicKindIndex(colorKey: String?): Int? {
     return match.groupValues[1].toInt() - 1
 }
 
+/** Resolves a topic kind colour key against the selected theme's web palette. */
+fun topicKindColor(
+    colorKey: String?,
+    isLight: Boolean,
+): Color {
+    val palette = if (isLight) TopicKindLightColors else TopicKindDarkColors
+    val index = topicKindIndex(colorKey)
+    if (index == null) return if (isLight) TopicKindLightNone else TopicKindDarkNone
+    return palette.getOrElse(index) { if (isLight) TopicKindLightNone else TopicKindDarkNone }
+}
+
 /** Resolves a topic kind colour key against the current theme's web palette. */
 @Composable
 fun topicKindColor(colorKey: String?): Color {
     val colors = NostosTheme.colors
-    val palette = if (colors.isLight) TopicKindLightColors else TopicKindDarkColors
-    val index = topicKindIndex(colorKey)
-    if (index == null) return if (colors.isLight) TopicKindLightNone else TopicKindDarkNone
-    return palette.getOrElse(index) { if (colors.isLight) TopicKindLightNone else TopicKindDarkNone }
+    return topicKindColor(colorKey, colors.isLight)
 }
 
 /** The highlight rail pens and inline search-match mark for one theme. */

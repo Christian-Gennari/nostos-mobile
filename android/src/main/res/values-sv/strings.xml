@@ -5,7 +5,7 @@
 
     <string name="nav_home">Hem</string>
     <string name="nav_library">Bibliotek</string>
-    <string name="nav_notes">Anteckningar</string>
+    <string name="nav_notes">Hjärna</string>
     <string name="nav_search">Sök</string>
 
 
@@ -793,4 +793,87 @@
     <string name="ask_starter_brain_connections">Vad förenar mina ämnen?</string>
     <string name="ask_starter_brain_recent">Vad antecknade jag nyligen?</string>
     <string name="ask_starter_brain_unresolved">Vilka idéer i mina anteckningar återkommer?</string>
+
+    <!-- Brain -->
+    <string name="brain_place_all">Alla anteckningar</string>
+    <string name="brain_place_passages">Passager</string>
+    <string name="brain_place_unsorted">Osorterade</string>
+    <string name="brain_place_topics">Ämnen</string>
+    <string name="brain_place_map">Karta</string>
+    <string name="brain_sort_newest">Nyaste</string>
+    <string name="brain_sort_oldest">Äldsta</string>
+    <string name="brain_all_books">Alla böcker</string>
+    <string name="brain_book_filter_selected">Bok: %1$s</string>
+    <string name="brain_clear_filters">Rensa filter</string>
+    <string name="brain_sort_one_by_one">Sortera en i taget</string>
+    <string name="brain_sort_title">Sortera en i taget</string>
+    <string name="brain_sort_progress">%1$d av %2$d</string>
+    <string name="brain_sort_prompt">Vilka ämnen hör den här anteckningen till?</string>
+    <string name="brain_sort_add_topic_label">Hitta eller lägg till ett ämne</string>
+    <string name="brain_sort_add_topic_placeholder">Skriv ett ämnesnamn…</string>
+    <string name="brain_sort_create_topic">Skapa %1$s</string>
+    <string name="brain_sort_save_next">Spara &amp; nästa</string>
+    <string name="brain_sort_skip">Hoppa över</string>
+    <string name="brain_sort_previous">Föregående</string>
+    <string name="brain_sort_done">Klar</string>
+    <string name="brain_sort_failed">Kunde inte spara ämnena. Försök igen.</string>
+    <string name="brain_empty_unsorted_title">Inga osorterade anteckningar</string>
+    <string name="brain_empty_unsorted_body">Varje anteckning har minst ett ämne.</string>
+    <string name="brain_empty_passages_title">Inga passager än</string>
+    <string name="brain_empty_passages_body">Passager du sparar medan du läser visas här.</string>
+    <string name="brain_topics_search_placeholder">Sök ämnen…</string>
+    <string name="brain_topics_sort_most_used">Mest använda</string>
+    <string name="brain_topics_sort_az">A–Ö</string>
+    <string name="brain_topics_filter_all">Alla</string>
+    <string name="brain_topics_filter_no_kind">Ingen typ</string>
+    <string name="brain_topics_empty_title">Inga ämnen än</string>
+    <string name="brain_topics_empty_body">Lägg till ett ämne i en anteckning för att se det här.</string>
+    <string name="brain_topics_no_matches_title">Inga ämnen matchar</string>
+    <string name="brain_topics_no_matches_body">Prova ett annat ord eller rensa filtren.</string>
+    <string name="brain_topics_clear_filters">Rensa filter</string>
+    <plurals name="brain_topic_notes_count">
+        <item quantity="one">%1$d anteckning</item>
+        <item quantity="other">%1$d anteckningar</item>
+    </plurals>
+    <plurals name="brain_topic_books_count">
+        <item quantity="one">%1$d bok</item>
+        <item quantity="other">%1$d böcker</item>
+    </plurals>
+    <string name="brain_topic_add_kind">Lägg till en typ</string>
+    <string name="brain_topic_kind_picker_title">Välj en typ</string>
+    <string name="brain_topic_kind_none">Ingen typ</string>
+    <string name="brain_topic_words_heading">Dina egna ord</string>
+    <string name="brain_topic_words_add">Lägg till dina egna ord…</string>
+    <string name="brain_topic_words_edit">Redigera dina egna ord</string>
+    <string name="brain_topic_no_notes">Inga anteckningar har det här ämnet än.</string>
+    <string name="brain_topic_often_with">Ofta tillsammans med</string>
+    <string name="brain_topic_often_empty">Inget annat ämne delar anteckningar med det här än.</string>
+    <string name="brain_topic_show_on_map">Visa på kartan</string>
+    <string name="brain_topic_shared_with">Delade med %1$s</string>
+    <string name="brain_topic_not_found_title">Ämnet hittades inte</string>
+    <string name="brain_topic_not_found_body">Ämnet kan ha tagits bort.</string>
+    <string name="brain_topic_notes_heading">Anteckningar</string>
+    <string name="brain_map_colour_label">Färg</string>
+    <string name="brain_map_colour_kind">Typ</string>
+    <string name="brain_map_colour_cluster">Kluster</string>
+    <string name="brain_map_colour_none">Ingen</string>
+    <string name="brain_map_strength_label">Styrka</string>
+    <string name="brain_map_strength_option">%1$d+</string>
+    <string name="brain_map_depth_label">Djup</string>
+    <string name="brain_map_depth_option">%1$d</string>
+    <string name="brain_map_scope_around">Runt: %1$s</string>
+    <string name="brain_map_find">Hitta ett ämne…</string>
+    <string name="brain_map_find_placeholder">Hitta ett ämne…</string>
+    <string name="brain_map_find_no_matches">Inga ämnen hittades</string>
+    <string name="brain_map_legend_no_kind">Ingen typ (%1$d)</string>
+    <string name="brain_map_legend_kind">%1$s (%2$d)</string>
+    <string name="brain_map_show_all_kinds">Visa alla typer</string>
+    <string name="brain_map_empty_title">Inga ämnen på kartan än</string>
+    <string name="brain_map_empty_body">Lägg till ämnen i anteckningar för att se hur de hänger ihop.</string>
+    <string name="brain_map_loading">Ritar kartan…</string>
+    <string name="brain_map_selected_close">Stäng valt ämne</string>
+    <string name="brain_map_open_topic">Öppna ämne</string>
+    <string name="brain_map_around">Karta runt detta</string>
+    <string name="brain_select_topic_title">Välj ett ämne</string>
+    <string name="brain_select_topic_body">Välj ett ämne i listan för att se dess anteckningar här.</string>
 </resources>

@@ -94,6 +94,7 @@ import page.nostos.app.ui.components.rememberReducedMotion
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookViewModel
+import page.nostos.app.ui.screens.brain.BrainScreen
 import page.nostos.app.ui.screens.connect.ConnectEvent
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectViewModel
@@ -104,7 +105,6 @@ import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.AdaptiveLibraryScreen
 import page.nostos.app.ui.screens.library.LibraryScreen
 import page.nostos.app.ui.screens.library.LibraryViewModel
-import page.nostos.app.ui.screens.notes.NotesScreen
 import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.pairing.PairingEvent
 import page.nostos.app.ui.screens.pairing.PairingScreen
@@ -732,19 +732,26 @@ private fun AppNavHost(
                                     remember(container, route) { AppViewModelFactory(container, notesTopicId = route.topicId) }
                                 val viewModel: NotesViewModel = viewModel(factory = notesFactory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
-                                NotesScreen(
+                                BrainScreen(
                                     state = state,
-                                    onQueryChange = viewModel::updateQuery,
+                                    onPlaceSelect = viewModel::setPlace,
+                                    onOrderSelect = viewModel::setOrder,
                                     onGroupingSelect = viewModel::setGrouping,
-                                    onClearTopicFocus = viewModel::clearTopicFocus,
+                                    onBookFilterSelect = viewModel::setBookFilter,
+                                    onClearListFilters = {
+                                        viewModel.updateQuery("")
+                                        viewModel.setBookFilter(null)
+                                        viewModel.clearTopicFocus()
+                                    },
+                                    onQueryChange = viewModel::updateQuery,
                                     onOpenNote = { bookId, annotationId ->
                                         val entry =
-                                            state.groups.flatMap { it.notes }.firstOrNull { it.annotation.id == annotationId }
-                                        val canOpenReader =
+                                            state.allEntries.firstOrNull { it.annotation.id == annotationId }
+                                        if (
                                             entry != null &&
-                                                entry.bookDownloaded &&
-                                                ReaderLauncher.isSupportedFormat(entry.bookFormat)
-                                        if (canOpenReader) {
+                                            entry.bookDownloaded &&
+                                            ReaderLauncher.isSupportedFormat(entry.bookFormat)
+                                        ) {
                                             ReaderLauncher.open(context, bookId, annotationId, format = entry.bookFormat)
                                         } else {
                                             navController.navigate(BookRoute(bookId, annotationId))
@@ -760,18 +767,32 @@ private fun AppNavHost(
                                     onRemoveEditTopic = viewModel::removeEditTopic,
                                     onSaveEdit = viewModel::saveEdit,
                                     onCancelEdit = viewModel::cancelEdit,
-                                    onClearSearchAndTopic = {
-                                        viewModel.updateQuery("")
-                                        viewModel.clearTopicFocus()
-                                    },
-                                    onOpenLibrary = navigateToLibrary,
-                                    onRetry = viewModel::retry,
                                     onOpenTopic = viewModel::openTopic,
+                                    onCloseTopic = viewModel::closeTopicDetail,
                                     onPlayClip = { annotation ->
                                         container.playerController.pause()
                                         container.clipPlayerController.play(annotation.bookId, annotation)
                                     },
                                     onOpenCapture = { navController.navigate(CaptureRoute()) },
+                                    onOpenLibrary = navigateToLibrary,
+                                    onRetry = viewModel::retry,
+                                    onTopicQueryChange = viewModel::updateTopicQuery,
+                                    onTopicSortSelect = viewModel::setTopicSort,
+                                    onTopicKindFilterSelect = viewModel::setTopicKindFilter,
+                                    onClearTopicFilters = {
+                                        viewModel.updateTopicQuery("")
+                                        viewModel.setTopicKindFilter(null)
+                                    },
+                                    onSaveTopicDescription = viewModel::saveTopicDescription,
+                                    onSetTopicKind = viewModel::setTopicKind,
+                                    onSelectTopicWith = viewModel::setTopicWith,
+                                    onStartTriage = viewModel::startTriage,
+                                    onTriageToggleTopic = viewModel::triageToggleTopic,
+                                    onTriageAddTopic = viewModel::triageAddTopic,
+                                    onTriageSaveAndNext = viewModel::triageSaveAndNext,
+                                    onTriageSkip = viewModel::triageSkipNext,
+                                    onTriagePrevious = viewModel::triagePrevious,
+                                    onTriageExit = viewModel::triageExit,
                                 )
                             }
 
