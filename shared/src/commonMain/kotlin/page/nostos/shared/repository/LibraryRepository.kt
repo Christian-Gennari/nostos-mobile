@@ -67,9 +67,10 @@ class LibraryRepository(
                             val primary = members.minWith(primaryEditionComparator)
                             CollapsedWork(
                                 summary = members.toWorkSummary(primary),
-                                maxLastReadAtMillis = members.maxOfOrNull { it.lastReadAtMillis ?: Long.MIN_VALUE }?.takeIf {
-                                    it != Long.MIN_VALUE
-                                },
+                                maxLastReadAtMillis =
+                                    members.maxOfOrNull { it.lastReadAtMillis ?: Long.MIN_VALUE }?.takeIf {
+                                        it != Long.MIN_VALUE
+                                    },
                                 maxAddedAtMillis = members.maxOf { it.addedAtMillis },
                             )
                         }.sortedWith(librarySortComparator(sort))
@@ -285,7 +286,11 @@ private fun librarySortComparator(sort: LibrarySort): Comparator<CollapsedWork> 
 
         LibrarySort.Author -> {
             compareBy<CollapsedWork>(
-                { it.summary.author.orEmpty().lowercase() },
+                {
+                    it.summary.author
+                        .orEmpty()
+                        .lowercase()
+                },
                 { it.summary.title.lowercase() },
                 { it.summary.id },
             )
