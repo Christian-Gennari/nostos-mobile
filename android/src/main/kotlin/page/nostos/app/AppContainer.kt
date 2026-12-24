@@ -287,6 +287,9 @@ class AppContainer(
     private val mutableLaunchTarget = MutableStateFlow<AppLaunchTarget>(AppLaunchTarget.None)
     val launchTarget: StateFlow<AppLaunchTarget> = mutableLaunchTarget.asStateFlow()
 
+    private val mutablePendingPlayer = MutableStateFlow<String?>(null)
+    val pendingPlayer: StateFlow<String?> = mutablePendingPlayer.asStateFlow()
+
     init {
         bindRepositories()
     }
@@ -300,6 +303,16 @@ class AppContainer(
     /** Marks the pending launch target as handled after navigation or reader launch. */
     fun consumeLaunchTarget() {
         mutableLaunchTarget.value = AppLaunchTarget.None
+    }
+
+    /** Asks the app shell to open the audiobook player for [bookId]. */
+    fun requestPlayer(bookId: String) {
+        mutablePendingPlayer.value = bookId
+    }
+
+    /** Marks the pending player screen as handled after navigation. */
+    fun consumePendingPlayer() {
+        mutablePendingPlayer.value = null
     }
 
     /** Called from [NostosApplication] on process start. */

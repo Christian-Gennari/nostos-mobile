@@ -32,6 +32,7 @@ player sits above the bottom bar while a book plays.
 - Colours, highlight pens and topic kinds come from the web app's tokens.
   They are not picked again here.
 - Hanken Grotesk for the interface and Newsreader for reading and titles.
+- Libron is the default EPUB reading face (matching the web app and Ruelle), with Newsreader and Hanken Grotesk as alternates.
   Readers can choose another reading typeface.
 - Reading themes: paper, white, dark and true black.
 - Phosphor icons, as on the web.

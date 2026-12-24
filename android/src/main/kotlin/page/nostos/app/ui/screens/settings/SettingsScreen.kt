@@ -328,7 +328,9 @@ private fun themeLabel(mode: ThemeMode): Int =
     when (mode) {
         ThemeMode.System -> R.string.settings_theme_system
         ThemeMode.Light -> R.string.settings_theme_light
-        ThemeMode.Paper -> R.string.settings_theme_paper
+        ThemeMode.Sepia -> R.string.settings_theme_sepia
+        ThemeMode.Mist -> R.string.settings_theme_mist
+        ThemeMode.Study -> R.string.settings_theme_study
         ThemeMode.Dark -> R.string.settings_theme_dark
         ThemeMode.TrueBlack -> R.string.settings_theme_true_black
     }

@@ -13,11 +13,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -145,17 +147,32 @@ class EpubReaderOverlayTest {
             ),
         )
         composeRule.onNodeWithText("Moby-Dick").assert(headingMatcher())
+        val searchDescription = strings.getString(R.string.reader_search)
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.reader_search))
+            .onNodeWithContentDescription(searchDescription)
             .assert(buttonMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.reader_notes))
-            .assert(buttonMatcher())
+            .onAllNodes(hasContentDescription(searchDescription))
+            .assertCountEquals(1)
+        composeRule
+            .onAllNodes(hasContentDescription(strings.getString(R.string.reader_notes)))
+            .assertCountEquals(0)
+        val notesLabel = strings.getString(R.string.reader_chrome_notes)
+        composeRule.onAllNodes(hasText(notesLabel)).assertCountEquals(1)
+        composeRule
+            .onAllNodes(hasText(strings.getString(R.string.reader_chrome_search)))
+            .assertCountEquals(0)
+        composeRule.onAllNodes(hasText(strings.getString(R.string.reader_chrome_listen))).assertCountEquals(0)
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.reader_progress_description))
             .assertExists()
         composeRule.onNodeWithText(strings.getString(R.string.reader_percent, 8)).assertExists()
         composeRule.onNodeWithText("Loomings").assertExists()
+        composeRule
+            .onNodeWithText(notesLabel)
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(ReaderSheet.Notes, openedSheet)
         composeRule
             .onNodeWithText(strings.getString(R.string.reader_chrome_contents))
             .assert(buttonMatcher())
@@ -179,6 +196,23 @@ class EpubReaderOverlayTest {
             .onNodeWithContentDescription(strings.getString(R.string.reader_remote_dismiss))
             .performClick()
         assertEquals(1, dismissals)
+        assertClickablesHaveRole()
+    }
+
+    @Test
+    fun footerShowsListenOnlyWhenAnAudiobookSiblingEditionExists() {
+        var switchedTo: String? = null
+        render(
+            baseState().copy(chromeVisible = true, audioEditionId = "audio-edition-1"),
+            EpubReaderActions(onSwitchToAudio = { switchedTo = it }),
+        )
+        val listenLabel = strings.getString(R.string.reader_chrome_listen)
+        composeRule
+            .onNodeWithText(listenLabel)
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals("audio-edition-1", switchedTo)
+        composeRule.onAllNodes(hasText(listenLabel)).assertCountEquals(1)
         assertClickablesHaveRole()
     }
 
@@ -521,23 +555,51 @@ class EpubReaderOverlayTest {
             .performClick()
         assertEquals(ReaderPageMode.Scrolling, pageMode)
         composeRule
-            .onNodeWithText(strings.getString(R.string.reader_typeface_inter))
+            .onNodeWithText(strings.getString(R.string.reader_theme_sepia))
             .assert(buttonMatcher())
             .performClick()
-        assertEquals(ReaderTypeface.Inter, typeface)
+        assertEquals(ReaderTheme.Sepia, theme)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_theme_mist))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(ReaderTheme.Mist, theme)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_theme_study))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(ReaderTheme.Study, theme)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_theme_dark))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(ReaderTheme.Dark, theme)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_typeface_libron))
+            .assert(buttonMatcher())
+            .assertIsSelected()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_typeface_sans))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(ReaderTypeface.Sans, typeface)
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.reader_font_larger))
+            .performScrollTo()
             .performClick()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.reader_line_height_smaller))
+            .performScrollTo()
             .performClick()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.reader_margins_larger))
+            .performScrollTo()
             .performClick()
         assertEquals(1, fontSteps)
         assertEquals(-1, lineSteps)
         assertEquals(1, marginSteps)
         val volume = composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_volume_keys_title))
+        volume.performScrollTo()
         volume.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
         volume.assertIsOff()
         volume.performClick()

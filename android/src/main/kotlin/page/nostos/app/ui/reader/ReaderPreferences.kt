@@ -10,8 +10,10 @@ import org.readium.r2.navigator.preferences.Theme
 import org.readium.r2.shared.ExperimentalReadiumApi
 import page.nostos.app.ui.theme.DarkNostosColors
 import page.nostos.app.ui.theme.LightNostosColors
+import page.nostos.app.ui.theme.MistNostosColors
 import page.nostos.app.ui.theme.NostosColors
-import page.nostos.app.ui.theme.PaperNostosColors
+import page.nostos.app.ui.theme.SepiaNostosColors
+import page.nostos.app.ui.theme.StudyNostosColors
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.TrueBlackNostosColors
 
@@ -28,34 +30,63 @@ enum class ReaderPageMode(
     }
 }
 
-/** The three reading themes drawn from the Nostos tokens. */
+/** The six reading themes synced with the Nostos web and Ruelle palettes. */
 enum class ReaderTheme(
     val storageValue: String,
 ) {
     Light("light"),
-    Paper("paper"),
+    Sepia("sepia"),
+    Mist("mist"),
+    Study("study"),
     Dark("dark"),
     TrueBlack("true_black"),
     ;
 
+    /** Whether this theme draws light ink on a dark ground. */
+    val isDark: Boolean
+        get() = this != Light && this != Sepia
+
     companion object {
-        fun fromStorage(value: String?): ReaderTheme = entries.firstOrNull { it.storageValue == value } ?: Light
+        fun fromStorage(value: String?): ReaderTheme =
+            when (value?.trim()?.lowercase()) {
+                "light" -> Light
+                "sepia", "paper" -> Sepia
+                "mist" -> Mist
+                "study" -> Study
+                "dark" -> Dark
+                "true_black", "trueblack" -> TrueBlack
+                else -> Light
+            }
     }
 }
 
-/** Reading typefaces offered in the reader text sheet. */
+/**
+ * Reading typefaces offered in the reader text sheet.
+ *
+ * [Libron] is the default, matching the web app and Ruelle. [Publisher] keeps
+ * the EPUB's own embedded typography (`publisherStyles = true`).
+ */
 enum class ReaderTypeface(
     val storageValue: String,
-    val readiumName: String,
+    val readiumName: String?,
 ) {
-    Literata("literata", "Literata"),
+    Libron("libron", "Libron"),
+    Publisher("publisher", null),
     Newsreader("newsreader", "Newsreader"),
-    Inter("inter", "Inter"),
-    System("system", "sans-serif"),
+    Sans("sans", "Hanken Grotesk"),
+    Mono("mono", "monospace"),
     ;
 
     companion object {
-        fun fromStorage(value: String?): ReaderTypeface = entries.firstOrNull { it.storageValue == value } ?: Newsreader
+        fun fromStorage(value: String?): ReaderTypeface =
+            when (value?.trim()?.lowercase()) {
+                "libron", "literata" -> Libron
+                "publisher", "system" -> Publisher
+                "newsreader" -> Newsreader
+                "sans", "inter" -> Sans
+                "mono" -> Mono
+                else -> Libron
+            }
     }
 }
 
@@ -84,7 +115,7 @@ enum class HighlightPen(
 data class ReaderPreferences(
     val pageMode: ReaderPageMode = ReaderPageMode.Paginated,
     val theme: ReaderTheme = ReaderTheme.Light,
-    val typeface: ReaderTypeface = ReaderTypeface.Newsreader,
+    val typeface: ReaderTypeface = ReaderTypeface.Libron,
     val fontSize: Double = 1.0,
     val lineHeight: Double = 1.5,
     val margins: Double = 1.0,
@@ -115,7 +146,9 @@ data class ReaderPreferences(
 fun ReaderTheme.nostosColors(): NostosColors =
     when (this) {
         ReaderTheme.Light -> LightNostosColors
-        ReaderTheme.Paper -> PaperNostosColors
+        ReaderTheme.Sepia -> SepiaNostosColors
+        ReaderTheme.Mist -> MistNostosColors
+        ReaderTheme.Study -> StudyNostosColors
         ReaderTheme.Dark -> DarkNostosColors
         ReaderTheme.TrueBlack -> TrueBlackNostosColors
     }
@@ -123,7 +156,9 @@ fun ReaderTheme.nostosColors(): NostosColors =
 fun ReaderTheme.themeMode(): ThemeMode =
     when (this) {
         ReaderTheme.Light -> ThemeMode.Light
-        ReaderTheme.Paper -> ThemeMode.Paper
+        ReaderTheme.Sepia -> ThemeMode.Sepia
+        ReaderTheme.Mist -> ThemeMode.Mist
+        ReaderTheme.Study -> ThemeMode.Study
         ReaderTheme.Dark -> ThemeMode.Dark
         ReaderTheme.TrueBlack -> ThemeMode.TrueBlack
     }
@@ -140,17 +175,24 @@ fun HighlightPen.composeColor(): androidx.compose.ui.graphics.Color =
 @OptIn(ExperimentalReadiumApi::class)
 fun ReaderPreferences.toEpubPreferences(): EpubPreferences {
     val colors = theme.nostosColors()
+    val publisherStyles = typeface == ReaderTypeface.Publisher
+    val fontFamily =
+        when (typeface) {
+            ReaderTypeface.Publisher -> null
+            ReaderTypeface.Mono -> FontFamily.MONOSPACE
+            else -> FontFamily(typeface.readiumName.orEmpty())
+        }
     return EpubPreferences(
         backgroundColor =
             org.readium.r2.navigator.preferences
                 .Color(colors.background.toArgb()),
         columnCount = ColumnCount.AUTO,
-        fontFamily = FontFamily(typeface.readiumName),
+        fontFamily = fontFamily,
         fontSize = fontSize.coerceIn(0.1, 5.0),
-        imageFilter = if (theme == ReaderTheme.Dark || theme == ReaderTheme.TrueBlack) ImageFilter.DARKEN else null,
+        imageFilter = if (theme.isDark) ImageFilter.DARKEN else null,
         lineHeight = lineHeight.coerceIn(1.0, 2.0),
         pageMargins = margins.coerceIn(0.0, 4.0),
-        publisherStyles = false,
+        publisherStyles = publisherStyles,
         scroll = pageMode == ReaderPageMode.Scrolling,
         textAlign = TextAlign.START,
         textColor =
@@ -159,8 +201,8 @@ fun ReaderPreferences.toEpubPreferences(): EpubPreferences {
         theme =
             when (theme) {
                 ReaderTheme.Light -> Theme.LIGHT
-                ReaderTheme.Paper -> Theme.SEPIA
-                ReaderTheme.Dark, ReaderTheme.TrueBlack -> Theme.DARK
+                ReaderTheme.Sepia -> Theme.SEPIA
+                ReaderTheme.Mist, ReaderTheme.Study, ReaderTheme.Dark, ReaderTheme.TrueBlack -> Theme.DARK
             },
     )
 }

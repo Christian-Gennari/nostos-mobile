@@ -26,6 +26,7 @@ import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ProgressState
@@ -153,6 +154,7 @@ data class EpubReaderUiState(
     val bookTitle: String = "",
     val bookAuthor: String? = null,
     val localPath: String? = null,
+    val audioEditionId: String? = null,
     val startPosition: EpubStartPosition = EpubStartPosition.None,
     val preferences: ReaderPreferences = ReaderPreferences(),
     val toc: List<EpubTocEntry> = emptyList(),
@@ -268,6 +270,11 @@ class EpubReaderViewModel(
                                     bookTitle = detail?.book?.title.orEmpty(),
                                     bookAuthor = detail?.book?.author,
                                     localPath = localPath,
+                                    audioEditionId =
+                                        detail
+                                            ?.editions
+                                            ?.firstOrNull { it.type == BookType.Audiobook && it.hasFile && it.id != detail.book.id }
+                                            ?.id,
                                     annotations = annotations,
                                     topics = topics,
                                     placements = placements,

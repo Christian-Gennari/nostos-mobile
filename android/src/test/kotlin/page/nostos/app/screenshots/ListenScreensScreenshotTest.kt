@@ -160,7 +160,7 @@ class ListenScreensScreenshotTest {
             }
         }
         capture("player-light.png", ThemeMode.Light, true)
-        capture("player-paper.png", ThemeMode.Paper, true)
+        capture("player-paper.png", ThemeMode.Sepia, true)
         capture("player-dark.png", ThemeMode.Dark, true)
         capture("book-listen-light.png", ThemeMode.Light, false)
         capture("book-listen-dark.png", ThemeMode.Dark, false)

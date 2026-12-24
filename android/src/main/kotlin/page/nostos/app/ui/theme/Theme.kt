@@ -16,13 +16,24 @@ enum class ThemeMode(
 ) {
     System("system"),
     Light("light"),
-    Paper("paper"),
+    Sepia("sepia"),
+    Mist("mist"),
+    Study("study"),
     Dark("dark"),
     TrueBlack("true_black"),
     ;
 
     companion object {
-        fun fromStorage(value: String?): ThemeMode = entries.firstOrNull { it.storageValue == value } ?: System
+        fun fromStorage(value: String?): ThemeMode =
+            when (value?.trim()?.lowercase()) {
+                "light" -> Light
+                "sepia", "paper" -> Sepia
+                "mist" -> Mist
+                "study" -> Study
+                "dark" -> Dark
+                "true_black", "trueblack" -> TrueBlack
+                else -> System
+            }
     }
 }
 
@@ -43,7 +54,9 @@ fun NostosTheme(
         when (themeMode) {
             ThemeMode.System -> if (darkTheme) DarkNostosColors else LightNostosColors
             ThemeMode.Light -> LightNostosColors
-            ThemeMode.Paper -> PaperNostosColors
+            ThemeMode.Sepia -> SepiaNostosColors
+            ThemeMode.Mist -> MistNostosColors
+            ThemeMode.Study -> StudyNostosColors
             ThemeMode.Dark -> DarkNostosColors
             ThemeMode.TrueBlack -> TrueBlackNostosColors
         }
@@ -57,13 +70,16 @@ fun NostosTheme(
 }
 
 /** Whether [themeMode] draws a dark surface. */
-@Composable
-fun ThemeMode.isDark(darkTheme: Boolean = isSystemInDarkTheme()): Boolean =
+fun ThemeMode.isDark(darkTheme: Boolean): Boolean =
     when (this) {
         ThemeMode.System -> darkTheme
-        ThemeMode.Light, ThemeMode.Paper -> false
-        ThemeMode.Dark, ThemeMode.TrueBlack -> true
+        ThemeMode.Light, ThemeMode.Sepia -> false
+        ThemeMode.Mist, ThemeMode.Study, ThemeMode.Dark, ThemeMode.TrueBlack -> true
     }
+
+/** Whether the current [themeMode] draws a dark surface under the system setting. */
+@Composable
+fun ThemeMode.isDark(): Boolean = isDark(isSystemInDarkTheme())
 
 /** The theme tokens of the current theme. */
 object NostosTheme {

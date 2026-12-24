@@ -4,13 +4,14 @@ import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import page.nostos.app.R
 
 /** Hanken Grotesk for the interface. */
-private val HankenGrotesk =
+internal val HankenGroteskFontFamily =
     FontFamily(
         Font(R.font.hanken_grotesk_regular, FontWeight.Normal),
         Font(R.font.hanken_grotesk_medium, FontWeight.Medium),
@@ -18,17 +19,26 @@ private val HankenGrotesk =
     )
 
 /** Newsreader for reading and titles. */
-private val Newsreader =
+internal val NewsreaderFontFamily =
     FontFamily(
         Font(R.font.newsreader_regular, FontWeight.Normal),
         Font(R.font.newsreader_medium, FontWeight.Medium),
         Font(R.font.newsreader_semibold, FontWeight.SemiBold),
     )
 
+/** Libron, the default reading face shared with the web app and Ruelle. */
+internal val LibronFontFamily =
+    FontFamily(
+        Font(R.font.libron_regular, FontWeight.Normal, FontStyle.Normal),
+        Font(R.font.libron_italic, FontWeight.Normal, FontStyle.Italic),
+        Font(R.font.libron_bold, FontWeight.Bold, FontStyle.Normal),
+        Font(R.font.libron_bold_italic, FontWeight.Bold, FontStyle.Italic),
+    )
+
 // Sizes come from the token table in docs/design.md.
 private val ScreenTitle =
     TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = NewsreaderFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 32.sp,
         lineHeight = 36.sp,
@@ -37,7 +47,7 @@ private val ScreenTitle =
 
 private val BookTitle =
     TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = NewsreaderFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 28.sp,
         lineHeight = 32.sp,
@@ -46,7 +56,7 @@ private val BookTitle =
 
 private val SectionTitle =
     TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = NewsreaderFontFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 23.sp,
         lineHeight = 26.sp,
@@ -55,7 +65,7 @@ private val SectionTitle =
 
 private val Quote =
     TextStyle(
-        fontFamily = Newsreader,
+        fontFamily = NewsreaderFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 19.sp,
         lineHeight = 28.5.sp,
@@ -63,7 +73,7 @@ private val Quote =
 
 private val Body =
     TextStyle(
-        fontFamily = HankenGrotesk,
+        fontFamily = HankenGroteskFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 20.sp,
@@ -71,7 +81,7 @@ private val Body =
 
 private val Button =
     TextStyle(
-        fontFamily = HankenGrotesk,
+        fontFamily = HankenGroteskFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 22.sp,
@@ -79,7 +89,7 @@ private val Button =
 
 private val RowTitle =
     TextStyle(
-        fontFamily = HankenGrotesk,
+        fontFamily = HankenGroteskFontFamily,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 20.sp,
@@ -87,7 +97,7 @@ private val RowTitle =
 
 private val Detail =
     TextStyle(
-        fontFamily = HankenGrotesk,
+        fontFamily = HankenGroteskFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
@@ -95,7 +105,7 @@ private val Detail =
 
 private val NavLabel =
     TextStyle(
-        fontFamily = HankenGrotesk,
+        fontFamily = HankenGroteskFontFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
@@ -106,56 +116,56 @@ object NostosType {
     /** Typographic book cover placeholder title. */
     val coverTitle: TextStyle =
         TextStyle(
-            fontFamily = Newsreader,
+            fontFamily = NewsreaderFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
             lineHeight = 17.sp,
         )
     val coverAuthor: TextStyle =
         TextStyle(
-            fontFamily = HankenGrotesk,
+            fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 11.sp,
             lineHeight = 14.sp,
         )
     val coverMonogram: TextStyle =
         TextStyle(
-            fontFamily = Newsreader,
+            fontFamily = NewsreaderFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 18.sp,
             lineHeight = 20.sp,
         )
     val sectionLabel: TextStyle =
         TextStyle(
-            fontFamily = HankenGrotesk,
+            fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 15.sp,
             lineHeight = 20.sp,
         )
     val gridTitle: TextStyle =
         TextStyle(
-            fontFamily = HankenGrotesk,
+            fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
             lineHeight = 18.sp,
         )
     val chipLabel: TextStyle =
         TextStyle(
-            fontFamily = HankenGrotesk,
+            fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.Medium,
             fontSize = 14.sp,
             lineHeight = 18.sp,
         )
     val navLabelSelected: TextStyle =
         TextStyle(
-            fontFamily = HankenGrotesk,
+            fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
             fontSize = 12.sp,
             lineHeight = 16.sp,
         )
     val detailMuted: TextStyle =
         TextStyle(
-            fontFamily = HankenGrotesk,
+            fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -164,7 +174,7 @@ object NostosType {
     /** Newsreader prose for book descriptions, matching the web app's synopsis typography. */
     val readingBody: TextStyle =
         TextStyle(
-            fontFamily = Newsreader,
+            fontFamily = NewsreaderFontFamily,
             fontWeight = FontWeight.Normal,
             fontSize = 16.sp,
             lineHeight = 26.sp,

@@ -43,7 +43,9 @@ class ThemeContrastTest {
     private fun themes(): List<Pair<String, NostosColors>> =
         listOf(
             "light" to LightNostosColors,
-            "paper" to PaperNostosColors,
+            "sepia" to SepiaNostosColors,
+            "mist" to MistNostosColors,
+            "study" to StudyNostosColors,
             "dark" to DarkNostosColors,
             "true black" to TrueBlackNostosColors,
         )
