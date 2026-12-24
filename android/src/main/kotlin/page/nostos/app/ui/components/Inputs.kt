@@ -18,10 +18,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -51,6 +54,8 @@ fun NostosTextField(
     enabled: Boolean = true,
     supportingText: String? = null,
     isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
     val colors = NostosTheme.colors
     OutlinedTextField(
@@ -77,7 +82,7 @@ fun NostosTextField(
                     Text(
                         text = supportingText,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = colors.muted,
+                        color = if (isError) colors.error else colors.muted,
                     )
                 }
             } else {
@@ -87,6 +92,8 @@ fun NostosTextField(
         singleLine = true,
         shape = RoundedCornerShape(NostosSizes.corner),
         textStyle = MaterialTheme.typography.bodyLarge,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
         colors = nostosTextFieldColors(),
     )
 }
@@ -130,12 +137,12 @@ fun SearchField(
                         modifier =
                             Modifier
                                 .size(NostosSizes.touchTarget)
+                                .clip(CircleShape)
                                 .clickable(
                                     onClickLabel = clearLabel,
                                     role = Role.Button,
                                     onClick = { onValueChange("") },
                                 ).semantics {
-                                    role = Role.Button
                                     contentDescription = clearLabel
                                 },
                         contentAlignment = Alignment.Center,
@@ -167,12 +174,14 @@ fun NostosMultilineField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    isError: Boolean = false,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth().heightIn(min = NostosSizes.noteEditorMinHeight),
         label = { Text(text = label, style = MaterialTheme.typography.bodyLarge) },
+        isError = isError,
         shape = RoundedCornerShape(NostosSizes.corner),
         textStyle = MaterialTheme.typography.bodyLarge,
         colors = nostosTextFieldColors(),
@@ -192,15 +201,46 @@ fun nostosTextFieldColors() =
         focusedBorderColor = NostosTheme.colors.primary,
         unfocusedBorderColor = NostosTheme.colors.controlBorder,
         disabledBorderColor = NostosTheme.colors.border,
-        errorBorderColor = NostosTheme.colors.primary,
+        errorBorderColor = NostosTheme.colors.error,
         focusedLabelColor = NostosTheme.colors.muted,
         unfocusedLabelColor = NostosTheme.colors.muted,
         disabledLabelColor = NostosTheme.colors.lightText,
-        errorLabelColor = NostosTheme.colors.muted,
+        errorLabelColor = NostosTheme.colors.error,
         focusedPlaceholderColor = NostosTheme.colors.lightText,
         unfocusedPlaceholderColor = NostosTheme.colors.lightText,
         disabledPlaceholderColor = NostosTheme.colors.lightText,
     )
+
+/** Tokenized switch keeping consistent border and contrast across every theme. */
+@Composable
+fun NostosSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = NostosTheme.colors
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        colors =
+            SwitchDefaults.colors(
+                checkedThumbColor = colors.onPrimary,
+                checkedTrackColor = colors.primary,
+                checkedBorderColor = colors.primary,
+                uncheckedThumbColor = colors.muted,
+                uncheckedTrackColor = colors.surfaceAlt,
+                uncheckedBorderColor = colors.controlBorder,
+                disabledCheckedThumbColor = colors.surface,
+                disabledCheckedTrackColor = colors.border,
+                disabledUncheckedThumbColor = colors.lightText,
+                disabledUncheckedTrackColor = colors.surfaceAlt,
+                disabledUncheckedBorderColor = colors.border,
+            ),
+    )
+}
 
 /**
  * The design's round filter chip inside a 48 dp touch target. The pill is
@@ -227,6 +267,7 @@ fun NostosChip(
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
                 .widthIn(min = NostosSizes.touchTarget)
+                .clip(shape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     role = Role.Button
@@ -285,6 +326,8 @@ fun NostosChip(
                         NostosType.chipLabel
                     },
                 color = content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

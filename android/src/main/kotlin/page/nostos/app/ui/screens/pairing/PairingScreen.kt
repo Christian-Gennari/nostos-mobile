@@ -1,17 +1,36 @@
 package page.nostos.app.ui.screens.pairing
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.core.content.getSystemService
+import kotlinx.coroutines.delay
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.HelpNotice
@@ -20,6 +39,7 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
+import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.errorHelp
@@ -28,6 +48,7 @@ import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.shared.protocol.NostosError
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PairingScreen(
     state: PairingUiState,
@@ -44,7 +65,15 @@ fun PairingScreen(
     onUseAnotherServer: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
-    NostosScreen(modifier = modifier) {
+    val context = LocalContext.current
+    var codeCopied by remember(state.code) { mutableStateOf(false) }
+    LaunchedEffect(codeCopied) {
+        if (codeCopied) {
+            delay(2000L)
+            codeCopied = false
+        }
+    }
+    NostosScreen(modifier = modifier.imePadding()) {
         BackButton(onClick = onBack)
         Spacer(Modifier.height(NostosSpacing.small))
         ScreenTitle(text = stringResource(R.string.pairing_title))
@@ -80,6 +109,8 @@ fun PairingScreen(
                                 },
                             )
                         },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { onGetCode() }),
                 )
                 Spacer(Modifier.height(NostosSpacing.large))
                 NostosButton(
@@ -114,19 +145,43 @@ fun PairingScreen(
                 Spacer(Modifier.height(NostosSpacing.xSmall))
                 val code = state.code.orEmpty()
                 val codeDescription = stringResource(R.string.pairing_code_description, code)
-                Text(
-                    text = code,
-                    modifier =
-                        Modifier.clearAndSetSemantics {
-                            contentDescription = codeDescription
-                        },
-                    style =
-                        MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = NostosSizes.codeLetterSpacing,
-                        ),
-                    color = colors.text,
-                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = code,
+                        modifier =
+                            Modifier.clearAndSetSemantics {
+                                contentDescription = codeDescription
+                            },
+                        style =
+                            MaterialTheme.typography.headlineLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = NostosSizes.codeLetterSpacing,
+                                fontFeatureSettings = "tnum",
+                            ),
+                        color = colors.text,
+                    )
+                    if (code.isNotBlank()) {
+                        val copyLabel = stringResource(R.string.pairing_code_label)
+                        NostosTextAction(
+                            text =
+                                stringResource(
+                                    if (codeCopied) R.string.pairing_code_copied else R.string.pairing_copy_code,
+                                ),
+                            onClick = {
+                                context
+                                    .getSystemService<ClipboardManager>()
+                                    ?.setPrimaryClip(ClipData.newPlainText(copyLabel, code))
+                                codeCopied = true
+                            },
+                            leadingIcon = painterResource(if (codeCopied) R.drawable.ic_check else R.drawable.ic_copy),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(NostosSpacing.xLarge))
                 NostosButton(
                     text = stringResource(R.string.pairing_open_again),
@@ -256,7 +311,11 @@ fun PairingScreen(
             }
         }
 
-        if (state.phase != PairingPhase.Approved && state.phase != PairingPhase.AnotherAccount) {
+        if (
+            state.phase != PairingPhase.Approved &&
+            state.phase != PairingPhase.AnotherAccount &&
+            state.phase != PairingPhase.VerifyingAccount
+        ) {
             Spacer(Modifier.height(NostosSpacing.xLarge))
             NostosButton(
                 text = stringResource(R.string.pairing_use_another_server),

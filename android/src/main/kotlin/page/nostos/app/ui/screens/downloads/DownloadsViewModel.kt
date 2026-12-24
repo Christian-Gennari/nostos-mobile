@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -113,6 +114,15 @@ class DownloadsViewModel(
                 freeBytes = free,
                 wifiOnly = wifiOnly,
                 prompt = currentPrompt,
+            )
+        }.catch {
+            emit(
+                DownloadsUiState(
+                    loaded = true,
+                    freeBytes = freeBytes.value,
+                    wifiOnly = wifiOnlyFlow.value,
+                    prompt = prompt.value,
+                ),
             )
         }.stateIn(
             scope = viewModelScope,

@@ -249,7 +249,10 @@ class EpubReaderActivity : FragmentActivity() {
                         statusBarStyle = systemBarStyle(darkMode),
                         navigationBarStyle = systemBarStyle(darkMode),
                     )
-                    WindowCompat.getInsetsController(activity.window, view).isAppearanceLightStatusBars = !darkMode
+                    WindowCompat.getInsetsController(activity.window, view).apply {
+                        isAppearanceLightStatusBars = !darkMode
+                        isAppearanceLightNavigationBars = !darkMode
+                    }
                 }
             }
             NostosTheme(themeMode = themeMode) {

@@ -5,10 +5,12 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -27,6 +31,7 @@ import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
 import java.io.File
+import android.graphics.Color as AndroidColor
 
 /**
  * Dedicated PDF reader host: edge-to-edge Compose chrome around a local-only
@@ -56,13 +61,29 @@ class PdfReaderActivity :
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        val darkInitial = initialDark()
+        enableEdgeToEdge(
+            statusBarStyle = systemBarStyle(darkInitial),
+            navigationBarStyle = systemBarStyle(darkInitial),
+        )
         super.onCreate(savedInstanceState)
         setContent {
             val themeMode by container.themeStore.themeMode.collectAsStateWithLifecycle()
             NostosTheme(themeMode = themeMode) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val colors = NostosTheme.colors
+                val view = LocalView.current
+                val isDarkTheme = !colors.isLight
+                SideEffect {
+                    enableEdgeToEdge(
+                        statusBarStyle = systemBarStyle(isDarkTheme),
+                        navigationBarStyle = systemBarStyle(isDarkTheme),
+                    )
+                    WindowCompat.getInsetsController(window, view).apply {
+                        isAppearanceLightStatusBars = !isDarkTheme
+                        isAppearanceLightNavigationBars = !isDarkTheme
+                    }
+                }
                 val context = LocalContext.current
                 val bridge = remember { PdfReaderBridge(this@PdfReaderActivity) }
                 var webController by remember { mutableStateOf<PdfWebController?>(null) }
@@ -248,6 +269,13 @@ class PdfReaderActivity :
             .themeMode.value
             .isDark(systemDark)
     }
+
+    private fun systemBarStyle(dark: Boolean): SystemBarStyle =
+        if (dark) {
+            SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+        }
 
     companion object {
         private const val EXTRA_BOOK_ID = "page.nostos.app.extra.PDF_BOOK_ID"

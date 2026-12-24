@@ -122,6 +122,9 @@ class AudioPlayerController(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val buffering = playbackState == Player.STATE_BUFFERING
                 mutableState.update { it.copy(isBuffering = buffering) }
+                if (playbackState == Player.STATE_READY) {
+                    player?.let(::backfillDurationIfNeeded)
+                }
                 if (playbackState == Player.STATE_ENDED) {
                     lastSavedAtMillis = nowMillis()
                     persistPositionAsync(ReadingStatus.Finished)
@@ -595,6 +598,7 @@ class AudioPlayerController(
         val exo = player ?: return
         val current = mutableState.value
         if (!current.loaded) return
+        backfillDurationIfNeeded(exo)
         val position = currentPositionSeconds()
         val chapters = current.chapters
         val chapterIndex = AudioPlaybackMath.chapterIndexAt(chapters, position)
@@ -605,6 +609,25 @@ class AudioPlayerController(
                 currentChapterIndex = chapterIndex,
                 currentTrackIndex = trackIndex,
             )
+        }
+    }
+
+    private fun backfillDurationIfNeeded(exo: ExoPlayer) {
+        val current = mutableState.value
+        if (!current.loaded || current.durationSeconds > 0.0) return
+        val ms = exo.duration
+        if (ms <= 0L || ms == C.TIME_UNSET) return
+        val trackSeconds = ms / 1000.0
+        val trackIndex = exo.currentMediaItemIndex.coerceAtLeast(0)
+        val track = currentTracks.getOrNull(trackIndex)
+        val estimated =
+            if (currentTracks.size <= 1) {
+                trackSeconds
+            } else {
+                (track?.startOffsetSeconds ?: 0.0) + trackSeconds
+            }
+        if (estimated > 0.0) {
+            mutableState.update { it.copy(durationSeconds = estimated) }
         }
     }
 

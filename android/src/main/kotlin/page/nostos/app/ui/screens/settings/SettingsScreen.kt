@@ -9,18 +9,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Switch
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.AppLanguage
+import page.nostos.app.data.formatOriginHost
+import page.nostos.app.data.isNostosCloudOrigin
 import page.nostos.app.ui.components.AppThemeSwatchPicker
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.DetailRow
@@ -31,6 +36,7 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
+import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
@@ -64,9 +70,18 @@ fun SettingsScreen(
     onOpenDownloads: () -> Unit = {},
     onWifiOnlyChange: (Boolean) -> Unit = {},
     onLanguageSelect: (AppLanguage) -> Unit = {},
+    onOpenBilling: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
+    val context = LocalContext.current
+    val appVersion =
+        remember(context) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+        }
     NostosScreen(modifier = modifier) {
         BackButton(onClick = onBack)
         Spacer(Modifier.height(NostosSpacing.small))
@@ -110,10 +125,17 @@ fun SettingsScreen(
 
         SectionHeading(text = stringResource(R.string.settings_section_account))
         val account = state.account
+        val isCloud = isNostosCloudOrigin(account?.origin)
         val unknown = stringResource(R.string.settings_not_connected)
+        val serverDisplay =
+            when {
+                isCloud -> stringResource(R.string.account_menu_cloud_name)
+                account?.origin != null -> formatOriginHost(account.origin) ?: account.origin
+                else -> unknown
+            }
         DetailRow(
             label = stringResource(R.string.settings_server),
-            value = account?.origin ?: unknown,
+            value = serverDisplay,
         )
         DetailRow(
             label = stringResource(R.string.settings_device_name),
@@ -145,6 +167,15 @@ fun SettingsScreen(
                     )
                 },
         )
+        if (isCloud && onOpenBilling != null) {
+            Spacer(Modifier.height(NostosSpacing.medium))
+            NostosButton(
+                text = stringResource(R.string.account_menu_billing),
+                onClick = onOpenBilling,
+                style = NostosButtonStyle.Outline,
+                leadingIcon = painterResource(R.drawable.ic_credit_card),
+            )
+        }
 
         SectionHeading(text = stringResource(R.string.settings_section_sync))
         NostosButton(
@@ -157,6 +188,10 @@ fun SettingsScreen(
             onClick = onSyncNow,
             enabled = !state.syncing && state.reconnect == null,
         )
+        if (state.syncing) {
+            Spacer(Modifier.height(NostosSpacing.small))
+            SyncProgressLine()
+        }
 
         SectionHeading(text = stringResource(R.string.settings_section_storage))
         Row(
@@ -177,17 +212,17 @@ fun SettingsScreen(
             Column(modifier = Modifier.weight(1f).padding(end = NostosSpacing.medium)) {
                 Text(
                     text = stringResource(R.string.downloads_wifi_only),
-                    style = androidx.compose.material3.MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge,
                     color = colors.text,
                 )
                 Text(
                     text = stringResource(R.string.downloads_wifi_only_hint),
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = colors.muted,
                 )
             }
-            Switch(
+            NostosSwitch(
                 checked = state.wifiOnlyDownloads,
                 onCheckedChange = null,
             )
@@ -222,6 +257,14 @@ fun SettingsScreen(
                         onLanguageSelect(language)
                     }
                 },
+            )
+        }
+
+        if (appVersion != null) {
+            Spacer(Modifier.height(NostosSpacing.large))
+            DetailRow(
+                label = stringResource(R.string.settings_version),
+                value = appVersion,
             )
         }
 

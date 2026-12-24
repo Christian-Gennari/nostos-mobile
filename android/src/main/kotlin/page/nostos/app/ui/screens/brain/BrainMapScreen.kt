@@ -167,7 +167,8 @@ fun BrainMapScreen(
         colourChoice
             ?.let { stored -> MapColourMode.entries.firstOrNull { it.name == stored } }
             ?: defaultMode
-    var hiddenKinds by remember { mutableStateOf(emptySet<String>()) }
+    var hiddenKindsList by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val hiddenKinds = remember(hiddenKindsList) { hiddenKindsList.toSet() }
     var selectedNodeId by rememberSaveable { mutableStateOf(initialSelectedNodeId) }
     var findOpen by rememberSaveable { mutableStateOf(false) }
     var findQuery by rememberSaveable { mutableStateOf("") }
@@ -180,11 +181,15 @@ fun BrainMapScreen(
     var lastFittedSignature by remember { mutableStateOf<String?>(null) }
     var pendingFocusId by remember { mutableStateOf<String?>(null) }
 
-    BackHandler(enabled = findOpen || focusMode) {
+    BackHandler(enabled = findOpen || selectedNodeId != null || focusMode) {
         when {
             findOpen -> {
                 findOpen = false
                 findQuery = ""
+            }
+
+            selectedNodeId != null -> {
+                selectedNodeId = null
             }
 
             focusMode -> {
@@ -297,6 +302,22 @@ fun BrainMapScreen(
             }
         }
     val hasActiveControls = hiddenKinds.isNotEmpty() || minSharedNotes > 1 || aroundTopicId != null
+    val fillColors =
+        remember(currentGraph, colourMode, colors.isLight) {
+            val palette = if (colors.isLight) TopicKindLightColors else TopicKindDarkColors
+            val none = if (colors.isLight) TopicKindLightNone else TopicKindDarkNone
+            currentGraph
+                ?.nodes
+                ?.associate { node ->
+                    val color =
+                        when (colourMode) {
+                            MapColourMode.Kind -> topicKindColor(node.kindColorKey, colors.isLight)
+                            MapColourMode.Cluster -> palette[node.cluster.mod(palette.size)]
+                            MapColourMode.None -> none
+                        }
+                    node.id to color
+                }.orEmpty()
+        }
 
     Box(modifier = modifier.fillMaxSize().background(colors.background)) {
         when {
@@ -321,28 +342,32 @@ fun BrainMapScreen(
                             .padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.xScreen),
                     contentAlignment = Alignment.Center,
                 ) {
-                    EmptyState(
-                        title = stringResource(R.string.brain_map_empty_title),
-                        body = stringResource(R.string.brain_map_empty_body),
-                    )
+                    if (hasActiveControls) {
+                        EmptyState(
+                            title = stringResource(R.string.brain_map_all_hidden_title),
+                            body = stringResource(R.string.brain_map_all_hidden_body),
+                        ) {
+                            NostosButton(
+                                text = stringResource(R.string.brain_map_show_all),
+                                onClick = {
+                                    hiddenKindsList = emptyList()
+                                    if (minSharedNotes != 1) onStrengthSelect(1)
+                                    if (aroundTopicId != null) onClearScope()
+                                    lastFittedSignature = null
+                                },
+                                style = NostosButtonStyle.Outline,
+                            )
+                        }
+                    } else {
+                        EmptyState(
+                            title = stringResource(R.string.brain_map_empty_title),
+                            body = stringResource(R.string.brain_map_empty_body),
+                        )
+                    }
                 }
             }
 
             else -> {
-                val fillColors =
-                    remember(currentGraph, colourMode, colors.isLight) {
-                        val palette = if (colors.isLight) TopicKindLightColors else TopicKindDarkColors
-                        val none = if (colors.isLight) TopicKindLightNone else TopicKindDarkNone
-                        currentGraph.nodes.associate { node ->
-                            val color =
-                                when (colourMode) {
-                                    MapColourMode.Kind -> topicKindColor(node.kindColorKey, colors.isLight)
-                                    MapColourMode.Cluster -> palette[node.cluster.mod(palette.size)]
-                                    MapColourMode.None -> none
-                                }
-                            node.id to color
-                        }
-                    }
                 val activeSelectedId = selectedSummary?.topic?.id
                 val neighborIds =
                     remember(currentGraph, activeSelectedId) {
@@ -358,6 +383,20 @@ fun BrainMapScreen(
                         }
                     }
                 val maxShared = remember(currentGraph) { currentGraph.edges.maxOfOrNull { it.sharedNotes } ?: 1 }
+                val orderedNodes =
+                    remember(currentGraph, activeSelectedId, neighborIds) {
+                        if (activeSelectedId != null) {
+                            currentGraph.nodes.sortedBy { node ->
+                                when {
+                                    node.id == activeSelectedId -> 2
+                                    node.id in neighborIds || node.id == currentGraph.rootId -> 1
+                                    else -> 0
+                                }
+                            }
+                        } else {
+                            currentGraph.nodes
+                        }
+                    }
                 val labelPriorityNodes =
                     remember(currentGraph, activeSelectedId, neighborIds) {
                         currentGraph.nodes.sortedWith(
@@ -393,9 +432,9 @@ fun BrainMapScreen(
                         )
                     }
                 val dimmedLabelStyle =
-                    remember(colors.muted) {
+                    remember(colors.muted, colors.isLight) {
                         TextStyle(
-                            color = colors.muted.copy(alpha = 0.35f),
+                            color = colors.muted.copy(alpha = if (colors.isLight) 0.38f else 0.50f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Normal,
                         )
@@ -440,6 +479,7 @@ fun BrainMapScreen(
                         )
                     }
                 val edgeColor = colors.muted
+                val isLightTheme = colors.isLight
                 val accentColor = colors.accent
                 val bgColor = colors.background
                 val surfaceColor = colors.surface
@@ -501,9 +541,31 @@ fun BrainMapScreen(
                                         (edge.fromId == activeSelectedId || edge.toId == activeSelectedId)
                                 val color =
                                     when {
-                                        incident -> accentColor.copy(alpha = 0.48f + 0.38f * strength)
-                                        hasSelection -> edgeColor.copy(alpha = 0.06f)
-                                        else -> edgeColor.copy(alpha = 0.16f + 0.30f * strength)
+                                        incident -> {
+                                            accentColor.copy(
+                                                alpha =
+                                                    if (isLightTheme) {
+                                                        0.48f + 0.38f * strength
+                                                    } else {
+                                                        0.56f + 0.36f * strength
+                                                    },
+                                            )
+                                        }
+
+                                        hasSelection -> {
+                                            edgeColor.copy(alpha = if (isLightTheme) 0.07f else 0.12f)
+                                        }
+
+                                        else -> {
+                                            edgeColor.copy(
+                                                alpha =
+                                                    if (isLightTheme) {
+                                                        0.16f + 0.30f * strength
+                                                    } else {
+                                                        0.24f + 0.34f * strength
+                                                    },
+                                            )
+                                        }
                                     }
                                 val stroke =
                                     if (incident) {
@@ -521,18 +583,6 @@ fun BrainMapScreen(
                             }
 
                             // Nodes (dimmed nodes first, then highlighted/selected on top)
-                            val orderedNodes =
-                                if (hasSelection) {
-                                    currentGraph.nodes.sortedBy { node ->
-                                        when {
-                                            node.id == activeSelectedId -> 2
-                                            node.id in neighborIds || node.id == currentGraph.rootId -> 1
-                                            else -> 0
-                                        }
-                                    }
-                                } else {
-                                    currentGraph.nodes
-                                }
                             orderedNodes.forEach { node ->
                                 val r = displayRadius(node)
                                 val fill = fillColors[node.id] ?: colors.muted
@@ -540,7 +590,7 @@ fun BrainMapScreen(
                                 val isSelected = node.id == activeSelectedId
                                 val isRoot = node.id == currentGraph.rootId
                                 val isNeighbor = node.id in neighborIds
-                                val alpha = if (hasSelection && !isSelected && !isNeighbor && !isRoot) 0.22f else 1f
+                                val alpha = if (hasSelection && !isSelected && !isNeighbor && !isRoot) 0.26f else 1f
 
                                 // Crisp background halo separates nodes from edges
                                 drawCircle(
@@ -675,10 +725,15 @@ fun BrainMapScreen(
 
         // Top floating overlay: search bar OR active filter pills + search icon
         if (findOpen) {
+            val mappedTopics =
+                remember(state.allTopics, nodesById) {
+                    state.allTopics.filter { it.topic.id in nodesById }
+                }
             MapFloatingSearchOverlay(
                 query = findQuery,
                 onQueryChange = { findQuery = it },
-                topics = state.allTopics,
+                topics = mappedTopics,
+                fillColors = fillColors,
                 selectedNodeId = selectedNodeId,
                 onSelectTopic = { id ->
                     selectedNodeId = id
@@ -740,7 +795,7 @@ fun BrainMapScreen(
                         FloatingStatusPill(
                             label = "$hiddenLabel · $showAllLabel",
                             emphasized = false,
-                            onClick = { hiddenKinds = emptySet() },
+                            onClick = { hiddenKindsList = emptyList() },
                         )
                     }
                 }
@@ -760,16 +815,32 @@ fun BrainMapScreen(
                 horizontalAlignment = Alignment.End,
             ) {
                 val selectedNode = nodesById[selectedSummary.topic.id]
-                if (selectedNode != null) {
-                    FloatingCircleIconButton(
-                        iconRes = R.drawable.ic_crosshair,
-                        contentDescription = stringResource(R.string.brain_map_center_selection),
-                        onClick = { focusCameraOn(selectedNode) },
-                        modifier = Modifier.padding(end = NostosSpacing.medium),
-                    )
+                Row(
+                    modifier = Modifier.padding(end = NostosSpacing.medium),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (focusMode) {
+                        FloatingCircleIconButton(
+                            iconRes = R.drawable.ic_focus_exit,
+                            contentDescription = stringResource(R.string.brain_map_focus_exit),
+                            onClick = onToggleFocusMode,
+                        )
+                    }
+                    if (selectedNode != null) {
+                        FloatingCircleIconButton(
+                            iconRes = R.drawable.ic_crosshair,
+                            contentDescription = stringResource(R.string.brain_map_center_selection),
+                            onClick = { focusCameraOn(selectedNode) },
+                        )
+                    }
                 }
                 MapSelectedCard(
                     summary = selectedSummary,
+                    nodeColor =
+                        fillColors[selectedSummary.topic.id]
+                            ?: topicKindColor(selectedSummary.kind?.colorKey, colors.isLight),
+                    isCurrentScope = selectedSummary.topic.id == aroundTopicId,
                     state = state,
                     onClose = { selectedNodeId = null },
                     onOpenTopic = { onOpenTopic(selectedSummary.topic.id) },
@@ -810,11 +881,17 @@ fun BrainMapScreen(
                     },
                     onToggleFocusMode = onToggleFocusMode,
                     onReset = {
+                        val filtersChanged =
+                            hiddenKindsList.isNotEmpty() || minSharedNotes != 1 || aroundTopicId != null
                         selectedNodeId = null
-                        hiddenKinds = emptySet()
+                        hiddenKindsList = emptyList()
                         if (minSharedNotes != 1) onStrengthSelect(1)
                         if (aroundTopicId != null) onClearScope()
-                        currentGraph?.let { fitCameraToGraph(it, animated = true) }
+                        if (filtersChanged) {
+                            lastFittedSignature = null
+                        } else {
+                            currentGraph?.let { fitCameraToGraph(it, animated = true) }
+                        }
                     },
                 )
             }
@@ -826,7 +903,10 @@ fun BrainMapScreen(
         ModalBottomSheet(
             onDismissRequest = { controlsOpen = false },
             sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
             containerColor = colors.surface,
+            contentColor = colors.text,
+            scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.32f else 0.54f),
         ) {
             MapControlsSheetContent(
                 state = state,
@@ -838,9 +918,10 @@ fun BrainMapScreen(
                 hiddenKinds = hiddenKinds,
                 onColourModeSelect = { colourChoice = it.name },
                 onToggleKind = { key ->
-                    hiddenKinds = if (key in hiddenKinds) hiddenKinds - key else hiddenKinds + key
+                    hiddenKindsList =
+                        if (key in hiddenKindsList) hiddenKindsList - key else hiddenKindsList + key
                 },
-                onShowAllKinds = { hiddenKinds = emptySet() },
+                onShowAllKinds = { hiddenKindsList = emptyList() },
                 onStrengthSelect = onStrengthSelect,
                 onDepthSelect = onDepthSelect,
                 onClearScope = {
@@ -987,6 +1068,7 @@ private fun FloatingStatusPill(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
+                .clip(shape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
@@ -1026,6 +1108,7 @@ private fun FloatingCircleIconButton(
         modifier =
             modifier
                 .size(NostosSizes.touchTarget)
+                .clip(CircleShape)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = contentDescription,
@@ -1070,6 +1153,7 @@ private fun MapControlsTriggerPill(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
+                .clip(shape)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = label,
@@ -1198,6 +1282,7 @@ private fun MapFloatingSearchOverlay(
     query: String,
     onQueryChange: (String) -> Unit,
     topics: List<BrainTopicSummary>,
+    fillColors: Map<String, Color>,
     selectedNodeId: String?,
     onSelectTopic: (String) -> Unit,
     onClose: () -> Unit,
@@ -1274,7 +1359,8 @@ private fun MapFloatingSearchOverlay(
                                     Modifier
                                         .size(9.dp)
                                         .background(
-                                            topicKindColor(summary.kind?.colorKey, colors.isLight),
+                                            fillColors[summary.topic.id]
+                                                ?: topicKindColor(summary.kind?.colorKey, colors.isLight),
                                             CircleShape,
                                         ),
                             )
@@ -1476,6 +1562,7 @@ private fun <T> MapSegmentedControl(
 ) {
     val colors = NostosTheme.colors
     val containerShape = RoundedCornerShape(percent = 50)
+    val activeFill = if (colors.isLight) colors.surface else colors.dockPill
     Row(
         modifier =
             Modifier
@@ -1495,7 +1582,7 @@ private fun <T> MapSegmentedControl(
                         .weight(1f)
                         .heightIn(min = 40.dp)
                         .clip(itemShape)
-                        .background(if (isSelected) colors.surface else Color.Transparent, itemShape)
+                        .background(if (isSelected) activeFill else Color.Transparent, itemShape)
                         .then(
                             if (isSelected) {
                                 Modifier.border(NostosSpacing.hairline, colors.border, itemShape)
@@ -1537,6 +1624,7 @@ private fun LegendChip(
         modifier =
             Modifier
                 .heightIn(min = NostosSizes.touchTarget)
+                .clip(shape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     role = Role.Button
@@ -1602,7 +1690,7 @@ private fun mapLegendEntries(
             .sortedBy { it.sortOrder }
             .map { it.id }
             .filter { it in presentKeys } +
-            presentKeys.filter { it !in kindsById }.sorted() +
+            presentKeys.filter { it !in kindsById && it != BrainGraphBuilder.NO_KIND }.sorted() +
             listOfNotNull(BrainGraphBuilder.NO_KIND.takeIf { it in presentKeys })
     return orderedKeys.distinct().map { key ->
         val kind = kindsById[key]
@@ -1624,6 +1712,8 @@ private fun mapLegendEntries(
 private fun MapSelectedCard(
     summary: BrainTopicSummary,
     state: NotesUiState,
+    nodeColor: Color,
+    isCurrentScope: Boolean,
     onClose: () -> Unit,
     onOpenTopic: () -> Unit,
     onMapAround: () -> Unit,
@@ -1669,10 +1759,7 @@ private fun MapSelectedCard(
                     modifier =
                         Modifier
                             .size(10.dp)
-                            .background(
-                                topicKindColor(summary.kind?.colorKey, colors.isLight),
-                                CircleShape,
-                            ),
+                            .background(nodeColor, CircleShape),
                 )
                 Spacer(Modifier.width(NostosSpacing.small))
                 Text(
@@ -1700,11 +1787,12 @@ private fun MapSelectedCard(
                     onClick = onKindClick,
                     modifier = Modifier.testTag("brain-map-kind-pill"),
                 )
+                val notesCountText =
+                    pluralStringResource(R.plurals.brain_topic_notes_count, summary.noteCount, summary.noteCount)
+                val booksCountText =
+                    pluralStringResource(R.plurals.brain_topic_books_count, summary.bookCount, summary.bookCount)
                 Text(
-                    text =
-                        pluralStringResource(R.plurals.brain_topic_notes_count, summary.noteCount, summary.noteCount) +
-                            " · " +
-                            pluralStringResource(R.plurals.brain_topic_books_count, summary.bookCount, summary.bookCount),
+                    text = stringResource(R.string.book_meta_join, notesCountText, booksCountText),
                     style = NostosType.detailMuted,
                     color = colors.lightText,
                     maxLines = 1,
@@ -1733,21 +1821,11 @@ private fun MapSelectedCard(
                 ) {
                     coTopics.forEach { coTopic ->
                         val clickable = state.allTopics.any { it.topic.id == coTopic.topic.id }
-                        Box(
-                            modifier =
-                                if (clickable) {
-                                    Modifier.clickable(role = Role.Button) {
-                                        onSelectCoTopic(coTopic.topic.id)
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                        ) {
-                            TopicLabel(
-                                name = coTopic.topic.name,
-                                kind = coTopic.topic.kind,
-                            )
-                        }
+                        TopicLabel(
+                            name = coTopic.topic.name,
+                            kind = coTopic.topic.kind,
+                            onClick = if (clickable) ({ onSelectCoTopic(coTopic.topic.id) }) else null,
+                        )
                     }
                 }
             }
@@ -1756,7 +1834,7 @@ private fun MapSelectedCard(
                 horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(modifier = Modifier.weight(0.88f)) {
+                Box(modifier = Modifier.weight(if (isCurrentScope) 1f else 0.88f)) {
                     NostosButton(
                         text = stringResource(R.string.brain_map_open_topic),
                         onClick = onOpenTopic,
@@ -1771,21 +1849,23 @@ private fun MapSelectedCard(
                         modifier = Modifier.testTag("brain-map-open-topic"),
                     )
                 }
-                Box(modifier = Modifier.weight(1.12f)) {
-                    NostosButton(
-                        text = stringResource(R.string.brain_map_around),
-                        onClick = onMapAround,
-                        style = NostosButtonStyle.Outline,
-                        leadingIcon = painterResource(R.drawable.ic_graph),
-                        leadingIconSpacing = 6.dp,
-                        maxLines = 1,
-                        contentPadding =
-                            PaddingValues(
-                                horizontal = NostosSpacing.small,
-                                vertical = NostosSpacing.small,
-                            ),
-                        modifier = Modifier.testTag("brain-map-around-this"),
-                    )
+                if (!isCurrentScope) {
+                    Box(modifier = Modifier.weight(1.12f)) {
+                        NostosButton(
+                            text = stringResource(R.string.brain_map_around),
+                            onClick = onMapAround,
+                            style = NostosButtonStyle.Outline,
+                            leadingIcon = painterResource(R.drawable.ic_graph),
+                            leadingIconSpacing = 6.dp,
+                            maxLines = 1,
+                            contentPadding =
+                                PaddingValues(
+                                    horizontal = NostosSpacing.small,
+                                    vertical = NostosSpacing.small,
+                                ),
+                            modifier = Modifier.testTag("brain-map-around-this"),
+                        )
+                    }
                 }
             }
         }

@@ -68,6 +68,7 @@ data class CaptureUiState(
     val notePage: String = "",
     val noteSaving: Boolean = false,
     val noteError: Boolean = false,
+    val noteSaveError: Boolean = false,
     val notePageError: Boolean = false,
     // Photo quote OCR
     val photoBookId: String? = null,
@@ -122,7 +123,9 @@ class CaptureViewModel(
     private val mutableState =
         MutableStateFlow(
             CaptureUiState(
-                noteText = initialText.orEmpty(),
+                noteBookId = savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
+                noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
+                notePage = savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
                 bookTitle = savedState.get<String>(KEY_BOOK_TITLE).orEmpty(),
                 bookAuthor = savedState.get<String>(KEY_BOOK_AUTHOR).orEmpty(),
                 bookIsbn = savedState.get<String>(KEY_BOOK_ISBN).orEmpty(),
@@ -153,30 +156,44 @@ class CaptureViewModel(
     // Quick note
 
     fun updateNoteText(value: String) {
-        mutableState.update { it.copy(noteText = value, noteError = false, savedNotice = null) }
+        savedState[KEY_NOTE_TEXT] = value
+        mutableState.update {
+            it.copy(noteText = value, noteError = false, noteSaveError = false, savedNotice = null)
+        }
     }
 
     fun updateNoteBook(bookId: String?) {
-        mutableState.update { it.copy(noteBookId = bookId?.takeIf { id -> id.isNotBlank() }) }
+        val cleaned = bookId?.takeIf { id -> id.isNotBlank() }
+        if (cleaned == null) {
+            savedState.remove<String>(KEY_NOTE_BOOK_ID)
+        } else {
+            savedState[KEY_NOTE_BOOK_ID] = cleaned
+        }
+        mutableState.update { it.copy(noteBookId = cleaned) }
     }
 
     fun updateNotePage(value: String) {
-        mutableState.update { it.copy(notePage = value, notePageError = false, savedNotice = null) }
+        savedState[KEY_NOTE_PAGE] = value
+        mutableState.update {
+            it.copy(notePage = value, notePageError = false, noteSaveError = false, savedNotice = null)
+        }
     }
 
     fun saveNote() {
         val current = mutableState.value
         if (current.noteSaving) return
         if (current.noteText.isBlank()) {
-            mutableState.update { it.copy(noteError = true) }
+            mutableState.update { it.copy(noteError = true, noteSaveError = false) }
             return
         }
         val page = parsePage(current.notePage)
         if (page == INVALID_PAGE) {
-            mutableState.update { it.copy(notePageError = true) }
+            mutableState.update { it.copy(notePageError = true, noteSaveError = false) }
             return
         }
-        mutableState.update { it.copy(noteSaving = true, noteError = false, notePageError = false) }
+        mutableState.update {
+            it.copy(noteSaving = true, noteError = false, noteSaveError = false, notePageError = false)
+        }
         viewModelScope.launch {
             val saved =
                 try {
@@ -188,6 +205,8 @@ class CaptureViewModel(
                     false
                 }
             if (saved) {
+                savedState.remove<String>(KEY_NOTE_TEXT)
+                savedState.remove<String>(KEY_NOTE_PAGE)
                 mutableState.update {
                     it.copy(
                         noteSaving = false,
@@ -198,7 +217,7 @@ class CaptureViewModel(
                 }
                 onLocalChange()
             } else {
-                mutableState.update { it.copy(noteSaving = false, noteError = true) }
+                mutableState.update { it.copy(noteSaving = false, noteSaveError = true) }
             }
         }
     }
@@ -522,6 +541,9 @@ class CaptureViewModel(
     }
 
     companion object {
+        private const val KEY_NOTE_TEXT = "capture_note_text"
+        private const val KEY_NOTE_BOOK_ID = "capture_note_book_id"
+        private const val KEY_NOTE_PAGE = "capture_note_page"
         private const val KEY_BOOK_TITLE = "capture_book_title"
         private const val KEY_BOOK_AUTHOR = "capture_book_author"
         private const val KEY_BOOK_ISBN = "capture_book_isbn"

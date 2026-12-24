@@ -1,5 +1,6 @@
 package page.nostos.app.ui.screens.book
 
+import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,9 +23,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -35,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -69,8 +74,6 @@ import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.components.rememberNostosHaptics
-import page.nostos.app.ui.reader.pdf.PdfReaderActivity
-import page.nostos.app.ui.reader.pdf.isPdfDownloaded
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -244,40 +247,45 @@ private fun BookTopBar(
 ) {
     val colors = NostosTheme.colors
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = NostosSizes.topBarHeight)
-                .padding(horizontal = NostosSpacing.screen),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showBack) {
-            BackButton(onClick = onBack)
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = NostosSizes.topBarHeight)
+                    .padding(horizontal = NostosSpacing.screen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showBack) {
+                BackButton(onClick = onBack)
+            }
+            if (showTitle && book != null) {
+                Text(
+                    text = book.title,
+                    modifier =
+                        Modifier
+                            .padding(start = NostosSpacing.small)
+                            .weight(1f)
+                            .semantics { heading() },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                    maxLines = if (largeText) Int.MAX_VALUE else 1,
+                    overflow = if (largeText) TextOverflow.Clip else TextOverflow.Ellipsis,
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (book?.favourite == true) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_heart_filled),
+                    contentDescription = stringResource(R.string.book_favourite_yes),
+                    modifier = Modifier.size(NostosSizes.iconSmall),
+                    tint = colors.text,
+                )
+            }
         }
-        if (showTitle && book != null) {
-            Text(
-                text = book.title,
-                modifier =
-                    Modifier
-                        .padding(start = NostosSpacing.small)
-                        .weight(1f)
-                        .semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-                maxLines = if (largeText) Int.MAX_VALUE else 1,
-                overflow = if (largeText) TextOverflow.Clip else TextOverflow.Ellipsis,
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        if (book?.favourite == true) {
-            Icon(
-                painter = painterResource(R.drawable.ic_heart_filled),
-                contentDescription = stringResource(R.string.book_favourite_yes),
-                modifier = Modifier.size(NostosSizes.iconSmall),
-                tint = colors.text,
-            )
+        if (showTitle) {
+            LineDivider()
         }
     }
 }
@@ -373,6 +381,7 @@ private fun BookContent(
                     annotation = annotation,
                     topicNames = annotation.topicIds.mapNotNull { state.topicNames[it] },
                     topicIdsByName = state.topicIdsByName,
+                    highlighted = annotation.id == state.highlightId,
                     onOpenTopic = onOpenTopic,
                     onPlayClip = onPlayClip,
                     isLast = index == state.annotations.lastIndex,
@@ -505,6 +514,14 @@ private fun BookHeroInfo(
             style = MaterialTheme.typography.headlineMedium,
             color = colors.text,
         )
+        if (!book.subtitle.isNullOrBlank()) {
+            Text(
+                text = book.subtitle.orEmpty(),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+            )
+        }
         if (!book.author.isNullOrBlank()) {
             Text(
                 text = book.author.orEmpty(),
@@ -534,23 +551,15 @@ private fun BookAction(
     onListen: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val context = LocalContext.current
     val haptics = rememberNostosHaptics()
     val book = detail.book
+    var confirmRemoveOpen by rememberSaveable(book.id) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
             BookPrimaryAction.Read -> {
                 NostosButton(
                     text = stringResource(R.string.book_action_read),
-                    onClick = {
-                        if (isPdfDownloaded(detail)) {
-                            context.startActivity(
-                                PdfReaderActivity.createIntent(context, book.id),
-                            )
-                        } else {
-                            onRead()
-                        }
-                    },
+                    onClick = onRead,
                     leadingIcon =
                         painterResource(
                             if (book.format.equals("pdf", ignoreCase = true)) {
@@ -567,7 +576,7 @@ private fun BookAction(
                 if (state.downloaded) {
                     NostosTextAction(
                         text = stringResource(R.string.book_download_remove),
-                        onClick = downloadActions.onRemoveDownload,
+                        onClick = { confirmRemoveOpen = true },
                     )
                 }
             }
@@ -610,7 +619,7 @@ private fun BookAction(
                     if (state.downloaded) {
                         NostosTextAction(
                             text = stringResource(R.string.book_download_remove),
-                            onClick = downloadActions.onRemoveDownload,
+                            onClick = { confirmRemoveOpen = true },
                         )
                     } else {
                         BookDownloadBlock(
@@ -637,7 +646,12 @@ private fun BookAction(
             }
 
             BookPrimaryAction.None -> {
-                QuietNotice(text = stringResource(R.string.book_no_file))
+                QuietNotice(
+                    text =
+                        stringResource(
+                            if (book.hasFile) R.string.book_not_on_this_phone else R.string.book_no_file,
+                        ),
+                )
             }
         }
         if (state.primaryAction == BookPrimaryAction.Download && state.isDownloadIdle()) {
@@ -654,17 +668,52 @@ private fun BookAction(
                 style = NostosType.detailMuted,
                 color = colors.lightText,
             )
-        } else if (state.primaryAction == BookPrimaryAction.None) {
-            val line = if (book.hasFile) stringResource(R.string.book_not_on_this_phone) else ""
-            if (line.isNotEmpty()) {
-                Text(
-                    text = line,
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
         }
+    }
+    if (confirmRemoveOpen) {
+        AlertDialog(
+            onDismissRequest = { confirmRemoveOpen = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.muted,
+            title = {
+                Text(
+                    text = stringResource(R.string.book_remove_download_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.book_remove_download_body),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmRemoveOpen = false
+                        downloadActions.onRemoveDownload()
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.book_download_remove),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemoveOpen = false }) {
+                    Text(
+                        text = stringResource(R.string.action_cancel),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.text,
+                    )
+                }
+            },
+        )
     }
 }
 
@@ -936,6 +985,7 @@ private fun BookAboutAndDetails(
             }
         }
         SectionHeading(text = stringResource(R.string.book_details_heading))
+        val context = LocalContext.current
         Column(modifier = Modifier.fillMaxWidth()) {
             displayLanguage(book.language)?.let { language ->
                 CompactDetailRow(
@@ -947,6 +997,25 @@ private fun BookAboutAndDetails(
                 CompactDetailRow(
                     label = stringResource(R.string.book_detail_format),
                     value = format,
+                )
+            }
+            book.narrator?.takeIf { it.isNotBlank() }?.let { narrator ->
+                CompactDetailRow(
+                    label = stringResource(R.string.book_detail_narrator),
+                    value = narrator,
+                )
+            }
+            book.durationSeconds?.takeIf { it > 0.0 }?.let { duration ->
+                CompactDetailRow(
+                    label = stringResource(R.string.book_detail_duration),
+                    value = AudioPlaybackMath.formatTime(duration),
+                )
+            }
+            val fileBytes = (state.downloadedBytes ?: book.fileSize)?.takeIf { it > 0L }
+            if (fileBytes != null) {
+                CompactDetailRow(
+                    label = stringResource(R.string.book_detail_file_size),
+                    value = Formatter.formatShortFileSize(context, fileBytes),
                 )
             }
             CompactDetailRow(
@@ -973,7 +1042,6 @@ private fun BookAboutAndDetails(
                 )
                 if (index < detail.editions.lastIndex) LineDivider()
             }
-            LineDivider()
         }
         if (detail.collections.isNotEmpty()) {
             SectionHeading(text = stringResource(R.string.book_collections_heading))
@@ -1211,6 +1279,7 @@ private fun BookAnnotationItem(
     annotation: Annotation,
     topicNames: List<String>,
     topicIdsByName: Map<String, String>,
+    highlighted: Boolean,
     onOpenTopic: (String) -> Unit,
     onPlayClip: (Annotation) -> Unit,
     isLast: Boolean,
@@ -1218,83 +1287,98 @@ private fun BookAnnotationItem(
     val colors = NostosTheme.colors
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
     val visibleTopicNames = topicNames.filterNot { topicNameKey(it) in mentioned }
-    Column(
-        modifier =
+    val itemModifier =
+        if (highlighted) {
             Modifier
                 .fillMaxWidth()
-                .padding(bottom = NostosSpacing.medium),
-    ) {
-        val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
-        if (quote != null) {
-            QuoteBlock(
-                text = quote,
-                style = MaterialTheme.typography.titleLarge,
-                pen = highlightPen(annotation.highlightColour),
-            )
+                .padding(bottom = NostosSpacing.medium)
+                .clip(RoundedCornerShape(NostosSizes.corner))
+                .background(colors.surfaceAlt)
+                .padding(NostosSpacing.medium)
+        } else {
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = NostosSpacing.medium)
         }
-        if (annotation.content.isNotBlank()) {
-            TopicLinkedText(
-                text = annotation.content,
-                modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (quote != null) colors.muted else colors.text,
-                onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
-            )
-        }
-        val clipStart = annotation.clipStartSeconds
-        val clipEnd = annotation.clipEndSeconds
-        if (clipStart != null && clipEnd != null) {
-            Row(
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.player_clip_range,
-                            AudioPlaybackMath.formatTime(clipStart),
-                            AudioPlaybackMath.formatTime(clipEnd),
-                        ),
-                    modifier = Modifier.weight(1f),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.player_clip_play),
-                    onClick = { onPlayClip(annotation) },
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = itemModifier) {
+            val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
+            if (quote != null) {
+                QuoteBlock(
+                    text = quote,
+                    style = MaterialTheme.typography.titleLarge,
+                    pen = highlightPen(annotation.highlightColour),
                 )
             }
-        }
-        val hasMeta =
-            visibleTopicNames.isNotEmpty() ||
-                !annotation.passageTitle.isNullOrBlank() ||
-                annotation.placedState == PlacedState.NotPlaced
-        if (hasMeta) {
-            FlowRow(
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                visibleTopicNames.forEach { name -> TopicLabel(name) }
-                annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
+            if (annotation.content.isNotBlank()) {
+                TopicLinkedText(
+                    text = annotation.content,
+                    modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (quote != null) colors.muted else colors.text,
+                    onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
+                )
+            }
+            val clipStart = annotation.clipStartSeconds
+            val clipEnd = annotation.clipEndSeconds
+            if (clipStart != null && clipEnd != null) {
+                Row(
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = passage,
+                        text =
+                            stringResource(
+                                R.string.player_clip_range,
+                                AudioPlaybackMath.formatTime(clipStart),
+                                AudioPlaybackMath.formatTime(clipEnd),
+                            ),
+                        modifier = Modifier.weight(1f),
                         style = NostosType.detailMuted,
                         color = colors.lightText,
+                    )
+                    NostosTextAction(
+                        text = stringResource(R.string.player_clip_play),
+                        onClick = { onPlayClip(annotation) },
                     )
                 }
-                if (annotation.placedState == PlacedState.NotPlaced) {
-                    Text(
-                        text = stringResource(R.string.book_note_not_placed),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
+            }
+            val hasMeta =
+                visibleTopicNames.isNotEmpty() ||
+                    !annotation.passageTitle.isNullOrBlank() ||
+                    annotation.placedState == PlacedState.NotPlaced
+            if (hasMeta) {
+                FlowRow(
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    visibleTopicNames.forEach { name ->
+                        TopicLabel(
+                            name = name,
+                            onClick = topicIdsByName[topicNameKey(name)]?.let { id -> { onOpenTopic(id) } },
+                        )
+                    }
+                    annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
+                        Text(
+                            text = passage,
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
+                    if (annotation.placedState == PlacedState.NotPlaced) {
+                        Text(
+                            text = stringResource(R.string.book_note_not_placed),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
                 }
             }
         }
         if (!isLast) {
-            LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
+            LineDivider(modifier = Modifier.padding(bottom = NostosSpacing.medium))
         }
     }
 }

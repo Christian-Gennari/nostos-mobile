@@ -8,17 +8,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -34,13 +38,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -48,6 +57,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -56,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.nostos.app.R
 import page.nostos.app.ui.components.LineDivider
@@ -99,6 +111,7 @@ fun AskNostosHost(
         onApplyChangeset = viewModel::applyChangeset,
         onDiscardChangeset = viewModel::discardChangeset,
         onUndoChangeset = viewModel::undoChangeset,
+        onToggleChangesetStep = viewModel::toggleChangesetStep,
         onEvidenceClick = { evidence ->
             onDismiss()
             onOpenEvidence(evidence)
@@ -129,6 +142,7 @@ fun AskNostosSheet(
     onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleChangesetStep: (String, Int) -> Unit = { _, _ -> },
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -138,6 +152,14 @@ fun AskNostosSheet(
                 decorFitsSystemWindows = false,
             ),
     ) {
+        val view = LocalView.current
+        val isLight = NostosTheme.colors.isLight
+        SideEffect {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = isLight
+            controller.isAppearanceLightNavigationBars = isLight
+        }
         AskNostosPanel(
             state = state,
             onDismiss = onDismiss,
@@ -150,6 +172,7 @@ fun AskNostosSheet(
             onApplyChangeset = onApplyChangeset,
             onDiscardChangeset = onDiscardChangeset,
             onUndoChangeset = onUndoChangeset,
+            onToggleChangesetStep = onToggleChangesetStep,
             onEvidenceClick = onEvidenceClick,
             onSourceClick = onSourceClick,
             modifier = modifier,
@@ -176,6 +199,7 @@ fun AskNostosPanel(
     onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     modifier: Modifier = Modifier,
+    onToggleChangesetStep: (String, Int) -> Unit = { _, _ -> },
 ) {
     val colors = NostosTheme.colors
     var input by rememberSaveable { mutableStateOf("") }
@@ -193,8 +217,7 @@ fun AskNostosPanel(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .imePadding(),
+                    .statusBarsPadding(),
         ) {
             AskSheetHeader(
                 context = state.context,
@@ -211,7 +234,7 @@ fun AskNostosPanel(
                         showProgress = true,
                         actionLabel = null,
                         onAction = null,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).navigationBarsPadding(),
                     )
                 }
 
@@ -222,7 +245,7 @@ fun AskNostosPanel(
                         showProgress = false,
                         actionLabel = stringResource(R.string.action_try_again),
                         onAction = onRetryAvailability,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).navigationBarsPadding(),
                     )
                 }
 
@@ -233,7 +256,7 @@ fun AskNostosPanel(
                         showProgress = false,
                         actionLabel = stringResource(R.string.action_try_again),
                         onAction = onRetryAvailability,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).navigationBarsPadding(),
                     )
                 }
 
@@ -261,6 +284,7 @@ fun AskNostosPanel(
                             onApplyChangeset = onApplyChangeset,
                             onDiscardChangeset = onDiscardChangeset,
                             onUndoChangeset = onUndoChangeset,
+                            onToggleChangesetStep = onToggleChangesetStep,
                             onEvidenceClick = onEvidenceClick,
                             onSourceClick = onSourceClick,
                             onPrefill = { input = it },
@@ -444,7 +468,7 @@ private fun AskErrorBanner(
             Text(
                 text = copy.first,
                 style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
+                color = colors.error,
             )
             Spacer(Modifier.height(NostosSpacing.xSmall))
             Text(
@@ -642,6 +666,7 @@ private fun ConversationTranscript(
     onApplyChangeset: (String) -> Unit,
     onDiscardChangeset: (String) -> Unit,
     onUndoChangeset: (String) -> Unit,
+    onToggleChangesetStep: (String, Int) -> Unit,
     onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     onPrefill: (String) -> Unit,
@@ -651,6 +676,14 @@ private fun ConversationTranscript(
     val reducedMotion = page.nostos.app.ui.components.LocalReducedMotion.current
     val lastAssistant =
         state.items.lastOrNull { it is AskNostosItem.Assistant } as? AskNostosItem.Assistant
+    val isAtBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf true
+            lastVisible >= (info.totalItemsCount - 2).coerceAtLeast(0)
+        }
+    }
+    var previousCount by remember { mutableIntStateOf(0) }
     val scrollKey =
         Triple(
             state.items.size,
@@ -658,7 +691,9 @@ private fun ConversationTranscript(
             lastAssistant?.changeset?.status.orEmpty() + (lastAssistant?.changeset?.steps?.size ?: 0),
         )
     LaunchedEffect(scrollKey, state.isStreaming) {
-        if (state.items.isNotEmpty()) {
+        val countChanged = state.items.size != previousCount
+        previousCount = state.items.size
+        if (state.items.isNotEmpty() && (countChanged || isAtBottom)) {
             val target = state.items.lastIndex + if (state.isStreaming) 1 else 0
             if (reducedMotion) {
                 listState.scrollToItem(target)
@@ -691,6 +726,7 @@ private fun ConversationTranscript(
                         onApplyChangeset = onApplyChangeset,
                         onDiscardChangeset = onDiscardChangeset,
                         onUndoChangeset = onUndoChangeset,
+                        onToggleChangesetStep = onToggleChangesetStep,
                         onEvidenceClick = onEvidenceClick,
                         onSourceClick = onSourceClick,
                         onPrefill = onPrefill,
@@ -751,6 +787,7 @@ private fun AssistantEntry(
     onApplyChangeset: (String) -> Unit,
     onDiscardChangeset: (String) -> Unit,
     onUndoChangeset: (String) -> Unit,
+    onToggleChangesetStep: (String, Int) -> Unit,
     onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     onPrefill: (String) -> Unit,
@@ -768,7 +805,24 @@ private fun AssistantEntry(
             )
         }
         if (item.reply.isNotBlank()) {
-            AssistantMarkdown(text = item.reply)
+            val hasCitations = item.evidence.isNotEmpty() || item.sources.isNotEmpty()
+            AssistantMarkdown(
+                text = item.reply,
+                onCitationClick =
+                    if (hasCitations) {
+                        { number ->
+                            val index = number - 1
+                            if (index in item.evidence.indices) {
+                                onEvidenceClick(item.evidence[index])
+                            } else {
+                                val sourceIndex = index - item.evidence.size
+                                item.sources.getOrNull(sourceIndex)?.let(onSourceClick)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+            )
         }
         if (item.cancelled) {
             Text(
@@ -789,18 +843,26 @@ private fun AssistantEntry(
                     evidence.label.trim().ifEmpty {
                         evidence.bookTitle?.trim()?.ifEmpty { null } ?: genericSource
                     }
+                val iconRes =
+                    when (evidence.handle.kind) {
+                        "note" -> R.drawable.ic_notes
+                        "topic" -> R.drawable.ic_topic
+                        else -> R.drawable.ic_book
+                    }
                 EvidenceCard(
                     label = label,
                     excerpt = evidence.excerpt,
+                    iconRes = iconRes,
                     onClick = { onEvidenceClick(evidence) },
                 )
             }
-            item.sources.orEmpty().forEach { source ->
+            item.sources.forEach { source ->
                 val label =
                     source.bookTitle.trim().ifEmpty { genericSource }
                 EvidenceCard(
                     label = label,
                     excerpt = source.excerpt,
+                    iconRes = R.drawable.ic_book,
                     onClick = { onSourceClick(source) },
                 )
             }
@@ -831,6 +893,7 @@ private fun AssistantEntry(
                 onApply = { onApplyChangeset(changeset.changesetId) },
                 onDiscard = { onDiscardChangeset(changeset.changesetId) },
                 onUndo = { onUndoChangeset(changeset.changesetId) },
+                onToggleStep = { stepIndex -> onToggleChangesetStep(changeset.changesetId, stepIndex) },
             )
         }
     }
@@ -877,6 +940,7 @@ private fun StreamingStatusRow(
 private fun EvidenceCard(
     label: String,
     excerpt: String?,
+    @androidx.annotation.DrawableRes iconRes: Int,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
@@ -886,6 +950,7 @@ private fun EvidenceCard(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = NostosSizes.askEvidenceMinHeight)
+                .clip(shape)
                 .background(colors.surface, shape)
                 .border(NostosSpacing.hairline, colors.border, shape)
                 .clickable(
@@ -902,7 +967,7 @@ private fun EvidenceCard(
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_book),
+                painter = painterResource(iconRes),
                 contentDescription = null,
                 modifier = Modifier.size(NostosSizes.iconSmall),
                 tint = colors.muted,
@@ -941,6 +1006,7 @@ private fun SuggestionCard(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .clip(shape)
                 .background(colors.surfaceAlt, shape)
                 .border(NostosSpacing.hairline, colors.border, shape)
                 .clickable(role = Role.Button, onClick = onClick)
@@ -1005,6 +1071,7 @@ private fun ChangesetCard(
     onApply: () -> Unit,
     onDiscard: () -> Unit,
     onUndo: () -> Unit,
+    onToggleStep: (Int) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(NostosSizes.askCardCorner)
@@ -1014,6 +1081,8 @@ private fun ChangesetCard(
     val review = changeset.status == CHANGESET_STATUS_REVIEW
     val applied = changeset.status == CHANGESET_STATUS_APPLIED
     val undone = changeset.status == CHANGESET_STATUS_UNDONE
+    val canToggleSteps = review && changeset.steps.size > 1
+    val hasIncludedSteps = changeset.steps.isEmpty() || changeset.steps.any { it.included }
     Column(
         modifier =
             Modifier
@@ -1052,15 +1121,61 @@ private fun ChangesetCard(
         if (changeset.steps.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall)) {
                 changeset.steps.forEach { step ->
+                    val toggleableStep = canToggleSteps && step.skippedReason == null
+                    val stepRowModifier =
+                        if (toggleableStep) {
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(NostosSizes.corner))
+                                .clickable(
+                                    enabled = enabled,
+                                    role = Role.Checkbox,
+                                    onClick = { onToggleStep(step.index) },
+                                ).semantics {
+                                    role = Role.Checkbox
+                                    selected = step.included
+                                }.padding(vertical = NostosSpacing.xSmall)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = stepRowModifier,
                         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        Text(
-                            text = if (step.included) "•" else "–",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.muted,
-                        )
+                        if (toggleableStep) {
+                            val checkShape = RoundedCornerShape(4.dp)
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .padding(top = 2.dp)
+                                        .size(18.dp)
+                                        .background(
+                                            if (step.included) colors.primary else colors.surfaceAlt,
+                                            checkShape,
+                                        ).border(
+                                            NostosSpacing.hairline,
+                                            if (step.included) colors.primary else colors.border,
+                                            checkShape,
+                                        ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (step.included) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = colors.onPrimary,
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = if (step.included) "•" else "–",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.muted,
+                            )
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = step.summary,
@@ -1120,12 +1235,14 @@ private fun ChangesetCard(
             }
         }
         error?.let { failure ->
+            val failureCopy =
+                failure.serverMessage?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: failure.kind?.let { askErrorCopy(AskNostosErrorInfo(kind = it)).second }
+                    ?: stringResource(R.string.ask_changeset_failed)
             Text(
-                text =
-                    failure.serverMessage?.trim()?.takeIf { it.isNotEmpty() }
-                        ?: stringResource(R.string.ask_changeset_failed),
+                text = failureCopy,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.text,
+                color = colors.error,
             )
         }
         if (review) {
@@ -1147,20 +1264,20 @@ private fun ChangesetCard(
                 )
                 NostosButton(
                     text =
-                        if (isBusy) {
+                        if (isBusy && busyChangesetAction == AskNostosChangesetAction.Apply) {
                             stringResource(R.string.ask_changeset_applying)
                         } else {
                             stringResource(R.string.ask_changeset_apply)
                         },
                     onClick = onApply,
-                    enabled = enabled,
+                    enabled = enabled && hasIncludedSteps,
                     modifier = Modifier.weight(1f),
                 )
             }
         } else if (applied && changeset.canUndo) {
             NostosButton(
                 text =
-                    if (isBusy) {
+                    if (isBusy && busyChangesetAction == AskNostosChangesetAction.Undo) {
                         stringResource(R.string.ask_changeset_undoing)
                     } else {
                         stringResource(R.string.ask_changeset_undo)
@@ -1233,7 +1350,7 @@ private fun ComposerBar(
             Modifier
                 .fillMaxWidth()
                 .background(colors.surface)
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                 .padding(horizontal = NostosSpacing.large, vertical = NostosSpacing.small),
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
@@ -1242,7 +1359,7 @@ private fun ComposerBar(
             value = input,
             onValueChange = onInputChange,
             modifier = Modifier.weight(1f),
-            enabled = enabled && !streaming,
+            enabled = enabled,
             placeholder = {
                 Text(
                     text =
@@ -1295,6 +1412,7 @@ private fun ComposerActionButton(
         modifier =
             Modifier
                 .size(NostosSizes.touchTarget)
+                .clip(shape)
                 .background(background, shape)
                 .clickable(
                     enabled = enabled,

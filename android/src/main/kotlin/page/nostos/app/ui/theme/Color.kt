@@ -139,10 +139,12 @@ data class NostosColors(
     val primary: Color,
     val onPrimary: Color,
     val accent: Color,
+    val error: Color,
     val dockSurface: Color,
     val dockPill: Color,
     val coverScrim: Color,
     val pens: NostosPens,
+    val scrim: Color = Color(0x52000000),
 )
 
 internal val LightNostosColors =
@@ -159,10 +161,12 @@ internal val LightNostosColors =
         primary = Color(0xFF121316),
         onPrimary = Color(0xFFFFFFFF),
         accent = NostosBrand,
+        error = Color(0xFFB43B32),
         dockSurface = Color(0xFFFFFFFF),
         dockPill = Color(0xFFEEEEEF),
         coverScrim = Color(0x14000000),
         pens = LightNostosPens,
+        scrim = Color(0x52000000),
     )
 
 /** Sepia: warm cream parchment with brown-black ink and the brand forest accent. */
@@ -180,10 +184,12 @@ internal val SepiaNostosColors =
         primary = Color(0xFF382B21),
         onPrimary = Color(0xFFFEFBF5),
         accent = NostosBrand,
+        error = Color(0xFFA5352B),
         dockSurface = Color(0xFFFEFBF5),
         dockPill = Color(0xFFEDE4D6),
         coverScrim = Color(0x14000000),
         pens = SepiaNostosPens,
+        scrim = Color(0x52000000),
     )
 
 /** Mist: the cool slate dark palette from the Studio page themes. */
@@ -201,10 +207,12 @@ internal val MistNostosColors =
         primary = Color(0xFFDDE0E6),
         onPrimary = Color(0xFF16181C),
         accent = Color(0xFF8494B0),
+        error = Color(0xFFE3817B),
         dockSurface = Color(0xFF272A31),
         dockPill = Color(0xFF383C45),
         coverScrim = Color(0x14FFFFFF),
         pens = MistNostosPens,
+        scrim = Color(0x88000000),
     )
 
 /** Writer's Study: warm espresso paper with cream ink and an amber accent. */
@@ -222,10 +230,12 @@ internal val StudyNostosColors =
         primary = Color(0xFFF1E6D3),
         onPrimary = Color(0xFF141210),
         accent = Color(0xFFC9953E),
+        error = Color(0xFFE58875),
         dockSurface = Color(0xFF24201B),
         dockPill = Color(0xFF3B342B),
         coverScrim = Color(0x14FFFFFF),
         pens = StudyNostosPens,
+        scrim = Color(0x88000000),
     )
 
 internal val DarkNostosColors =
@@ -242,10 +252,12 @@ internal val DarkNostosColors =
         primary = Color(0xFFF0F1F4),
         onPrimary = Color(0xFF0D0E11),
         accent = Color(0xFFA9CFC2),
+        error = Color(0xFFEB837C),
         dockSurface = Color(0xFF22252F),
         dockPill = Color(0xFF313646),
         coverScrim = Color(0x14FFFFFF),
         pens = DarkNostosPens,
+        scrim = Color(0x88000000),
     )
 
 /** True black OLED tokens; every text and control token keeps WCAG AA contrast. */
@@ -263,8 +275,10 @@ internal val TrueBlackNostosColors =
         primary = Color(0xFFF2F3F5),
         onPrimary = Color(0xFF000000),
         accent = Color(0xFFA9CFC2),
+        error = Color(0xFFF28B82),
         dockSurface = Color(0xFF08080A),
         dockPill = Color(0xFF22242C),
         coverScrim = Color(0x14FFFFFF),
         pens = TrueBlackNostosPens,
+        scrim = Color(0x99000000),
     )

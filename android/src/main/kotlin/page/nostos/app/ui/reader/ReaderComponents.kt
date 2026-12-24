@@ -11,13 +11,17 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -123,7 +127,7 @@ fun ReaderScrim(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(colors.text.copy(alpha = ReaderSizes.SCRIM_ALPHA))
+                .background(colors.scrim)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { onDismiss() })
                 },
@@ -150,8 +154,8 @@ fun ReaderBottomSheet(
                     .heightIn(max = ReaderSizes.sheetMaxHeight)
                     .background(colors.surface, shape)
                     .border(NostosSpacing.hairline, colors.border, shape)
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .navigationBarsPadding()
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(
                         top = ReaderSizes.sheetPadding,
@@ -277,6 +281,8 @@ fun ReaderStepper(
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
     modifier: Modifier = Modifier,
+    decreaseEnabled: Boolean = true,
+    increaseEnabled: Boolean = true,
 ) {
     val colors = NostosTheme.colors
     Row(
@@ -293,7 +299,8 @@ fun ReaderStepper(
             painter = painterResource(R.drawable.ic_minus),
             contentDescription = decreaseDescription,
             onClick = onDecrease,
-            tint = colors.text,
+            enabled = decreaseEnabled,
+            tint = if (decreaseEnabled) colors.text else colors.lightText,
         )
         Text(
             text = value,
@@ -306,7 +313,8 @@ fun ReaderStepper(
             painter = painterResource(R.drawable.ic_plus),
             contentDescription = increaseDescription,
             onClick = onIncrease,
-            tint = colors.text,
+            enabled = increaseEnabled,
+            tint = if (increaseEnabled) colors.text else colors.lightText,
         )
     }
 }

@@ -22,17 +22,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -55,6 +56,7 @@ import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ReaderThemeSwatchPicker
@@ -120,7 +122,7 @@ fun NoteDraftSheet(
                 text = stringResource(R.string.reader_note_save_failed),
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
+                color = colors.error,
             )
         }
         Spacer(Modifier.padding(top = NostosSpacing.large))
@@ -190,7 +192,7 @@ fun AnnotationEditorSheet(
                 text = stringResource(R.string.reader_note_save_failed),
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
+                color = colors.error,
             )
         }
         Spacer(Modifier.padding(top = NostosSpacing.large))
@@ -352,7 +354,7 @@ fun SearchSheet(
                     text = stringResource(R.string.reader_search_failed),
                     modifier = Modifier.padding(vertical = NostosSpacing.medium),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
+                    color = colors.error,
                 )
             }
 
@@ -372,7 +374,10 @@ fun SearchSheet(
                             .fillMaxWidth()
                             .heightIn(max = ReaderSizes.sheetListMaxHeight),
                 ) {
-                    items(search.results, key = { "${it.locator.href}-${it.locator.locations}-${it.snippet}" }) { result ->
+                    itemsIndexed(
+                        items = search.results,
+                        key = { index, result -> "$index-${result.locator.href}" },
+                    ) { _, result ->
                         SearchResultRow(
                             result = result,
                             onClick = { actions.onSearchResultClick(result) },
@@ -582,6 +587,8 @@ fun TextSettingsSheet(
             increaseDescription = stringResource(R.string.reader_font_larger),
             onDecrease = { actions.onFontSizeStep(-1) },
             onIncrease = { actions.onFontSizeStep(1) },
+            decreaseEnabled = preferences.fontSize > ReaderPreferences.MIN_FONT_SIZE + 0.001,
+            increaseEnabled = preferences.fontSize < ReaderPreferences.MAX_FONT_SIZE - 0.001,
             modifier = Modifier.padding(top = NostosSpacing.small),
         )
         ReaderStepper(
@@ -591,6 +598,8 @@ fun TextSettingsSheet(
             increaseDescription = stringResource(R.string.reader_line_height_larger),
             onDecrease = { actions.onLineHeightStep(-1) },
             onIncrease = { actions.onLineHeightStep(1) },
+            decreaseEnabled = preferences.lineHeight > ReaderPreferences.MIN_LINE_HEIGHT + 0.001,
+            increaseEnabled = preferences.lineHeight < ReaderPreferences.MAX_LINE_HEIGHT - 0.001,
         )
         ReaderStepper(
             title = stringResource(R.string.reader_margins_title),
@@ -599,6 +608,8 @@ fun TextSettingsSheet(
             increaseDescription = stringResource(R.string.reader_margins_larger),
             onDecrease = { actions.onMarginsStep(-1) },
             onIncrease = { actions.onMarginsStep(1) },
+            decreaseEnabled = preferences.margins > ReaderPreferences.MIN_MARGINS + 0.001,
+            increaseEnabled = preferences.margins < ReaderPreferences.MAX_MARGINS - 0.001,
         )
         LineDivider(modifier = Modifier.padding(top = NostosSpacing.small))
         val volumeTitle = stringResource(R.string.reader_volume_keys_title)
@@ -607,7 +618,12 @@ fun TextSettingsSheet(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = NostosSizes.touchTarget)
-                    .padding(top = NostosSpacing.small),
+                    .padding(top = NostosSpacing.small)
+                    .toggleable(
+                        value = preferences.volumeKeysTurnPages,
+                        role = Role.Switch,
+                        onValueChange = actions.onVolumeKeysChange,
+                    ).semantics(mergeDescendants = true) { contentDescription = volumeTitle },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -616,18 +632,9 @@ fun TextSettingsSheet(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.text,
             )
-            Switch(
+            NostosSwitch(
                 checked = preferences.volumeKeysTurnPages,
-                onCheckedChange = actions.onVolumeKeysChange,
-                modifier = Modifier.semantics { contentDescription = volumeTitle },
-                colors =
-                    SwitchDefaults.colors(
-                        checkedThumbColor = colors.onPrimary,
-                        checkedTrackColor = colors.primary,
-                        uncheckedThumbColor = colors.muted,
-                        uncheckedTrackColor = colors.surfaceAlt,
-                        uncheckedBorderColor = colors.controlBorder,
-                    ),
+                onCheckedChange = null,
             )
         }
     }
@@ -654,13 +661,15 @@ private fun <T> ReaderSegmentedToggle(
         options.forEach { (value, label) ->
             val isSelected = value == selected
             val itemShape = RoundedCornerShape(percent = 50)
+            val selectedSurface = if (colors.isLight) colors.surface else colors.dockPill
             Box(
                 modifier =
                     Modifier
                         .weight(1f)
                         .heightIn(min = 40.dp)
+                        .clip(itemShape)
                         .background(
-                            if (isSelected) colors.surface else Color.Transparent,
+                            if (isSelected) selectedSurface else Color.Transparent,
                             itemShape,
                         ).then(
                             if (isSelected) {

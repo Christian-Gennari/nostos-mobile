@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -98,8 +101,11 @@ fun AccountAvatar(
     highlighted: Boolean = false,
 ) {
     val colors = NostosTheme.colors
-    val contentColor = if (colors.isLight) Color.White else colors.onPrimary
+    val contentColor = colors.onPrimary
     val initials = accountInitials(profile?.displayName, profile?.email)
+    val density = LocalDensity.current
+    val initialFontSize = with(density) { (size * 0.39f).toSp() }
+    val initialLineHeight = with(density) { (size * 0.44f).toSp() }
     val outerModifier =
         if (highlighted) {
             modifier
@@ -123,10 +129,10 @@ fun AccountAvatar(
                 text = initials,
                 style =
                     MaterialTheme.typography.labelMedium.copy(
-                        fontSize = (size.value * 0.39f).sp,
+                        fontSize = initialFontSize,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.4.sp,
-                        lineHeight = (size.value * 0.44f).sp,
+                        lineHeight = initialLineHeight,
                     ),
                 color = contentColor,
                 maxLines = 1,
@@ -165,8 +171,8 @@ fun AccountMenuSheet(
         sheetState = sheetState,
         containerColor = colors.surface,
         contentColor = colors.text,
-        scrimColor = Color.Black.copy(alpha = 0.36f),
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.52f),
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         dragHandle = {
             Box(
                 modifier =
@@ -231,17 +237,33 @@ fun AccountMenuSheetContent(
             } else {
                 host ?: stringResource(R.string.account_menu_your_account)
             }
+    val devicePart = profile.deviceName?.trim()?.takeIf { it.isNotEmpty() }
+    val hostPart = host?.takeIf { it != title }
     val subtitle =
         profile.email?.trim()?.takeIf { it.isNotEmpty() && it != title }
-            ?: listOfNotNull(
-                profile.deviceName?.trim()?.takeIf { it.isNotEmpty() },
-                host?.takeIf { it != title },
-            ).joinToString(" · ").takeIf { it.isNotEmpty() }
+            ?: when {
+                devicePart != null && hostPart != null -> {
+                    stringResource(R.string.book_meta_join, devicePart, hostPart)
+                }
+
+                devicePart != null -> {
+                    devicePart
+                }
+
+                hostPart != null -> {
+                    hostPart
+                }
+
+                else -> {
+                    null
+                }
+            }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .background(colors.surface)
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .padding(bottom = 10.dp)
@@ -481,11 +503,21 @@ fun AccountSignOutDialog(
             )
         },
         text = {
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium)) {
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+                if (pendingChanges > 0) {
+                    NostosButton(
+                        text = stringResource(R.string.account_menu_open_settings_to_sync),
+                        onClick = onOpenSettingsToSync,
+                        enabled = !busy,
+                        style = NostosButtonStyle.Outline,
+                    )
+                }
+            }
         },
         confirmButton = {
             TextButton(
@@ -493,35 +525,24 @@ fun AccountSignOutDialog(
                 enabled = !busy,
             ) {
                 Text(
-                    text = stringResource(R.string.account_menu_sign_out),
-                    color = colors.text,
+                    text =
+                        stringResource(
+                            if (busy) R.string.account_menu_signing_out else R.string.account_menu_sign_out,
+                        ),
+                    color = if (busy) colors.muted else colors.error,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
         },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (pendingChanges > 0) {
-                    TextButton(
-                        onClick = onOpenSettingsToSync,
-                        enabled = !busy,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.account_menu_open_settings_to_sync),
-                            color = colors.accent,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onDismiss,
-                    enabled = !busy,
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        color = colors.muted,
-                    )
-                }
+            TextButton(
+                onClick = onDismiss,
+                enabled = !busy,
+            ) {
+                Text(
+                    text = stringResource(R.string.action_cancel),
+                    color = colors.muted,
+                )
             }
         },
     )

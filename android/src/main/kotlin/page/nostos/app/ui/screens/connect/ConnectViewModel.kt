@@ -18,11 +18,17 @@ import page.nostos.app.data.ServerCheck
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.server.ServerAddressError
 
+enum class ConnectTarget {
+    Cloud,
+    OwnServer,
+}
+
 /** One immutable state for the Connect screen. */
 data class ConnectUiState(
     val ownServerOpen: Boolean = false,
     val address: String = "",
     val checking: Boolean = false,
+    val checkingTarget: ConnectTarget? = null,
     val addressError: ServerAddressError? = null,
     val serverError: NostosError? = null,
     val httpWarning: ServerCheck.Ready? = null,
@@ -64,7 +70,7 @@ class ConnectViewModel(
 
     fun connectCloud() {
         if (mutableState.value.checking) return
-        checkAndRoute(NOSTOS_CLOUD_ORIGIN)
+        checkAndRoute(NOSTOS_CLOUD_ORIGIN, ConnectTarget.Cloud)
     }
 
     fun toggleOwnServer() {
@@ -80,7 +86,7 @@ class ConnectViewModel(
 
     fun submitAddress() {
         if (mutableState.value.checking) return
-        checkAndRoute(mutableState.value.address)
+        checkAndRoute(mutableState.value.address, ConnectTarget.OwnServer)
     }
 
     fun confirmHttp() {
@@ -109,10 +115,14 @@ class ConnectViewModel(
         mutableState.update { it.copy(removeDataPrompt = null) }
     }
 
-    private fun checkAndRoute(input: String) {
+    private fun checkAndRoute(
+        input: String,
+        target: ConnectTarget,
+    ) {
         mutableState.update {
             it.copy(
                 checking = true,
+                checkingTarget = target,
                 addressError = null,
                 serverError = null,
                 httpWarning = null,
@@ -131,13 +141,13 @@ class ConnectViewModel(
             when (result) {
                 is ServerCheck.InvalidAddress -> {
                     mutableState.update {
-                        it.copy(checking = false, addressError = result.error)
+                        it.copy(checking = false, checkingTarget = null, addressError = result.error)
                     }
                 }
 
                 is ServerCheck.Failed -> {
                     mutableState.update {
-                        it.copy(checking = false, serverError = result.error)
+                        it.copy(checking = false, checkingTarget = null, serverError = result.error)
                     }
                 }
 
@@ -145,6 +155,7 @@ class ConnectViewModel(
                     mutableState.update {
                         it.copy(
                             checking = false,
+                            checkingTarget = null,
                             httpWarning = result.takeIf { ready -> ready.httpOnly },
                         )
                     }

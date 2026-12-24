@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -164,6 +165,13 @@ class DownloadSurfacesTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).assertIsDisplayed()
             composeRule.onNodeWithText(strings.getString(R.string.book_download_remove)).performClick()
+            composeRule
+                .onNodeWithText(strings.getString(R.string.book_remove_download_title))
+                .assertIsDisplayed()
+            composeRule
+                .onAllNodes(hasText(strings.getString(R.string.book_download_remove)))
+                .onLast()
+                .performClick()
             assertEquals("remove", calls.last())
             assertClickablesHaveRole()
         }

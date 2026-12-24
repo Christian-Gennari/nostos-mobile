@@ -17,7 +17,7 @@ object ReaderSizes {
     val sheetMaxWidth = 560.dp
     val sheetMaxHeight = 600.dp
     val sheetListMaxHeight = 420.dp
-    val sheetCorner = 16.dp
+    val sheetCorner = 20.dp
     val sheetPadding = 20.dp
     val dialogMaxWidth = 420.dp
     val dialogCorner = 12.dp

@@ -154,17 +154,14 @@ fun NostosButton(
                         .fillMaxWidth()
                         .heightIn(min = NostosSizes.buttonHeight)
                         .semantics { role = Role.Button },
+                colors =
+                    ButtonDefaults.textButtonColors(
+                        contentColor = colors.text,
+                        disabledContentColor = colors.lightText,
+                    ),
                 contentPadding = contentPadding,
             ) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (enabled) colors.text else colors.lightText,
-                    textAlign = TextAlign.Center,
-                    maxLines = maxLines,
-                    softWrap = softWrap,
-                    overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
-                )
+                label()
             }
         }
     }
@@ -188,40 +185,60 @@ fun NostosCompactButton(
             .heightIn(min = NostosSizes.buttonCompactHeight)
             .semantics { role = Role.Button }
     val textStyle = MaterialTheme.typography.titleMedium
-    if (style == NostosButtonStyle.Outline) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = buttonModifier.border(NostosSpacing.hairline, colors.controlBorder, shape),
-            shape = shape,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = colors.surface,
-                    contentColor = colors.text,
-                    disabledContainerColor = colors.surfaceAlt,
-                    disabledContentColor = colors.lightText,
-                ),
-            elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp),
-            contentPadding = contentPadding,
-        ) {
-            Text(text = text, style = textStyle, textAlign = TextAlign.Center)
+    when (style) {
+        NostosButtonStyle.Outline -> {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = buttonModifier.border(NostosSpacing.hairline, colors.controlBorder, shape),
+                shape = shape,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = colors.surface,
+                        contentColor = colors.text,
+                        disabledContainerColor = colors.surfaceAlt,
+                        disabledContentColor = colors.lightText,
+                    ),
+                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp),
+                contentPadding = contentPadding,
+            ) {
+                Text(text = text, style = textStyle, textAlign = TextAlign.Center)
+            }
         }
-    } else {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = buttonModifier,
-            shape = shape,
-            colors =
-                ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary,
-                    disabledContainerColor = colors.surfaceAlt,
-                    disabledContentColor = colors.lightText,
-                ),
-            contentPadding = contentPadding,
-        ) {
-            Text(text = text, style = textStyle, textAlign = TextAlign.Center)
+
+        NostosButtonStyle.Quiet -> {
+            TextButton(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = buttonModifier,
+                colors =
+                    ButtonDefaults.textButtonColors(
+                        contentColor = colors.text,
+                        disabledContentColor = colors.lightText,
+                    ),
+                contentPadding = contentPadding,
+            ) {
+                Text(text = text, style = textStyle, textAlign = TextAlign.Center)
+            }
+        }
+
+        NostosButtonStyle.Primary -> {
+            Button(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = buttonModifier,
+                shape = shape,
+                colors =
+                    ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
+                        disabledContainerColor = colors.surfaceAlt,
+                        disabledContentColor = colors.lightText,
+                    ),
+                contentPadding = contentPadding,
+            ) {
+                Text(text = text, style = textStyle, textAlign = TextAlign.Center)
+            }
         }
     }
 }
@@ -295,25 +312,46 @@ fun NostosTextAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    leadingIcon: Painter? = null,
 ) {
     val colors = NostosTheme.colors
+    val contentColor = if (enabled) colors.text else colors.lightText
     Box(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
+                .widthIn(min = NostosSizes.touchTarget)
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick,
-                ).semantics { role = Role.Button }
-                .padding(horizontal = NostosSpacing.medium),
+                ).padding(horizontal = NostosSpacing.medium),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (enabled) colors.text else colors.lightText,
-        )
+        if (leadingIcon != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                Icon(
+                    painter = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(NostosSizes.iconSmall),
+                    tint = contentColor,
+                )
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = contentColor,
+                )
+            }
+        } else {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleMedium,
+                color = contentColor,
+            )
+        }
     }
 }
 

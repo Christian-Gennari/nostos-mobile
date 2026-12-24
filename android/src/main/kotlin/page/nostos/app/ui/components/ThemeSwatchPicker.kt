@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -34,7 +35,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import page.nostos.app.R
 import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.nostosColors
@@ -50,6 +50,11 @@ import page.nostos.app.ui.theme.SepiaNostosColors
 import page.nostos.app.ui.theme.StudyNostosColors
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.TrueBlackNostosColors
+
+private val SwatchSlotWidth = NostosSizes.touchTarget
+private val SwatchRingSize = 42.dp
+private val SwatchCircleSize = 34.dp
+private val SwatchGlyphSizeDp = 14.dp
 
 /**
  * Circular `Aa` theme swatch picker matching the Nostos web app's theme picker:
@@ -99,7 +104,12 @@ fun AppThemeSwatchPicker(
         }
         Spacer(Modifier.height(NostosSpacing.xSmall))
         Text(
-            text = "${stringResource(themeModeLabel(selected))} · ${stringResource(themeModeCaption(selected))}",
+            text =
+                stringResource(
+                    R.string.book_meta_join,
+                    stringResource(themeModeLabel(selected)),
+                    stringResource(themeModeCaption(selected)),
+                ),
             style = NostosType.detailMuted,
             color = colors.muted,
             modifier = Modifier.padding(start = NostosSpacing.xSmall),
@@ -142,7 +152,12 @@ fun ReaderThemeSwatchPicker(
         }
         Spacer(Modifier.height(NostosSpacing.xSmall))
         Text(
-            text = "${stringResource(readerThemeSwatchLabel(selected))} · ${stringResource(readerThemeSwatchCaption(selected))}",
+            text =
+                stringResource(
+                    R.string.book_meta_join,
+                    stringResource(readerThemeSwatchLabel(selected)),
+                    stringResource(readerThemeSwatchCaption(selected)),
+                ),
             style = NostosType.detailMuted,
             color = colors.muted,
             modifier = Modifier.padding(start = NostosSpacing.xSmall),
@@ -162,10 +177,12 @@ private fun ThemeCircleSwatch(
 ) {
     val colors = NostosTheme.colors
     val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
+    val glyphSize = with(LocalDensity.current) { SwatchGlyphSizeDp.toSp() }
     Box(
         modifier =
             modifier
-                .size(NostosSizes.touchTarget)
+                .size(width = SwatchSlotWidth, height = NostosSizes.touchTarget)
+                .clip(CircleShape)
                 .selectable(
                     selected = selected,
                     role = Role.RadioButton,
@@ -179,7 +196,7 @@ private fun ThemeCircleSwatch(
         Box(
             modifier =
                 Modifier
-                    .size(44.dp)
+                    .size(SwatchRingSize)
                     .then(
                         if (selected) {
                             Modifier.border(2.dp, colors.accent, CircleShape)
@@ -192,7 +209,7 @@ private fun ThemeCircleSwatch(
             Box(
                 modifier =
                     Modifier
-                        .size(36.dp)
+                        .size(SwatchCircleSize)
                         .clip(CircleShape)
                         .background(paper)
                         .border(NostosSpacing.hairline, border, CircleShape),
@@ -203,7 +220,8 @@ private fun ThemeCircleSwatch(
                     color = ink,
                     fontFamily = NewsreaderFontFamily,
                     fontWeight = FontWeight.Medium,
-                    fontSize = 14.sp,
+                    fontSize = glyphSize,
+                    maxLines = 1,
                 )
             }
         }
@@ -219,6 +237,7 @@ private fun SystemThemeSwatch(
 ) {
     val colors = NostosTheme.colors
     val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
+    val glyphSize = with(LocalDensity.current) { SwatchGlyphSizeDp.toSp() }
     val dayPaper = LightNostosColors.background
     val dayInk = LightNostosColors.text
     val nightPaper = DarkNostosColors.background
@@ -226,7 +245,8 @@ private fun SystemThemeSwatch(
     Box(
         modifier =
             modifier
-                .size(NostosSizes.touchTarget)
+                .size(width = SwatchSlotWidth, height = NostosSizes.touchTarget)
+                .clip(CircleShape)
                 .selectable(
                     selected = selected,
                     role = Role.RadioButton,
@@ -240,7 +260,7 @@ private fun SystemThemeSwatch(
         Box(
             modifier =
                 Modifier
-                    .size(44.dp)
+                    .size(SwatchRingSize)
                     .then(
                         if (selected) {
                             Modifier.border(2.dp, colors.accent, CircleShape)
@@ -253,9 +273,8 @@ private fun SystemThemeSwatch(
             Box(
                 modifier =
                     Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .border(NostosSpacing.hairline, colors.controlBorder.copy(alpha = 0.65f), CircleShape),
+                        .size(SwatchCircleSize)
+                        .clip(CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -272,16 +291,28 @@ private fun SystemThemeSwatch(
                         color = dayInk,
                         fontFamily = NewsreaderFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
+                        fontSize = glyphSize,
+                        maxLines = 1,
                     )
                     Text(
                         text = "a",
                         color = nightInk,
                         fontFamily = NewsreaderFontFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = 14.sp,
+                        fontSize = glyphSize,
+                        maxLines = 1,
                     )
                 }
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .border(
+                                NostosSpacing.hairline,
+                                colors.controlBorder.copy(alpha = 0.65f),
+                                CircleShape,
+                            ),
+                )
             }
         }
     }

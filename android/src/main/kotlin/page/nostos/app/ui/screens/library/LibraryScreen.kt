@@ -1,5 +1,6 @@
 package page.nostos.app.ui.screens.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,10 +46,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -90,6 +92,7 @@ import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.ReadingStatus
+import kotlin.math.roundToInt
 
 private data class ChipSpec(
     val label: String,
@@ -120,7 +123,7 @@ fun LibraryScreen(
     onOpenToRead: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
     ) {
@@ -131,12 +134,7 @@ fun LibraryScreen(
                 .fillMaxSize()
         val density = LocalDensity.current
         val largeText = density.fontScale >= NostosSizes.LARGE_TEXT_SCALE
-        val windowWidth =
-            with(density) {
-                LocalWindowInfo.current.containerSize.width
-                    .toDp()
-            }
-        val narrowScreen = windowWidth < NostosSizes.minThreeColumnWidth
+        val narrowScreen = maxWidth < NostosSizes.minThreeColumnWidth
         // At 150% text and more a grid cannot show full titles; rows keep every word readable.
         if (state.view == LibraryView.List || largeText) {
             LazyColumn(
@@ -160,6 +158,7 @@ fun LibraryScreen(
                         onDownloadedToggle = onDownloadedToggle,
                         onStatusToggle = onStatusToggle,
                         onTypeToggle = onTypeToggle,
+                        onCollectionToggle = onCollectionToggle,
                         onClearFilters = onClearFilters,
                         onOpenDownloads = onOpenDownloads,
                         onDownloadCollection = onDownloadCollection,
@@ -206,6 +205,7 @@ fun LibraryScreen(
                         onDownloadedToggle = onDownloadedToggle,
                         onStatusToggle = onStatusToggle,
                         onTypeToggle = onTypeToggle,
+                        onCollectionToggle = onCollectionToggle,
                         onClearFilters = onClearFilters,
                         onOpenDownloads = onOpenDownloads,
                         onDownloadCollection = onDownloadCollection,
@@ -389,6 +389,7 @@ private fun LibraryHeader(
     onDownloadedToggle: () -> Unit,
     onStatusToggle: (ReadingStatus) -> Unit,
     onTypeToggle: (BookType) -> Unit,
+    onCollectionToggle: (String) -> Unit,
     onClearFilters: () -> Unit,
     onOpenDownloads: () -> Unit,
     onDownloadCollection: (String) -> Unit,
@@ -456,29 +457,67 @@ private fun LibraryHeader(
             placeholder = stringResource(R.string.library_search_placeholder),
         )
         Spacer(Modifier.height(NostosSpacing.small))
+        val activeCollection = state.selectedCollection
+        val extraStatus = state.filter.status?.takeIf { it != ReadingStatus.Reading }
+        val extraType = state.filter.type?.takeIf { it != BookType.Audiobook }
         val chips =
-            listOf(
-                ChipSpec(
-                    label = stringResource(R.string.library_filter_all),
-                    selected = !state.hasActiveFilters,
-                    onClick = onClearFilters,
-                ),
-                ChipSpec(
-                    label = stringResource(R.string.library_filter_on_phone),
-                    selected = state.filter.downloaded == true,
-                    onClick = onDownloadedToggle,
-                ),
-                ChipSpec(
-                    label = stringResource(R.string.library_filter_reading),
-                    selected = state.filter.status == ReadingStatus.Reading,
-                    onClick = { onStatusToggle(ReadingStatus.Reading) },
-                ),
-                ChipSpec(
-                    label = stringResource(R.string.library_filter_audiobooks),
-                    selected = state.filter.type == BookType.Audiobook,
-                    onClick = { onTypeToggle(BookType.Audiobook) },
-                ),
-            )
+            buildList {
+                add(
+                    ChipSpec(
+                        label = stringResource(R.string.library_filter_all),
+                        selected = !state.hasActiveFilters,
+                        onClick = onClearFilters,
+                    ),
+                )
+                add(
+                    ChipSpec(
+                        label = stringResource(R.string.library_filter_on_phone),
+                        selected = state.filter.downloaded == true,
+                        onClick = onDownloadedToggle,
+                    ),
+                )
+                add(
+                    ChipSpec(
+                        label = stringResource(R.string.library_filter_reading),
+                        selected = state.filter.status == ReadingStatus.Reading,
+                        onClick = { onStatusToggle(ReadingStatus.Reading) },
+                    ),
+                )
+                add(
+                    ChipSpec(
+                        label = stringResource(R.string.library_filter_audiobooks),
+                        selected = state.filter.type == BookType.Audiobook,
+                        onClick = { onTypeToggle(BookType.Audiobook) },
+                    ),
+                )
+                if (extraStatus != null) {
+                    add(
+                        ChipSpec(
+                            label = statusLabel(extraStatus),
+                            selected = true,
+                            onClick = { onStatusToggle(extraStatus) },
+                        ),
+                    )
+                }
+                if (extraType != null) {
+                    add(
+                        ChipSpec(
+                            label = typeLabel(extraType),
+                            selected = true,
+                            onClick = { onTypeToggle(extraType) },
+                        ),
+                    )
+                }
+                if (activeCollection != null) {
+                    add(
+                        ChipSpec(
+                            label = activeCollection.name,
+                            selected = true,
+                            onClick = { onCollectionToggle(activeCollection.id) },
+                        ),
+                    )
+                }
+            }
         LibraryChipRow(chips = chips, key = state.filter)
         state.selectedCollection?.let { collection ->
             CollectionDownloadActions(
@@ -636,7 +675,7 @@ private fun LibraryChipFlow(chips: List<ChipSpec>) {
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = NostosSpacing.screen),
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-        verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
     ) {
         chips.forEach { chip ->
             NostosChip(
@@ -692,8 +731,10 @@ private fun LibraryFilterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
         contentColor = colors.text,
+        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.52f),
     ) {
         LibraryFilterSheetContent(
             state = state,
@@ -880,7 +921,7 @@ private fun CollectionRow(
             if (selected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check),
-                    contentDescription = stringResource(R.string.settings_selected),
+                    contentDescription = null,
                     modifier = Modifier.size(NostosSizes.iconSmall),
                     tint = colors.text,
                 )
@@ -1040,7 +1081,8 @@ private fun LibraryListRow(
                     maxLines = if (largeText) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!book.author.isNullOrBlank()) {
+                val hasAuthor = !book.author.isNullOrBlank()
+                if (hasAuthor || book.downloaded) {
                     Row(
                         modifier = Modifier.padding(top = NostosSpacing.xSmall),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1052,15 +1094,19 @@ private fun LibraryListRow(
                                 modifier = Modifier.size(NostosSizes.iconTiny),
                                 tint = colors.lightText,
                             )
-                            Spacer(Modifier.width(NostosSpacing.xSmall))
+                            if (hasAuthor) {
+                                Spacer(Modifier.width(NostosSpacing.xSmall))
+                            }
                         }
-                        Text(
-                            text = book.author.orEmpty(),
-                            style = NostosType.detailMuted,
-                            color = colors.lightText,
-                            maxLines = if (largeText) Int.MAX_VALUE else 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (hasAuthor) {
+                            Text(
+                                text = book.author.orEmpty(),
+                                style = NostosType.detailMuted,
+                                color = colors.lightText,
+                                maxLines = if (largeText) Int.MAX_VALUE else 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 Row(
@@ -1092,7 +1138,7 @@ private fun listProgressLabel(book: BookSummary): String {
     if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
         return stringResource(R.string.home_progress_not_started)
     }
-    val percent = book.progressPercent.toInt().coerceIn(0, 100)
+    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
     val type =
         stringResource(
             when (book.type) {
@@ -1145,12 +1191,19 @@ fun AdaptiveLibraryScreen(
     startPane: @Composable (modifier: Modifier, onOpenBook: (String) -> Unit) -> Unit,
     endPane: @Composable (bookId: String, onBack: () -> Unit, onOpenBook: (String) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    onSelectedBookChange: (String?) -> Unit = {},
 ) {
     val expanded = isExpandedLayout()
     var selectedBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(expanded, selectedBookId) {
+        onSelectedBookChange(if (expanded) selectedBookId else null)
+    }
     if (!expanded) {
         startPane(modifier.fillMaxSize(), onOpenBookCompact)
         return
+    }
+    BackHandler(enabled = selectedBookId != null) {
+        selectedBookId = null
     }
     CompositionLocalProvider(LocalCoverSharedTransition provides null) {
         AdaptiveTwoPane(

@@ -14,31 +14,33 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -57,6 +59,7 @@ import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuietNotice
@@ -173,13 +176,15 @@ fun ToReadScreen(
                     else -> {
                         if (state.nextUp.isNotEmpty()) {
                             item(key = "toread-next-heading") {
-                                SectionHeading(text = stringResource(R.string.toread_section_next_up))
+                                ToReadSectionHeading(
+                                    title = stringResource(R.string.toread_section_next_up),
+                                    count = state.nextUp.size,
+                                )
                             }
-                            items(
+                            itemsIndexed(
                                 items = state.nextUp,
-                                key = { entry -> "next-${entry.entry.id}" },
-                            ) { entry ->
-                                val index = state.nextUp.indexOf(entry)
+                                key = { _, entry -> "next-${entry.entry.id}" },
+                            ) { index, entry ->
                                 ToReadRow(
                                     entry = entry,
                                     canMoveUp = index > 0,
@@ -195,7 +200,10 @@ fun ToReadScreen(
                         }
                         if (state.someday.isNotEmpty()) {
                             item(key = "toread-later-heading") {
-                                SectionHeading(text = stringResource(R.string.toread_section_later))
+                                ToReadSectionHeading(
+                                    title = stringResource(R.string.toread_section_later),
+                                    count = state.someday.size,
+                                )
                             }
                             items(
                                 items = state.someday,
@@ -240,12 +248,34 @@ fun ToReadScreen(
 }
 
 @Composable
+private fun ToReadSectionHeading(
+    title: String,
+    count: Int,
+) {
+    val colors = NostosTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        SectionHeading(
+            text = title,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = count.toString(),
+            modifier = Modifier.padding(bottom = NostosSpacing.small),
+            style = NostosType.detailMuted,
+            color = colors.lightText,
+        )
+    }
+}
+
+@Composable
 private fun ToReadHeader(
     state: ToReadUiState,
     onBack: () -> Unit,
     onAdd: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
         BackButton(onClick = onBack)
         Row(
@@ -288,8 +318,12 @@ private fun ToReadRow(
     val item = entry.entry
     val book = entry.book
     val linkedId = item.bookId ?: item.linkedBookId
-    val openable = book != null
-    val openLabel = stringResource(R.string.toread_open_book, item.title)
+    val openLabel =
+        if (book != null) {
+            stringResource(R.string.toread_open_book, item.title)
+        } else {
+            stringResource(R.string.toread_edit)
+        }
     var menuOpen by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
         Row(
@@ -298,11 +332,10 @@ private fun ToReadRow(
                     .fillMaxWidth()
                     .heightIn(min = NostosSizes.touchTarget)
                     .clickable(
-                        enabled = openable,
                         onClickLabel = openLabel,
                         role = Role.Button,
                         onClick = onOpen,
-                    ).semantics(mergeDescendants = true) { if (openable) role = Role.Button },
+                    ).semantics(mergeDescendants = true) { role = Role.Button },
         ) {
             BookCover(
                 bookId = book?.id ?: item.id,
@@ -420,6 +453,7 @@ private fun ToReadRow(
                 DropdownMenu(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
+                    containerColor = colors.surface,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.toread_edit)) },
@@ -507,13 +541,17 @@ private fun ToReadEditSheet(
     ModalBottomSheet(
         onDismissRequest = onCancel,
         sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
         containerColor = colors.surface,
         contentColor = colors.text,
+        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.52f),
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xLarge),
@@ -539,7 +577,7 @@ private fun ToReadEditSheet(
                     text = stringResource(R.string.toread_title_required),
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+                    color = colors.error,
                 )
             }
             Spacer(Modifier.height(NostosSpacing.medium))
@@ -588,17 +626,9 @@ private fun ToReadEditSheet(
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.text,
                 )
-                Switch(
+                NostosSwitch(
                     checked = editing.nextUp,
                     onCheckedChange = null,
-                    colors =
-                        SwitchDefaults.colors(
-                            checkedThumbColor = colors.onPrimary,
-                            checkedTrackColor = colors.primary,
-                            uncheckedThumbColor = colors.muted,
-                            uncheckedTrackColor = colors.surfaceAlt,
-                            uncheckedBorderColor = colors.controlBorder,
-                        ),
                 )
             }
             Spacer(Modifier.height(NostosSpacing.small))
@@ -623,7 +653,7 @@ private fun ToReadEditSheet(
                     text = stringResource(R.string.toread_save_failed),
                     modifier = Modifier.padding(top = NostosSpacing.small),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+                    color = colors.error,
                 )
             }
             Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -681,13 +711,7 @@ private fun BookSelector(
             onValueChange = { query = it },
             placeholder = stringResource(R.string.toread_book_search),
         )
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = NostosSizes.sheetListMaxHeight)
-                    .verticalScroll(rememberScrollState()),
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             NostosTextAction(
                 text = stringResource(R.string.toread_book_none),
                 onClick = {
@@ -695,7 +719,7 @@ private fun BookSelector(
                     open = false
                 },
             )
-            matches.forEach { book ->
+            matches.take(12).forEach { book ->
                 Column {
                     NostosTextAction(
                         text = book.title,

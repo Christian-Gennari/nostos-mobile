@@ -2,6 +2,7 @@ package page.nostos.app.ui.screens.downloads
 
 import android.text.format.Formatter
 import androidx.annotation.StringRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,10 +10,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,12 +25,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
-import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
@@ -35,9 +39,11 @@ import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
+import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -53,6 +59,7 @@ fun DownloadsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onWifiOnlyChange: (Boolean) -> Unit = {},
+    onOpenBook: (String) -> Unit = {},
     onDownload: (String) -> Unit = {},
     onPause: (String) -> Unit = {},
     onResume: (String) -> Unit = {},
@@ -78,15 +85,6 @@ fun DownloadsScreen(
         )
         LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
 
-        state.prompt?.let { prompt ->
-            Spacer(Modifier.height(NostosSpacing.medium))
-            PromptNotice(
-                prompt = prompt,
-                onConfirm = onConfirmPrompt,
-                onCancel = onCancelPrompt,
-            )
-        }
-
         if (state.active.isNotEmpty()) {
             SectionHeading(text = stringResource(R.string.downloads_section_active))
             state.active.forEachIndexed { index, book ->
@@ -102,15 +100,16 @@ fun DownloadsScreen(
         }
 
         SectionHeading(text = stringResource(R.string.downloads_section_downloaded))
-        if (state.downloaded.isEmpty()) {
+        if (state.loaded && state.downloaded.isEmpty()) {
             EmptyState(
                 title = stringResource(R.string.downloads_empty_title),
                 body = stringResource(R.string.downloads_empty_body),
             )
-        } else {
+        } else if (state.downloaded.isNotEmpty()) {
             state.downloaded.forEachIndexed { index, book ->
                 DownloadedBookRow(
                     book = book,
+                    onOpenBook = onOpenBook,
                     onDownload = onDownload,
                     onRemove = onRemove,
                 )
@@ -135,6 +134,13 @@ fun DownloadsScreen(
                 if (index < state.collections.lastIndex) LineDivider()
             }
         }
+    }
+    state.prompt?.let { prompt ->
+        PromptDialog(
+            prompt = prompt,
+            onConfirm = onConfirmPrompt,
+            onCancel = onCancelPrompt,
+        )
     }
 }
 
@@ -212,7 +218,7 @@ private fun WifiOnlyRow(
                 color = colors.lightText,
             )
         }
-        Switch(
+        NostosSwitch(
             checked = checked,
             onCheckedChange = null,
         )
@@ -220,11 +226,12 @@ private fun WifiOnlyRow(
 }
 
 @Composable
-private fun PromptNotice(
+private fun PromptDialog(
     prompt: DownloadsPrompt,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val colors = NostosTheme.colors
     val title: String
     val body: String
     val confirmLabel: String
@@ -241,22 +248,45 @@ private fun PromptNotice(
             confirmLabel = stringResource(R.string.downloads_remove_collection_action)
         }
     }
-    HelpNotice(
-        title = title,
-        body = body,
+    AlertDialog(
+        onDismissRequest = onCancel,
         modifier = Modifier.testTag("downloads-prompt"),
-    ) {
-        NostosButton(
-            text = confirmLabel,
-            onClick = onConfirm,
-            style = NostosButtonStyle.Outline,
-        )
-        NostosButton(
-            text = stringResource(R.string.action_cancel),
-            onClick = onCancel,
-            style = NostosButtonStyle.Quiet,
-        )
-    }
+        containerColor = colors.surface,
+        titleContentColor = colors.text,
+        textContentColor = colors.muted,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+            )
+        },
+        text = {
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    text = confirmLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text(
+                    text = stringResource(R.string.action_cancel),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+            }
+        },
+    )
 }
 
 @Composable
@@ -293,76 +323,77 @@ private fun ActiveDownloadRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
                 .padding(vertical = NostosSpacing.medium)
                 .testTag("download-item-${book.bookId}"),
     ) {
-        Text(
-            text = book.title ?: stringResource(R.string.book_unknown_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.text,
-        )
-        val status = stringResource(stateLabel(file.state))
-        if (largeText) {
+        Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
             Text(
-                text = status,
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style = NostosType.detailMuted,
-                color = colors.muted,
+                text = book.title ?: stringResource(R.string.book_unknown_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
             )
-            if (progressText != null) {
-                Text(
-                    text = progressText,
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            val status = stringResource(stateLabel(file.state))
+            if (largeText) {
                 Text(
                     text = status,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
                     color = colors.muted,
                 )
                 if (progressText != null) {
                     Text(
                         text = progressText,
-                        modifier = Modifier.padding(start = NostosSpacing.small),
+                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
                         style = NostosType.detailMuted,
                         color = colors.lightText,
-                        textAlign = TextAlign.End,
                     )
                 }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = status,
+                        modifier = Modifier.weight(1f),
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                    )
+                    if (progressText != null) {
+                        Text(
+                            text = progressText,
+                            modifier = Modifier.padding(start = NostosSpacing.small),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                            textAlign = TextAlign.End,
+                        )
+                    }
+                }
             }
-        }
-        if (showProgress) {
-            Spacer(Modifier.height(NostosSpacing.small))
-            if (hasTotal) {
-                NostosProgressBar(progress = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f))
-            } else if (file.state == LocalFileState.Running || file.state == LocalFileState.Queued) {
-                NostosProgressBar()
+            if (showProgress) {
+                Spacer(Modifier.height(NostosSpacing.small))
+                if (hasTotal) {
+                    NostosProgressBar(progress = (used.toFloat() / total.toFloat()).coerceIn(0f, 1f))
+                } else if (file.state == LocalFileState.Running || file.state == LocalFileState.Queued) {
+                    NostosProgressBar()
+                }
             }
-        }
-        if (file.state == LocalFileState.WaitingWifi) {
-            Text(
-                text = stringResource(R.string.downloads_waiting_wifi_notice),
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
-            )
-        }
-        if (file.state == LocalFileState.Failed) {
-            Text(
-                text = stringResource(failureText(file.failureReason)),
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
-            )
+            if (file.state == LocalFileState.WaitingWifi) {
+                Text(
+                    text = stringResource(R.string.downloads_waiting_wifi_notice),
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            }
+            if (file.state == LocalFileState.Failed) {
+                Text(
+                    text = stringResource(failureText(file.failureReason)),
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            }
         }
         val actionLabel: String
         val action: () -> Unit
@@ -412,66 +443,98 @@ private fun ActiveDownloadRow(
 @Composable
 private fun DownloadedBookRow(
     book: DownloadedBook,
+    onOpenBook: (String) -> Unit,
     onDownload: (String) -> Unit,
     onRemove: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val context = LocalContext.current
     val file = book.file
+    val title = book.title ?: stringResource(R.string.book_unknown_title)
+    val openLabel = stringResource(R.string.library_open_book, title)
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
                 .padding(vertical = NostosSpacing.medium)
                 .testTag("downloaded-book-${book.bookId}"),
     ) {
-        Text(
-            text = book.title ?: stringResource(R.string.book_unknown_title),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.text,
-        )
-        val author = book.author?.takeIf { it.isNotBlank() }
-        val sizeText = byteSize(context, file.bytes.coerceAtLeast(0L))
-        val details =
-            if (author != null) {
-                stringResource(R.string.downloads_detail_join, author, sizeText)
-            } else {
-                sizeText
-            }
-        Text(
-            text = details,
-            modifier = Modifier.padding(top = NostosSpacing.xSmall),
-            style = NostosType.detailMuted,
-            color = colors.lightText,
-        )
-        if (file.needsRefresh) {
-            Text(
-                text = stringResource(R.string.downloads_state_needs_update),
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .clickable(
+                        onClickLabel = openLabel,
+                        role = Role.Button,
+                        onClick = { onOpenBook(book.bookId) },
+                    ).semantics(mergeDescendants = true) { role = Role.Button },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BookCover(
+                bookId = book.bookId,
+                coverVersion = null,
+                title = title,
+                author = book.author,
+                modifier = Modifier.width(NostosSizes.rowCoverWidth),
+                contentDescription = coverDescription(title, book.author),
             )
-            if (!file.failureReason.isNullOrBlank()) {
+            Column(
+                modifier =
+                    Modifier
+                        .padding(start = NostosSpacing.medium)
+                        .weight(1f),
+            ) {
                 Text(
-                    text = stringResource(failureText(file.failureReason)),
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                val author = book.author?.takeIf { it.isNotBlank() }
+                val sizeText = byteSize(context, file.bytes.coerceAtLeast(0L))
+                val details =
+                    if (author != null) {
+                        stringResource(R.string.downloads_detail_join, author, sizeText)
+                    } else {
+                        sizeText
+                    }
+                Text(
+                    text = details,
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
-                    color = colors.muted,
+                    color = colors.lightText,
                 )
+                if (file.needsRefresh) {
+                    Text(
+                        text = stringResource(R.string.downloads_state_needs_update),
+                        modifier = Modifier.padding(top = NostosSpacing.small),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.text,
+                    )
+                    if (!file.failureReason.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(failureText(file.failureReason)),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = NostosType.detailMuted,
+                            color = colors.muted,
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(NostosSpacing.small))
-        if (file.needsRefresh) {
+        Spacer(Modifier.height(NostosSpacing.xSmall))
+        NostosActionRow {
+            if (file.needsRefresh) {
+                NostosTextAction(
+                    text = stringResource(R.string.downloads_action_update),
+                    onClick = { onDownload(book.bookId) },
+                )
+            }
             NostosTextAction(
-                text = stringResource(R.string.downloads_action_update),
-                onClick = { onDownload(book.bookId) },
+                text = stringResource(R.string.downloads_action_remove_download),
+                onClick = { onRemove(book.bookId) },
             )
         }
-        NostosTextAction(
-            text = stringResource(R.string.downloads_action_remove_download),
-            onClick = { onRemove(book.bookId) },
-        )
     }
 }
 
@@ -485,25 +548,26 @@ private fun DownloadCollectionRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) {}
                 .padding(vertical = NostosSpacing.small),
     ) {
-        Text(
-            text = collection.name,
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.text,
-        )
-        Text(
-            text =
-                pluralStringResource(
-                    R.plurals.downloads_collection_count,
-                    collection.downloadedCount,
-                    collection.downloadedCount,
-                ),
-            modifier = Modifier.padding(top = NostosSpacing.xSmall),
-            style = NostosType.detailMuted,
-            color = colors.lightText,
-        )
+        Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+            Text(
+                text = collection.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+            )
+            Text(
+                text =
+                    pluralStringResource(
+                        R.plurals.downloads_collection_count,
+                        collection.downloadedCount,
+                        collection.downloadedCount,
+                    ),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
         NostosTextAction(
             text = stringResource(R.string.downloads_remove_collection_action),
             onClick = onRemove,

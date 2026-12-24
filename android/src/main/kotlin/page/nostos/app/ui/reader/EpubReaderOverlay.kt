@@ -116,22 +116,31 @@ fun EpubReaderOverlay(
 
             else -> {
                 val showChrome = state.chromeVisible
-                if (state.remotePercent != null) {
-                    RemoteOfferBanner(
-                        percent = state.remotePercent,
-                        belowTopBar = showChrome,
-                        onJump = actions.onRemoteJump,
-                        onDismiss = actions.onRemoteDismiss,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
+                if (showChrome || state.remotePercent != null) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth(),
+                    ) {
+                        if (showChrome) {
+                            ReaderTopBar(
+                                title = state.bookTitle,
+                                onBack = actions.onBack,
+                                onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
+                            )
+                        }
+                        if (state.remotePercent != null) {
+                            RemoteOfferBanner(
+                                percent = state.remotePercent,
+                                applyStatusBarPadding = !showChrome,
+                                onJump = actions.onRemoteJump,
+                                onDismiss = actions.onRemoteDismiss,
+                            )
+                        }
+                    }
                 }
                 if (showChrome) {
-                    ReaderTopBar(
-                        title = state.bookTitle,
-                        onBack = actions.onBack,
-                        onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
                     ReaderFooter(
                         state = state,
                         actions = actions,
@@ -213,13 +222,14 @@ private fun ReaderTopBar(
                 tint = colors.text,
             )
         }
+        LineDivider()
     }
 }
 
 @Composable
 private fun RemoteOfferBanner(
     percent: Double,
-    belowTopBar: Boolean,
+    applyStatusBarPadding: Boolean,
     onJump: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -229,11 +239,9 @@ private fun RemoteOfferBanner(
         modifier =
             modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .then(if (belowTopBar) Modifier.padding(top = ReaderSizes.topBarHeight) else Modifier)
-                .background(colors.surface),
+                .background(colors.surface)
+                .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier),
     ) {
-        LineDivider()
         Row(
             modifier =
                 Modifier
@@ -278,8 +286,7 @@ private fun ReaderFooter(
             .firstOrNull { entry ->
                 currentHref.isNotEmpty() && EpubCfiBridge.normalizeHref(entry.href) == currentHref
             }?.title
-            ?.takeIf { it.isNotBlank() }
-            ?: state.bookTitle
+            ?.takeIf { it.isNotBlank() && it != state.bookTitle }
     Column(
         modifier =
             modifier
@@ -313,14 +320,18 @@ private fun ReaderFooter(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = chapter,
-                    modifier = Modifier.weight(1f),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (chapter != null) {
+                    Text(
+                        text = chapter,
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 Text(
                     text = stringResource(R.string.reader_percent, percent.roundToInt().coerceIn(0, 100)),
                     style = NostosType.detailMuted,

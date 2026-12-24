@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -436,8 +439,10 @@ internal fun NoteDetailPane(
     onPlayClip: (Annotation) -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val annotation = entry.annotation
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
     val visibleTopics = entry.topics.filterNot { topicNameKey(it.name) in mentioned }
@@ -471,7 +476,7 @@ internal fun NoteDetailPane(
             }
             val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
             if (quote != null) {
-                Spacer(Modifier.padding(top = NostosSpacing.large))
+                Spacer(Modifier.height(NostosSpacing.large))
                 QuoteBlock(
                     text = quote,
                     style = MaterialTheme.typography.titleLarge,
@@ -493,7 +498,7 @@ internal fun NoteDetailPane(
             val clipStart = annotation.clipStartSeconds
             val clipEnd = annotation.clipEndSeconds
             if (clipStart != null && clipEnd != null) {
-                Spacer(Modifier.padding(top = NostosSpacing.small))
+                Spacer(Modifier.height(NostosSpacing.small))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -516,13 +521,19 @@ internal fun NoteDetailPane(
                 }
             }
             if (visibleTopics.isNotEmpty()) {
-                Spacer(Modifier.padding(top = NostosSpacing.medium))
+                Spacer(Modifier.height(NostosSpacing.medium))
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                     verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                 ) {
-                    visibleTopics.forEach { topic -> TopicLabel(topic.name, kind = topic.kind) }
+                    visibleTopics.forEach { topic ->
+                        TopicLabel(
+                            name = topic.name,
+                            kind = topic.kind,
+                            onClick = { onOpenTopic(topic.id) },
+                        )
+                    }
                 }
             }
             annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
@@ -541,17 +552,28 @@ internal fun NoteDetailPane(
                     color = colors.lightText,
                 )
             }
-            Spacer(Modifier.padding(top = NostosSpacing.xLarge))
+            Spacer(Modifier.height(NostosSpacing.xLarge))
             NostosButton(
                 text = stringResource(R.string.notes_detail_open_in_book),
                 onClick = { onOpenNote(annotation.bookId, annotation.id) },
             )
-            Spacer(Modifier.padding(top = NostosSpacing.small))
+            Spacer(Modifier.height(NostosSpacing.small))
             NostosButton(
                 text = stringResource(R.string.notes_edit_action),
                 onClick = onEdit,
                 style = NostosButtonStyle.Outline,
             )
+            if (onDelete != null) {
+                Spacer(Modifier.height(NostosSpacing.small))
+                NostosButton(
+                    text = stringResource(R.string.notes_delete_action),
+                    onClick = {
+                        haptics.confirmAction()
+                        onDelete()
+                    },
+                    style = NostosButtonStyle.Quiet,
+                )
+            }
         }
     }
 }
@@ -847,7 +869,13 @@ internal fun NoteRow(
                         verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
-                        visibleTopics.forEach { topic -> TopicLabel(topic.name, kind = topic.kind) }
+                        visibleTopics.forEach { topic ->
+                            TopicLabel(
+                                name = topic.name,
+                                kind = topic.kind,
+                                onClick = { onOpenTopic(topic.id) },
+                            )
+                        }
                         passages.forEach { passage ->
                             Text(
                                 text = passage,
@@ -869,6 +897,7 @@ internal fun NoteRow(
                 DropdownMenu(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
+                    containerColor = colors.surface,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.notes_edit_action)) },
@@ -995,8 +1024,9 @@ internal fun NoteEditorPage(
     val haptics = rememberNostosHaptics()
     val openMention = editing.text.lastIndexOf("[[")
     val hasOpenMention = openMention >= 0 && editing.text.lastIndexOf("]]") < openMention
+    BackHandler(onBack = onCancel)
     Box(
-        modifier = modifier.fillMaxSize().background(colors.background),
+        modifier = modifier.fillMaxSize().background(colors.background).imePadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -1010,7 +1040,7 @@ internal fun NoteEditorPage(
                     .padding(top = NostosSpacing.small, bottom = NostosSpacing.xScreen),
         ) {
             BackButton(onClick = onCancel)
-            Spacer(Modifier.padding(top = NostosSpacing.small))
+            Spacer(Modifier.height(NostosSpacing.small))
             ScreenTitle(text = stringResource(R.string.notes_edit_title))
             editing.bookTitle?.let { bookTitle ->
                 Text(
@@ -1021,14 +1051,14 @@ internal fun NoteEditorPage(
                 )
             }
             editing.quote?.let { quote ->
-                Spacer(Modifier.padding(top = NostosSpacing.large))
+                Spacer(Modifier.height(NostosSpacing.large))
                 QuoteBlock(
                     text = quote,
                     style = MaterialTheme.typography.titleLarge,
                     pen = highlightPen(editing.highlightColour),
                 )
             }
-            Spacer(Modifier.padding(top = NostosSpacing.large))
+            Spacer(Modifier.height(NostosSpacing.large))
             Text(
                 text = stringResource(R.string.notes_colour_heading),
                 style = NostosType.detailMuted,
@@ -1042,14 +1072,14 @@ internal fun NoteEditorPage(
                 },
                 modifier = Modifier.padding(top = NostosSpacing.xSmall),
             )
-            Spacer(Modifier.padding(top = NostosSpacing.medium))
+            Spacer(Modifier.height(NostosSpacing.medium))
             NostosMultilineField(
                 value = editing.text,
                 onValueChange = onTextChange,
                 label = stringResource(R.string.notes_edit_label),
             )
             if (editing.topics.isNotEmpty()) {
-                Spacer(Modifier.padding(top = NostosSpacing.medium))
+                Spacer(Modifier.height(NostosSpacing.medium))
                 Text(
                     text = stringResource(R.string.notes_topic_heading),
                     style = NostosType.detailMuted,
@@ -1066,7 +1096,7 @@ internal fun NoteEditorPage(
                 }
             }
             if (editing.topicSuggestions.isNotEmpty()) {
-                Spacer(Modifier.padding(top = NostosSpacing.medium))
+                Spacer(Modifier.height(NostosSpacing.medium))
                 Text(
                     text = stringResource(R.string.notes_topic_suggestions),
                     style = NostosType.detailMuted,
@@ -1100,10 +1130,10 @@ internal fun NoteEditorPage(
                     text = stringResource(R.string.notes_save_failed),
                     modifier = Modifier.padding(top = NostosSpacing.small),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
+                    color = colors.error,
                 )
             }
-            Spacer(Modifier.padding(top = NostosSpacing.xLarge))
+            Spacer(Modifier.height(NostosSpacing.xLarge))
             NostosButton(
                 text = stringResource(R.string.action_save),
                 onClick = {
@@ -1111,7 +1141,7 @@ internal fun NoteEditorPage(
                     onSave()
                 },
             )
-            Spacer(Modifier.padding(top = NostosSpacing.small))
+            Spacer(Modifier.height(NostosSpacing.small))
             NostosButton(
                 text = stringResource(R.string.action_cancel),
                 onClick = onCancel,

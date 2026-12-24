@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterTransition
@@ -21,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -36,8 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -46,7 +44,6 @@ import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -125,8 +122,6 @@ import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.app.ui.theme.NostosTheme
-import page.nostos.app.ui.theme.NostosType
-import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
@@ -208,7 +203,7 @@ private fun AppNavHost(
             }
 
             AppLaunchTarget.QuickNote -> {
-                navController.navigate(NotesRoute()) { launchSingleTop = true }
+                navController.navigate(CaptureRoute()) { launchSingleTop = true }
             }
 
             AppLaunchTarget.Search -> {
@@ -234,15 +229,13 @@ private fun AppNavHost(
         container.consumePendingPlayer()
     }
     val session by container.sessionStore.state.collectAsStateWithLifecycle()
+    val isSignedIn = launchState is LaunchState.Home
     val showBottomBar =
-        launchState is LaunchState.Home &&
+        isSignedIn &&
             currentDestination != null &&
-            (
-                TopLevelDestination.entries.any { currentDestination.isIn(it) } ||
-                    currentDestination.hierarchy.any { it.hasRoute<SearchRoute>() }
-            )
-    val onPlayerScreen = currentDestination?.route?.startsWith(PlayerRoute::class.qualifiedName.orEmpty()) == true
-    val showMiniPlayer = playerState.bookId != null && playerState.loaded && !onPlayerScreen
+            TopLevelDestination.entries.any { currentDestination.isIn(it) }
+    val onPlayerScreen = currentDestination?.hierarchy?.any { it.hasRoute<PlayerRoute>() } == true
+    val showMiniPlayer = isSignedIn && playerState.bookId != null && playerState.loaded && !onPlayerScreen
     val askViewModel: AskNostosViewModel =
         viewModel(factory = remember(container) { AskNostosViewModel.factory(container) })
     var askOpen by rememberSaveable { mutableStateOf(false) }
@@ -260,12 +253,11 @@ private fun AppNavHost(
                         (launchState as? LaunchState.Home)?.reconnect == ReconnectReason.SignedOutByServer,
             )
         }
-    val destinationRoute = currentDestination?.route.orEmpty()
-    val isHomeRoute = destinationRoute.startsWith(HomeRoute::class.qualifiedName.orEmpty())
-    val isLibraryRoute = destinationRoute.startsWith(LibraryRoute::class.qualifiedName.orEmpty())
-    val isNotesRoute = destinationRoute.startsWith(NotesRoute::class.qualifiedName.orEmpty())
-    val isSearchRoute = destinationRoute.startsWith(SearchRoute::class.qualifiedName.orEmpty())
-    val isBookRoute = destinationRoute.startsWith(BookRoute::class.qualifiedName.orEmpty())
+    val isHomeRoute = currentDestination?.hierarchy?.any { it.hasRoute<HomeRoute>() } == true
+    val isLibraryRoute = currentDestination?.hierarchy?.any { it.hasRoute<LibraryRoute>() } == true
+    val isNotesRoute = currentDestination?.hierarchy?.any { it.hasRoute<NotesRoute>() } == true
+    val isSearchRoute = currentDestination?.hierarchy?.any { it.hasRoute<SearchRoute>() } == true
+    val isBookRoute = currentDestination?.hierarchy?.any { it.hasRoute<BookRoute>() } == true
     val bookRoute =
         if (isBookRoute) {
             runCatching { backStackEntry?.toRoute<BookRoute>() }.getOrNull()
@@ -290,7 +282,7 @@ private fun AppNavHost(
                 }
             }
     }
-    val showAskInDock = launchState is LaunchState.Home
+    val showAskInDock = isSignedIn
     val askContext =
         remember(isHomeRoute, isLibraryRoute, isNotesRoute, isSearchRoute, isBookRoute, bookRoute?.bookId, routeBook, notesRoute?.topicId) {
             when {
@@ -328,6 +320,7 @@ private fun AppNavHost(
     val openAskNostos: (() -> Unit)? =
         if (showAskInDock) {
             {
+                accountMenuOpen = false
                 askViewModel.updateContext(askContext)
                 askOpen = true
             }
@@ -389,14 +382,13 @@ private fun AppNavHost(
             navController.navigate(ConnectRoute)
         }
     }
+    val selectTopLevel: (TopLevelDestination) -> Unit = { destination ->
+        askOpen = false
+        accountMenuOpen = false
+        navController.navigateToTopLevel(destination)
+    }
     val navigateToLibrary = {
-        navController.navigate(LibraryRoute) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
+        selectTopLevel(TopLevelDestination.Library)
     }
 
     val openPlayer: () -> Unit = {
@@ -416,8 +408,12 @@ private fun AppNavHost(
             containerColor = NostosTheme.colors.background,
             bottomBar = {
                 if (!useRail) {
-                    Column {
-                        ClipPlayerBar(controller = container.clipPlayerController)
+                    Column(
+                        modifier = if (showBottomBar) Modifier else Modifier.navigationBarsPadding(),
+                    ) {
+                        if (isSignedIn) {
+                            ClipPlayerBar(controller = container.clipPlayerController)
+                        }
                         if (showMiniPlayer) {
                             MiniPlayerBar(
                                 state = playerState,
@@ -428,7 +424,7 @@ private fun AppNavHost(
                         if (showBottomBar) {
                             NostosNavigationBar(
                                 currentDestination = currentDestination,
-                                onSelect = navController::navigateToTopLevel,
+                                onSelect = selectTopLevel,
                                 askSelected = askOpen,
                                 onAskClick = openAskNostos,
                                 accountProfile = accountProfile,
@@ -440,11 +436,11 @@ private fun AppNavHost(
                 }
             },
         ) { innerPadding ->
-            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            Row(modifier = Modifier.fillMaxSize()) {
                 if (useRail && showBottomBar) {
                     NostosNavigationRail(
                         currentDestination = currentDestination,
-                        onSelect = navController::navigateToTopLevel,
+                        onSelect = selectTopLevel,
                         askSelected = askOpen,
                         onAskClick = openAskNostos,
                         accountProfile = accountProfile,
@@ -452,7 +448,13 @@ private fun AppNavHost(
                         onAccountClick = openAccountMenu,
                     )
                 }
-                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                Column(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                ) {
                     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         NavHost(
                             navController = navController,
@@ -567,9 +569,9 @@ private fun AppNavHost(
                                     val state by viewModel.state.collectAsStateWithLifecycle()
                                     HomeScreen(
                                         state = state,
-                                        onOpenSettings = { navController.navigate(SettingsRoute) },
                                         onConnectAgain = navigateConnectAgain,
                                         onRefresh = viewModel::refresh,
+                                        onRetry = viewModel::retry,
                                         onOpenLibrary = navigateToLibrary,
                                         onOpenBook = { bookId, highlightId ->
                                             navController.navigate(BookRoute(bookId, highlightId))
@@ -655,6 +657,7 @@ private fun AppNavHost(
                                     onRequestRemoveCollection = viewModel::requestRemoveCollection,
                                     onConfirmPrompt = viewModel::confirmPrompt,
                                     onCancelPrompt = viewModel::cancelPrompt,
+                                    onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
                                 )
                             }
 
@@ -681,7 +684,11 @@ private fun AppNavHost(
                                     onMoveDown = viewModel::moveDown,
                                     onOpenEntry = { entry ->
                                         val bookId = entry.entry.bookId ?: entry.entry.linkedBookId
-                                        if (bookId != null) navController.navigate(BookRoute(bookId))
+                                        if (bookId != null) {
+                                            navController.navigate(BookRoute(bookId))
+                                        } else {
+                                            viewModel.openEdit(entry.entry.id)
+                                        }
                                     },
                                     onDelete = viewModel::delete,
                                     onUndoDelete = viewModel::undoDelete,
@@ -766,6 +773,7 @@ private fun AppNavHost(
                                         }
                                     },
                                     onClearClipError = viewModel::clearClipEditFailed,
+                                    onDeleteClip = { annotation -> viewModel.deleteClip(annotation.id) },
                                 )
                             }
 
@@ -776,6 +784,9 @@ private fun AppNavHost(
                                     remember(container, route) { AppViewModelFactory(container, notesTopicId = route.topicId) }
                                 val viewModel: NotesViewModel = viewModel(factory = notesFactory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
+                                LaunchedEffect(route.topicId) {
+                                    route.topicId?.let(viewModel::openTopic)
+                                }
                                 BrainScreen(
                                     state = state,
                                     onPlaceSelect = viewModel::setPlace,
@@ -870,6 +881,18 @@ private fun AppNavHost(
                                         onOpenTopic = { topicId ->
                                             navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
                                         },
+                                        onBack = { navController.popBackStack() },
+                                        onAskQuery =
+                                            if (showAskInDock) {
+                                                { query ->
+                                                    accountMenuOpen = false
+                                                    askViewModel.updateContext(askContext)
+                                                    askViewModel.sendMessage(query)
+                                                    askOpen = true
+                                                }
+                                            } else {
+                                                null
+                                            },
                                     )
                                 }
                             }
@@ -908,12 +931,15 @@ private fun AppNavHost(
                                             (context as? Activity)?.recreate()
                                         }
                                     },
+                                    onOpenBilling = { openPairingPage(context, NOSTOS_CLOUD_ACCOUNT_URL) },
                                 )
                             }
                         }
                     }
                     if (useRail) {
-                        ClipPlayerBar(controller = container.clipPlayerController)
+                        if (isSignedIn) {
+                            ClipPlayerBar(controller = container.clipPlayerController)
+                        }
                         if (showMiniPlayer) {
                             MiniPlayerBar(
                                 state = playerState,
@@ -1108,7 +1134,7 @@ private data class AskRouteBook(
 
 private fun NavController.navigateToTopLevel(destination: TopLevelDestination) {
     navigate(destination.route) {
-        popUpTo(graph.findStartDestination().id) {
+        popUpTo<HomeRoute> {
             saveState = true
         }
         launchSingleTop = true
