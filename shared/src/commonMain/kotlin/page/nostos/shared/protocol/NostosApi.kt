@@ -19,6 +19,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -26,20 +27,25 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
+import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.readLine
 import io.ktor.utils.io.toByteArray
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.io.IOException
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import page.nostos.shared.server.ServerAddressParser
@@ -646,6 +652,175 @@ class NostosApi(
                     "/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads/${uploadId.encodeURLPathPart()}",
                 ) {}
             checkStatus(response)
+        }
+    }
+
+    /** Asks whether the paired server can run the assistant. */
+    suspend fun assistantStatus(): AssistantStatusWire =
+        call {
+            val response = authenticatedGet("/mobile/v1/assistant/status")
+            checkStatus(response)
+            readAssistantJson(response, AssistantStatusWire.serializer())
+        }
+
+    /**
+     * Sends one assistant turn and returns the ordered NDJSON events as they
+     * arrive. The stream is finite: the server ends it after a terminal event.
+     */
+    fun streamAssistantTurn(request: AssistantTurnRequestWire): Flow<AssistantTurnEventWire> =
+        flow {
+            val token = tokenOrFail()
+            val body = AssistantJson.encodeToString(AssistantTurnRequestWire.serializer(), request)
+            try {
+                client
+                    .preparePost(url("/mobile/v1/assistant/turn/stream")) {
+                        header(HttpHeaders.Authorization, "Bearer $token")
+                        accept(ContentType.parse("application/x-ndjson"))
+                        setBody(TextContent(body, ContentType.Application.Json))
+                        timeout {
+                            requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                            socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
+                        }
+                    }.execute { response ->
+                        checkStatus(response)
+                        val channel = response.bodyAsChannel()
+                        while (true) {
+                            val line = channel.readLine() ?: break
+                            val trimmed = line.trim()
+                            if (trimmed.isEmpty()) continue
+                            val event =
+                                try {
+                                    AssistantJson.decodeFromString(AssistantTurnEventWire.serializer(), trimmed)
+                                } catch (cancellation: CancellationException) {
+                                    throw cancellation
+                                } catch (failure: Throwable) {
+                                    throw NostosError.MalformedAnswer(failure)
+                                }
+                            this@flow.emit(event)
+                        }
+                    }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: NostosError) {
+                throw error
+            } catch (failure: Throwable) {
+                if (isMalformed(failure)) throw NostosError.MalformedAnswer(failure)
+                throw wrapFailure(failure)
+            }
+        }
+
+    /** Non-streaming fallback that returns the terminal response directly. */
+    suspend fun assistantTurn(request: AssistantTurnRequestWire): AssistantTurnResponseWire =
+        call {
+            val body = AssistantJson.encodeToString(AssistantTurnRequestWire.serializer(), request)
+            val response = authenticatedAssistantPost("/mobile/v1/assistant/turn", body)
+            checkStatus(response)
+            readAssistantJson(response, AssistantTurnResponseWire.serializer())
+        }
+
+    /** Stops one in-flight logical turn and its server-side work. */
+    suspend fun cancelAssistantTurn(
+        conversationId: String,
+        turnId: String,
+    ): AssistantTurnCancelWire =
+        call {
+            val body =
+                AssistantJson.encodeToString(
+                    AssistantTurnCancelRequestWire.serializer(),
+                    AssistantTurnCancelRequestWire(conversationId = conversationId, turnId = turnId),
+                )
+            val response = authenticatedAssistantPost("/mobile/v1/assistant/turn/cancel", body)
+            checkStatus(response)
+            readAssistantJson(response, AssistantTurnCancelWire.serializer())
+        }
+
+    /** Applies a reviewed changeset, leaving out any excluded step indexes. */
+    suspend fun applyAssistantChangeset(
+        changesetId: String,
+        request: AssistantChangesetApplyRequestWire,
+    ): AssistantChangesetActionResponseWire =
+        call {
+            val body = AssistantJson.encodeToString(AssistantChangesetApplyRequestWire.serializer(), request)
+            val response =
+                authenticatedAssistantPost(
+                    "/mobile/v1/assistant/changesets/${changesetId.encodeURLPathPart()}/apply",
+                    body,
+                )
+            checkStatus(response)
+            readAssistantJson(response, AssistantChangesetActionResponseWire.serializer())
+        }
+
+    /** Sets a review changeset aside without applying anything. */
+    suspend fun discardAssistantChangeset(
+        changesetId: String,
+        actionToken: String,
+    ): AssistantChangesetActionResponseWire =
+        call {
+            val body =
+                AssistantJson.encodeToString(
+                    AssistantChangesetTokenRequestWire.serializer(),
+                    AssistantChangesetTokenRequestWire(actionToken = actionToken),
+                )
+            val response =
+                authenticatedAssistantPost(
+                    "/mobile/v1/assistant/changesets/${changesetId.encodeURLPathPart()}/discard",
+                    body,
+                )
+            checkStatus(response)
+            readAssistantJson(response, AssistantChangesetActionResponseWire.serializer())
+        }
+
+    /** Reverts the parts of an applied changeset that still match apply time. */
+    suspend fun undoAssistantChangeset(
+        changesetId: String,
+        actionToken: String,
+    ): AssistantChangesetActionResponseWire =
+        call {
+            val body =
+                AssistantJson.encodeToString(
+                    AssistantChangesetTokenRequestWire.serializer(),
+                    AssistantChangesetTokenRequestWire(actionToken = actionToken),
+                )
+            val response =
+                authenticatedAssistantPost(
+                    "/mobile/v1/assistant/changesets/${changesetId.encodeURLPathPart()}/undo",
+                    body,
+                )
+            checkStatus(response)
+            readAssistantJson(response, AssistantChangesetActionResponseWire.serializer())
+        }
+
+    private suspend fun authenticatedAssistantPost(
+        path: String,
+        jsonBody: String,
+    ): HttpResponse {
+        val token = tokenOrFail()
+        return client.post(url(path)) {
+            header(HttpHeaders.Authorization, "Bearer $token")
+            accept(ContentType.Application.Json)
+            setBody(TextContent(jsonBody, ContentType.Application.Json))
+        }
+    }
+
+    private suspend fun <T> readAssistantJson(
+        response: HttpResponse,
+        serializer: KSerializer<T>,
+    ): T {
+        val text =
+            try {
+                response.bodyAsChannel().toByteArray().decodeToString()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (failure: Throwable) {
+                if (isMalformed(failure)) throw NostosError.MalformedAnswer(failure)
+                throw wrapFailure(failure)
+            }
+        return try {
+            AssistantJson.decodeFromString(serializer, text)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (failure: Throwable) {
+            throw NostosError.MalformedAnswer(failure)
         }
     }
 

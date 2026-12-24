@@ -77,6 +77,7 @@ import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.androidHttpEngine
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.AssistantRepository
 import page.nostos.shared.repository.AudioRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
@@ -247,6 +248,8 @@ class AppContainer(
         private set
     lateinit var accountRepository: AccountRepository
         private set
+    lateinit var assistantRepository: AssistantRepository
+        private set
     lateinit var downloadManager: BookDownloadManager
         private set
     lateinit var audioRepository: AudioRepository
@@ -387,6 +390,12 @@ class AppContainer(
         progressRepository = ProgressRepository(database, clock, openBooks)
         searchRepository = SearchRepository(database)
         accountRepository = AccountRepository(database)
+        assistantRepository =
+            AssistantRepository(
+                apiProvider = { api },
+                sessionStore = sessionStore,
+                tokenStore = tokenStore,
+            )
         audioRepository = AudioRepository(database, clock)
         playerController =
             AudioPlayerController(
