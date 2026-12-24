@@ -389,22 +389,48 @@ private fun BrainPlacesBar(
         ) {
             val places =
                 listOf(
-                    Triple(BrainPlace.All, stringResource(R.string.brain_place_all), state.totalNotes),
-                    Triple(BrainPlace.Passages, stringResource(R.string.brain_place_passages), state.passagesCount),
-                    Triple(BrainPlace.Unsorted, stringResource(R.string.brain_place_unsorted), state.unsortedCount),
-                    Triple(BrainPlace.Topics, stringResource(R.string.brain_place_topics), state.allTopics.size),
-                    Triple(BrainPlace.Map, stringResource(R.string.brain_place_map), -1),
+                    BrainPlaceSpec(
+                        place = BrainPlace.All,
+                        iconRes = R.drawable.ic_notes,
+                        label = stringResource(R.string.brain_place_all),
+                        count = state.totalNotes,
+                    ),
+                    BrainPlaceSpec(
+                        place = BrainPlace.Passages,
+                        iconRes = R.drawable.ic_passage,
+                        label = stringResource(R.string.brain_place_passages),
+                        count = state.passagesCount,
+                    ),
+                    BrainPlaceSpec(
+                        place = BrainPlace.Unsorted,
+                        iconRes = R.drawable.ic_unsorted,
+                        label = stringResource(R.string.brain_place_unsorted),
+                        count = state.unsortedCount,
+                    ),
+                    BrainPlaceSpec(
+                        place = BrainPlace.Topics,
+                        iconRes = R.drawable.ic_topic,
+                        label = stringResource(R.string.brain_place_topics),
+                        count = state.allTopics.size,
+                    ),
+                    BrainPlaceSpec(
+                        place = BrainPlace.Map,
+                        iconRes = R.drawable.ic_graph,
+                        label = stringResource(R.string.brain_place_map),
+                        count = -1,
+                    ),
                 )
-            places.forEach { (place, label, count) ->
+            places.forEach { spec ->
                 BrainPlaceTab(
-                    label = if (count >= 0) "$label $count" else label,
-                    selected = state.place == place,
-                    onClick = { onPlaceSelect(place) },
+                    iconRes = spec.iconRes,
+                    label = if (spec.count >= 0) "${spec.label} ${spec.count}" else spec.label,
+                    selected = state.place == spec.place,
+                    onClick = { onPlaceSelect(spec.place) },
                     modifier =
                         Modifier
                             .onGloballyPositioned { coords ->
-                                tabBounds[place] = coords.positionInParent().x.toInt() to coords.size.width
-                            }.testTag("brain-place-${place.name.lowercase()}"),
+                                tabBounds[spec.place] = coords.positionInParent().x.toInt() to coords.size.width
+                            }.testTag("brain-place-${spec.place.name.lowercase()}"),
                 )
             }
         }
@@ -412,8 +438,16 @@ private fun BrainPlacesBar(
     }
 }
 
+private data class BrainPlaceSpec(
+    val place: BrainPlace,
+    val iconRes: Int,
+    val label: String,
+    val count: Int,
+)
+
 @Composable
 private fun BrainPlaceTab(
+    iconRes: Int,
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
@@ -423,6 +457,7 @@ private fun BrainPlaceTab(
     val haptics = rememberNostosHaptics()
     val pillShape = RoundedCornerShape(percent = 50)
     val stateDesc = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
+    val contentColor = if (selected) colors.onPrimary else colors.muted
     Box(
         modifier =
             modifier
@@ -441,19 +476,26 @@ private fun BrainPlaceTab(
                 },
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Row(
             modifier =
                 Modifier
                     .height(32.dp)
                     .clip(pillShape)
                     .background(if (selected) colors.primary else Color.Transparent)
                     .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = contentColor,
+            )
             Text(
                 text = label,
                 style = if (selected) NostosType.navLabelSelected else NostosType.chipLabel,
-                color = if (selected) colors.onPrimary else colors.muted,
+                color = contentColor,
                 maxLines = 1,
             )
         }

@@ -344,7 +344,6 @@
     <string name="reader_chrome_notes">Notes</string>
     <string name="reader_chrome_text">Text</string>
     <string name="reader_chrome_listen">Listen</string>
-    <string name="reader_text_glyph">Aa</string>
     <string name="reader_progress_description">Reading progress</string>
     <string name="reader_percent">%1$d%%</string>
     <string name="reader_remote_ahead">Another device is at %1$d%%</string>

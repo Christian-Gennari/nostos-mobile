@@ -700,7 +700,7 @@ private fun PlayerActions(
             )
             add(
                 PlayerActionItem(
-                    iconRes = R.drawable.ic_notes,
+                    iconRes = R.drawable.ic_notebook,
                     label = stringResource(R.string.player_action_clips),
                     contentDescription = stringResource(R.string.player_clips_title),
                     onClick = onOpenClips,

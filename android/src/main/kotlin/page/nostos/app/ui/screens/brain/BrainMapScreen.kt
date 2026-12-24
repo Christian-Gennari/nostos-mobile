@@ -1754,11 +1754,15 @@ private fun MapSelectedCard(
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium),
                 horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(0.88f)) {
                     NostosButton(
                         text = stringResource(R.string.brain_map_open_topic),
                         onClick = onOpenTopic,
+                        leadingIcon = painterResource(R.drawable.ic_book),
+                        leadingIconSpacing = 6.dp,
+                        maxLines = 1,
                         contentPadding =
                             PaddingValues(
                                 horizontal = NostosSpacing.small,
@@ -1767,11 +1771,14 @@ private fun MapSelectedCard(
                         modifier = Modifier.testTag("brain-map-open-topic"),
                     )
                 }
-                Box(modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.weight(1.12f)) {
                     NostosButton(
                         text = stringResource(R.string.brain_map_around),
                         onClick = onMapAround,
                         style = NostosButtonStyle.Outline,
+                        leadingIcon = painterResource(R.drawable.ic_graph),
+                        leadingIconSpacing = 6.dp,
+                        maxLines = 1,
                         contentPadding =
                             PaddingValues(
                                 horizontal = NostosSpacing.small,

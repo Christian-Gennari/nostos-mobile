@@ -551,7 +551,14 @@ private fun BookAction(
                             onRead()
                         }
                     },
-                    leadingIcon = painterResource(R.drawable.ic_book),
+                    leadingIcon =
+                        painterResource(
+                            if (book.format.equals("pdf", ignoreCase = true)) {
+                                R.drawable.ic_file_text
+                            } else {
+                                R.drawable.ic_book
+                            },
+                        ),
                 )
                 if (state.readNotice) {
                     Spacer(Modifier.height(NostosSpacing.medium))

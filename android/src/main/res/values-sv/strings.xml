@@ -344,7 +344,6 @@
     <string name="reader_chrome_notes">Anteckningar</string>
     <string name="reader_chrome_text">Text</string>
     <string name="reader_chrome_listen">Lyssna</string>
-    <string name="reader_text_glyph">Aa</string>
     <string name="reader_progress_description">Läsförlopp</string>
     <string name="reader_percent">%1$d%%</string>
     <string name="reader_remote_ahead">En annan enhet är på %1$d%%</string>
