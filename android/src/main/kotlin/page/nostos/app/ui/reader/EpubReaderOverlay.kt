@@ -338,7 +338,7 @@ private fun ReaderFooter(
                     modifier = Modifier.weight(1f),
                 )
                 ReaderIconAction(
-                    painter = painterResource(R.drawable.ic_notes),
+                    painter = painterResource(R.drawable.ic_notebook),
                     label = stringResource(R.string.reader_chrome_notes),
                     onClick = { actions.onOpenSheet(ReaderSheet.Notes) },
                     modifier = Modifier.weight(1f),
@@ -351,7 +351,7 @@ private fun ReaderFooter(
                     modifier = Modifier.weight(1f),
                 )
                 ReaderIconAction(
-                    glyph = stringResource(R.string.reader_text_glyph),
+                    painter = painterResource(R.drawable.ic_text_aa),
                     label = stringResource(R.string.reader_chrome_text),
                     onClick = { actions.onOpenSheet(ReaderSheet.Text) },
                     modifier = Modifier.weight(1f),

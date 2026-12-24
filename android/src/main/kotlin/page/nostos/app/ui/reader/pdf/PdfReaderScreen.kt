@@ -452,7 +452,7 @@ private fun PdfReaderTopBar(
             onClick = actions.openContents,
         )
         NostosIconButton(
-            painter = painterResource(R.drawable.ic_notes),
+            painter = painterResource(R.drawable.ic_notebook),
             contentDescription = stringResource(R.string.pdf_notes_action),
             onClick = actions.openNotes,
         )

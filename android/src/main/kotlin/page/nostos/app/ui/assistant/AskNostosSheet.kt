@@ -1308,7 +1308,7 @@ private fun ComposerActionButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painter = painterResource(if (streaming) R.drawable.ic_stop else R.drawable.ic_arrow_up),
+            painter = painterResource(if (streaming) R.drawable.ic_stop else R.drawable.ic_arrow_right),
             contentDescription = null,
             modifier = Modifier.size(NostosSizes.iconMedium),
             tint = tint,

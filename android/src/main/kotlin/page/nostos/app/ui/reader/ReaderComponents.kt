@@ -192,9 +192,8 @@ fun ReaderSheetHeader(
 fun ReaderIconAction(
     label: String,
     onClick: () -> Unit,
+    painter: Painter,
     modifier: Modifier = Modifier,
-    painter: Painter? = null,
-    glyph: String? = null,
     selected: Boolean = false,
     accent: Boolean = false,
 ) {
@@ -218,20 +217,12 @@ fun ReaderIconAction(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        if (glyph != null) {
-            Text(
-                text = glyph,
-                style = NostosType.sectionLabel,
-                color = tint,
-            )
-        } else if (painter != null) {
-            Icon(
-                painter = painter,
-                contentDescription = null,
-                modifier = Modifier.size(NostosSizes.iconMedium),
-                tint = tint,
-            )
-        }
+        Icon(
+            painter = painter,
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconMedium),
+            tint = tint,
+        )
         Text(
             text = label,
             modifier = Modifier.padding(top = NostosSpacing.xSmall),

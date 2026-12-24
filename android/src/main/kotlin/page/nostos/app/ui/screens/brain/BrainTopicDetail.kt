@@ -433,6 +433,7 @@ fun BrainTopicDetailView(
                     text = stringResource(R.string.brain_topic_show_on_map),
                     onClick = { onShowOnMap(detail.topic.id) },
                     style = NostosButtonStyle.Outline,
+                    leadingIcon = painterResource(R.drawable.ic_graph),
                     modifier = Modifier.testTag("brain-topic-show-on-map"),
                 )
             }

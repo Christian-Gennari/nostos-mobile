@@ -970,15 +970,21 @@ private fun EditionIndicator(
         modifier = modifier.testTag("library-edition-indicator"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (BookType.Audiobook in book.editionTypes) {
-            Icon(
-                painter = painterResource(R.drawable.ic_headphones),
-                contentDescription = stringResource(R.string.book_type_audiobook),
-                modifier = Modifier.size(NostosSizes.iconTiny),
-                tint = colors.lightText,
-            )
-            Spacer(Modifier.width(NostosSpacing.xSmall))
-        }
+        Icon(
+            painter =
+                painterResource(
+                    if (BookType.Audiobook in book.editionTypes) R.drawable.ic_headphones else R.drawable.ic_stack,
+                ),
+            contentDescription =
+                if (BookType.Audiobook in book.editionTypes) {
+                    stringResource(R.string.book_type_audiobook)
+                } else {
+                    null
+                },
+            modifier = Modifier.size(NostosSizes.iconTiny),
+            tint = colors.lightText,
+        )
+        Spacer(Modifier.width(NostosSpacing.xSmall))
         Text(
             text = pluralStringResource(R.plurals.book_editions_count, book.editionCount, book.editionCount),
             style = NostosType.detailMuted,

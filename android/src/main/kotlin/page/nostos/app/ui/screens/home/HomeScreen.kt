@@ -528,7 +528,12 @@ private fun OpenBookRow(
         Icon(
             painter =
                 painterResource(
-                    if (book.type == BookType.Audiobook) R.drawable.ic_headphones else R.drawable.ic_book,
+                    when {
+                        book.type == BookType.Audiobook -> R.drawable.ic_headphones
+                        book.type == BookType.Physical -> R.drawable.ic_bookmark
+                        book.format.equals("pdf", ignoreCase = true) -> R.drawable.ic_file_text
+                        else -> R.drawable.ic_book
+                    },
                 ),
             contentDescription = null,
             tint = colors.lightText,
