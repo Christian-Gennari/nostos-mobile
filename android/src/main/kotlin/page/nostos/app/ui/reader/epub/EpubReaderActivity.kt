@@ -14,9 +14,14 @@ import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
@@ -73,6 +78,9 @@ import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.data.wrapWithAppLanguage
+import page.nostos.app.ui.assistant.AskNostosContext
+import page.nostos.app.ui.assistant.AskNostosHost
+import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
@@ -122,6 +130,12 @@ class EpubReaderActivity : FragmentActivity() {
     private var pendingProgression: Double? = null
     private var pendingProgressionChapter: Int = -1
     private var suppressSaves = false
+    private var askContext by mutableStateOf<AskNostosContext?>(null)
+
+    private val assistantViewModel: AskNostosViewModel by lazy {
+        val container = (application as NostosApplication).container
+        ViewModelProvider(this, AskNostosViewModel.factory(container))[AskNostosViewModel::class.java]
+    }
 
     private val viewModel: EpubReaderViewModel by lazy {
         val container = (application as NostosApplication).container
@@ -239,10 +253,36 @@ class EpubReaderActivity : FragmentActivity() {
                 }
             }
             NostosTheme(themeMode = themeMode) {
-                EpubReaderOverlay(
-                    state = state,
-                    actions = remember { actions },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    EpubReaderOverlay(
+                        state = state,
+                        actions = remember { actions },
+                    )
+                    askContext?.let { context ->
+                        AskNostosHost(
+                            viewModel = assistantViewModel,
+                            context = context,
+                            onDismiss = { askContext = null },
+                            onOpenEvidence = { evidence ->
+                                val handle = evidence.handle
+                                val noteId = handle.noteId
+                                val currentBookId = viewModel.state.value.bookId
+                                if (noteId != null && (handle.bookId == null || handle.bookId == currentBookId)) {
+                                    viewModel.jumpToAnnotation(noteId)
+                                }
+                            },
+                            onOpenSource = { source ->
+                                if (source.bookId.isNotBlank() && source.bookId != viewModel.state.value.bookId) {
+                                    ReaderLauncher.open(
+                                        context = this@EpubReaderActivity,
+                                        bookId = source.bookId,
+                                        format = source.format,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
         observeViewModel()
@@ -270,6 +310,7 @@ class EpubReaderActivity : FragmentActivity() {
             onSaveHighlight = { viewModel.saveHighlight() },
             onSavePassage = { viewModel.savePassage() },
             onAddNote = viewModel::beginNoteFromSelection,
+            onAskNostos = { openAskNostos() },
             onCopySelection = { copySelection() },
             onDismissSelection = viewModel::dismissSelection,
             onNoteContentChange = viewModel::updateNoteDraft,
@@ -310,6 +351,10 @@ class EpubReaderActivity : FragmentActivity() {
     }
 
     private fun handleBack() {
+        if (askContext != null) {
+            askContext = null
+            return
+        }
         val state = viewModel.state.value
         when {
             state.imageInspect != null -> viewModel.dismissImage()
@@ -320,6 +365,22 @@ class EpubReaderActivity : FragmentActivity() {
             state.sheet != ReaderSheet.None -> viewModel.closeSheet()
             else -> finish()
         }
+    }
+
+    private fun openAskNostos() {
+        val state = viewModel.state.value
+        val selection = state.selection ?: return
+        askContext =
+            AskNostosContext(
+                surface = "reader",
+                route = "/reader/${state.bookId}",
+                bookId = state.bookId,
+                bookTitle = state.bookTitle.trim().takeIf { it.isNotEmpty() },
+                bookFormat = "ebook",
+                readerType = "epub",
+                epubCfi = selection.cfi,
+                selectedText = selection.text,
+            )
     }
 
     private fun copySelection() {
