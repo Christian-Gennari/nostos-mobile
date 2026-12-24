@@ -175,6 +175,7 @@ private fun AppNavHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playerState by container.playerController.state.collectAsStateWithLifecycle()
+    val pendingPlayer by container.pendingPlayer.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
     LaunchedEffect(launchTarget, launchState) {
@@ -205,6 +206,12 @@ private fun AppNavHost(
             }
         }
         container.consumeLaunchTarget()
+    }
+    LaunchedEffect(pendingPlayer, launchState) {
+        val bookId = pendingPlayer ?: return@LaunchedEffect
+        if (launchState !is LaunchState.Home) return@LaunchedEffect
+        navController.navigate(PlayerRoute(bookId)) { launchSingleTop = true }
+        container.consumePendingPlayer()
     }
     val showBottomBar =
         launchState is LaunchState.Home &&

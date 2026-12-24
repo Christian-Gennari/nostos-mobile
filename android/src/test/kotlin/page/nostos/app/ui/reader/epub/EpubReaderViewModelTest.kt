@@ -639,7 +639,7 @@ class EpubReaderViewModelTest {
             runCurrent()
             viewModel.setTheme(ReaderTheme.Dark)
             viewModel.setPageMode(ReaderPageMode.Scrolling)
-            viewModel.setTypeface(ReaderTypeface.Inter)
+            viewModel.setTypeface(ReaderTypeface.Sans)
             viewModel.stepFontSize(2)
             viewModel.stepLineHeight(-1)
             viewModel.stepMargins(1)
@@ -648,7 +648,7 @@ class EpubReaderViewModelTest {
                 ReaderPreferences(
                     pageMode = ReaderPageMode.Scrolling,
                     theme = ReaderTheme.Dark,
-                    typeface = ReaderTypeface.Inter,
+                    typeface = ReaderTypeface.Sans,
                     fontSize = 1.2,
                     lineHeight = 1.4,
                     margins = 1.25,
@@ -657,6 +657,25 @@ class EpubReaderViewModelTest {
             assertEquals(expected, viewModel.state.value.preferences)
             assertEquals(expected, store.current)
             assertTrue(store.saves >= 7)
+        }
+    }
+
+    @Test
+    fun surfacesAudiobookSiblingEditionForListenAndStaysNullWithoutOne() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val plain = FakeReader()
+            val plainVm = plain.viewModel()
+            runCurrent()
+            assertNull(plainVm.state.value.audioEditionId)
+
+            val withAudio = FakeReader()
+            withAudio.detail.value =
+                SampleData.mobyDetail.copy(
+                    editions = listOf(SampleData.summaries.first { it.id == SampleData.MIDDLEMARCH_AUDIO_ID }),
+                )
+            val vm = withAudio.viewModel()
+            runCurrent()
+            assertEquals(SampleData.MIDDLEMARCH_AUDIO_ID, vm.state.value.audioEditionId)
         }
     }
 

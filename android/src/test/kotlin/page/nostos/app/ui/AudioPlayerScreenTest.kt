@@ -116,7 +116,7 @@ class AudioPlayerScreenTest {
         var handoffs = 0
         var playedClips = 0
         composeRule.setContent {
-            TestScreenshotSurface(ThemeMode.Paper) {
+            TestScreenshotSurface(ThemeMode.Sepia) {
                 AudioPlayerScreen(
                     state = state(),
                     onBack = {},
