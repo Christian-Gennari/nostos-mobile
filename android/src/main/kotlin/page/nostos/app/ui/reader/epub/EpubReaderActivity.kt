@@ -146,6 +146,7 @@ class EpubReaderActivity : FragmentActivity() {
     private var readAloud: EpubReadAloud? = null
     private var readAlongReader: EpubReadAlongSync? = null
     private var readAloudMoves = 0
+    private var movesHeld = false
     private var awaitChapterHref: String? = null
     private var awaitChapter: CompletableDeferred<Unit>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -1226,8 +1227,21 @@ class EpubReaderActivity : FragmentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!movesHeld) return
+        movesHeld = false
+        mainHandler.postDelayed({ readAloudMoves = maxOf(0, readAloudMoves - 1) }, RESUME_SETTLE_MILLIS)
+    }
+
+    // While the screen is off the voice still turns pages, but the web view
+    // reports those moves only after it draws again. They are not the reader's.
     override fun onPause() {
         super.onPause()
+        if (!movesHeld) {
+            movesHeld = true
+            readAloudMoves++
+        }
         viewModel.flushPosition()
     }
 
@@ -1438,6 +1452,7 @@ class EpubReaderActivity : FragmentActivity() {
         const val SCRIPT_RETRY_MILLIS = 80L
         const val PROGRESSION_SETTLE_MILLIS = 80L
         const val READ_ALOUD_MOVE_SETTLE_MILLIS = 400L
+        const val RESUME_SETTLE_MILLIS = 1500L
         const val READ_ALOUD_CHAPTER_TIMEOUT_MILLIS = 5000L
         const val READ_ALOUD_PAGE_POLL_ATTEMPTS = 15
         const val READ_ALOUD_PAGE_POLL_MILLIS = 50L

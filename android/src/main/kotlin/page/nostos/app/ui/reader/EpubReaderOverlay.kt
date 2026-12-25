@@ -231,6 +231,7 @@ fun EpubReaderOverlay(
                         ReaderFooter(
                             state = state,
                             actions = actions,
+                            onListenHere = { listenSheetOpen = true }.takeIf { canListenAlong },
                         )
                     }
                 }
@@ -525,6 +526,7 @@ private fun RemoteOfferBanner(
 private fun ReaderFooter(
     state: EpubReaderUiState,
     actions: EpubReaderActions,
+    onListenHere: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
@@ -609,7 +611,8 @@ private fun ReaderFooter(
                     ReaderIconAction(
                         painter = painterResource(R.drawable.ic_headphones),
                         label = stringResource(R.string.reader_chrome_listen),
-                        onClick = { actions.onSwitchToAudio(audioId) },
+                        // With a paired audiobook the book stays open; else this opens the player.
+                        onClick = { onListenHere?.invoke() ?: actions.onSwitchToAudio(audioId) },
                         modifier = Modifier.weight(1f),
                     )
                 }

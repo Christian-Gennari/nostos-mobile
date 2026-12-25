@@ -1308,6 +1308,7 @@
     <string name="read_along_match_page_hint">Jump the ebook to this moment</string>
     <string name="read_along_match_audio">Match audio to page</string>
     <string name="read_along_match_audio_hint">Move the audiobook to this page</string>
+    <string name="read_along_match_needs_sync">Sync the text first</string>
     <string name="read_along_edition_heading">Audiobook edition</string>
     <string name="read_along_edition_label">Audiobook</string>
     <string name="read_along_edition_label_parts">Audiobook · %1$s</string>

@@ -1308,6 +1308,7 @@
     <string name="read_along_match_page_hint">Hoppa till den här platsen i e-boken</string>
     <string name="read_along_match_audio">Matcha ljud mot sida</string>
     <string name="read_along_match_audio_hint">Flytta parljudboken till den här sidan</string>
+    <string name="read_along_match_needs_sync">Synka texten först</string>
     <string name="read_along_edition_heading">Parljudboksutgåva</string>
     <string name="read_along_edition_label">Parljudbok</string>
     <string name="read_along_edition_label_parts">Parljudbok · %1$s</string>

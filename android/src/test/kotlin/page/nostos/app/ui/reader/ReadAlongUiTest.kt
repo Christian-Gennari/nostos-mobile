@@ -87,6 +87,7 @@ class ReadAlongUiTest {
         matching: Boolean = false,
         syncPreparing: Boolean = false,
         syncStatus: BookSyncStatusDto? = null,
+        synced: Boolean = false,
     ): ReadAlongUiState =
         ReadAlongUiState(
             available = true,
@@ -103,7 +104,7 @@ class ReadAlongUiTest {
             matching = matching,
             followState = if (detached) ReadAlongFollowState.Detached else ReadAlongFollowState.Following,
             syncStatus = syncStatus,
-            hasSyncCues = detached || syncStatus?.cueCount?.let { it > 0 } == true,
+            hasSyncCues = synced || detached || syncStatus?.cueCount?.let { it > 0 } == true,
             syncPreparing = syncPreparing,
             detached = detached,
         )
@@ -195,7 +196,7 @@ class ReadAlongUiTest {
                 audiobookSummary("audio-2", narrator = "Narrator B"),
             )
         renderBar(
-            { active() },
+            { active(synced = true) },
             ReadAlongActions(
                 onPrepareSync = { prepared++ },
                 onMatchPageToAudio = { matchPage++ },
@@ -227,6 +228,40 @@ class ReadAlongUiTest {
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onNodeWithTag("read-along-open-full").performClick()
         assertEquals(1, full)
+    }
+
+    @Test
+    fun theFooterListenButtonKeepsTheBookOpenWhenTheAudiobookCanPlayAlong() {
+        var left: String? = null
+        var along: String? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state =
+                        EpubReaderUiState(
+                            bookId = "text-1",
+                            chromeVisible = true,
+                            audioEditionId = "audio-1",
+                            editions = listOf(audiobookSummary()),
+                        ),
+                    actions = EpubReaderActions(onSwitchToAudio = { left = it }, onListenAlong = { along = it }),
+                    readAlongEnabled = true,
+                )
+            }
+        }
+        composeRule.onNodeWithText(strings.getString(R.string.reader_chrome_listen)).performClick()
+        composeRule.onNodeWithText("Scott Brick", substring = true).performClick()
+        assertEquals("audio-1", along)
+        assertEquals(null, left)
+    }
+
+    @Test
+    fun matchingNeedsASyncedText() {
+        renderBar({ active() })
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onNodeWithTag("read-along-match-page").assertIsNotEnabled()
+        composeRule.onNodeWithTag("read-along-match-audio").assertIsNotEnabled()
+        composeRule.onAllNodes(hasText(strings.getString(R.string.read_along_match_needs_sync))).assertCountEquals(2)
     }
 
     @Test

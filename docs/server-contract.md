@@ -161,6 +161,24 @@ only in the app cache and is deleted after transcription, on cancel and at app
 start. A `503` shows the server's message and hides the microphone for the
 session.
 
+## Read along
+
+`read_along` adds the sentence map between a text edition and an audiobook
+edition of the same work:
+
+- `GET /books/{textBookId}/sync/{audioBookId}/status` answers the state of the
+  map (`NotStarted`, `Queued`, `Processing`, `Partial`, `Ready`, `Failed`).
+- `POST /books/{textBookId}/sync/{audioBookId}/prepare` starts it. The server
+  transcribes the audiobook, so the app sends this only when the person taps
+  "Sync text".
+- `GET /books/{textBookId}/sync/{audioBookId}/map` answers the map with an
+  `ETag`; `If-None-Match` answers 304.
+
+The app checks the status every 2.5 seconds while a map is being made and stops
+when the reader or the companion bar closes. Matching the page and the audio
+uses this map, so both need a synced text. Without the feature the readers do
+not offer the paired audiobook.
+
 ## ISBN lookup
 
 `isbn_lookup` adds `GET /books/lookup/{isbn}`. It answers 200 with the web

@@ -88,6 +88,7 @@ class PdfReaderActivity :
     private var readAlongReader: PdfReadAlongSync? = null
     private var pdfWebController: PdfWebController? = null
     private val readAloudMoves = AtomicInteger(0)
+    private var movesHeld = false
     private val pendingPageText = mutableMapOf<Int, MutableList<CompletableDeferred<PdfPageContent?>>>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -314,6 +315,23 @@ class PdfReaderActivity :
                     }
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!movesHeld) return
+        movesHeld = false
+        mainHandler.postDelayed({ readAloudMoves.updateAndGet { current -> maxOf(0, current - 1) } }, RESUME_SETTLE_MILLIS)
+    }
+
+    // While the screen is off the voice still turns pages, but the web view
+    // reports those moves only after it draws again. They are not the reader's.
+    override fun onPause() {
+        super.onPause()
+        if (!movesHeld) {
+            movesHeld = true
+            readAloudMoves.incrementAndGet()
         }
     }
 
@@ -650,6 +668,7 @@ class PdfReaderActivity :
     companion object {
         private const val PAGE_TEXT_TIMEOUT_MILLIS = 5000L
         private const val READ_ALOUD_MOVE_SETTLE_MILLIS = 400L
+        private const val RESUME_SETTLE_MILLIS = 1500L
         private const val EXTRA_BOOK_ID = "page.nostos.app.extra.PDF_BOOK_ID"
         private const val EXTRA_INITIAL_PAGE = "page.nostos.app.extra.PDF_INITIAL_PAGE"
         private const val EXTRA_INITIAL_NOTE_ID = "page.nostos.app.extra.PDF_INITIAL_NOTE_ID"

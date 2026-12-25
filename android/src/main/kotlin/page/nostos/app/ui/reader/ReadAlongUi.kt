@@ -1,5 +1,6 @@
 package page.nostos.app.ui.reader
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -376,7 +377,7 @@ private fun ReadAlongTransport(
             verticalArrangement = Arrangement.Center,
         ) {
             NostosIconButton(
-                painter = painterResource(R.drawable.ic_skip_back),
+                painter = painterResource(R.drawable.ic_rewind_seconds),
                 contentDescription = stringResource(R.string.read_along_back),
                 onClick = actions.onSkipBack,
                 enabled = !state.loading,
@@ -396,7 +397,7 @@ private fun ReadAlongTransport(
                 tag = "read-along-toggle",
             )
             NostosIconButton(
-                painter = painterResource(R.drawable.ic_skip_forward),
+                painter = painterResource(R.drawable.ic_forward_seconds),
                 contentDescription = stringResource(R.string.read_along_forward),
                 onClick = actions.onSkipForward,
                 enabled = !state.loading,
@@ -497,10 +498,11 @@ private fun ReadAlongOptionsButton(
                 NostosMenuSeparator()
             }
             if (canMatchPlace) {
-                val matchEnabled = !state.loading && !state.matching
+                // The phone matches places with the synced text, so it needs a map first.
+                val matchEnabled = !state.loading && !state.matching && state.hasSyncCues
                 NostosMenuItem(
                     text = stringResource(R.string.read_along_match_page),
-                    hint = stringResource(R.string.read_along_match_page_hint),
+                    hint = matchHint(state, R.string.read_along_match_page_hint),
                     painter = painterResource(R.drawable.ic_crosshair),
                     enabled = matchEnabled,
                     onClick = {
@@ -511,7 +513,7 @@ private fun ReadAlongOptionsButton(
                 )
                 NostosMenuItem(
                     text = stringResource(R.string.read_along_match_audio),
-                    hint = stringResource(R.string.read_along_match_audio_hint),
+                    hint = matchHint(state, R.string.read_along_match_audio_hint),
                     painter = painterResource(R.drawable.ic_headphones),
                     enabled = matchEnabled,
                     onClick = {
@@ -550,6 +552,12 @@ private fun ReadAlongOptionsButton(
         }
     }
 }
+
+@Composable
+private fun matchHint(
+    state: ReadAlongUiState,
+    @StringRes ready: Int,
+): String = stringResource(if (state.hasSyncCues) ready else R.string.read_along_match_needs_sync)
 
 @Composable
 private fun editionLabel(edition: BookSummary): String {

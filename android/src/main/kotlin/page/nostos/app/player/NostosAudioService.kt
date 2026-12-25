@@ -70,6 +70,10 @@ class NostosAudioService : MediaLibraryService() {
                 .build()
                 .apply { setSmallIcon(R.drawable.ic_headphones) },
         )
+        // The app plays without a MediaController, so nothing else adds the
+        // session. Without it Media3 shows no notification and never enters
+        // the foreground, and the system ends the app.
+        addSession(mediaSession)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -91,24 +95,11 @@ class NostosAudioService : MediaLibraryService() {
 
     private val libraryCallback =
         object : MediaLibrarySession.Callback {
-            override fun onConnect(
+            override fun onConnectAsync(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo,
-            ): MediaSession.ConnectionResult {
-                val base = super.onConnect(session, controller)
-                if (!base.isAccepted) return base
-                val commands =
-                    base.availableSessionCommands
-                        .buildUpon()
-                        .add(AudioCommands.saveClipCommand)
-                        .build()
-                return MediaSession.ConnectionResult
-                    .AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(commands)
-                    .setAvailablePlayerCommands(base.availablePlayerCommands)
-                    .setCustomLayout(listOf(saveClipButton()))
-                    .build()
-            }
+            ): ListenableFuture<MediaSession.ConnectionResult> =
+                Futures.immediateFuture(acceptController(session, controller, saveClipButton()))
 
             override fun onCustomCommand(
                 session: MediaSession,
@@ -491,4 +482,29 @@ class NostosAudioService : MediaLibraryService() {
         }
         return future
     }
+}
+
+/**
+ * What a controller of the audiobook session may do: Media3's defaults for it,
+ * and saving a clip when the system trusts it. Do not build this from
+ * `super.onConnect`: that result is a marker without any command, and then the
+ * notification sees an empty playlist and never stays.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun acceptController(
+    session: MediaSession,
+    controller: MediaSession.ControllerInfo,
+    saveClip: CommandButton,
+): MediaSession.ConnectionResult {
+    val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+    if (controller.isTrusted) {
+        result
+            .setAvailableSessionCommands(
+                MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                    .buildUpon()
+                    .add(AudioCommands.saveClipCommand)
+                    .build(),
+            ).setCustomLayout(listOf(saveClip))
+    }
+    return result.build()
 }
