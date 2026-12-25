@@ -39,6 +39,7 @@ class PdfReadAloudTest {
         val turns = mutableListOf<Int>()
         val marks = mutableListOf<Pair<Int, Int>>()
         var cleared = 0
+        var selection: PdfSelectionStart? = null
     }
 
     private fun TestScope.setup(
@@ -49,6 +50,8 @@ class PdfReadAloudTest {
         var current = startPage
         val host =
             object : PdfReadAloudHost {
+                override fun selectionToStart(): PdfSelectionStart? = calls.selection
+
                 override fun language(): String? = "en"
 
                 override fun pageCount(): Int = pages.size
@@ -99,6 +102,26 @@ class PdfReadAloudTest {
             assertEquals(2 to 1, calls.marks.last())
             assertTrue(calls.turns.isEmpty())
             assertEquals(listOf("And goes on with another sentence."), readAloud.upcoming(2))
+        }
+
+    @Test
+    fun startsAtTheSentenceHoldingThePersonSelectionWhenThereIsOne() =
+        runTest {
+            val (readAloud, calls) =
+                setup(
+                    listOf(
+                        page(
+                            listOf(
+                                "First sentence stands on the page here.",
+                                "The selected sentence sits in the middle.",
+                                "Third sentence closes the page nicely.",
+                            ),
+                        ),
+                    ),
+                )
+            calls.selection = PdfSelectionStart(1, "selected sentence sits")
+
+            assertEquals("The selected sentence sits in the middle.", readAloud.begin()?.text)
         }
 
     @Test

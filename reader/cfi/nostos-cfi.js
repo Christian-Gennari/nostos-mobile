@@ -979,6 +979,71 @@
     return -1;
   }
 
+
+  /**
+   * The normalized prose offset matching a DOM point (node, offset), or -1
+   * when the point is outside the reading blocks.
+   */
+  function proseOffsetAtPoint(doc, node, offset) {
+    var blocks = proseTextBlocks(doc);
+    var resourceOffset = 0;
+    for (var b = 0; b < blocks.length; b++) {
+      var block = blocks[b];
+      var normalized = normalizeSourceText(block.textContent || '');
+      if (!normalized) {
+        continue;
+      }
+      if (block === node || block.contains(node)) {
+        var walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+        var norm = 0;
+        var pendingSpace = false;
+        var current = walker.nextNode();
+        while (current) {
+          var text = current.textContent || '';
+          for (var i = 0; i < text.length; i++) {
+            var ch = text[i];
+            if (/\s/.test(ch)) {
+              pendingSpace = true;
+              continue;
+            }
+            if (pendingSpace && norm > 0) {
+              norm++;
+              pendingSpace = false;
+            }
+            if (current === node && i >= offset) {
+              return resourceOffset + norm;
+            }
+            norm++;
+          }
+          if (current === node && offset >= text.length) {
+            return resourceOffset + Math.min(norm, Math.max(0, normalized.length - 1));
+          }
+          current = walker.nextNode();
+        }
+        return resourceOffset + Math.min(norm, Math.max(0, normalized.length - 1));
+      }
+      resourceOffset += normalized.length + 1;
+    }
+    return -1;
+  }
+
+  /** The normalized offset where the current DOM selection starts, or -1. */
+  function selectionProseOffset(doc) {
+    if (!doc) {
+      return -1;
+    }
+    var view = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+    var selection = view ? view.getSelection() : null;
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      return -1;
+    }
+    var range = selection.getRangeAt(0);
+    if (!range || range.collapsed) {
+      return -1;
+    }
+    return proseOffsetAtPoint(doc, range.startContainer, range.startOffset);
+  }
+
   /** Selects a prose span so Readium can report its locator; returns whether it is on screen. */
   function selectProseSpan(doc, startOffset, length) {
     var range = proseRangeForSpan(doc, startOffset, length);
@@ -1011,6 +1076,7 @@
     proseRangeForSpan: proseRangeForSpan,
     proseSpanVisible: proseSpanVisible,
     firstVisibleProseOffset: firstVisibleProseOffset,
+    selectionProseOffset: selectionProseOffset,
     selectProseSpan: selectProseSpan
   };
 });

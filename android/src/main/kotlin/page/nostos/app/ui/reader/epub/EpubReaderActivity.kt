@@ -1381,6 +1381,6 @@ class EpubReaderActivity : FragmentActivity() {
         const val READ_ALOUD_PROSE_SCRIPT =
             "(function(){ var N=window.NostosCfi; if(!N||!N.normalizedProse){ return {found:false}; } return {found:true, text:N.normalizedProse(document)}; })()"
         const val READ_ALOUD_VISIBLE_OFFSET_SCRIPT =
-            "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var offset=N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
+            "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var selected = N.selectionProseOffset ? N.selectionProseOffset(document) : -1; var offset = selected >= 0 ? selected : N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
     }
 }

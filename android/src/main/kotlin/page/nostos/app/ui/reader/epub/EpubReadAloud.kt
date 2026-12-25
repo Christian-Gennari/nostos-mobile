@@ -26,7 +26,7 @@ interface EpubReadAloudHost {
     /** The current chapter's normalized prose, or null when nothing can be read. */
     suspend fun currentProse(): String?
 
-    /** Offset of the first visible character on the current page, or null. */
+    /** Offset of the selection when one exists, else the first visible character on the page; null when none. */
     suspend fun firstVisibleOffset(): Int?
 
     /** Shows the spine section and waits until its prose is ready. */

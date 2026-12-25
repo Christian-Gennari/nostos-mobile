@@ -19,8 +19,17 @@ data class PdfPageContent(
     val geometry: PdfPageGeometry,
 )
 
+/** A selection in the PDF, so reading can start at the words the person picked. */
+data class PdfSelectionStart(
+    val pageNumber: Int,
+    val text: String,
+)
+
 /** What read aloud needs from the PDF reader. */
 interface PdfReadAloudHost {
+    /** The current text selection, or null when nothing is selected. */
+    fun selectionToStart(): PdfSelectionStart? = null
+
     fun language(): String?
 
     fun pageCount(): Int
@@ -103,7 +112,32 @@ class PdfReadAloud(
         pages.clear()
         loading.clear()
         margins.clear()
+        val selection = host.selectionToStart()
+        if (selection != null) {
+            fromSelection(selection.pageNumber, selection.text)?.let { return it }
+        }
         return fromPage(host.currentPage(), 1, 0)
+    }
+
+    /** Starts at the sentence holding the person's selection, when it can be found on its page. */
+    private suspend fun fromSelection(
+        pageNumber: Int,
+        text: String,
+    ): ReadAloudSegment? {
+        val needle = normaliseForMatch(text)
+        if (needle.isEmpty() || host.pageCount() < 1) return null
+        val number = pageNumber.coerceIn(1, host.pageCount())
+        val loaded = load(number) ?: return null
+        if (!running) return null
+        val lead = needle.split(" ").take(3).joinToString(" ")
+        val found = loaded.spans.indexOfFirst { normaliseForMatch(it.text).contains(lead) }
+        if (found < 0) return null
+        page = number
+        spans = loaded.spans
+        pageText = loaded.text
+        index = found
+        if (number != host.currentPage()) host.goToPage(number)
+        return present()
     }
 
     override suspend fun step(direction: Int): ReadAloudSegment? {
@@ -314,6 +348,8 @@ class PdfReadAloud(
         return deferred
     }
 }
+
+private fun normaliseForMatch(value: String): String = value.replace(Regex("\\s+"), " ").trim()
 
 private fun endsSentence(text: String): Boolean = Regex("[.!?…。！？][\"'”’)»\\]]*$").containsMatchIn(text.trim())
 

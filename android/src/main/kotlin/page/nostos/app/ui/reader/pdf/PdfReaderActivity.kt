@@ -378,6 +378,11 @@ class PdfReaderActivity :
 
     private fun createReadAloudHost(): PdfReadAloudHost =
         object : PdfReadAloudHost {
+            override fun selectionToStart(): PdfSelectionStart? =
+                viewModel.state.value.selection?.let { selection ->
+                    PdfSelectionStart(selection.pageNumber, selection.selectedText)
+                }
+
             override fun language(): String? = languageTagFromCatalogue(viewModel.state.value.language)
 
             override fun pageCount(): Int = viewModel.state.value.numPages
