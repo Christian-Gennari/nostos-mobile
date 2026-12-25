@@ -812,7 +812,10 @@
           pendingSpace = true;
           continue;
         }
-        if (pendingSpace && normalizedOffset > 0) {
+        if (normalizedOffset === 0) {
+          pendingSpace = false; // A block's leading white space is not in the prose.
+        }
+        if (pendingSpace) {
           if (normalizedOffset >= targetOffset) {
             var spaceRange = doc.createRange();
             spaceRange.setStart(node, rawOffset);
@@ -957,7 +960,10 @@
             pendingSpace = true;
             continue;
           }
-          if (pendingSpace && normOffset > 0) {
+          if (normOffset === 0) {
+            pendingSpace = false; // A block's leading white space is not in the prose.
+          }
+          if (pendingSpace) {
             normOffset++;
             pendingSpace = false;
           }
@@ -1008,7 +1014,10 @@
               pendingSpace = true;
               continue;
             }
-            if (pendingSpace && norm > 0) {
+            if (norm === 0) {
+              pendingSpace = false; // A block's leading white space is not in the prose.
+            }
+            if (pendingSpace) {
               norm++;
               pendingSpace = false;
             }
