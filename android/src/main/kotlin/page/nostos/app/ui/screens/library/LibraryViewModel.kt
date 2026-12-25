@@ -31,6 +31,7 @@ import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingStatus
 import java.util.Locale
 
@@ -71,6 +72,73 @@ data class BookCollectionsState(
     val selectedIds: Set<String> = emptySet(),
 )
 
+/** Which collection name field is open. */
+sealed interface CollectionEditorMode {
+    /** Adding a collection at the top level or inside [parentId]. */
+    data class Create(
+        val parentId: String?,
+        val parentName: String?,
+    ) : CollectionEditorMode
+
+    /** Renaming one collection. */
+    data class Rename(
+        val collectionId: String,
+        val originalName: String,
+    ) : CollectionEditorMode
+}
+
+/** Why a collection name cannot be saved. */
+sealed interface CollectionFormError {
+    data object NameRequired : CollectionFormError
+
+    data class NameTaken(
+        val name: String,
+    ) : CollectionFormError
+
+    data class Failed(
+        val message: String?,
+    ) : CollectionFormError
+}
+
+/** The open create or rename collection field and its validation message. */
+data class CollectionEditorState(
+    val mode: CollectionEditorMode,
+    val name: String = "",
+    val error: CollectionFormError? = null,
+)
+
+/** One destination shown by the move-collection picker; a null id is the top level. */
+data class CollectionMoveDestination(
+    val id: String?,
+    val name: String,
+    val depth: Int,
+)
+
+/** The open move-collection picker. */
+data class CollectionMoveState(
+    val collectionId: String,
+    val name: String,
+    val currentParentId: String?,
+    val destinations: List<CollectionMoveDestination>,
+)
+
+/** A refused collection change shown inside the collections sheet. */
+sealed interface CollectionError {
+    data object HasChildren : CollectionError
+
+    data object Cycle : CollectionError
+
+    data object ParentMissing : CollectionError
+
+    data class NameTaken(
+        val name: String,
+    ) : CollectionError
+
+    data class Failed(
+        val message: String?,
+    ) : CollectionError
+}
+
 /** A modal question owned by the Library screen. */
 sealed interface LibraryDialogState {
     /** Deleting one book, with the book's title for the question. */
@@ -99,6 +167,10 @@ private data class LibraryOverlay(
     val bookCollectionsBookId: String? = null,
     val finishPrompt: FinishEditionsPromptState? = null,
     val dialog: LibraryDialogState? = null,
+    val collectionsSheetOpen: Boolean = false,
+    val collectionEditor: CollectionEditorState? = null,
+    val collectionMove: CollectionMoveState? = null,
+    val collectionError: CollectionError? = null,
 )
 
 private data class LibraryFeatures(
@@ -139,6 +211,10 @@ data class LibraryUiState(
     val selecting: Boolean = false,
     val selectedIds: Set<String> = emptySet(),
     val dialog: LibraryDialogState? = null,
+    val collectionsSheetOpen: Boolean = false,
+    val collectionEditor: CollectionEditorState? = null,
+    val collectionMove: CollectionMoveState? = null,
+    val collectionError: CollectionError? = null,
 ) {
     val hasAnyBooks: Boolean get() = totalCount > 0
     val hasActiveFilters: Boolean
@@ -186,6 +262,9 @@ class LibraryViewModel(
     private val removeBooksFromCollection: suspend (List<String>, String) -> Unit = { _, _ -> },
     private val applyReadingStatusBatch: suspend (List<String>, ReadingStatus) -> Unit = { _, _ -> },
     private val deleteBooks: suspend (List<String>) -> Unit = {},
+    private val createCollection: suspend (String, String?) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued() },
+    private val updateCollection: suspend (String, String, String?) -> LibraryWriteResult = { _, _, _ -> LibraryWriteResult.Queued() },
+    private val deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
 ) : ViewModel() {
     private val initialChoices = choicesStore.load()
     private val choices = MutableStateFlow(initialChoices)
@@ -396,6 +475,10 @@ class LibraryViewModel(
                 selecting = aux.overlay.selecting,
                 selectedIds = selectedIds,
                 dialog = aux.overlay.dialog,
+                collectionsSheetOpen = aux.overlay.collectionsSheetOpen,
+                collectionEditor = aux.overlay.collectionEditor,
+                collectionMove = aux.overlay.collectionMove,
+                collectionError = aux.overlay.collectionError,
             )
         }
 
@@ -787,9 +870,308 @@ class LibraryViewModel(
             }
 
             is LibraryDialogState.DeleteCollection -> {
-                // Filled in with collection management.
+                viewModelScope.launch {
+                    val result = deleteCollection(dialog.collectionId)
+                    if (result is LibraryWriteResult.Queued) {
+                        if (choices.value.filter.collectionId == dialog.collectionId) {
+                            updateChoices { it.copy(filter = it.filter.copy(collectionId = null)) }
+                        }
+                    } else {
+                        updateOverlay {
+                            it.copy(collectionError = collectionErrorForResult(result, dialog.name))
+                        }
+                    }
+                }
             }
         }
+    }
+
+    // Collections
+
+    private fun currentCollectionNodes(): List<CollectionNode> = flattenCollections(data.value?.collections.orEmpty())
+
+    private fun descendantIds(
+        nodes: List<CollectionNode>,
+        collectionId: String,
+    ): Set<String> {
+        val childrenByParent = nodes.groupBy { it.parentId }
+        val descendants = linkedSetOf<String>()
+        val pending = ArrayDeque<String>()
+        pending += collectionId
+        while (pending.isNotEmpty()) {
+            val current = pending.removeFirst()
+            childrenByParent[current].orEmpty().forEach { child ->
+                if (descendants.add(child.id)) pending += child.id
+            }
+        }
+        return descendants
+    }
+
+    private fun sameCollectionName(
+        first: String,
+        second: String,
+    ): Boolean = first.trim().lowercase(Locale.ROOT) == second.trim().lowercase(Locale.ROOT)
+
+    private fun setEditorError(error: CollectionFormError) {
+        updateOverlay { it.copy(collectionEditor = it.collectionEditor?.copy(error = error)) }
+    }
+
+    private fun editorErrorForResult(
+        result: LibraryWriteResult,
+        name: String,
+    ): CollectionFormError =
+        when (result) {
+            is LibraryWriteResult.Invalid -> {
+                if (result.message.contains("needs a name", ignoreCase = true)) {
+                    CollectionFormError.NameRequired
+                } else {
+                    CollectionFormError.Failed(result.message)
+                }
+            }
+
+            is LibraryWriteResult.Rejected -> {
+                CollectionFormError.Failed(result.message)
+            }
+
+            is LibraryWriteResult.Failed -> {
+                CollectionFormError.Failed(null)
+            }
+
+            else -> {
+                CollectionFormError.Failed(null)
+            }
+        }
+
+    private fun collectionErrorForResult(
+        result: LibraryWriteResult,
+        name: String,
+    ): CollectionError =
+        when (result) {
+            is LibraryWriteResult.Invalid -> {
+                when {
+                    result.message.contains("children", ignoreCase = true) -> CollectionError.HasChildren
+                    result.message.contains("descendant", ignoreCase = true) -> CollectionError.Cycle
+                    result.message.contains("parent", ignoreCase = true) -> CollectionError.ParentMissing
+                    else -> CollectionError.Failed(result.message)
+                }
+            }
+
+            is LibraryWriteResult.Rejected -> {
+                CollectionError.Failed(result.message)
+            }
+
+            is LibraryWriteResult.Failed -> {
+                CollectionError.Failed(null)
+            }
+
+            else -> {
+                CollectionError.Failed(null)
+            }
+        }
+
+    fun openCollectionsSheet() {
+        optionsOpen.value = false
+        savedState[KEY_OPTIONS] = false
+        updateOverlay {
+            it.copy(
+                collectionsSheetOpen = true,
+                collectionEditor = null,
+                collectionMove = null,
+                collectionError = null,
+            )
+        }
+    }
+
+    fun closeCollectionsSheet() {
+        updateOverlay {
+            it.copy(
+                collectionsSheetOpen = false,
+                collectionEditor = null,
+                collectionMove = null,
+                collectionError = null,
+            )
+        }
+    }
+
+    fun startCreateCollection(parentId: String? = null) {
+        val parentName = parentId?.let { id -> currentCollectionNodes().firstOrNull { it.id == id }?.name }
+        updateOverlay {
+            it.copy(
+                collectionEditor =
+                    CollectionEditorState(
+                        mode = CollectionEditorMode.Create(parentId = parentId, parentName = parentName),
+                    ),
+                collectionError = null,
+            )
+        }
+    }
+
+    fun startRenameCollection(collectionId: String) {
+        val node = currentCollectionNodes().firstOrNull { it.id == collectionId } ?: return
+        updateOverlay {
+            it.copy(
+                collectionEditor =
+                    CollectionEditorState(
+                        mode = CollectionEditorMode.Rename(collectionId = collectionId, originalName = node.name),
+                        name = node.name,
+                    ),
+                collectionError = null,
+            )
+        }
+    }
+
+    fun updateCollectionEditorName(name: String) {
+        updateOverlay { it.copy(collectionEditor = it.collectionEditor?.copy(name = name, error = null)) }
+    }
+
+    fun dismissCollectionEditor() {
+        updateOverlay { it.copy(collectionEditor = null) }
+    }
+
+    fun confirmCollectionEditor() {
+        val editor = overlay.value.collectionEditor ?: return
+        val name = editor.name.trim()
+        val nodes = currentCollectionNodes()
+        if (name.isEmpty()) {
+            setEditorError(CollectionFormError.NameRequired)
+            return
+        }
+        when (val mode = editor.mode) {
+            is CollectionEditorMode.Create -> {
+                if (mode.parentId != null && nodes.none { it.id == mode.parentId }) {
+                    setEditorError(CollectionFormError.Failed(null))
+                    return
+                }
+                val taken = nodes.any { it.parentId == mode.parentId && sameCollectionName(it.name, name) }
+                if (taken) {
+                    setEditorError(CollectionFormError.NameTaken(name))
+                    return
+                }
+                viewModelScope.launch {
+                    val result = createCollection(name, mode.parentId)
+                    if (result is LibraryWriteResult.Queued) {
+                        updateOverlay { it.copy(collectionEditor = null) }
+                    } else {
+                        setEditorError(editorErrorForResult(result, name))
+                    }
+                }
+            }
+
+            is CollectionEditorMode.Rename -> {
+                if (name == mode.originalName.trim()) {
+                    dismissCollectionEditor()
+                    return
+                }
+                val node = nodes.firstOrNull { it.id == mode.collectionId }
+                if (node == null) {
+                    dismissCollectionEditor()
+                    return
+                }
+                val taken =
+                    nodes.any {
+                        it.id != mode.collectionId &&
+                            it.parentId == node.parentId &&
+                            sameCollectionName(it.name, name)
+                    }
+                if (taken) {
+                    setEditorError(CollectionFormError.NameTaken(name))
+                    return
+                }
+                viewModelScope.launch {
+                    val result = updateCollection(mode.collectionId, name, node.parentId)
+                    if (result is LibraryWriteResult.Queued) {
+                        updateOverlay { it.copy(collectionEditor = null) }
+                    } else {
+                        setEditorError(editorErrorForResult(result, name))
+                    }
+                }
+            }
+        }
+    }
+
+    fun startMoveCollection(collectionId: String) {
+        val nodes = currentCollectionNodes()
+        val node = nodes.firstOrNull { it.id == collectionId } ?: return
+        val excluded = descendantIds(nodes, collectionId) + collectionId
+        val destinations =
+            buildList {
+                add(CollectionMoveDestination(id = null, name = "", depth = 0))
+                nodes.filter { it.id !in excluded }.forEach { candidate ->
+                    add(CollectionMoveDestination(id = candidate.id, name = candidate.name, depth = candidate.depth))
+                }
+            }
+        updateOverlay {
+            it.copy(
+                collectionMove =
+                    CollectionMoveState(
+                        collectionId = collectionId,
+                        name = node.name,
+                        currentParentId = node.parentId,
+                        destinations = destinations,
+                    ),
+                collectionError = null,
+            )
+        }
+    }
+
+    fun dismissCollectionMove() {
+        updateOverlay { it.copy(collectionMove = null) }
+    }
+
+    fun confirmMoveCollection(newParentId: String?) {
+        val move = overlay.value.collectionMove ?: return
+        if (newParentId == move.currentParentId) {
+            updateOverlay { it.copy(collectionMove = null) }
+            return
+        }
+        val nodes = currentCollectionNodes()
+        val excluded = descendantIds(nodes, move.collectionId) + move.collectionId
+        if (newParentId != null && newParentId in excluded) {
+            updateOverlay { it.copy(collectionMove = null, collectionError = CollectionError.Cycle) }
+            return
+        }
+        if (newParentId != null && nodes.none { it.id == newParentId }) {
+            updateOverlay { it.copy(collectionMove = null, collectionError = CollectionError.ParentMissing) }
+            return
+        }
+        val taken =
+            nodes.any {
+                it.id != move.collectionId &&
+                    it.parentId == newParentId &&
+                    sameCollectionName(it.name, move.name)
+            }
+        if (taken) {
+            updateOverlay { it.copy(collectionMove = null, collectionError = CollectionError.NameTaken(move.name)) }
+            return
+        }
+        updateOverlay { it.copy(collectionMove = null) }
+        viewModelScope.launch {
+            val result = updateCollection(move.collectionId, move.name, newParentId)
+            if (result !is LibraryWriteResult.Queued) {
+                updateOverlay {
+                    it.copy(collectionError = collectionErrorForResult(result, move.name))
+                }
+            }
+        }
+    }
+
+    fun requestDeleteCollection(collectionId: String) {
+        val node = currentCollectionNodes().firstOrNull { it.id == collectionId } ?: return
+        val bookCount = state.value.counts.collections[collectionId] ?: 0
+        updateOverlay {
+            it.copy(
+                dialog =
+                    LibraryDialogState.DeleteCollection(
+                        collectionId = collectionId,
+                        name = node.name,
+                        bookCount = bookCount,
+                    ),
+            )
+        }
+    }
+
+    fun dismissCollectionError() {
+        updateOverlay { it.copy(collectionError = null) }
     }
 
     companion object {

@@ -328,6 +328,37 @@
         <item quantity="other">Ta bort %1$d böcker?</item>
     </plurals>
     <string name="library_delete_selection_body">Det går inte att ångra. Bokfilerna, anteckningarna och all lässtatus tas bort permanent från biblioteket.</string>
+    <string name="library_collection_manage">Hantera</string>
+    <string name="library_collection_new">Ny samling</string>
+    <string name="library_collection_new_inside">Ny samling i %1$s</string>
+    <string name="library_collection_rename">Byt namn på samling</string>
+    <string name="library_collection_name_label">Namn</string>
+    <string name="library_collection_name_placeholder">Namn…</string>
+    <string name="library_collection_required">Ett namn krävs.</string>
+    <string name="library_collection_name_taken">”%1$s” används redan här.</string>
+    <string name="library_collection_create">Skapa</string>
+    <string name="library_collection_save">Spara</string>
+    <string name="library_collection_move">Flytta samling</string>
+    <string name="library_collection_move_title">Flytta ”%1$s”</string>
+    <string name="library_collection_root">Översta nivån</string>
+    <string name="library_collection_actions">Åtgärder för %1$s</string>
+    <string name="library_collection_add_inside">Lägg till samling i</string>
+    <string name="library_collection_rename_action">Byt namn</string>
+    <string name="library_collection_move_action">Flytta…</string>
+    <string name="library_collection_delete">Ta bort samling</string>
+    <string name="library_collection_delete_title">Ta bort ”%1$s”?</string>
+    <string name="library_collection_delete_generic">Ta bort samlingen?</string>
+    <string name="library_collection_delete_body">Böckerna stannar i biblioteket; bara samlingen tas bort.</string>
+    <plurals name="library_collection_delete_books">
+        <item quantity="one">Dess %1$d bok flyttas ut ur samlingen men tas inte bort.</item>
+        <item quantity="other">Dess %1$d böcker flyttas ut ur samlingen men tas inte bort.</item>
+    </plurals>
+    <string name="library_collection_has_children">Flytta eller ta bort undersamlingarna först.</string>
+    <string name="library_collection_cycle">En samling kan inte flyttas in i sig själv eller sina undersamlingar.</string>
+    <string name="library_collection_parent_missing">Målsamlingen finns inte längre.</string>
+    <string name="library_collection_name_conflict">En samling med namnet ”%1$s” finns redan här.</string>
+    <string name="library_collection_failed">Samlingen kunde inte ändras. Försök igen.</string>
+    <string name="library_collection_error_dismiss">Stäng</string>
 
     <string name="notes_clear_search">Rensa sökningen</string>
     <string name="notes_deleted">Anteckningen togs bort</string>

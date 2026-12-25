@@ -328,6 +328,37 @@
         <item quantity="other">Delete %1$d books?</item>
     </plurals>
     <string name="library_delete_selection_body">This action cannot be undone. The book files, annotations, and all reading progress will be permanently deleted from your library.</string>
+    <string name="library_collection_manage">Manage</string>
+    <string name="library_collection_new">New collection</string>
+    <string name="library_collection_new_inside">New collection inside %1$s</string>
+    <string name="library_collection_rename">Rename collection</string>
+    <string name="library_collection_name_label">Name</string>
+    <string name="library_collection_name_placeholder">Name…</string>
+    <string name="library_collection_required">A name is required.</string>
+    <string name="library_collection_name_taken">“%1$s” is already used here.</string>
+    <string name="library_collection_create">Create</string>
+    <string name="library_collection_save">Save</string>
+    <string name="library_collection_move">Move collection</string>
+    <string name="library_collection_move_title">Move “%1$s”</string>
+    <string name="library_collection_root">Top level</string>
+    <string name="library_collection_actions">Actions for %1$s</string>
+    <string name="library_collection_add_inside">Add collection inside</string>
+    <string name="library_collection_rename_action">Rename</string>
+    <string name="library_collection_move_action">Move…</string>
+    <string name="library_collection_delete">Delete collection</string>
+    <string name="library_collection_delete_title">Delete “%1$s”?</string>
+    <string name="library_collection_delete_generic">Delete collection?</string>
+    <string name="library_collection_delete_body">Books stay in your library; only the collection is removed.</string>
+    <plurals name="library_collection_delete_books">
+        <item quantity="one">Its %1$d book will be moved out of the collection, not deleted.</item>
+        <item quantity="other">Its %1$d books will be moved out of the collection, not deleted.</item>
+    </plurals>
+    <string name="library_collection_has_children">Move or delete the child collections first.</string>
+    <string name="library_collection_cycle">A collection cannot be moved into itself or its children.</string>
+    <string name="library_collection_parent_missing">The destination collection no longer exists.</string>
+    <string name="library_collection_name_conflict">A sibling collection named “%1$s” already exists.</string>
+    <string name="library_collection_failed">The collection could not be changed. Try again.</string>
+    <string name="library_collection_error_dismiss">Dismiss</string>
 
     <string name="notes_clear_search">Clear search</string>
     <string name="notes_deleted">Note deleted</string>

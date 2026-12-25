@@ -140,6 +140,13 @@ class AppViewModelFactory(
                             container.progressRepository.setReadingStatus(bookIds, status)
                         },
                         deleteBooks = { bookIds -> container.bookEditRepository.deleteBooks(bookIds) },
+                        createCollection = { name, parentId ->
+                            container.bookEditRepository.createCollection(name, parentId)
+                        },
+                        updateCollection = { id, name, parentId ->
+                            container.bookEditRepository.updateCollection(id, name, parentId)
+                        },
+                        deleteCollection = { id -> container.bookEditRepository.deleteCollection(id) },
                     )
                 }
 

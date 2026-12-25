@@ -152,6 +152,19 @@ fun LibraryScreen(
     onRemoveSelectionFromCollection: () -> Unit = {},
     onMarkSelectionFinished: () -> Unit = {},
     onDeleteSelection: () -> Unit = {},
+    onManageCollections: () -> Unit = {},
+    onCloseCollectionsSheet: () -> Unit = {},
+    onNewCollection: () -> Unit = {},
+    onAddCollectionInside: (String) -> Unit = {},
+    onRenameCollection: (String) -> Unit = {},
+    onMoveCollection: (String) -> Unit = {},
+    onDeleteCollection: (String) -> Unit = {},
+    onCollectionEditorNameChange: (String) -> Unit = {},
+    onConfirmCollectionEditor: () -> Unit = {},
+    onDismissCollectionEditor: () -> Unit = {},
+    onDismissCollectionMove: () -> Unit = {},
+    onSelectCollectionMove: (String?) -> Unit = {},
+    onDismissCollectionError: () -> Unit = {},
     onDismissDialog: () -> Unit = {},
     onConfirmDialog: () -> Unit = {},
 ) {
@@ -309,6 +322,34 @@ fun LibraryScreen(
             onFavouritesToggle = onFavouritesToggle,
             onUnsortedToggle = onUnsortedToggle,
             onFormatToggle = onFormatToggle,
+            onManageCollections = onManageCollections,
+        )
+    }
+    if (state.collectionsSheetOpen) {
+        LibraryCollectionsSheet(
+            state = state,
+            onDismiss = onCloseCollectionsSheet,
+            onNewCollection = onNewCollection,
+            onAddInside = onAddCollectionInside,
+            onRename = onRenameCollection,
+            onMove = onMoveCollection,
+            onDelete = onDeleteCollection,
+            onDismissError = onDismissCollectionError,
+        )
+    }
+    state.collectionEditor?.let { editor ->
+        LibraryCollectionEditorDialog(
+            editor = editor,
+            onNameChange = onCollectionEditorNameChange,
+            onConfirm = onConfirmCollectionEditor,
+            onDismiss = onDismissCollectionEditor,
+        )
+    }
+    state.collectionMove?.let { move ->
+        LibraryCollectionMoveSheet(
+            move = move,
+            onSelect = onSelectCollectionMove,
+            onDismiss = onDismissCollectionMove,
         )
     }
     state.quickActions?.let { quickActions ->
@@ -356,6 +397,14 @@ fun LibraryScreen(
 
         is LibraryDialogState.DeleteSelection -> {
             LibraryDeleteSelectionDialog(
+                dialog = dialog,
+                onConfirm = onConfirmDialog,
+                onDismiss = onDismissDialog,
+            )
+        }
+
+        is LibraryDialogState.DeleteCollection -> {
+            LibraryDeleteCollectionDialog(
                 dialog = dialog,
                 onConfirm = onConfirmDialog,
                 onDismiss = onDismissDialog,
@@ -914,6 +963,7 @@ private fun LibraryFilterSheet(
     onFavouritesToggle: () -> Unit,
     onUnsortedToggle: () -> Unit,
     onFormatToggle: (String) -> Unit,
+    onManageCollections: () -> Unit,
 ) {
     NostosSheet(onDismissRequest = onDismiss) {
         LibraryFilterSheetContent(
@@ -927,6 +977,7 @@ private fun LibraryFilterSheet(
             onFavouritesToggle = onFavouritesToggle,
             onUnsortedToggle = onUnsortedToggle,
             onFormatToggle = onFormatToggle,
+            onManageCollections = onManageCollections,
         )
     }
 }
@@ -946,6 +997,7 @@ internal fun LibraryFilterSheetContent(
     onFavouritesToggle: () -> Unit = {},
     onUnsortedToggle: () -> Unit = {},
     onFormatToggle: (String) -> Unit = {},
+    onManageCollections: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Column(
@@ -1086,30 +1138,52 @@ internal fun LibraryFilterSheetContent(
                 }
             LibraryChipFlow(chips = chips)
         }
-        if (state.collections.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.library_collections_label),
-                modifier =
-                    Modifier
-                        .padding(horizontal = NostosSpacing.screen)
-                        .padding(top = NostosSpacing.medium, bottom = NostosSpacing.small),
-                style = NostosType.sectionLabel,
-                color = colors.text,
-            )
-            Column(
+        if (state.collections.isNotEmpty() || state.canManageCollections) {
+            Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = NostosSpacing.screen),
+                        .padding(horizontal = NostosSpacing.screen)
+                        .padding(top = NostosSpacing.medium, bottom = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                state.collections.forEach { node ->
-                    CollectionRow(
-                        node = node,
-                        selected = state.filter.collectionId == node.id,
-                        count = counts.collections[node.id] ?: 0,
-                        onClick = { onCollectionToggle(node.id) },
+                Text(
+                    text = stringResource(R.string.library_collections_label),
+                    modifier = Modifier.weight(1f),
+                    style = NostosType.sectionLabel,
+                    color = colors.text,
+                )
+                if (state.canManageCollections) {
+                    NostosTextAction(
+                        text = stringResource(R.string.library_collection_manage),
+                        onClick = onManageCollections,
+                        modifier = Modifier.testTag("library-collections-manage"),
                     )
                 }
+            }
+            if (state.collections.isNotEmpty()) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = NostosSpacing.screen),
+                ) {
+                    state.collections.forEach { node ->
+                        CollectionRow(
+                            node = node,
+                            selected = state.filter.collectionId == node.id,
+                            count = counts.collections[node.id] ?: 0,
+                            onClick = { onCollectionToggle(node.id) },
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.library_collections_empty),
+                    modifier = Modifier.padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.small),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
             }
         }
         Spacer(Modifier.height(NostosSpacing.large))

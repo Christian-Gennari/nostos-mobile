@@ -29,6 +29,7 @@ import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingStatus
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -81,6 +82,11 @@ class LibraryViewModelTest {
         removeBooksFromCollection: suspend (List<String>, String) -> Unit = { _, _ -> },
         applyReadingStatusBatch: suspend (List<String>, ReadingStatus) -> Unit = { _, _ -> },
         deleteBooks: suspend (List<String>) -> Unit = {},
+        createCollection: suspend (String, String?) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued() },
+        updateCollection: suspend (String, String, String?) -> LibraryWriteResult = { _, _, _ ->
+            LibraryWriteResult.Queued()
+        },
+        deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
     ): LibraryViewModel =
         LibraryViewModel(
             observeLibrary = fake::observeLibrary,
@@ -106,6 +112,9 @@ class LibraryViewModelTest {
             removeBooksFromCollection = removeBooksFromCollection,
             applyReadingStatusBatch = applyReadingStatusBatch,
             deleteBooks = deleteBooks,
+            createCollection = createCollection,
+            updateCollection = updateCollection,
+            deleteCollection = deleteCollection,
         )
 
     @Test
@@ -798,5 +807,181 @@ class LibraryViewModelTest {
                 restored.state.value.selectedIds
                     .isEmpty(),
             )
+        }
+
+    @Test
+    fun collectionsAreCreatedRenamedMovedAndDeletedWithWebValidation(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val createCalls = mutableListOf<Pair<String, String?>>()
+            val updateCalls = mutableListOf<Triple<String, String, String?>>()
+            val deleteCalls = mutableListOf<String>()
+            var deleteResult: LibraryWriteResult = LibraryWriteResult.Queued()
+            val fake =
+                FakeLibrary(
+                    counts =
+                        LibraryCounts(
+                            collections = mapOf(SampleData.COLLECTION_CLASSICS to 2),
+                        ),
+                )
+            val viewModel =
+                createViewModel(
+                    fake = fake,
+                    createCollection = { name, parentId ->
+                        createCalls += name to parentId
+                        LibraryWriteResult.Queued("new-id")
+                    },
+                    updateCollection = { id, name, parentId ->
+                        updateCalls += Triple(id, name, parentId)
+                        LibraryWriteResult.Queued(id)
+                    },
+                    deleteCollection = { id ->
+                        deleteCalls += id
+                        deleteResult
+                    },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.openCollectionsSheet()
+            runCurrent()
+            assertTrue(viewModel.state.value.collectionsSheetOpen)
+            assertFalse(viewModel.state.value.optionsOpen)
+
+            viewModel.startCreateCollection()
+            runCurrent()
+            assertEquals(
+                CollectionEditorMode.Create(null, null),
+                viewModel.state.value.collectionEditor
+                    ?.mode,
+            )
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertEquals(
+                CollectionFormError.NameRequired,
+                viewModel.state.value.collectionEditor
+                    ?.error,
+            )
+            assertTrue(createCalls.isEmpty())
+
+            viewModel.updateCollectionEditorName("  Classics  ")
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertEquals(
+                CollectionFormError.NameTaken("Classics"),
+                viewModel.state.value.collectionEditor
+                    ?.error,
+            )
+            assertTrue(createCalls.isEmpty())
+
+            viewModel.updateCollectionEditorName("  Essays  ")
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertNull(viewModel.state.value.collectionEditor)
+            assertEquals(listOf("Essays" to null), createCalls)
+
+            viewModel.startCreateCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            assertEquals(
+                CollectionEditorMode.Create(SampleData.COLLECTION_CLASSICS, "Classics"),
+                viewModel.state.value.collectionEditor
+                    ?.mode,
+            )
+            viewModel.updateCollectionEditorName("Victorian")
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertEquals(
+                CollectionFormError.NameTaken("Victorian"),
+                viewModel.state.value.collectionEditor
+                    ?.error,
+            )
+            viewModel.updateCollectionEditorName("Essays")
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertNull(viewModel.state.value.collectionEditor)
+            assertEquals("Essays" to SampleData.COLLECTION_CLASSICS, createCalls.last())
+
+            viewModel.startRenameCollection(SampleData.COLLECTION_PHILOSOPHY)
+            runCurrent()
+            assertEquals(
+                "Philosophy",
+                viewModel.state.value.collectionEditor
+                    ?.name,
+            )
+            viewModel.updateCollectionEditorName("Classics")
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertEquals(
+                CollectionFormError.NameTaken("Classics"),
+                viewModel.state.value.collectionEditor
+                    ?.error,
+            )
+            assertTrue(updateCalls.isEmpty())
+            viewModel.updateCollectionEditorName("Ideas")
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertNull(viewModel.state.value.collectionEditor)
+            assertEquals(Triple(SampleData.COLLECTION_PHILOSOPHY, "Ideas", null), updateCalls.single())
+
+            viewModel.startRenameCollection(SampleData.COLLECTION_VICTORIAN)
+            viewModel.confirmCollectionEditor()
+            runCurrent()
+            assertNull(viewModel.state.value.collectionEditor)
+            assertEquals(1, updateCalls.size)
+
+            viewModel.startMoveCollection(SampleData.COLLECTION_PHILOSOPHY)
+            runCurrent()
+            val move = viewModel.state.value.collectionMove
+            assertEquals(SampleData.COLLECTION_PHILOSOPHY, move?.collectionId)
+            assertEquals(
+                listOf(null, SampleData.COLLECTION_CLASSICS, SampleData.COLLECTION_VICTORIAN),
+                move?.destinations?.map { it.id },
+            )
+            viewModel.confirmMoveCollection(SampleData.COLLECTION_STOICISM)
+            runCurrent()
+            assertEquals(CollectionError.Cycle, viewModel.state.value.collectionError)
+            assertNull(viewModel.state.value.collectionMove)
+            assertEquals(1, updateCalls.size)
+            viewModel.dismissCollectionError()
+
+            viewModel.startMoveCollection(SampleData.COLLECTION_VICTORIAN)
+            runCurrent()
+            viewModel.confirmMoveCollection(SampleData.COLLECTION_PHILOSOPHY)
+            runCurrent()
+            assertNull(viewModel.state.value.collectionMove)
+            assertEquals(
+                Triple(SampleData.COLLECTION_VICTORIAN, "Victorian", SampleData.COLLECTION_PHILOSOPHY),
+                updateCalls.last(),
+            )
+
+            viewModel.startMoveCollection(SampleData.COLLECTION_VICTORIAN)
+            viewModel.confirmMoveCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            assertEquals(2, updateCalls.size)
+
+            viewModel.toggleCollection(SampleData.COLLECTION_CLASSICS)
+            viewModel.requestDeleteCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            val dialog = viewModel.state.value.dialog
+            assertTrue(dialog is LibraryDialogState.DeleteCollection)
+            assertEquals("Classics", (dialog as LibraryDialogState.DeleteCollection).name)
+            assertEquals(2, dialog.bookCount)
+            viewModel.confirmDialog()
+            runCurrent()
+            assertNull(viewModel.state.value.dialog)
+            assertEquals(listOf(SampleData.COLLECTION_CLASSICS), deleteCalls)
+            assertNull(viewModel.state.value.filter.collectionId)
+
+            deleteResult = LibraryWriteResult.Invalid("Collection has children")
+            viewModel.requestDeleteCollection(SampleData.COLLECTION_CLASSICS)
+            viewModel.confirmDialog()
+            runCurrent()
+            assertEquals(CollectionError.HasChildren, viewModel.state.value.collectionError)
+            viewModel.dismissCollectionError()
+            runCurrent()
+            assertNull(viewModel.state.value.collectionError)
+
+            viewModel.closeCollectionsSheet()
+            runCurrent()
+            assertFalse(viewModel.state.value.collectionsSheetOpen)
         }
 }
