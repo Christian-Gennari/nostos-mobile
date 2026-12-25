@@ -18,6 +18,10 @@ import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.repository.TopicKind
@@ -44,6 +48,15 @@ class BrainViewModelTest {
         val noteDrafts = mutableListOf<NoteEditDraft>()
         val topicDrafts = mutableListOf<TopicDraft>()
         val topicAdds = mutableListOf<Pair<List<String>, String>>()
+        val features = MutableStateFlow<Set<String>>(emptySet())
+        val failures = MutableStateFlow<List<LibraryWriteFailure>>(emptyList())
+        val renames = mutableListOf<Pair<String, String>>()
+        val merges = mutableListOf<Pair<String, String>>()
+        val deletes = mutableListOf<String>()
+        val clearedFailures = mutableListOf<Pair<LibraryWriteKind, String>>()
+        var renameOutcome: (String, String) -> LibraryWriteResult = { id, _ -> LibraryWriteResult.Queued(id) }
+        var mergeOutcome: (String, String) -> LibraryWriteResult = { _, target -> LibraryWriteResult.Queued(target) }
+        var deleteOutcome: Boolean = true
         var related = emptyList<page.nostos.shared.repository.RelatedNote>()
         var bookPeers = emptyList<page.nostos.shared.repository.RelatedNote>()
         var failSave = false
@@ -170,6 +183,26 @@ class BrainViewModelTest {
                 addTopicToNotes = ::addTopicToNotes,
                 relatedNotes = ::relatedNotes,
                 moreFromBook = ::moreFromBook,
+                observeFeatures = { features },
+                observeTopicFailures = { failures },
+                writes =
+                    BrainWriteActions(
+                        renameTopic = { id, name ->
+                            renames += id to name
+                            renameOutcome(id, name)
+                        },
+                        mergeTopic = { id, targetId ->
+                            merges += id to targetId
+                            mergeOutcome(id, targetId)
+                        },
+                        deleteTopic = { id ->
+                            deletes += id
+                            deleteOutcome
+                        },
+                        clearFailure = { kind, entityId ->
+                            clearedFailures += kind to entityId
+                        },
+                    ),
             )
     }
 
@@ -596,6 +629,117 @@ class BrainViewModelTest {
                 viewModel.state.value.selectedIds
                     .isEmpty(),
             )
+        }
+
+    @Test
+    fun featuresGateTopicAndKindWrites(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertFalse(viewModel.state.value.canWriteTopics)
+            assertFalse(viewModel.state.value.canWriteKinds)
+
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE)
+            runCurrent()
+            assertTrue(viewModel.state.value.canWriteTopics)
+            assertFalse(viewModel.state.value.canWriteKinds)
+
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE, ServerFeatures.TOPIC_KINDS_WRITE)
+            runCurrent()
+            assertTrue(viewModel.state.value.canWriteKinds)
+        }
+
+    @Test
+    fun renameOpensTheMergeSurvivorWhenTheFoldedNameExists(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE)
+            var outcome: LibraryWriteResult? = null
+            fake.renameOutcome = { _, _ -> LibraryWriteResult.Queued(SampleData.TOPIC_MEMORY) }
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.openTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            viewModel.renameTopic(SampleData.TOPIC_ATTENTION, "memory") { outcome = it }
+            runCurrent()
+
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION to "memory"), fake.renames)
+            assertEquals(LibraryWriteResult.Queued(SampleData.TOPIC_MEMORY), outcome)
+            assertEquals(SampleData.TOPIC_MEMORY, viewModel.state.value.selectedTopicId)
+            assertEquals(SampleData.TOPIC_MEMORY, viewModel.state.value.focusTopicId)
+
+            viewModel.mergeTopic(SampleData.TOPIC_ATTENTION, SampleData.TOPIC_MEMORY) { outcome = it }
+            runCurrent()
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION to SampleData.TOPIC_MEMORY), fake.merges)
+            assertEquals(LibraryWriteResult.Queued(SampleData.TOPIC_MEMORY), outcome)
+            assertEquals(SampleData.TOPIC_MEMORY, viewModel.state.value.selectedTopicId)
+        }
+
+    @Test
+    fun renameKeepsTheSameTopicOpenAndReportsRefusals(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            var outcome: LibraryWriteResult? = null
+            fake.renameOutcome = { _, _ -> LibraryWriteResult.Invalid("A topic needs a name.") }
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+
+            viewModel.renameTopic(SampleData.TOPIC_ATTENTION, "Focus") { outcome = it }
+            runCurrent()
+            assertEquals(LibraryWriteResult.Invalid("A topic needs a name."), outcome)
+            assertEquals(SampleData.TOPIC_ATTENTION, viewModel.state.value.selectedTopicId)
+
+            fake.renameOutcome = { id, _ -> LibraryWriteResult.Queued(id) }
+            viewModel.renameTopic(SampleData.TOPIC_ATTENTION, "Focus") { outcome = it }
+            runCurrent()
+            assertEquals(LibraryWriteResult.Queued(SampleData.TOPIC_ATTENTION), outcome)
+            assertEquals(SampleData.TOPIC_ATTENTION, viewModel.state.value.selectedTopicId)
+        }
+
+    @Test
+    fun deleteClosesTheDeletedTopicPageAndFailuresCanBeDismissed(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE)
+            var deleted: Boolean? = null
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            assertNotNull(viewModel.state.value.topicDetail)
+
+            viewModel.deleteTopic(SampleData.TOPIC_ATTENTION) { deleted = it }
+            runCurrent()
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), fake.deletes)
+            assertEquals(true, deleted)
+            assertNull(viewModel.state.value.selectedTopicId)
+            assertNull(viewModel.state.value.topicDetail)
+            assertNull(viewModel.state.value.focusTopicId)
+            assertEquals(NotesGrouping.ByBook, viewModel.state.value.grouping)
+
+            val failure =
+                LibraryWriteFailure(
+                    kind = LibraryWriteKind.Topic,
+                    entityId = SampleData.TOPIC_ATTENTION,
+                    status = 409,
+                    message = "A topic with this name already exists.",
+                    failedAtMillis = SampleData.DECEMBER_10,
+                )
+            fake.failures.value = listOf(failure)
+            runCurrent()
+            assertEquals(listOf(failure), viewModel.state.value.topicFailures)
+
+            viewModel.clearTopicFailure(LibraryWriteKind.Topic, SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            assertEquals(listOf(LibraryWriteKind.Topic to SampleData.TOPIC_ATTENTION), fake.clearedFailures)
         }
 
     @Test

@@ -15,6 +15,7 @@ import page.nostos.app.ui.screens.connect.ConnectViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.LibraryViewModel
+import page.nostos.app.ui.screens.notes.BrainWriteActions
 import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.pairing.PairingViewModel
 import page.nostos.app.ui.screens.search.SearchViewModel
@@ -254,6 +255,23 @@ class AppViewModelFactory(
                         moreFromBook = { noteId, limit ->
                             container.annotationRepository.moreFromBook(noteId, limit)
                         },
+                        observeFeatures = { container.serverFeatures.observe() },
+                        observeTopicFailures = { container.topicRepository.observeFailures() },
+                        writes =
+                            BrainWriteActions(
+                                renameTopic = { id, name ->
+                                    container.runInAppScope { container.topicRepository.rename(id, name) }
+                                },
+                                mergeTopic = { id, targetId ->
+                                    container.runInAppScope { container.topicRepository.merge(id, targetId) }
+                                },
+                                deleteTopic = { id ->
+                                    container.runInAppScope { container.topicRepository.delete(id) }
+                                },
+                                clearFailure = { kind, entityId ->
+                                    container.runInAppScope { container.topicRepository.clearFailure(kind, entityId) }
+                                },
+                            ),
                     )
                 }
 

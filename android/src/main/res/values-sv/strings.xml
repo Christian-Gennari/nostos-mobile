@@ -1008,6 +1008,37 @@
     <string name="audio_clip_delete_confirm_title">Ta bort det här klippet?</string>
     <string name="audio_clip_delete_confirm_body">Detta tar bort klippet och dess anteckning från ditt bibliotek.</string>
 
+    <!-- Brain topic actions -->
+    <string name="action_dismiss">Stäng</string>
+    <string name="brain_topic_actions">Åtgärder för ämnet</string>
+    <string name="brain_topic_row_actions">Åtgärder för %1$s</string>
+    <string name="brain_topic_action_rename">Byt namn</string>
+    <string name="brain_topic_action_merge">Slå samman med…</string>
+    <string name="brain_topic_action_kind">Typ</string>
+    <string name="brain_topic_action_delete">Ta bort ämnet</string>
+    <string name="brain_topic_rename_title">Byt namn på ämnet</string>
+    <string name="brain_topic_rename_label">Ämnets namn</string>
+    <string name="brain_topic_rename_confirm">Byt namn</string>
+    <string name="brain_topic_rename_required">Ett ämne behöver ett namn.</string>
+    <string name="brain_topic_rename_invalid">Ett ämnesnamn är 1 till 200 tecken på en rad, utan [[, ]] eller |, och börjar inte med [ eller slutar med ].</string>
+    <string name="brain_topic_rename_failed">Kunde inte byta namn på ämnet. Försök igen.</string>
+    <string name="brain_topic_merge_picker_title">Slå samman ”%1$s” med…</string>
+    <string name="brain_topic_merge_search_placeholder">Sök ämnen att slå samman med</string>
+    <string name="brain_topic_merge_continue">Fortsätt</string>
+    <string name="brain_topic_merge_no_match">Inga andra ämnen matchar.</string>
+    <string name="brain_topic_merge_empty">Inga andra ämnen än.</string>
+    <string name="brain_topic_merge_confirm_title">Slå samman ”%1$s” med ”%2$s”?</string>
+    <string name="brain_topic_merge_confirm">Slå samman ämnen</string>
+    <plurals name="brain_topic_merge_confirm_body">
+        <item quantity="one">%1$d anteckning flyttas till ”%2$s”, och dess [[%3$s]] blir [[%4$s]]. ”%3$s” försvinner.</item>
+        <item quantity="other">%1$d anteckningar flyttas till ”%2$s”, och deras [[%3$s]] blir [[%4$s]]. ”%3$s” försvinner.</item>
+    </plurals>
+    <string name="brain_topic_delete_title">Ta bort ”%1$s”?</string>
+    <string name="brain_topic_delete_body">Ämnet tas bort från sina anteckningar. I texten blir [[%1$s]] vanliga ord, så inget du skrev går förlorat.</string>
+    <string name="brain_topic_delete_confirm">Ta bort ämnet</string>
+    <string name="brain_write_failure_title">Kunde inte spara ändringen</string>
+    <string name="brain_write_failure_body">Servern avvisade ändringen.</string>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Välj</string>
     <string name="notes_select_notes">Välj anteckningar</string>

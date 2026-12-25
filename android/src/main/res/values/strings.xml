@@ -1008,6 +1008,37 @@
     <string name="audio_clip_delete_confirm_title">Delete this clip?</string>
     <string name="audio_clip_delete_confirm_body">This removes the clip and its note from your library.</string>
 
+    <!-- Brain topic actions -->
+    <string name="action_dismiss">Dismiss</string>
+    <string name="brain_topic_actions">Topic actions</string>
+    <string name="brain_topic_row_actions">Actions for %1$s</string>
+    <string name="brain_topic_action_rename">Rename</string>
+    <string name="brain_topic_action_merge">Merge into…</string>
+    <string name="brain_topic_action_kind">Kind</string>
+    <string name="brain_topic_action_delete">Delete topic</string>
+    <string name="brain_topic_rename_title">Rename topic</string>
+    <string name="brain_topic_rename_label">Topic name</string>
+    <string name="brain_topic_rename_confirm">Rename</string>
+    <string name="brain_topic_rename_required">A topic needs a name.</string>
+    <string name="brain_topic_rename_invalid">A topic name is 1 to 200 characters on one line, without [[, ]] or |, and does not start with [ or end with ].</string>
+    <string name="brain_topic_rename_failed">Could not rename the topic. Try again.</string>
+    <string name="brain_topic_merge_picker_title">Merge “%1$s” into…</string>
+    <string name="brain_topic_merge_search_placeholder">Search topics to merge into</string>
+    <string name="brain_topic_merge_continue">Continue</string>
+    <string name="brain_topic_merge_no_match">No other topics match.</string>
+    <string name="brain_topic_merge_empty">No other topics yet.</string>
+    <string name="brain_topic_merge_confirm_title">Merge “%1$s” into “%2$s”?</string>
+    <string name="brain_topic_merge_confirm">Merge topics</string>
+    <plurals name="brain_topic_merge_confirm_body">
+        <item quantity="one">%1$d note moves to “%2$s”, and its [[%3$s]] becomes [[%4$s]]. “%3$s” goes away.</item>
+        <item quantity="other">%1$d notes move to “%2$s”, and their [[%3$s]] becomes [[%4$s]]. “%3$s” goes away.</item>
+    </plurals>
+    <string name="brain_topic_delete_title">Delete “%1$s”?</string>
+    <string name="brain_topic_delete_body">It is removed from its notes. In their text, [[%1$s]] becomes plain words, so nothing you wrote is lost.</string>
+    <string name="brain_topic_delete_confirm">Delete topic</string>
+    <string name="brain_write_failure_title">Could not save this change</string>
+    <string name="brain_write_failure_body">The server refused this change.</string>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Select</string>
     <string name="notes_select_notes">Select notes</string>
