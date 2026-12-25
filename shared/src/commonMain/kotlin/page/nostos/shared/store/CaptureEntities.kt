@@ -111,6 +111,9 @@ internal data class PendingBookUploadEntity(
     val contentType: String? = null,
     val totalBytes: Long = 0,
     val sha256: String? = null,
+    /** True when the upload replaces an existing server book file with `?replace=true`. */
+    @ColumnInfo(defaultValue = "0")
+    val replaceExisting: Boolean = false,
     val uploadId: String? = null,
     val offset: Long = 0,
     /** [PendingBookStates] value. */

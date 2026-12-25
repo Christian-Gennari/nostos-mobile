@@ -678,6 +678,32 @@ class AppContainer(
         bookUploadScheduler.enqueue(localId)
     }
 
+    /** The file upload state for a book replacement, or null when none is queued. */
+    fun observeBookFileUpload(bookId: String) = captureRepository.observeFileUpload(bookId)
+
+    /**
+     * Records a staged replacement file for [bookId] and queues the resumable
+     * upload so a killed app resumes it.
+     */
+    suspend fun startBookFileReplace(
+        bookId: String,
+        staged: page.nostos.app.data.StagedBookFile,
+    ): Boolean {
+        val started =
+            runCatching {
+                captureRepository.startReplaceFile(
+                    bookId = bookId,
+                    localFilePath = staged.stagingPath,
+                    fileName = staged.fileName,
+                    contentType = staged.contentType,
+                    totalBytes = staged.totalBytes,
+                    sha256 = staged.sha256,
+                )
+            }.getOrDefault(false)
+        if (started) enqueueBookUpload(bookId)
+        return started
+    }
+
     /** Clears a failed upload marker and queues it again. */
     fun retryBookUpload(localId: String) {
         scope.launch {

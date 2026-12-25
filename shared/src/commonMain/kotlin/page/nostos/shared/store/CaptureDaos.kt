@@ -176,6 +176,9 @@ internal interface PendingBookDao {
     fun observePending(): Flow<List<PendingBookUploadEntity>>
 
     @Query("SELECT * FROM pending_book_uploads WHERE localId = :localId")
+    fun observe(localId: String): Flow<PendingBookUploadEntity?>
+
+    @Query("SELECT * FROM pending_book_uploads WHERE localId = :localId")
     suspend fun get(localId: String): PendingBookUploadEntity?
 
     @Query("SELECT * FROM pending_book_uploads ORDER BY createdAtMillis ASC, localId ASC")

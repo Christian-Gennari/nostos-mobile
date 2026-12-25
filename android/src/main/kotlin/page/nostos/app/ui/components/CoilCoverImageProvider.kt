@@ -16,10 +16,12 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toPath
+import page.nostos.app.data.LOCAL_COVER_PREFIX
 import page.nostos.app.data.coverCacheKey
 import page.nostos.app.data.coverRequestWidth
 import page.nostos.app.data.coverUrl
 import page.nostos.app.data.fallbackCoverWidths
+import page.nostos.app.data.localCoverFile
 import java.io.File
 
 /** The crossfade used when a cover arrives, skipped for reduced motion. */
@@ -65,10 +67,36 @@ class CoilCoverImageProvider(
         contentDescription: String?,
         modifier: Modifier,
     ) {
-        val origin = originProvider() ?: return
         val fadeMillis = if (LocalReducedMotion.current) 0 else COVER_FADE_MILLIS
         val requestWidth = coverRequestWidth(widthPx)
         val key = coverCacheKey(bookId, coverVersion, requestWidth)
+        // While a chosen cover waits to upload, show the private local copy
+        // instead of the server's old cover.
+        if (coverVersion.startsWith(LOCAL_COVER_PREFIX)) {
+            val file = localCoverFile(context, bookId)
+            val localRequest =
+                remember(bookId, coverVersion, file.exists(), fadeMillis, key) {
+                    ImageRequest
+                        .Builder(context)
+                        .data(file)
+                        .memoryCacheKey(key)
+                        .crossfade(fadeMillis)
+                        .build()
+                }
+            if (file.exists()) {
+                Box(modifier = modifier) {
+                    AsyncImage(
+                        model = localRequest,
+                        contentDescription = contentDescription,
+                        imageLoader = imageLoader,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
+                return
+            }
+        }
+        val origin = originProvider() ?: return
         val request =
             remember(bookId, coverVersion, requestWidth, origin, fadeMillis, key) {
                 ImageRequest

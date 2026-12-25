@@ -4,7 +4,10 @@ import android.app.Activity
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -46,13 +49,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
 import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.NOSTOS_CLOUD_ACCOUNT_URL
 import page.nostos.app.data.isNostosCloudOrigin
+import page.nostos.app.data.saveLocalCoverJpeg
+import page.nostos.app.data.stageBookFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
@@ -89,6 +96,7 @@ import page.nostos.app.ui.components.ScreenMotion
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
 import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.screens.book.BookPageUiActions
 import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.brain.BrainScreen
@@ -694,6 +702,9 @@ private fun AppNavHost(
                                 CaptureHost(
                                     container = container,
                                     initialText = route.initialText,
+                                    initialBookId = route.initialBookId,
+                                    initialPage = route.initialPage,
+                                    initialMode = route.initialMode,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
@@ -1062,6 +1073,122 @@ private fun BookDestination(
     val viewModel: BookViewModel =
         viewModel(key = "book:$bookId:${highlightId.orEmpty()}", factory = bookFactory)
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val coverPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val saved =
+                        withContext(Dispatchers.IO) {
+                            runCatching { saveLocalCoverJpeg(context, bookId, uri) }.getOrNull()
+                        }
+                    if (saved != null) viewModel.coverChosen(saved) else viewModel.coverFailed()
+                }
+            }
+        }
+    val filePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val staged =
+                        withContext(Dispatchers.IO) {
+                            runCatching { stageBookFile(context, uri) }.getOrNull()
+                        }
+                    if (staged != null) viewModel.startReplaceFile(staged) else viewModel.fileStagingFailed()
+                }
+            }
+        }
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) onBack()
+    }
+    val pageActions =
+        BookPageUiActions(
+            onRequestReadingStatus = viewModel::requestReadingStatus,
+            onDismissReset = viewModel::dismissResetConfirm,
+            onConfirmReset = viewModel::confirmResetProgress,
+            onConfirmFinishAll = viewModel::confirmFinishAllEditions,
+            onFinishOnly = viewModel::chooseFinishOnlyThisEdition,
+            onCancelFinishPrompt = viewModel::cancelFinishPrompt,
+            onSetFinishedDate = viewModel::setFinishedDate,
+            onStepPaperPage = viewModel::stepPaperPage,
+            onCommitPaperPage = viewModel::commitPaperPageText,
+            onOpenEditDetails = viewModel::openEditDetails,
+            onRate = viewModel::rate,
+            onRateEdition = viewModel::rateEdition,
+            onEditionRatingAction = viewModel::toggleEditionRatingAction,
+            onToggleFavourite = viewModel::toggleFavourite,
+            onOpenReview = viewModel::openReviewEditor,
+            onReviewDraftChange = viewModel::updateReviewDraft,
+            onDismissReview = viewModel::dismissReviewEditor,
+            onSaveReview = viewModel::saveReview,
+            onClearReview = viewModel::clearReview,
+            onRemoveEditionReview = viewModel::removeEditionReview,
+            onEditDraftChange = viewModel::updateEditDraft,
+            onSelectEditTab = viewModel::selectEditTab,
+            onRevealEditField = viewModel::revealEditField,
+            onRequestCloseEdit = viewModel::requestCloseEdit,
+            onCancelDiscardEdit = viewModel::cancelDiscardEdit,
+            onConfirmDiscardEdit = viewModel::confirmDiscardEdit,
+            onSaveEdit = viewModel::saveEdit,
+            onToggleEditCollection = viewModel::toggleEditCollection,
+            onNewCollectionNameChange = viewModel::updateNewCollectionName,
+            onCreateEditCollection = viewModel::createEditCollection,
+            onFillIsbn = viewModel::fillEditFromIsbn,
+            onOpenEditions = viewModel::openEditions,
+            onCloseEditions = viewModel::closeEditions,
+            onEditionsQueryChange = viewModel::updateEditionsQuery,
+            onRetryEditionSuggestions = viewModel::retryEditionSuggestions,
+            onRequestLinkEdition = viewModel::requestLinkEdition,
+            onRequestUnlinkEdition = viewModel::requestUnlinkEdition,
+            onCancelEditionAction = viewModel::cancelEditionAction,
+            onConfirmLinkEdition = viewModel::confirmLinkEdition,
+            onConfirmUnlinkEdition = viewModel::confirmUnlinkEdition,
+            onDismissEditionsFailure = viewModel::dismissEditionsFailure,
+            onRequestDelete = viewModel::requestDeleteBook,
+            onDismissDelete = viewModel::dismissDeleteConfirm,
+            onConfirmDelete = viewModel::confirmDeleteBook,
+            onRequestRemoveCover = viewModel::requestRemoveCover,
+            onDismissRemoveCover = viewModel::dismissRemoveCover,
+            onConfirmRemoveCover = viewModel::confirmRemoveCover,
+            onChangeCover = {
+                coverPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            onRequestReplaceFile = viewModel::requestReplaceFile,
+            onDismissReplaceFile = viewModel::dismissReplaceFileConfirm,
+            onPickBookFile = { filePicker.launch(arrayOf("*/*")) },
+            onRetryReplaceFile = viewModel::retryReplaceFile,
+            onDismissLocalError = viewModel::dismissLocalError,
+            onDismissFailure = viewModel::dismissFailure,
+            onEditNote = viewModel::editNote,
+            onNoteTextChange = viewModel::updateNoteEditText,
+            onNoteColourChange = viewModel::updateNoteEditColour,
+            onNoteTopicSuggestion = viewModel::applyNoteEditTopicSuggestion,
+            onNoteAddTopic = viewModel::addNoteEditTopic,
+            onNoteRemoveTopic = viewModel::removeNoteEditTopic,
+            onSaveNoteEdit = viewModel::saveNoteEdit,
+            onCancelNoteEdit = viewModel::cancelNoteEdit,
+            onDeleteNote = viewModel::deleteNote,
+            onUndoNoteDelete = viewModel::undoNoteDelete,
+            onAddNote = {
+                navController.navigate(
+                    CaptureRoute(
+                        initialBookId = bookId,
+                        initialPage = state.paperPage?.toString(),
+                        initialMode = "note",
+                    ),
+                ) { launchSingleTop = true }
+            },
+            onAddPhotoQuote = {
+                navController.navigate(
+                    CaptureRoute(
+                        initialBookId = bookId,
+                        initialPage = state.paperPage?.toString(),
+                        initialMode = "photo",
+                    ),
+                ) { launchSingleTop = true }
+            },
+        )
     val content: @Composable () -> Unit = {
         BookScreen(
             state = state,
@@ -1135,6 +1262,7 @@ private fun BookDestination(
                 }
             },
             showBack = showBack,
+            actions = pageActions,
         )
     }
     if (useSharedCover) {
