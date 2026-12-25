@@ -1,6 +1,6 @@
 package page.nostos.app.ui
 
-import android.net.Uri
+import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -388,7 +388,7 @@ class AppViewModelFactory(
         uriText: String,
     ) {
         val context = container.applicationContext
-        val uri = Uri.parse(uriText)
+        val uri = uriText.toUri()
         val staged =
             withContext(Dispatchers.IO) {
                 stageSharedFile(context, uri, displayNameOf(context.contentResolver, uri))

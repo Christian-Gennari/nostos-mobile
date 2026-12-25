@@ -294,7 +294,10 @@
     <string name="library_quick_select">Select</string>
     <string name="library_quick_delete">Delete</string>
     <string name="library_quick_done">Done</string>
-    <string name="library_rate_stars">Rate %1$d stars</string>
+    <plurals name="library_rate_stars">
+        <item quantity="one">Rate %1$d star</item>
+        <item quantity="other">Rate %1$d stars</item>
+    </plurals>
     <string name="library_finish_other_title">Finish the other editions too?</string>
     <plurals name="library_finish_other_body">
         <item quantity="one">%1$s is not finished.</item>
@@ -338,7 +341,6 @@
     <string name="library_collection_name_taken">“%1$s” is already used here.</string>
     <string name="library_collection_create">Create</string>
     <string name="library_collection_save">Save</string>
-    <string name="library_collection_move">Move collection</string>
     <string name="library_collection_move_title">Move “%1$s”</string>
     <string name="library_collection_root">Top level</string>
     <string name="library_collection_actions">Actions for %1$s</string>

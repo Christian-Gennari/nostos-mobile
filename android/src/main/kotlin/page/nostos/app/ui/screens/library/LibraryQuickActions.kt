@@ -159,7 +159,7 @@ internal fun LibraryQuickActionsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         for (star in 1..5) {
-                            val label = stringResource(R.string.library_rate_stars, star)
+                            val label = pluralStringResource(R.plurals.library_rate_stars, star, star)
                             Box(
                                 modifier =
                                     Modifier

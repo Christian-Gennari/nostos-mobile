@@ -294,7 +294,10 @@
     <string name="library_quick_select">Välj</string>
     <string name="library_quick_delete">Ta bort</string>
     <string name="library_quick_done">Klar</string>
-    <string name="library_rate_stars">Betygsätt %1$d stjärnor</string>
+    <plurals name="library_rate_stars">
+        <item quantity="one">Betygsätt %1$d stjärna</item>
+        <item quantity="other">Betygsätt %1$d stjärnor</item>
+    </plurals>
     <string name="library_finish_other_title">Avsluta de andra utgåvorna också?</string>
     <plurals name="library_finish_other_body">
         <item quantity="one">%1$s är inte avslutad.</item>
@@ -338,7 +341,6 @@
     <string name="library_collection_name_taken">”%1$s” används redan här.</string>
     <string name="library_collection_create">Skapa</string>
     <string name="library_collection_save">Spara</string>
-    <string name="library_collection_move">Flytta samling</string>
     <string name="library_collection_move_title">Flytta ”%1$s”</string>
     <string name="library_collection_root">Översta nivån</string>
     <string name="library_collection_actions">Åtgärder för %1$s</string>

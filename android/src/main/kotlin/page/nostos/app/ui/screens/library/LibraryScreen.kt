@@ -31,7 +31,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -1043,185 +1043,192 @@ internal fun LibraryFilterSheetContent(
             modifier
                 .fillMaxWidth()
                 .testTag("library-filter-sheet")
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = NostosSpacing.xScreen),
+                .padding(bottom = NostosSpacing.medium),
     ) {
-        Row(
+        Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = NostosSpacing.screen),
-            verticalAlignment = Alignment.CenterVertically,
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
         ) {
-            Text(
-                text = stringResource(R.string.library_filters_title),
-                modifier = Modifier.weight(1f).semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
-            )
-            NostosTextAction(
-                text = stringResource(R.string.library_clear_filters),
-                onClick = onClearFilters,
-                enabled = state.hasActiveFilters,
-            )
-        }
-        SheetOptionRow(title = stringResource(R.string.library_sort_label)) {
-            val chips =
-                LIBRARY_SORT_ORDER.map { sort ->
-                    ChipSpec(
-                        label = sortLabel(sort),
-                        selected = state.sort == sort,
-                        onClick = { onSortSelect(sort) },
-                    )
-                }
-            LibraryChipFlow(chips = chips)
-        }
-        val counts = state.counts
-        SheetOptionRow(title = stringResource(R.string.library_type_label)) {
-            val chips =
-                buildList {
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_all), counts.all),
-                            selected = state.filter.type == null && state.filter.format == null,
-                            onClick = {
-                                state.filter.type?.let(onTypeToggle)
-                                state.filter.format?.let(onFormatToggle)
-                            },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_audiobooks), counts.audiobooks),
-                            selected = state.filter.type == BookType.Audiobook,
-                            onClick = { onTypeToggle(BookType.Audiobook) },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_ebooks), counts.ebooks),
-                            selected = state.filter.type == BookType.Ebook,
-                            onClick = { onTypeToggle(BookType.Ebook) },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_pdfs), counts.pdfs),
-                            selected = state.filter.format == LibraryFilter.FORMAT_PDF,
-                            onClick = { onFormatToggle(LibraryFilter.FORMAT_PDF) },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_physical), counts.physical),
-                            selected = state.filter.type == BookType.Physical,
-                            onClick = { onTypeToggle(BookType.Physical) },
-                        ),
-                    )
-                }
-            LibraryChipFlow(chips = chips)
-        }
-        SheetOptionRow(title = stringResource(R.string.library_status_label)) {
-            val chips =
-                buildList {
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_all), counts.all),
-                            selected =
-                                state.filter.status == null &&
-                                    state.filter.favourites != true &&
-                                    state.filter.unsorted != true,
-                            onClick = {
-                                state.filter.status?.let(onStatusToggle)
-                                if (state.filter.favourites == true) onFavouritesToggle()
-                                if (state.filter.unsorted == true) onUnsortedToggle()
-                            },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(statusLabel(ReadingStatus.Unread), counts.notStarted),
-                            selected = state.filter.status == ReadingStatus.Unread,
-                            onClick = { onStatusToggle(ReadingStatus.Unread) },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(statusLabel(ReadingStatus.Reading), counts.reading),
-                            selected = state.filter.status == ReadingStatus.Reading,
-                            onClick = { onStatusToggle(ReadingStatus.Reading) },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_favourites), counts.favourites),
-                            selected = state.filter.favourites == true,
-                            onClick = onFavouritesToggle,
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(statusLabel(ReadingStatus.Finished), counts.finished),
-                            selected = state.filter.status == ReadingStatus.Finished,
-                            onClick = { onStatusToggle(ReadingStatus.Finished) },
-                        ),
-                    )
-                    add(
-                        ChipSpec(
-                            label = countedLabel(stringResource(R.string.library_filter_unsorted), counts.unsorted),
-                            selected = state.filter.unsorted == true,
-                            onClick = onUnsortedToggle,
-                        ),
-                    )
-                }
-            LibraryChipFlow(chips = chips)
-        }
-        if (state.collections.isNotEmpty() || state.canManageCollections) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = NostosSpacing.screen)
-                        .padding(top = NostosSpacing.medium, bottom = NostosSpacing.xSmall),
+                        .padding(horizontal = NostosSpacing.screen),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.library_collections_label),
-                    modifier = Modifier.weight(1f),
-                    style = NostosType.sectionLabel,
+                    text = stringResource(R.string.library_filters_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
                     color = colors.text,
                 )
-                if (state.canManageCollections) {
-                    NostosTextAction(
-                        text = stringResource(R.string.library_collection_manage),
-                        onClick = onManageCollections,
-                        modifier = Modifier.testTag("library-collections-manage"),
-                    )
-                }
+                NostosTextAction(
+                    text = stringResource(R.string.library_clear_filters),
+                    onClick = onClearFilters,
+                    enabled = state.hasActiveFilters,
+                )
             }
-            if (state.collections.isNotEmpty()) {
-                Column(
+            SheetOptionRow(title = stringResource(R.string.library_sort_label)) {
+                val chips =
+                    LIBRARY_SORT_ORDER.map { sort ->
+                        ChipSpec(
+                            label = sortLabel(sort),
+                            selected = state.sort == sort,
+                            onClick = { onSortSelect(sort) },
+                        )
+                    }
+                LibraryChipFlow(chips = chips)
+            }
+            val counts = state.counts
+            SheetOptionRow(title = stringResource(R.string.library_type_label)) {
+                val chips =
+                    buildList {
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_all), counts.all),
+                                selected = state.filter.type == null && state.filter.format == null,
+                                onClick = {
+                                    state.filter.type?.let(onTypeToggle)
+                                    state.filter.format?.let(onFormatToggle)
+                                },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_audiobooks), counts.audiobooks),
+                                selected = state.filter.type == BookType.Audiobook,
+                                onClick = { onTypeToggle(BookType.Audiobook) },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_ebooks), counts.ebooks),
+                                selected = state.filter.type == BookType.Ebook,
+                                onClick = { onTypeToggle(BookType.Ebook) },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_pdfs), counts.pdfs),
+                                selected = state.filter.format == LibraryFilter.FORMAT_PDF,
+                                onClick = { onFormatToggle(LibraryFilter.FORMAT_PDF) },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_physical), counts.physical),
+                                selected = state.filter.type == BookType.Physical,
+                                onClick = { onTypeToggle(BookType.Physical) },
+                            ),
+                        )
+                    }
+                LibraryChipFlow(chips = chips)
+            }
+            SheetOptionRow(title = stringResource(R.string.library_status_label)) {
+                val chips =
+                    buildList {
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_all), counts.all),
+                                selected =
+                                    state.filter.status == null &&
+                                        state.filter.favourites != true &&
+                                        state.filter.unsorted != true,
+                                onClick = {
+                                    state.filter.status?.let(onStatusToggle)
+                                    if (state.filter.favourites == true) onFavouritesToggle()
+                                    if (state.filter.unsorted == true) onUnsortedToggle()
+                                },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(statusLabel(ReadingStatus.Unread), counts.notStarted),
+                                selected = state.filter.status == ReadingStatus.Unread,
+                                onClick = { onStatusToggle(ReadingStatus.Unread) },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(statusLabel(ReadingStatus.Reading), counts.reading),
+                                selected = state.filter.status == ReadingStatus.Reading,
+                                onClick = { onStatusToggle(ReadingStatus.Reading) },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_favourites), counts.favourites),
+                                selected = state.filter.favourites == true,
+                                onClick = onFavouritesToggle,
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(statusLabel(ReadingStatus.Finished), counts.finished),
+                                selected = state.filter.status == ReadingStatus.Finished,
+                                onClick = { onStatusToggle(ReadingStatus.Finished) },
+                            ),
+                        )
+                        add(
+                            ChipSpec(
+                                label = countedLabel(stringResource(R.string.library_filter_unsorted), counts.unsorted),
+                                selected = state.filter.unsorted == true,
+                                onClick = onUnsortedToggle,
+                            ),
+                        )
+                    }
+                LibraryChipFlow(chips = chips)
+            }
+            if (state.collections.isNotEmpty() || state.canManageCollections) {
+                Row(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = NostosSpacing.screen),
+                            .padding(horizontal = NostosSpacing.screen)
+                            .padding(top = NostosSpacing.medium, bottom = NostosSpacing.xSmall),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    state.collections.forEach { node ->
-                        CollectionRow(
-                            node = node,
-                            selected = state.filter.collectionId == node.id,
-                            count = counts.collections[node.id] ?: 0,
-                            onClick = { onCollectionToggle(node.id) },
+                    Text(
+                        text = stringResource(R.string.library_collections_label),
+                        modifier = Modifier.weight(1f),
+                        style = NostosType.sectionLabel,
+                        color = colors.text,
+                    )
+                    if (state.canManageCollections) {
+                        NostosTextAction(
+                            text = stringResource(R.string.library_collection_manage),
+                            onClick = onManageCollections,
+                            modifier = Modifier.testTag("library-collections-manage"),
                         )
                     }
                 }
-            } else {
-                Text(
-                    text = stringResource(R.string.library_collections_empty),
-                    modifier = Modifier.padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
+                if (state.collections.isNotEmpty()) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NostosSpacing.screen),
+                    ) {
+                        state.collections.forEach { node ->
+                            CollectionRow(
+                                node = node,
+                                selected = state.filter.collectionId == node.id,
+                                count = counts.collections[node.id] ?: 0,
+                                onClick = { onCollectionToggle(node.id) },
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = stringResource(R.string.library_collections_empty),
+                        modifier = Modifier.padding(horizontal = NostosSpacing.screen, vertical = NostosSpacing.small),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(NostosSpacing.large))
@@ -1371,8 +1378,7 @@ private fun LibraryGridTile(
                         Modifier
                             .align(Alignment.TopStart)
                             .padding(NostosSpacing.small)
-                            .background(colors.surface, CircleShape)
-                            .padding(NostosSpacing.xSmall)
+                            .background(colors.surface, RoundedCornerShape(NostosSizes.checkboxCorner))
                             .testTag("library-tick-${book.id}"),
                 ) {
                     NostosCheckbox(checked = selected, onCheckedChange = null)
