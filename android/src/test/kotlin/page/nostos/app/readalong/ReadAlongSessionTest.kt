@@ -1,0 +1,684 @@
+package page.nostos.app.readalong
+
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import page.nostos.app.player.PlayerUiState
+import page.nostos.shared.protocol.BookSyncStatus
+import page.nostos.shared.protocol.BookSyncStatusDto
+import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.protocol.PrepareBookSyncRequest
+import page.nostos.shared.protocol.SyncMapCueDto
+import page.nostos.shared.protocol.SyncMapDocumentDto
+import page.nostos.shared.protocol.SyncMapFetchResult
+import page.nostos.shared.repository.AudioChapter
+
+private class FakeReadAlongAudio : ReadAlongAudio {
+    override val state = MutableStateFlow(PlayerUiState())
+    val played = mutableListOf<String>()
+    val seeks = mutableListOf<Double>()
+    val speeds = mutableListOf<Float>()
+    var pauses = 0
+    var stops = 0
+    var toggles = 0
+
+    override fun playBook(bookId: String) {
+        played += bookId
+        state.value =
+            state.value.copy(
+                loading = true,
+                loaded = false,
+                error = false,
+                bookId = bookId,
+            )
+    }
+
+    override fun togglePlayPause() {
+        toggles++
+    }
+
+    override fun pause() {
+        pauses++
+        if (state.value.loaded) state.value = state.value.copy(isPlaying = false)
+    }
+
+    override fun seekTo(seconds: Double) {
+        seeks += seconds
+        state.value = state.value.copy(positionSeconds = seconds)
+    }
+
+    override fun setSpeed(speed: Float) {
+        speeds += speed
+        state.value = state.value.copy(playbackRate = speed)
+    }
+
+    override fun stop() {
+        stops++
+        state.value = state.value.copy(isPlaying = false)
+    }
+
+    fun finishLoad(
+        bookId: String,
+        position: Double = 120.0,
+        duration: Double = 600.0,
+        rate: Float = 1.0f,
+        chapters: List<AudioChapter> = listOf(AudioChapter("Chapter 1", 0.0), AudioChapter("Chapter 2", 300.0)),
+        chapterIndex: Int = 0,
+    ) {
+        state.value =
+            state.value.copy(
+                loading = false,
+                loaded = true,
+                error = false,
+                bookId = bookId,
+                positionSeconds = position,
+                durationSeconds = duration,
+                isPlaying = true,
+                playbackRate = rate,
+                chapters = chapters,
+                currentChapterIndex = chapterIndex,
+            )
+    }
+}
+
+private data class PresentedCue(
+    val cue: SyncMapCueDto?,
+    val followPage: Boolean,
+    val force: Boolean,
+)
+
+private class FakeReadAlongReader(
+    var bookId: String = "epub-1",
+    var canSync: Boolean = true,
+    var visibleCue: SyncMapCueDto? = null,
+    var readable: Boolean = true,
+    var spine: Int = 0,
+) : ReadAlongReader {
+    val presented = mutableListOf<PresentedCue>()
+    var syncActive = false
+    var ends = 0
+    var activated = 0
+
+    override fun textBookId(): String = bookId
+
+    override fun canSyncText(): Boolean = canSync
+
+    override fun currentSpineIndex(): Int = spine
+
+    override fun setActive(active: Boolean) {
+        if (this.syncActive == active) return
+        this.syncActive = active
+        if (active) activated++
+    }
+
+    override fun end() {
+        ends++
+    }
+
+    override suspend fun presentCue(
+        cue: SyncMapCueDto?,
+        followPage: Boolean,
+        force: Boolean,
+    ) {
+        presented += PresentedCue(cue, followPage, force)
+    }
+
+    override suspend fun cueAtVisiblePage(cues: List<SyncMapCueDto>): SyncMapCueDto? = visibleCue
+
+    override suspend fun hasReadableText(): Boolean = readable
+}
+
+private fun cue(
+    startMs: Long,
+    endMs: Long,
+    spine: Int = 0,
+    startOffset: Int = (startMs / 1000).toInt(),
+    endOffset: Int = (endMs / 1000).toInt(),
+) = SyncMapCueDto(
+    startMs = startMs,
+    endMs = endMs,
+    spineIndex = spine,
+    resourceHref = "ch1.xhtml",
+    startOffset = startOffset,
+    endOffset = endOffset,
+    globalStartOffset = startOffset,
+    globalEndOffset = endOffset,
+    confidence = 0.96,
+)
+
+private fun readyMap(cues: List<SyncMapCueDto> = listOf(cue(118_000, 124_000), cue(125_000, 130_000))) =
+    SyncMapDocumentDto(
+        version = 1,
+        textBookId = "epub-1",
+        audioBookId = "audio-1",
+        textRevision = "t1",
+        audioRevision = "a1",
+        generatorVersion = "nostos-sync-v1",
+        isPartial = false,
+        totalAudioSeconds = 600.0,
+        coverageRatio = 0.96,
+        cues = cues,
+    )
+
+private fun syncStatus(
+    value: String,
+    stale: Boolean = false,
+    sttAvailable: Boolean = true,
+    completedChunks: Int = 0,
+    totalChunks: Int = 0,
+    cueCount: Int = 0,
+    coverageRatio: Double = 0.0,
+    etag: String? = null,
+    errorMessage: String? = null,
+) = BookSyncStatusDto(
+    status = value,
+    stale = stale,
+    sttAvailable = sttAvailable,
+    completedChunks = completedChunks,
+    totalChunks = totalChunks,
+    cueCount = cueCount,
+    coverageRatio = coverageRatio,
+    etag = etag,
+    errorMessage = errorMessage,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReadAlongSessionTest {
+    private class Harness(
+        val session: ReadAlongSession,
+        val audio: FakeReadAlongAudio,
+        val reader: FakeReadAlongReader,
+        val statusCalls: MutableList<Pair<String, String>>,
+        val prepareCalls: MutableList<Triple<String, String, PrepareBookSyncRequest>>,
+        val mapCalls: MutableList<Triple<String, String, String?>>,
+        val stopReadAloudCounter: IntArray,
+    )
+
+    private fun TestScope.harness(
+        featureOn: Boolean = true,
+        readStatus: (String, String) -> BookSyncStatusDto = { _, _ ->
+            syncStatus(BookSyncStatus.NOT_STARTED)
+        },
+        prepare: suspend (String, String, PrepareBookSyncRequest) -> BookSyncStatusDto = { _, _, _ ->
+            syncStatus(BookSyncStatus.QUEUED, totalChunks = 4)
+        },
+        fetchMap: suspend (String, String, String?) -> SyncMapFetchResult = { _, _, _ ->
+            SyncMapFetchResult.NotModified
+        },
+        pollIntervalMillis: Long = READ_ALONG_SYNC_POLL_MS,
+    ): Harness {
+        val audio = FakeReadAlongAudio()
+        val reader = FakeReadAlongReader()
+        val statusCalls = mutableListOf<Pair<String, String>>()
+        val prepareCalls = mutableListOf<Triple<String, String, PrepareBookSyncRequest>>()
+        val mapCalls = mutableListOf<Triple<String, String, String?>>()
+        val stopReadAloud = intArrayOf(0)
+        val session =
+            ReadAlongSession(
+                scope = backgroundScope,
+                audio = audio,
+                featureEnabled = { featureOn },
+                readStatus = { textId, audioId ->
+                    statusCalls += textId to audioId
+                    readStatus(textId, audioId)
+                },
+                prepareSync = { textId, audioId, request ->
+                    prepareCalls += Triple(textId, audioId, request)
+                    prepare(textId, audioId, request)
+                },
+                fetchMap = { textId, audioId, etag ->
+                    mapCalls += Triple(textId, audioId, etag)
+                    fetchMap(textId, audioId, etag)
+                },
+                stopReadAloud = { stopReadAloud[0]++ },
+                pollIntervalMillis = pollIntervalMillis,
+            )
+        return Harness(session, audio, reader, statusCalls, prepareCalls, mapCalls, stopReadAloud)
+    }
+
+    private suspend fun TestScope.settle() {
+        repeat(6) { runCurrent() }
+    }
+
+    @Test
+    fun startStopsReadAloudStartsAudioAndLoadsAReadyMapWithoutPrepare() =
+        runTest {
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.96, etag = "etag-ready")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(), "etag-ready") },
+                )
+            h.session.attach(h.reader)
+            settle()
+            h.session.start("audio-1")
+            settle()
+            assertEquals(listOf("audio-1"), h.audio.played)
+            assertEquals(1, h.stopReadAloudCounter[0])
+            assertTrue(h.session.state.value.active)
+            assertTrue(h.session.state.value.loading)
+            assertFalse(h.session.state.value.playing)
+
+            h.audio.finishLoad("audio-1", position = 120.0, rate = 1.25f, chapterIndex = 0)
+            settle()
+
+            val state = h.session.state.value
+            assertTrue(state.playing)
+            assertFalse(state.loading)
+            assertEquals(120.0, state.currentTime, 0.001)
+            assertEquals(600.0, state.duration, 0.001)
+            assertEquals(1.25, state.rate, 0.001)
+            assertEquals("Chapter 1", state.currentChapter)
+            assertTrue(state.hasSyncCues)
+            assertEquals(listOf("epub-1" to "audio-1"), h.statusCalls)
+            assertEquals(listOf(Triple("epub-1", "audio-1", null)), h.mapCalls)
+            assertTrue(h.prepareCalls.isEmpty())
+            val presented = h.reader.presented.last()
+            assertEquals(118_000L, presented.cue?.startMs)
+            assertTrue(presented.followPage)
+        }
+
+    @Test
+    fun detachingDoesNotPauseAudioAndReturnToAudioForcesTheCue() =
+        runTest {
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.96, etag = "etag-ready")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(), "etag-ready") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            val before = h.reader.presented.size
+            assertEquals(0, h.audio.pauses)
+
+            h.session.onReaderMoved()
+            settle()
+            assertTrue(h.session.state.value.detached)
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+            assertEquals(0, h.audio.pauses)
+            assertEquals(before + 1, h.reader.presented.size)
+            assertFalse(
+                h.reader.presented
+                    .last()
+                    .followPage,
+            )
+
+            h.session.returnToAudio()
+            settle()
+            assertFalse(h.session.state.value.detached)
+            assertEquals(ReadAlongFollowState.Following, h.session.state.value.followState)
+            assertTrue(
+                h.reader.presented
+                    .last()
+                    .followPage,
+            )
+            assertTrue(
+                h.reader.presented
+                    .last()
+                    .force,
+            )
+
+            h.session.onReaderMoved()
+            settle()
+            h.session.seekToSyncedCue(readyMap().cues[1])
+            settle()
+            assertEquals(125.0, h.audio.seeks.last(), 0.001)
+            assertFalse(h.session.state.value.detached)
+        }
+
+    @Test
+    fun playFromHereUsesTheVisibleCueOrMatchesThePage() =
+        runTest {
+            val cues = listOf(cue(1_000, 3_000), cue(5_000, 7_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.9, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 1.5)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+
+            h.reader.visibleCue = cues[1]
+            h.session.playFromHere()
+            settle()
+            assertEquals(5.0, h.audio.seeks.last(), 0.001)
+            assertFalse(h.session.state.value.detached)
+            assertNull(h.session.state.value.notice)
+
+            h.session.onReaderMoved()
+            settle()
+            h.reader.visibleCue = null
+            h.reader.readable = true
+            h.session.matchAudioToPage()
+            settle()
+            assertEquals(ReadAlongNotice.PageNotFound, h.session.state.value.notice)
+
+            h.reader.readable = false
+            h.session.matchAudioToPage()
+            settle()
+            assertEquals(ReadAlongNotice.PageTextNotFound, h.session.state.value.notice)
+        }
+
+    @Test
+    fun matchAudioToPageMovesAudioWithATimeNoticeAndMatchPageToAudioShowsTheCue() =
+        runTest {
+            val cues = listOf(cue(1_000, 3_000), cue(5_000, 7_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.9, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 1.5)
+            settle()
+
+            h.session.matchPageToAudio()
+            settle()
+            val presented = h.reader.presented.last()
+            assertEquals(1000L, presented.cue?.startMs)
+            assertTrue(presented.followPage)
+            assertTrue(presented.force)
+            assertFalse(h.session.state.value.matching)
+
+            h.reader.visibleCue = cues[1]
+            h.session.matchAudioToPage()
+            settle()
+            assertEquals(5.0, h.audio.seeks.last(), 0.001)
+            assertEquals(ReadAlongNotice.MovedAudio(5.0, withHours = false), h.session.state.value.notice)
+
+            h.session.seekTo(20.0)
+            settle()
+            h.session.matchPageToAudio()
+            settle()
+            assertEquals(ReadAlongNotice.AudioMomentNotFound, h.session.state.value.notice)
+        }
+
+    @Test
+    fun prepareSyncPollsPartialToReadyAndHotSwapsCues() =
+        runTest {
+            val partialMap =
+                readyMap(listOf(cue(1000, 4000))).copy(isPartial = true, coverageRatio = 0.5)
+            val fullMap = readyMap().copy(isPartial = false, coverageRatio = 0.62)
+            var statusIndex = 0
+            val statuses =
+                listOf(
+                    syncStatus(BookSyncStatus.NOT_STARTED),
+                    syncStatus(BookSyncStatus.PARTIAL, completedChunks = 2, totalChunks = 4, cueCount = 1, etag = "etag-p1"),
+                    syncStatus(
+                        BookSyncStatus.READY,
+                        completedChunks = 4,
+                        totalChunks = 4,
+                        cueCount = 2,
+                        coverageRatio = 0.62,
+                        etag = "etag-r1",
+                    ),
+                )
+            val h =
+                harness(
+                    readStatus = { _, _ -> statuses[minOf(statusIndex++, statuses.lastIndex)] },
+                    prepare = { _, _, _ -> syncStatus(BookSyncStatus.QUEUED, totalChunks = 4) },
+                    fetchMap = { _, _, etag ->
+                        if (etag == "etag-p1") {
+                            SyncMapFetchResult.Modified(fullMap, "etag-r1")
+                        } else {
+                            SyncMapFetchResult.Modified(partialMap, "etag-p1")
+                        }
+                    },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            assertEquals(1, h.statusCalls.size)
+
+            h.session.prepareSync()
+            settle()
+            val prepared = h.prepareCalls.single()
+            assertEquals("epub-1", prepared.first)
+            assertEquals("audio-1", prepared.second)
+            assertEquals(120.0, prepared.third.priorityAudioSeconds ?: 0.0, 0.001)
+            assertEquals(0, prepared.third.prioritySpineIndex)
+            assertFalse(prepared.third.force)
+            assertEquals(ReadAlongSyncProgress.Syncing, h.session.state.value.syncProgress)
+            assertTrue(h.session.state.value.syncInProgress)
+
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS)
+            settle()
+            assertEquals(2, h.statusCalls.size)
+            assertEquals(ReadAlongSyncProgress.Chunks(2, 4), h.session.state.value.syncProgress)
+            assertTrue(h.session.state.value.hasSyncCues)
+            assertEquals(listOf(null), h.mapCalls.map { it.third })
+
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS)
+            settle()
+            assertEquals(3, h.statusCalls.size)
+            assertFalse(h.session.state.value.syncInProgress)
+            assertEquals(ReadAlongNotice.PartialCoverage, h.session.state.value.notice)
+            assertEquals(listOf(null, "etag-p1"), h.mapCalls.map { it.third })
+
+            val callsAfterReady = h.statusCalls.size
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS * 3)
+            settle()
+            assertEquals(callsAfterReady, h.statusCalls.size)
+        }
+
+    @Test
+    fun prepareRefusalShowsTheServersMessageAndUnavailableSpeechHasItsOwnNotice() =
+        runTest {
+            var error: Throwable = NostosError.ServerError(409, "The sync map changed. Try again.")
+            val h =
+                harness(
+                    prepare = { _, _, _ -> throw error },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+
+            h.session.prepareSync()
+            settle()
+            assertEquals(
+                ReadAlongNotice.SyncRefused("The sync map changed. Try again."),
+                h.session.state.value.notice,
+            )
+            assertFalse(h.session.state.value.syncPreparing)
+            assertTrue(
+                h.session.state.value.syncStatus
+                    ?.status == BookSyncStatus.NOT_STARTED,
+            )
+
+            h.session.dismissNotice()
+            settle()
+            assertNull(h.session.state.value.notice)
+            error =
+                NostosError.ServerError(
+                    503,
+                    "Speech-to-text is not configured for read-along sync.",
+                )
+            h.session.prepareSync()
+            settle()
+            assertEquals(
+                ReadAlongNotice.SyncTranscriptionUnavailable,
+                h.session.state.value.notice,
+            )
+        }
+
+    @Test
+    fun aFailedSyncStatusShowsItsServerMessageAndA404StatusIsQuiet() =
+        runTest {
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.FAILED, errorMessage = "The audio file could not be read.")
+                    },
+                    prepare = { _, _, _ ->
+                        syncStatus(BookSyncStatus.FAILED, errorMessage = "The audio file could not be read.")
+                    },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            assertNull(h.session.state.value.notice)
+
+            h.session.prepareSync()
+            settle()
+            assertEquals(
+                ReadAlongNotice.SyncFailed("The audio file could not be read."),
+                h.session.state.value.notice,
+            )
+
+            val quiet =
+                harness(
+                    readStatus = { _, _ -> throw NostosError.ServerError(404, "The text edition was not found.") },
+                )
+            quiet.session.attach(quiet.reader)
+            quiet.session.start("audio-1")
+            settle()
+            quiet.audio.finishLoad("audio-1")
+            settle()
+            assertTrue(quiet.session.state.value.active)
+            assertNull(quiet.session.state.value.notice)
+            assertFalse(quiet.session.state.value.hasSyncCues)
+            quiet.session.onReaderMoved()
+            settle()
+            assertFalse(quiet.session.state.value.detached)
+        }
+
+    @Test
+    fun stopAndDetachStopPollingAndOnlyTheLastReaderStopsAudio() =
+        runTest {
+            val h =
+                harness(
+                    prepare = { _, _, _ -> syncStatus(BookSyncStatus.QUEUED, totalChunks = 4) },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            h.session.prepareSync()
+            settle()
+            assertEquals(1, h.statusCalls.size)
+
+            h.session.stop()
+            settle()
+            assertFalse(h.session.state.value.active)
+            assertEquals(1, h.audio.stops)
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS * 2)
+            settle()
+            assertEquals(1, h.statusCalls.size)
+
+            // A new reader opens before the old one is destroyed.
+            val next = FakeReadAlongReader(bookId = "epub-2")
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            h.session.attach(next)
+            settle()
+            h.session.detach(h.reader)
+            settle()
+            assertTrue(h.session.state.value.active)
+            assertEquals(1, h.audio.stops)
+            assertTrue(h.session.state.value.available)
+
+            h.session.detach(next)
+            settle()
+            assertFalse(h.session.state.value.active)
+            assertEquals(2, h.audio.stops)
+            assertFalse(h.session.state.value.available)
+        }
+
+    @Test
+    fun anotherBookInThePlayerEndsTheSessionWithoutStoppingItAndLoadErrorRetries() =
+        runTest {
+            val h = harness()
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            h.audio.state.value =
+                h.audio.state.value.copy(
+                    bookId = "audio-2",
+                    loaded = true,
+                    isPlaying = true,
+                )
+            settle()
+            assertFalse(h.session.state.value.active)
+            assertEquals(0, h.audio.stops)
+
+            h.session.start("audio-1")
+            settle()
+            h.audio.state.value =
+                h.audio.state.value.copy(
+                    bookId = "audio-1",
+                    loaded = false,
+                    error = true,
+                    isPlaying = false,
+                )
+            settle()
+            assertTrue(h.session.state.value.loadError)
+            h.session.retryLoad()
+            settle()
+            assertEquals(listOf("audio-1", "audio-1", "audio-1"), h.audio.played)
+        }
+
+    @Test
+    fun featureOffStillPlaysCompanionAudioWithoutAskingForSyncStatus() =
+        runTest {
+            val h = harness(featureOn = false)
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            assertTrue(h.session.state.value.active)
+            assertTrue(h.statusCalls.isEmpty())
+        }
+
+    @Test
+    fun handoffToPlayerPausesAndEndsTheCompanion() =
+        runTest {
+            val h = harness()
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            assertEquals("audio-1", h.session.handoffToPlayer())
+            settle()
+            assertEquals(1, h.audio.pauses)
+            assertEquals(0, h.audio.stops)
+            assertFalse(h.session.state.value.active)
+        }
+}
