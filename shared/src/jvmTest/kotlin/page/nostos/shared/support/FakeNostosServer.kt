@@ -307,7 +307,35 @@ class FakeNostosServer(
             "topic_kinds_write",
             "reading_list_link",
             "assistant_voice",
+            "read_aloud",
         )
+
+    /** The status `GET /mobile/v1/read-aloud/status` answers. */
+    var readAloudStatus: page.nostos.shared.protocol.ReadAloudStatusDto =
+        page.nostos.shared.protocol.ReadAloudStatusDto(
+            available = true,
+            managed = false,
+            defaultVoice = "bf_emma",
+            voices =
+                listOf(
+                    page.nostos.shared.protocol
+                        .ReadAloudVoiceDto("bf_emma", "Emma", "en-GB"),
+                ),
+            maxCharacters = 1200,
+            reason = null,
+        )
+
+    /** The bytes `POST /mobile/v1/read-aloud/speech` returns. */
+    var readAloudSpeech: ByteArray = byteArrayOf(0x49, 0x44, 0x33, 0x04, 0x00)
+
+    /** Content type of a successful speech answer. */
+    var readAloudSpeechContentType: String = "audio/mpeg"
+
+    /** When set, answers the next speech requests with this failure instead of audio. */
+    var readAloudSpeechFailure: ((page.nostos.shared.protocol.ReadAloudSpeechRequest) -> FakeResponse?)? = null
+
+    /** The speech bodies received, in order. */
+    val readAloudSpeechRequests: MutableList<page.nostos.shared.protocol.ReadAloudSpeechRequest> = mutableListOf()
 
     /** The opaque account id `/mobile/v1/account` answers for this server. */
     var accountId: String = "account-1"
@@ -370,6 +398,7 @@ class FakeNostosServer(
         requestCount = 0
         requestLog.clear()
         responseLog.clear()
+        readAloudSpeechRequests.clear()
     }
 
     fun resetRequestLog() {
@@ -706,6 +735,19 @@ class FakeNostosServer(
                 progressSync(request)
             }
 
+            method == "GET" && path == "/mobile/v1/read-aloud/status" -> {
+                json(
+                    200,
+                    readAloudStatus,
+                    page.nostos.shared.protocol.ReadAloudStatusDto
+                        .serializer(),
+                )
+            }
+
+            method == "POST" && path == "/mobile/v1/read-aloud/speech" -> {
+                readAloudSpeechRoute(request)
+            }
+
             method == "GET" && path == "/mobile/v1/reading-list" -> {
                 readingListGet()
             }
@@ -828,6 +870,7 @@ class FakeNostosServer(
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
                         path == "/mobile/v1/reading-list" ||
+                        path == "/mobile/v1/read-aloud/status" ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
@@ -844,6 +887,7 @@ class FakeNostosServer(
                             path == "/mobile/v1/topic-kinds" ||
                             path == "/mobile/v1/annotations/sync" ||
                             path == "/mobile/v1/progress/sync" ||
+                            path == "/mobile/v1/read-aloud/speech" ||
                             path == "/mobile/v1/reading-list" ||
                             path == "/mobile/v1/books" ||
                             path == "/mobile/v1/collections" ||
@@ -2270,6 +2314,32 @@ class FakeNostosServer(
 
     private fun readingListGet(): FakeResponse =
         json(200, ReadingListResponse(readingListSorted().map(::readingListDto)), ReadingListResponse.serializer())
+
+    private fun readAloudSpeechRoute(request: FakeRequest): FakeResponse {
+        val body =
+            decode(
+                request,
+                page.nostos.shared.protocol.ReadAloudSpeechRequest
+                    .serializer(),
+            )
+                ?: return errorJson(400, "invalid body")
+        readAloudSpeechRequests += body
+        readAloudSpeechFailure?.invoke(body)?.let { return it }
+        if (body.text.isBlank()) {
+            return json(
+                400,
+                page.nostos.shared.protocol
+                    .ErrorResponse(error = "A non-empty 'text' is required.", code = "read_aloud_invalid_request"),
+                page.nostos.shared.protocol.ErrorResponse
+                    .serializer(),
+            )
+        }
+        return FakeResponse(
+            status = 200,
+            headers = mapOf("Content-Type" to readAloudSpeechContentType),
+            body = readAloudSpeech,
+        )
+    }
 
     private fun readingListCreate(request: FakeRequest): FakeResponse {
         val body = decode(request, SaveReadingListRequest.serializer()) ?: return errorJson(400, "invalid body")
