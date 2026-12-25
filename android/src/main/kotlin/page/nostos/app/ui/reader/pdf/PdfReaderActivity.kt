@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.NostosApplication
+import page.nostos.app.data.SharedPrefsPdfViewPreferencesStore
 import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
@@ -123,6 +124,14 @@ class PdfReaderActivity :
                             deleteEditorAnnotation = viewModel::deleteEditorAnnotation,
                             toggleDarkReading = viewModel::toggleDarkReading,
                             toggleSinglePage = viewModel::toggleSinglePage,
+                            openViewSettings = viewModel::openViewSettings,
+                            closeViewSettings = viewModel::closeViewSettings,
+                            rotateLeft = viewModel::rotateCounterClockwise,
+                            rotateRight = viewModel::rotateClockwise,
+                            resetRotation = viewModel::resetRotation,
+                            selectZoom = viewModel::selectZoom,
+                            selectScrollMode = viewModel::selectScrollMode,
+                            setPageInverted = viewModel::setPageInverted,
                             jumpRemote = viewModel::jumpToRemote,
                             dismissRemote = viewModel::dismissRemote,
                             retryWeb = viewModel::retryWeb,
@@ -206,6 +215,10 @@ class PdfReaderActivity :
         viewModel.openEditorForHighlight(id)
     }
 
+    override fun onViewStateChanged(json: String) {
+        viewModel.onViewStateChanged(json)
+    }
+
     override fun onError(message: String) {
         viewModel.onWebError()
     }
@@ -257,6 +270,7 @@ class PdfReaderActivity :
             openBook = { container.progressRepository.openBook(id) },
             closeBook = { container.progressRepository.closeBook(id) },
             scheduleSync = { container.scheduleSync() },
+            pdfViewPreferencesStore = SharedPrefsPdfViewPreferencesStore(applicationContext),
         )
     }
 

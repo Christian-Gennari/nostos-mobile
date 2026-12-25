@@ -35,6 +35,12 @@ interface PdfWebController {
 
     fun setSinglePage(enabled: Boolean)
 
+    fun setRotation(degrees: Int)
+
+    fun setZoom(zoom: PdfZoom)
+
+    fun setPageInverted(enabled: Boolean)
+
     fun clearSelection()
 
     fun zoomIn()
@@ -67,6 +73,24 @@ private class WebViewPdfController(
 
     override fun setSinglePage(enabled: Boolean) {
         call("setSinglePage($enabled)")
+    }
+
+    override fun setRotation(degrees: Int) {
+        call("setRotation(${PdfViewPreferences.normaliseRotation(degrees)})")
+    }
+
+    override fun setZoom(zoom: PdfZoom) {
+        val argument =
+            when (zoom) {
+                PdfZoom.FitWidth -> JSONObject.quote(PdfZoom.JS_FIT_WIDTH)
+                PdfZoom.WholePage -> JSONObject.quote(PdfZoom.JS_WHOLE_PAGE)
+                is PdfZoom.Percent -> zoom.value.toString()
+            }
+        call("setZoom($argument)")
+    }
+
+    override fun setPageInverted(enabled: Boolean) {
+        call("setPageInverted($enabled)")
     }
 
     override fun clearSelection() {

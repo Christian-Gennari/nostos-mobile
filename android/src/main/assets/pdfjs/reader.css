@@ -229,7 +229,8 @@ html, body {
   pointer-events: none;
 }
 
-/* Dark reading mode: invert the page canvas only, keeping highlight pens coloured. */
+/* Dark reading mode: invert the page canvas only, keeping highlight pens coloured.
+   Page colours follow the in-book choice (As printed leaves the canvas alone). */
 body.dark-reading,
 body.dark-reading #scroller {
   background: #121318;
@@ -239,7 +240,7 @@ body.dark-reading .page {
   background: #1a1c22;
 }
 
-body.dark-reading .page canvas {
+body.dark-reading.page-inverted .page canvas {
   filter: invert(0.92) hue-rotate(180deg) brightness(0.95) contrast(0.92) sepia(0.12);
 }
 

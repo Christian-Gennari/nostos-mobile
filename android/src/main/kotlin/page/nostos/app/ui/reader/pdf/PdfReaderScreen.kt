@@ -74,6 +74,7 @@ import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
@@ -119,6 +120,14 @@ data class PdfReaderActions(
     val zoomIn: () -> Unit = {},
     val zoomOut: () -> Unit = {},
     val fitWidth: () -> Unit = {},
+    val openViewSettings: () -> Unit = {},
+    val closeViewSettings: () -> Unit = {},
+    val rotateLeft: () -> Unit = {},
+    val rotateRight: () -> Unit = {},
+    val resetRotation: () -> Unit = {},
+    val selectZoom: (PdfZoom) -> Unit = {},
+    val selectScrollMode: (PdfScrollMode) -> Unit = {},
+    val setPageInverted: (Boolean) -> Unit = {},
     val consumeJump: (Long) -> Unit = {},
 )
 
@@ -146,6 +155,15 @@ fun PdfReaderScreen(
     }
     LaunchedEffect(webController, state.singlePage) {
         webController?.setSinglePage(state.singlePage)
+    }
+    LaunchedEffect(webController, state.rotation) {
+        webController?.setRotation(state.rotation)
+    }
+    LaunchedEffect(webController, state.zoom) {
+        webController?.setZoom(state.zoom)
+    }
+    LaunchedEffect(webController, state.pageInverted) {
+        webController?.setPageInverted(state.pageInverted)
     }
     LaunchedEffect(webController, state.jumpRequest?.id, state.webReady) {
         val jump = state.jumpRequest
@@ -386,6 +404,12 @@ private fun PdfReaderChrome(
             actions = actions,
         )
     }
+    if (state.showViewSettings) {
+        PdfViewSettingsSheet(
+            state = state,
+            actions = actions,
+        )
+    }
     if (editor != null) {
         PdfEditorSheet(
             editor = editor,
@@ -457,6 +481,11 @@ private fun PdfReaderTopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_text_aa),
+                contentDescription = stringResource(R.string.pdf_view_settings_action),
+                onClick = actions.openViewSettings,
+            )
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_list),
                 contentDescription = stringResource(R.string.pdf_contents_action),
@@ -1232,3 +1261,164 @@ private fun PdfGoToPageDialog(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PdfViewSettingsSheet(
+    state: PdfReaderUiState,
+    actions: PdfReaderActions,
+) {
+    val colors = NostosTheme.colors
+    val scrollMode = if (state.singlePage) PdfScrollMode.Page else PdfScrollMode.Scroll
+    val selectedPreset: PdfZoom? =
+        when (state.zoom) {
+            PdfZoom.FitWidth, PdfZoom.WholePage -> state.zoom
+            is PdfZoom.Percent -> state.zoom.takeIf { it.value == 100 }
+        }
+    val zoomOptions: List<Pair<PdfZoom?, String>> =
+        listOf(
+            PdfZoom.FitWidth to stringResource(R.string.pdf_zoom_fit_width),
+            PdfZoom.WholePage to stringResource(R.string.pdf_zoom_whole_page),
+            PdfZoom.Percent(100) to stringResource(R.string.pdf_zoom_actual_size),
+        )
+    NostosSheet(onDismissRequest = actions.closeViewSettings) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xScreen),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.pdf_view_settings_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.reader_close),
+                    onClick = actions.closeViewSettings,
+                )
+            }
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_reading_mode))
+            NostosSegmented(
+                options =
+                    listOf(
+                        PdfScrollMode.Scroll to stringResource(R.string.pdf_scroll_mode_scroll),
+                        PdfScrollMode.Page to stringResource(R.string.pdf_scroll_mode_page),
+                    ),
+                selected = scrollMode,
+                onSelect = actions.selectScrollMode,
+            )
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_zoom))
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_zoom_out),
+                    contentDescription = stringResource(R.string.pdf_zoom_out),
+                    onClick = actions.zoomOut,
+                )
+                Text(
+                    text = pdfZoomLabel(state.zoom),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_zoom_in),
+                    contentDescription = stringResource(R.string.pdf_zoom_in),
+                    onClick = actions.zoomIn,
+                )
+            }
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_rotation))
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                PdfLabeledTextAction(
+                    text = stringResource(R.string.pdf_rotate_left),
+                    description = stringResource(R.string.pdf_rotate_left_description),
+                    onClick = actions.rotateLeft,
+                    modifier = Modifier.weight(1f),
+                )
+                PdfLabeledTextAction(
+                    text = stringResource(R.string.pdf_rotate_reset),
+                    description = stringResource(R.string.pdf_rotate_reset_description),
+                    onClick = actions.resetRotation,
+                    modifier = Modifier.weight(1f),
+                )
+                PdfLabeledTextAction(
+                    text = stringResource(R.string.pdf_rotate_right),
+                    description = stringResource(R.string.pdf_rotate_right_description),
+                    onClick = actions.rotateRight,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                text = stringResource(R.string.pdf_settings_rotation_value, state.rotation),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_page_fit))
+            NostosSegmented(
+                options = zoomOptions,
+                selected = selectedPreset,
+                onSelect = { preset -> if (preset != null) actions.selectZoom(preset) },
+            )
+            if (state.darkReading) {
+                PdfSettingsLabel(stringResource(R.string.pdf_settings_page_colours))
+                NostosSegmented(
+                    options =
+                        listOf(
+                            true to stringResource(R.string.pdf_page_colour_inverted),
+                            false to stringResource(R.string.pdf_page_colour_printed),
+                        ),
+                    selected = state.pageInverted,
+                    onSelect = actions.setPageInverted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfSettingsLabel(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.semantics { heading() },
+        style = NostosType.sectionLabel,
+        color = NostosTheme.colors.text,
+    )
+}
+
+@Composable
+private fun PdfLabeledTextAction(
+    text: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NostosTextAction(
+        text = text,
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = description },
+    )
+}
+
+@Composable
+private fun pdfZoomLabel(zoom: PdfZoom): String =
+    when (zoom) {
+        PdfZoom.FitWidth -> stringResource(R.string.pdf_zoom_fit_width)
+        PdfZoom.WholePage -> stringResource(R.string.pdf_zoom_whole_page)
+        is PdfZoom.Percent -> stringResource(R.string.pdf_zoom_percent, zoom.value)
+    }

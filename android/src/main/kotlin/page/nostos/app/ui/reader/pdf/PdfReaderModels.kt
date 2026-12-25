@@ -379,6 +379,9 @@ object PdfWebPayloads {
         dark: Boolean,
         singlePage: Boolean,
         highlights: List<PdfHighlight>,
+        zoom: String = PdfZoom.JS_FIT_WIDTH,
+        rotation: Int = 0,
+        pageInverted: Boolean = true,
     ): String =
         buildJsonObject {
             put("bookUrl", bookUrl)
@@ -387,5 +390,9 @@ object PdfWebPayloads {
             put("dark", dark)
             put("singlePage", singlePage)
             put("highlights", highlightsArray(highlights))
+            put("rotation", PdfViewPreferences.normaliseRotation(rotation))
+            put("pageInverted", pageInverted)
+            val numericZoom = zoom.trim().toIntOrNull()
+            if (numericZoom != null) put("zoom", numericZoom) else put("zoom", zoom)
         }.toString()
 }

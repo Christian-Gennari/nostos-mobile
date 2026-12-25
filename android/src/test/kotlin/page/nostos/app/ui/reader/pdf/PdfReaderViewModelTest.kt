@@ -111,6 +111,19 @@ class PdfReaderViewModelTest {
             deletedAtMillis = null,
         )
 
+    private class FakePdfViewPreferencesStore : PdfViewPreferencesStore {
+        val saved = mutableMapOf<String, PdfViewPreferences>()
+
+        override fun load(bookId: String): PdfViewPreferences = saved[bookId] ?: PdfViewPreferences()
+
+        override fun save(
+            bookId: String,
+            preferences: PdfViewPreferences,
+        ) {
+            saved[bookId] = preferences
+        }
+    }
+
     private inner class Harness(
         detail: BookDetail? = pdfDetail(),
         stored: ProgressState? = progressState(posJson(1)),
@@ -119,6 +132,7 @@ class PdfReaderViewModelTest {
         initialPage: Int? = null,
         initialNoteId: String? = null,
         private val saveFails: Boolean = false,
+        viewStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
     ) {
         val detailFlow = MutableStateFlow(detail)
         val annotationsFlow = MutableStateFlow(initialAnnotations)
@@ -189,6 +203,7 @@ class PdfReaderViewModelTest {
                 openBook = {},
                 closeBook = {},
                 scheduleSync = { syncCalls += 1 },
+                pdfViewPreferencesStore = viewStore,
             )
     }
 
@@ -682,6 +697,149 @@ class PdfReaderViewModelTest {
             h.viewModel.toggleSinglePage()
             assertFalse(h.viewModel.state.value.darkReading)
             assertFalse(h.viewModel.state.value.singlePage)
+        }
+
+    @Test
+    fun rotationIsKeptPerBookAndLeavesHighlightsSelectionAndPlaceIntact() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePdfViewPreferencesStore()
+            val saved = annotation("h1", content = "Stored note")
+            val h =
+                Harness(
+                    stored = progressState(posJson(7, 0.4)),
+                    initialAnnotations = listOf(saved),
+                    viewStore = store,
+                )
+            runCurrent()
+            h.viewModel.onSelectionChanged(selectionPayload(page = 7, text = "Still selected"))
+            val before = h.viewModel.state.value
+            assertEquals(7, before.currentPage)
+            assertEquals(0.4, before.currentYPercent, 0.0001)
+            val highlightBefore = before.highlights.single()
+            val selectionBefore = before.selection
+
+            h.viewModel.rotateClockwise()
+            assertEquals(90, h.viewModel.state.value.rotation)
+            assertEquals(90, store.saved[bookId]?.rotation)
+            assertEquals(7, h.viewModel.state.value.currentPage)
+            assertEquals(0.4, h.viewModel.state.value.currentYPercent, 0.0001)
+            assertEquals(
+                highlightBefore,
+                h.viewModel.state.value.highlights
+                    .single(),
+            )
+            assertEquals(selectionBefore, h.viewModel.state.value.selection)
+            assertTrue(
+                h.viewModel.state.value.highlights
+                    .single()
+                    .annotation.cfiRange == saved.cfiRange,
+            )
+
+            h.viewModel.rotateClockwise()
+            assertEquals(180, h.viewModel.state.value.rotation)
+            h.viewModel.rotateCounterClockwise()
+            assertEquals(90, h.viewModel.state.value.rotation)
+            h.viewModel.resetRotation()
+            assertEquals(0, h.viewModel.state.value.rotation)
+
+            // A new visit for the same book restores the stored rotation.
+            h.viewModel.rotateClockwise()
+            val reopened =
+                Harness(
+                    stored = progressState(posJson(7, 0.4)),
+                    initialAnnotations = listOf(saved),
+                    viewStore = store,
+                )
+            runCurrent()
+            assertEquals(90, reopened.viewModel.state.value.rotation)
+            assertTrue(reopened.viewModel.initialStateJson().contains("\"rotation\":90"))
+            assertEquals(7, reopened.viewModel.state.value.currentPage)
+            assertEquals(0.4, reopened.viewModel.state.value.currentYPercent, 0.0001)
+            assertTrue(
+                reopened.viewModel.state.value.highlights
+                    .single()
+                    .rects
+                    .isNotEmpty(),
+            )
+        }
+
+    @Test
+    fun zoomPresetsStepFromTheRenderedPercentAndPersist() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePdfViewPreferencesStore()
+            val h = Harness(viewStore = store)
+            runCurrent()
+            assertEquals(PdfZoom.FitWidth, h.viewModel.state.value.zoom)
+            h.viewModel.onViewStateChanged("""{"zoom":"page-width","renderedPercent":48}""")
+            assertEquals(48.0, h.viewModel.state.value.renderedZoomPercent ?: 0.0, 0.0001)
+            assertEquals(PdfZoom.FitWidth, h.viewModel.state.value.zoom)
+
+            h.viewModel.zoomIn()
+            assertEquals(PdfZoom.Percent(58), h.viewModel.state.value.zoom)
+            assertEquals(PdfZoom.Percent(58), store.saved[bookId]?.zoom)
+            h.viewModel.zoomIn()
+            assertEquals(PdfZoom.Percent(68), h.viewModel.state.value.zoom)
+            h.viewModel.zoomOut()
+            assertEquals(PdfZoom.Percent(58), h.viewModel.state.value.zoom)
+
+            h.viewModel.selectZoom(PdfZoom.WholePage)
+            assertEquals(PdfZoom.WholePage, h.viewModel.state.value.zoom)
+            h.viewModel.onViewStateChanged("""{"zoom":"page-fit","renderedPercent":30}""")
+            h.viewModel.zoomOut()
+            assertEquals(PdfZoom.Percent(20), h.viewModel.state.value.zoom)
+
+            h.viewModel.selectZoom(PdfZoom.Percent(400))
+            h.viewModel.zoomIn()
+            assertEquals(PdfZoom.Percent(400), h.viewModel.state.value.zoom)
+            h.viewModel.selectZoom(PdfZoom.Percent(10))
+            h.viewModel.zoomOut()
+            assertEquals(PdfZoom.Percent(10), h.viewModel.state.value.zoom)
+            h.viewModel.selectZoom(PdfZoom.Percent(100))
+            assertTrue(h.viewModel.initialStateJson().contains("\"zoom\":100"))
+
+            // Pinch reporting a new percentage updates state and saves it.
+            h.viewModel.onViewStateChanged("""{"zoom":137,"renderedPercent":137.4}""")
+            assertEquals(PdfZoom.Percent(137), h.viewModel.state.value.zoom)
+            assertEquals(137.4, h.viewModel.state.value.renderedZoomPercent ?: 0.0, 0.0001)
+            assertEquals(PdfZoom.Percent(137), store.saved[bookId]?.zoom)
+        }
+
+    @Test
+    fun readingModeAndPageColoursPersistPerBook() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePdfViewPreferencesStore()
+            val h = Harness(viewStore = store)
+            runCurrent()
+            assertFalse(h.viewModel.state.value.singlePage)
+            assertTrue(h.viewModel.state.value.pageInverted)
+            assertTrue(h.viewModel.initialStateJson().contains("\"pageInverted\":true"))
+
+            h.viewModel.selectScrollMode(PdfScrollMode.Page)
+            h.viewModel.setPageInverted(false)
+            assertTrue(h.viewModel.state.value.singlePage)
+            assertFalse(h.viewModel.state.value.pageInverted)
+            assertEquals(PdfScrollMode.Page, store.saved[bookId]?.scrollMode)
+            assertEquals(false, store.saved[bookId]?.pageInverted)
+            val json = h.viewModel.initialStateJson()
+            assertTrue(json.contains("\"singlePage\":true"))
+            assertTrue(json.contains("\"pageInverted\":false"))
+
+            val reopened = Harness(viewStore = store)
+            runCurrent()
+            assertTrue(reopened.viewModel.state.value.singlePage)
+            assertFalse(reopened.viewModel.state.value.pageInverted)
+        }
+
+    @Test
+    fun viewSettingsSheetOpensAndCloses() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            assertFalse(h.viewModel.state.value.showViewSettings)
+            h.viewModel.openViewSettings()
+            assertTrue(h.viewModel.state.value.showViewSettings)
+            h.viewModel.closeViewSettings()
+            assertFalse(h.viewModel.state.value.showViewSettings)
         }
 
     @Test

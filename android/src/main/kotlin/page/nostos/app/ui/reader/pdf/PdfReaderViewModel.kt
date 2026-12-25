@@ -101,6 +101,11 @@ data class PdfReaderUiState(
     val webReloadSignal: Int = 0,
     val darkReading: Boolean = false,
     val singlePage: Boolean = false,
+    val zoom: PdfZoom = PdfZoom.FitWidth,
+    val renderedZoomPercent: Double? = null,
+    val rotation: Int = 0,
+    val pageInverted: Boolean = true,
+    val showViewSettings: Boolean = false,
 )
 
 /**
@@ -126,7 +131,10 @@ class PdfReaderViewModel(
     private val openBook: () -> Unit = {},
     private val closeBook: () -> Unit = {},
     private val scheduleSync: () -> Unit = {},
+    private val pdfViewPreferencesStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
 ) : ViewModel() {
+    private val initialViewPreferences: PdfViewPreferences = pdfViewPreferencesStore.load(bookId)
+
     private val _state =
         MutableStateFlow(
             PdfReaderUiState(
@@ -134,6 +142,10 @@ class PdfReaderViewModel(
                 initialPage = initialPage?.takeIf { it > 0 } ?: 1,
                 currentPage = initialPage?.takeIf { it > 0 } ?: 1,
                 darkReading = initialDark,
+                singlePage = initialViewPreferences.scrollMode == PdfScrollMode.Page,
+                zoom = initialViewPreferences.zoom,
+                rotation = initialViewPreferences.rotation,
+                pageInverted = initialViewPreferences.pageInverted ?: true,
             ),
         )
     val state: StateFlow<PdfReaderUiState> = _state.asStateFlow()
@@ -346,6 +358,9 @@ class PdfReaderViewModel(
             dark = current.darkReading,
             singlePage = current.singlePage,
             highlights = current.highlights,
+            zoom = current.zoom.storageValue,
+            rotation = current.rotation,
+            pageInverted = current.pageInverted,
         )
     }
 
@@ -961,12 +976,106 @@ class PdfReaderViewModel(
             false
         }
 
+    private fun saveViewPreferences() {
+        val current = _state.value
+        pdfViewPreferencesStore.save(
+            bookId,
+            PdfViewPreferences(
+                rotation = current.rotation,
+                zoom = current.zoom,
+                scrollMode = if (current.singlePage) PdfScrollMode.Page else PdfScrollMode.Scroll,
+                pageInverted = current.pageInverted,
+            ),
+        )
+    }
+
+    private fun setRotation(degrees: Int) {
+        val rotation = PdfViewPreferences.normaliseRotation(degrees)
+        val current = _state.value
+        if (current.rotation == rotation) return
+        _state.update { it.copy(rotation = rotation) }
+        saveViewPreferences()
+    }
+
+    fun rotateClockwise() = setRotation(_state.value.rotation + 90)
+
+    fun rotateCounterClockwise() = setRotation(_state.value.rotation + 270)
+
+    fun resetRotation() = setRotation(0)
+
+    fun openViewSettings() {
+        _state.update { it.copy(showViewSettings = true) }
+    }
+
+    fun closeViewSettings() {
+        _state.update { it.copy(showViewSettings = false) }
+    }
+
+    fun selectZoom(zoom: PdfZoom) {
+        if (_state.value.zoom == zoom) return
+        _state.update { it.copy(zoom = zoom) }
+        saveViewPreferences()
+    }
+
+    fun zoomIn() {
+        selectZoom(_state.value.zoom.step(1, _state.value.renderedZoomPercent))
+    }
+
+    fun zoomOut() {
+        selectZoom(_state.value.zoom.step(-1, _state.value.renderedZoomPercent))
+    }
+
+    fun selectScrollMode(mode: PdfScrollMode) {
+        val page = mode == PdfScrollMode.Page
+        if (_state.value.singlePage == page) return
+        _state.update { it.copy(singlePage = page) }
+        saveViewPreferences()
+    }
+
+    fun setPageInverted(inverted: Boolean) {
+        if (_state.value.pageInverted == inverted) return
+        _state.update { it.copy(pageInverted = inverted) }
+        saveViewPreferences()
+    }
+
+    /** The WebView reports its settled zoom and scale after pinch, resize or a preset. */
+    fun onViewStateChanged(json: String) {
+        val payload =
+            runCatching {
+                kotlinx.serialization.json.Json
+                    .parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject
+            }.getOrNull() ?: return
+        val rendered =
+            payload["renderedPercent"]
+                ?.let { element -> (element as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() }
+                ?.takeIf { it.isFinite() && it > 0.0 }
+        val reportedZoom =
+            payload["zoom"]?.let { element ->
+                when (element) {
+                    is kotlinx.serialization.json.JsonPrimitive -> element.content
+                    else -> null
+                }
+            }
+        val zoom = reportedZoom?.let(PdfZoom::fromWire)
+        var zoomChanged = false
+        _state.update { current ->
+            val nextZoom = zoom ?: current.zoom
+            zoomChanged = nextZoom != current.zoom
+            current.copy(
+                zoom = nextZoom,
+                renderedZoomPercent = rendered ?: current.renderedZoomPercent,
+            )
+        }
+        if (zoomChanged) saveViewPreferences()
+    }
+
     fun toggleDarkReading() {
         _state.update { it.copy(darkReading = !it.darkReading) }
     }
 
     fun toggleSinglePage() {
         _state.update { it.copy(singlePage = !it.singlePage) }
+        saveViewPreferences()
     }
 
     override fun onCleared() {

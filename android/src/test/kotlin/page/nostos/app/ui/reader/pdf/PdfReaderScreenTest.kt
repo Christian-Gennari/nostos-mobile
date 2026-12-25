@@ -15,8 +15,10 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -429,6 +431,76 @@ class PdfReaderScreenTest {
         assertEquals(1, saved)
         composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun viewSettingsSheetRotatesZoomsSwitchesModeAndPicksPageColours() {
+        var left = 0
+        var right = 0
+        var reset = 0
+        var close = 0
+        var zoomIn = 0
+        var zoomOut = 0
+        var selectedZoom: PdfZoom? = null
+        var selectedMode: PdfScrollMode? = null
+        var inverted: Boolean? = null
+        val actions =
+            PdfReaderActions(
+                closeViewSettings = { close += 1 },
+                rotateLeft = { left += 1 },
+                rotateRight = { right += 1 },
+                resetRotation = { reset += 1 },
+                selectZoom = { selectedZoom = it },
+                selectScrollMode = { selectedMode = it },
+                setPageInverted = { inverted = it },
+                zoomIn = { zoomIn += 1 },
+                zoomOut = { zoomOut += 1 },
+            )
+        setScreen(
+            state =
+                readyState().copy(
+                    showViewSettings = true,
+                    darkReading = true,
+                    zoom = PdfZoom.Percent(125),
+                    rotation = 90,
+                    pageInverted = true,
+                ),
+            actions = actions,
+        )
+        composeRule.onNodeWithText(string(R.string.pdf_view_settings_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_zoom_percent, 125)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_settings_rotation_value, 90)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.pdf_rotate_left)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_rotate_reset)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_rotate_right)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_left_description)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_right_description)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_reset_description)).performClick()
+        assertEquals(2, left)
+        assertEquals(2, right)
+        assertEquals(2, reset)
+        composeRule
+            .onAllNodesWithContentDescription(string(R.string.pdf_zoom_in))
+            .onLast()
+            .performClick()
+        composeRule
+            .onAllNodesWithContentDescription(string(R.string.pdf_zoom_out))
+            .onLast()
+            .performClick()
+        assertEquals(1, zoomIn)
+        assertEquals(1, zoomOut)
+        composeRule.onNodeWithText(string(R.string.pdf_zoom_actual_size)).performClick()
+        assertEquals(PdfZoom.Percent(100), selectedZoom)
+        composeRule.onNodeWithText(string(R.string.pdf_zoom_whole_page)).performClick()
+        assertEquals(PdfZoom.WholePage, selectedZoom)
+        composeRule.onNodeWithText(string(R.string.pdf_scroll_mode_page)).performClick()
+        assertEquals(PdfScrollMode.Page, selectedMode)
+        composeRule.onNodeWithText(string(R.string.pdf_page_colour_printed)).performClick()
+        assertEquals(false, inverted)
+        composeRule.onNodeWithText(string(R.string.pdf_page_colour_inverted)).performClick()
+        assertEquals(true, inverted)
+        composeRule.onNodeWithText(string(R.string.reader_close)).performClick()
+        assertEquals(1, close)
     }
 
     @Test
