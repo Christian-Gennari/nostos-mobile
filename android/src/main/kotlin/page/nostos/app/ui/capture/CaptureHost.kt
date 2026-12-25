@@ -15,8 +15,12 @@ fun CaptureHost(
     initialText: String? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
+    initialMode: CaptureMode = CaptureMode.Note,
 ) {
-    val factory = remember(container, initialText) { AppViewModelFactory(container, captureInitialText = initialText) }
+    val factory =
+        remember(container, initialText, initialMode) {
+            AppViewModelFactory(container, captureInitialText = initialText, captureInitialMode = initialMode)
+        }
     val viewModel: CaptureViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     CaptureScreen(

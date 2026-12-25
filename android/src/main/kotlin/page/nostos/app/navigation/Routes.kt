@@ -41,6 +41,7 @@ data object ToReadRoute
 @Serializable
 data class CaptureRoute(
     val initialText: String? = null,
+    val mode: String? = null,
 )
 
 @Serializable

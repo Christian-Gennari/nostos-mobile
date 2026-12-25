@@ -71,10 +71,12 @@ import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.player.ClipPlayerBar
 import page.nostos.app.player.MiniPlayerBar
+import page.nostos.app.ui.assistant.AskNostosAvailability
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.capture.CaptureHost
+import page.nostos.app.ui.capture.CaptureMode
 import page.nostos.app.ui.components.AccountDockProfile
 import page.nostos.app.ui.components.AccountMenuSheet
 import page.nostos.app.ui.components.AccountSignOutDialog
@@ -108,6 +110,7 @@ import page.nostos.app.ui.screens.pairing.PairingEvent
 import page.nostos.app.ui.screens.pairing.PairingScreen
 import page.nostos.app.ui.screens.pairing.PairingViewModel
 import page.nostos.app.ui.screens.pairing.openPairingPage
+import page.nostos.app.ui.screens.search.SearchCommandId
 import page.nostos.app.ui.screens.search.SearchScreen
 import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsEvent
@@ -118,6 +121,7 @@ import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
@@ -234,6 +238,9 @@ private fun AppNavHost(
     val showMiniPlayer = isSignedIn && playerState.bookId != null && playerState.loaded && !onPlayerScreen
     val askViewModel: AskNostosViewModel =
         viewModel(factory = remember(container) { AskNostosViewModel.factory(container) })
+    val askState by askViewModel.state.collectAsStateWithLifecycle()
+    val currentTheme by container.themeStore.themeMode.collectAsStateWithLifecycle()
+    val currentThemeIsDark = currentTheme.isDark()
     var askOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by rememberSaveable { mutableStateOf(false) }
     var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
@@ -691,9 +698,16 @@ private fun AppNavHost(
 
                             composable<CaptureRoute> { entry ->
                                 val route = entry.toRoute<CaptureRoute>()
+                                val initialMode =
+                                    when (route.mode) {
+                                        "book" -> CaptureMode.Book
+                                        "photo" -> CaptureMode.Photo
+                                        else -> CaptureMode.Note
+                                    }
                                 CaptureHost(
                                     container = container,
                                     initialText = route.initialText,
+                                    initialMode = initialMode,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
@@ -910,6 +924,61 @@ private fun AppNavHost(
                                             } else {
                                                 null
                                             },
+                                        onOpenCollection = { collectionId ->
+                                            val choices = container.libraryChoicesStore.load()
+                                            container.libraryChoicesStore.save(
+                                                choices.copy(
+                                                    filter = choices.filter.copy(collectionId = collectionId),
+                                                ),
+                                            )
+                                            navController.navigate(LibraryRoute) {
+                                                popUpTo<HomeRoute>()
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onCommand = { command ->
+                                            when (command) {
+                                                SearchCommandId.AddBook -> {
+                                                    navController.navigate(CaptureRoute(mode = "book"))
+                                                }
+
+                                                SearchCommandId.CaptureThought -> {
+                                                    openAskNostos?.invoke()
+                                                }
+
+                                                SearchCommandId.SwitchTheme -> {
+                                                    container.themeStore.setTheme(
+                                                        if (currentThemeIsDark) ThemeMode.Light else ThemeMode.Dark,
+                                                    )
+                                                }
+
+                                                SearchCommandId.GoHome -> {
+                                                    selectTopLevel(TopLevelDestination.Home)
+                                                }
+
+                                                SearchCommandId.GoLibrary -> {
+                                                    selectTopLevel(TopLevelDestination.Library)
+                                                }
+
+                                                SearchCommandId.GoBrain -> {
+                                                    selectTopLevel(TopLevelDestination.Notes)
+                                                }
+
+                                                SearchCommandId.GoToRead -> {
+                                                    navController.navigate(ToReadRoute) { launchSingleTop = true }
+                                                }
+
+                                                SearchCommandId.GoSettings -> {
+                                                    navController.navigate(SettingsRoute) { launchSingleTop = true }
+                                                }
+
+                                                SearchCommandId.GoDownloads -> {
+                                                    navController.navigate(DownloadsRoute) { launchSingleTop = true }
+                                                }
+                                            }
+                                        },
+                                        assistantAvailable =
+                                            showAskInDock && askState.availability == AskNostosAvailability.Available,
                                     )
                                 }
                             }

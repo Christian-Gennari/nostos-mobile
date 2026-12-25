@@ -23,8 +23,12 @@ import page.nostos.app.ui.assistant.AskSuggestionStatus
 import page.nostos.app.ui.assistant.AskVoiceError
 import page.nostos.app.ui.assistant.AskVoiceErrorKind
 import page.nostos.app.ui.assistant.AskVoicePhase
+import page.nostos.app.ui.screens.search.SearchScope
+import page.nostos.app.ui.screens.search.SearchScreen
+import page.nostos.app.ui.screens.search.SearchUiState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.protocol.AssistantSuggestionWire
+import page.nostos.shared.repository.Collection
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -36,6 +40,7 @@ class AskSearchSettingsScreenshotsTest {
     private var theme by mutableStateOf(ThemeMode.Light)
     private var fontScale by mutableFloatStateOf(1f)
     private var askState by mutableStateOf(askVoiceState(AskVoicePhase.Idle))
+    private var searchState by mutableStateOf(SearchUiState())
 
     private fun askVoiceState(
         phase: AskVoicePhase,
@@ -76,6 +81,28 @@ class AskSearchSettingsScreenshotsTest {
                     onUndoChangeset = {},
                     onEvidenceClick = {},
                     onSourceClick = {},
+                )
+            }
+        }
+    }
+
+    private fun showSearch() {
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
+                SearchScreen(
+                    state = searchState,
+                    onQueryChange = {},
+                    onSubmitSearch = {},
+                    onRecordSearch = {},
+                    onClearRecent = {},
+                    onRetry = {},
+                    onOpenBook = {},
+                    onOpenNote = { _, _ -> },
+                    onOpenTopic = {},
+                    onAskQuery = {},
+                    onOpenCollection = {},
+                    onCommand = {},
+                    assistantAvailable = true,
                 )
             }
         }
@@ -190,5 +217,82 @@ class AskSearchSettingsScreenshotsTest {
         }
         capture("ask-suggestions-failed-light.png", ThemeMode.Light)
         capture("ask-suggestions-failed-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun searchCommandScreenshots() {
+        showSearch()
+        composeRule.runOnIdle {
+            searchState =
+                SearchUiState(
+                    query = "",
+                    recentSearches = listOf("Middlemarch", "attention", "Meditations"),
+                )
+        }
+        capture("search-commands-light.png", ThemeMode.Light)
+        capture("search-commands-dark.png", ThemeMode.Dark)
+        capture("search-commands-200-light.png", ThemeMode.Light, 2f)
+
+        composeRule.runOnIdle {
+            searchState =
+                SearchUiState(
+                    query = "> theme",
+                    scope = SearchScope.Commands,
+                    term = "theme",
+                    searched = true,
+                )
+        }
+        capture("search-scope-commands-light.png", ThemeMode.Light)
+        capture("search-scope-commands-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle {
+            searchState =
+                SearchUiState(
+                    query = "# attention",
+                    scope = SearchScope.Topics,
+                    term = "attention",
+                    searched = true,
+                    topics =
+                        listOf(
+                            page.nostos.app.testing.SampleData.topics
+                                .first { it.name == "Attention" },
+                        ),
+                )
+        }
+        capture("search-scope-topics-light.png", ThemeMode.Light)
+        capture("search-scope-topics-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle {
+            searchState =
+                SearchUiState(
+                    query = "@ med",
+                    scope = SearchScope.Books,
+                    term = "med",
+                    searched = true,
+                    books =
+                        listOf(
+                            page.nostos.app.testing.SampleData.summaries
+                                .first { it.title == "Meditations" },
+                        ),
+                )
+        }
+        capture("search-scope-books-light.png", ThemeMode.Light)
+        capture("search-scope-books-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle {
+            searchState =
+                SearchUiState(
+                    query = "classics",
+                    term = "classics",
+                    searched = true,
+                    collections =
+                        listOf(
+                            Collection("collection-1", "Classics", null),
+                            Collection("collection-2", "Victorian classics", null),
+                        ),
+                )
+        }
+        capture("search-collections-light.png", ThemeMode.Light)
+        capture("search-collections-dark.png", ThemeMode.Dark)
     }
 }

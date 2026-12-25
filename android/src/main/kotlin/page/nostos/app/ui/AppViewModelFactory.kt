@@ -9,6 +9,7 @@ import page.nostos.app.AppContainer
 import page.nostos.app.data.NetworkStatus
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
+import page.nostos.app.ui.capture.CaptureMode
 import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
@@ -28,6 +29,7 @@ class AppViewModelFactory(
     private val bookRoute: BookRoute? = null,
     private val notesTopicId: String? = null,
     private val captureInitialText: String? = null,
+    private val captureInitialMode: CaptureMode = CaptureMode.Note,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(
         modelClass: Class<T>,
@@ -320,6 +322,7 @@ class AppViewModelFactory(
                         retryPendingBook = { localId -> container.retryBookUpload(localId) },
                         savedState = savedState,
                         initialText = captureInitialText,
+                        initialMode = captureInitialMode,
                     )
                 }
 
@@ -330,6 +333,7 @@ class AppViewModelFactory(
                         recentStore = container.recentSearchStore,
                         savedState = savedState,
                         observeAllTopics = { container.topicRepository.observeAll() },
+                        observeCollections = { container.libraryRepository.observeCollections() },
                     )
                 }
 

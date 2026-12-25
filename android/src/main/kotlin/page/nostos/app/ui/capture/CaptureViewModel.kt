@@ -119,10 +119,12 @@ class CaptureViewModel(
     private val retryPendingBook: (String) -> Unit,
     private val savedState: SavedStateHandle,
     initialText: String? = null,
+    initialMode: CaptureMode = CaptureMode.Note,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
             CaptureUiState(
+                mode = initialMode,
                 noteBookId = savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
                 notePage = savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
