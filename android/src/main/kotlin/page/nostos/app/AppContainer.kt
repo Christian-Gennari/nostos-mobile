@@ -105,6 +105,7 @@ import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
 import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.TopicRepository
+import page.nostos.shared.repository.WritingRepository
 import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.NostosDatabase
@@ -277,6 +278,8 @@ class AppContainer(
         private set
     lateinit var readingListRepository: ReadingListRepository
         private set
+    lateinit var writingRepository: WritingRepository
+        private set
     lateinit var captureRepository: CaptureRepository
         private set
     lateinit var captureSyncEngine: CaptureSyncEngine
@@ -319,6 +322,7 @@ class AppContainer(
     private var editTriggerJob: Job? = null
     private var tombstoneWakeJob: Job? = null
     private var captureEditTriggerJob: Job? = null
+    private var writingEditTriggerJob: Job? = null
     private var captureWakeJob: Job? = null
     private var statusJob: Job? = null
     private var widgetJob: Job? = null
@@ -445,6 +449,7 @@ class AppContainer(
         editTriggerJob?.cancel()
         tombstoneWakeJob?.cancel()
         captureEditTriggerJob?.cancel()
+        writingEditTriggerJob?.cancel()
         captureWakeJob?.cancel()
         if (::downloadManager.isInitialized) downloadManager.close()
         if (::playerController.isInitialized) playerController.release()
@@ -499,6 +504,13 @@ class AppContainer(
             )
         bindReadAloud()
         readingListRepository = ReadingListRepository(captureDatabase, clock, serverFeatures = serverFeatures)
+        writingRepository =
+            WritingRepository(
+                db = database,
+                captureDb = captureDatabase,
+                clock = clock,
+                serverFeatures = serverFeatures,
+            )
         captureRepository =
             CaptureRepository(
                 mainDb = database,
@@ -510,6 +522,15 @@ class AppContainer(
         captureEditTriggerJob =
             scope.launch {
                 readingListRepository
+                    .observePendingCount()
+                    .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
+                    .collect { pending ->
+                        if (pending > 0) requestCaptureSync()
+                    }
+            }
+        writingEditTriggerJob =
+            scope.launch {
+                writingRepository
                     .observePendingCount()
                     .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
                     .collect { pending ->
@@ -743,6 +764,48 @@ class AppContainer(
                 val outcome = runCaptureSyncQuietly(currentApi)
                 scheduleCaptureWake()
                 if ((outcome?.createdBooks ?: 0) > 0) requestSync()
+            }
+        }
+    }
+
+    /**
+     * Pulls the Writing Studio tree and pushes queued document writes,
+     * waiting for the answer. False when the phone is offline or not paired.
+     */
+    suspend fun syncDocuments(): Boolean {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return false
+        if (home.reconnect != null) return false
+        val currentApi = api ?: return false
+        return captureSyncMutex.withLock {
+            try {
+                captureSyncEngine.syncWritings(currentApi).syncedWritings
+            } catch (cancellation: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    /**
+     * Fetches one document and its kept notes into the local database so it
+     * reads offline. False when the phone could not reach the server.
+     */
+    suspend fun refreshDocument(writingId: String): Boolean {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return false
+        if (home.reconnect != null) return false
+        val currentApi = api ?: return false
+        return captureSyncMutex.withLock {
+            try {
+                captureSyncEngine.refreshWriting(currentApi, writingId)
+            } catch (cancellation: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            } catch (_: Throwable) {
+                false
             }
         }
     }

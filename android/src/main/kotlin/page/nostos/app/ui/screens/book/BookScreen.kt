@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -79,6 +80,7 @@ import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.notes.NoteEditorPage
 import page.nostos.app.ui.screens.notes.UndoBar
 import page.nostos.app.ui.theme.NostosSizes
@@ -1412,6 +1414,7 @@ private fun BookAnnotationItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val documentActions = LocalDocumentActions.current
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
     val visibleTopicNames = topicNames.filterNot { topicNameKey(it) in mentioned }
     val itemModifier =
@@ -1535,6 +1538,13 @@ private fun BookAnnotationItem(
                     text = stringResource(R.string.notes_edit_action),
                     onClick = onEdit,
                 )
+                documentActions.onKeepNotes?.let { keep ->
+                    NostosTextAction(
+                        text = stringResource(R.string.documents_keep_action),
+                        onClick = { keep(listOf(annotation.id)) },
+                        modifier = Modifier.testTag("book-note-keep-in-document-${annotation.id}"),
+                    )
+                }
                 NostosTextAction(
                     text = stringResource(R.string.notes_delete_action),
                     onClick = onDelete,

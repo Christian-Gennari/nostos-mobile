@@ -27,6 +27,10 @@ enum class TopLevelDestination(
         R.string.nav_notes,
         R.drawable.ic_brain,
         R.drawable.ic_brain_filled,
-        { it.hasRoute<NotesRoute>() },
+        {
+            it.hasRoute<NotesRoute>() ||
+                it.hasRoute<DocumentsRoute>() ||
+                it.hasRoute<DocumentRoute>()
+        },
     ),
 }

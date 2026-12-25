@@ -63,6 +63,8 @@ import page.nostos.app.data.stageBookFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
+import page.nostos.app.navigation.DocumentRoute
+import page.nostos.app.navigation.DocumentsRoute
 import page.nostos.app.navigation.DownloadsRoute
 import page.nostos.app.navigation.HomeRoute
 import page.nostos.app.navigation.LibraryRoute
@@ -105,6 +107,16 @@ import page.nostos.app.ui.screens.brain.BrainScreen
 import page.nostos.app.ui.screens.connect.ConnectEvent
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.document.DocumentScreen
+import page.nostos.app.ui.screens.document.DocumentViewModel
+import page.nostos.app.ui.screens.document.openDocumentWebPage
+import page.nostos.app.ui.screens.document.writingStudioUrl
+import page.nostos.app.ui.screens.documents.DocumentActions
+import page.nostos.app.ui.screens.documents.DocumentPickerHost
+import page.nostos.app.ui.screens.documents.DocumentPickerViewModel
+import page.nostos.app.ui.screens.documents.DocumentsScreen
+import page.nostos.app.ui.screens.documents.DocumentsViewModel
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.downloads.DownloadsScreen
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeScreen
@@ -135,6 +147,7 @@ import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
 import page.nostos.shared.protocol.AssistantSourceReferenceWire
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.ServerFeatures
 import android.graphics.Color as AndroidColor
 
 @Composable
@@ -179,6 +192,18 @@ fun NostosApp(container: AppContainer) {
                 }
             }
         }
+    }
+}
+
+/** Gives every screen the document actions, inside the shared cover transition. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun DocumentActionsLayout(
+    actions: DocumentActions,
+    content: @Composable SharedTransitionScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalDocumentActions provides actions) {
+        SharedTransitionLayout(content = content)
     }
 }
 
@@ -237,6 +262,10 @@ private fun AppNavHost(
         container.consumePendingPlayer()
     }
     val session by container.sessionStore.state.collectAsStateWithLifecycle()
+    val writingsSupported by
+        remember(container) {
+            container.serverFeatures.observeSupports(ServerFeatures.WRITINGS)
+        }.collectAsStateWithLifecycle(initialValue = false)
     val isSignedIn = launchState is LaunchState.Home
     val showBottomBar =
         isSignedIn &&
@@ -251,6 +280,7 @@ private fun AppNavHost(
     val currentThemeIsDark = currentTheme.isDark()
     var askOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var pickerIdsCsv by rememberSaveable { mutableStateOf("") }
     var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
     var signOutBusy by remember { mutableStateOf(false) }
     val accountProfile =
@@ -413,7 +443,25 @@ private fun AppNavHost(
         askOpen = false
         accountMenuOpen = true
     }
-    SharedTransitionLayout {
+    val documentActions =
+        DocumentActions(
+            showDocuments = writingsSupported,
+            onOpenDocuments = {
+                navController.navigate(DocumentsRoute) { launchSingleTop = true }
+            },
+            onOpenDocument = { id ->
+                navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+            },
+            onKeepNotes =
+                if (writingsSupported) {
+                    { noteIds ->
+                        if (noteIds.isNotEmpty()) pickerIdsCsv = noteIds.joinToString(",")
+                    }
+                } else {
+                    null
+                },
+        )
+    DocumentActionsLayout(documentActions) {
         val sharedTransitionScope = this
         Scaffold(
             containerColor = NostosTheme.colors.background,
@@ -667,6 +715,72 @@ private fun AppNavHost(
                                     onConfirmPrompt = viewModel::confirmPrompt,
                                     onCancelPrompt = viewModel::cancelPrompt,
                                     onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                                )
+                            }
+
+                            composable<DocumentsRoute> {
+                                val viewModel: DocumentsViewModel = viewModel(factory = factory)
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                    viewModel.refresh()
+                                }
+                                DocumentsScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::retry,
+                                    onQueryChange = viewModel::updateQuery,
+                                    onClearQuery = viewModel::clearQuery,
+                                    onOpenFolder = viewModel::openFolder,
+                                    onOpenDocument = { id ->
+                                        navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+                                    },
+                                    onFolderUp = { viewModel.goUp() },
+                                    onDismissFailure = viewModel::dismissFailure,
+                                )
+                            }
+
+                            composable<DocumentRoute> { entry ->
+                                val route = entry.toRoute<DocumentRoute>()
+                                val documentFactory =
+                                    remember(container, route.writingId) {
+                                        AppViewModelFactory(container, documentWritingId = route.writingId)
+                                    }
+                                val viewModel: DocumentViewModel =
+                                    viewModel(key = "document:${route.writingId}", factory = documentFactory)
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                val origin = container.currentSessionOrigin()
+                                DocumentScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::refresh,
+                                    onRemoveNote = viewModel::removeNote,
+                                    onDismissFailure = viewModel::dismissFailure,
+                                    onOpenNote = { note -> navController.navigate(BookRoute(note.bookId, note.noteId)) },
+                                    onOpenCitation = { citation ->
+                                        scope.launch {
+                                            val note =
+                                                citation.noteId?.let { id ->
+                                                    runCatching { container.annotationRepository.get(id) }.getOrNull()
+                                                }
+                                            if (note != null) {
+                                                navController.navigate(BookRoute(note.bookId, note.id))
+                                            } else if (
+                                                runCatching { container.libraryRepository.book(citation.bookId) }.getOrNull() != null
+                                            ) {
+                                                navController.navigate(BookRoute(citation.bookId))
+                                            }
+                                        }
+                                    },
+                                    onOpenLink = { url -> openDocumentWebPage(context, url) },
+                                    onContinueInWeb =
+                                        origin?.let { base ->
+                                            {
+                                                openDocumentWebPage(
+                                                    context,
+                                                    writingStudioUrl(base, route.writingId),
+                                                )
+                                            }
+                                        },
                                 )
                             }
 
@@ -947,6 +1061,15 @@ private fun AppNavHost(
                                             onCreateTopic = viewModel::createTopicForSelection,
                                             onDeleteSelected = viewModel::deleteSelected,
                                             onLeaveSelection = viewModel::leaveSelection,
+                                            onKeepInDocument =
+                                                if (writingsSupported) {
+                                                    {
+                                                        val ids = state.selectedIds
+                                                        if (ids.isNotEmpty()) pickerIdsCsv = ids.joinToString(",")
+                                                    }
+                                                } else {
+                                                    null
+                                                },
                                         ),
                                     onNoteDetailShown = viewModel::showNoteContext,
                                     onCreateEditTopic = viewModel::createEditTopic,
@@ -1117,6 +1240,23 @@ private fun AppNavHost(
                     }
                 }
             }
+        }
+        if (pickerIdsCsv.isNotEmpty()) {
+            val ids = remember(pickerIdsCsv) { pickerIdsCsv.split(',').filter { it.isNotBlank() } }
+            val pickerFactory =
+                remember(container, ids) {
+                    AppViewModelFactory(container, pickerNoteIds = ids)
+                }
+            val pickerViewModel: DocumentPickerViewModel =
+                viewModel(key = "document-picker:$pickerIdsCsv", factory = pickerFactory)
+            DocumentPickerHost(
+                viewModel = pickerViewModel,
+                onDismiss = { pickerIdsCsv = "" },
+                onOpenDocument = { id ->
+                    pickerIdsCsv = ""
+                    navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+                },
+            )
         }
         if (askOpen) {
             AskNostosHost(

@@ -33,7 +33,7 @@ All four need native code at the centre, not at the edge.
 | Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips, continue in another edition | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books, note edit/topics/delete with undo on the book page | Handwriting recognition |
 | Find again | All notes and highlights, topics (rename, merge, delete and kinds), `[[Topic]]` links, offline search with collections and commands | Topic map |
-| Write | Ask Nostos by text or voice with topic suggestions, "Continue in Nostos" opens the draft on the web | Writing Studio |
+| Write | Ask Nostos by text or voice with topic suggestions, Documents list and reading offline, keep notes in them, "Used in" on topics, and "Continue in Nostos" opens the draft on the web | Writing Studio text editor, export, folder management |
 | Account | Pair with Cloud or a self-hosted server, web settings links, feedback on Cloud | Sign-up, plans and payments in the app |
 
 ## Milestones

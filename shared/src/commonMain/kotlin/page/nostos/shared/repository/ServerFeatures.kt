@@ -35,6 +35,7 @@ class ServerFeatures(
         const val READING_LIST_LINK = "reading_list_link"
         const val ASSISTANT_VOICE = "assistant_voice"
         const val ISBN_LOOKUP = "isbn_lookup"
+        const val WRITINGS = "writings"
 
         /** The paired server can speak sentences with its natural voices. */
         const val READ_ALOUD = "read_aloud"

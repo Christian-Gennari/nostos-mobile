@@ -60,6 +60,7 @@ import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.notes.NoteRow
 import page.nostos.app.ui.screens.notes.NoteSelectionActions
 import page.nostos.app.ui.screens.notes.NoteSelectionBar
@@ -479,6 +480,20 @@ fun BrainTopicDetailView(
                         style = NostosButtonStyle.Outline,
                         leadingIcon = painterResource(R.drawable.ic_graph),
                         modifier = Modifier.testTag("brain-topic-show-on-map"),
+                    )
+                }
+            }
+            if (detail.usedIn.isNotEmpty()) {
+                item(key = "topic-used-in") {
+                    val documentActions = LocalDocumentActions.current
+                    BrainTopicUsedIn(
+                        usage = detail.usedIn,
+                        onOpen = { id -> documentActions.onOpenDocument(id) },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NostosSpacing.screen)
+                                .padding(top = NostosSpacing.xLarge),
                     )
                 }
             }

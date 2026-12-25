@@ -106,6 +106,16 @@ asks for it.
    Resuming sends an HTTP Range request, completion renames the `.part` file
    atomically, and Wi-Fi-only is the default with a per-download mobile-data
    override. Removing a file never deletes book metadata, notes or progress.
+11. **Documents are a copy; document writes are phone data.** The tree, cached
+   content and kept notes live in `NostosDatabase` because they copy the
+   paired server. Creates, note attaches and detaches queue in
+   `CaptureDatabase`'s outbox with the same retry and refusal rules as the
+   other capture writes: a client UUID makes a create idempotent, creates
+   send before attaches and detaches, a definite refusal drops the row and
+   records a `LibraryWriteFailure`, and a 404 for a document deleted on the
+   web drops its local copy. Every opened document and its kept notes stay
+   readable offline. Without the `writings` feature the app hides Documents
+   and queues nothing.
 
 ## Highlight anchors
 

@@ -632,6 +632,7 @@ enum class LibraryWriteKind(
     Topic("TOPIC"),
     TopicKind("TOPIC_KIND_WRITE"),
     ReadingList("READING_LIST_WRITE"),
+    Writing("WRITING_WRITE"),
     ;
 
     companion object {

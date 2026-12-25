@@ -1006,6 +1006,12 @@
     <string name="brain_topic_often_with">Ofta tillsammans med</string>
     <string name="brain_topic_often_empty">Inget annat ämne delar anteckningar med det här än.</string>
     <string name="brain_topic_show_on_map">Visa på kartan</string>
+    <string name="brain_topic_used_in">Används i</string>
+    <string name="brain_topic_used_in_more_chip">+%1$d</string>
+    <plurals name="brain_topic_used_in_more">
+        <item quantity="one">%1$d dokument till</item>
+        <item quantity="other">%1$d dokument till</item>
+    </plurals>
     <string name="brain_topic_shared_with">Delade med %1$s</string>
     <string name="brain_topic_not_found_title">Ämnet hittades inte</string>
     <string name="brain_topic_not_found_body">Ämnet kan ha tagits bort.</string>
@@ -1475,4 +1481,67 @@
 
     <string name="book_write_failed_title">Ändringen sparades inte</string>
     <string name="book_write_failed_body">Servern avvisade ändringen.</string>
+
+    <!-- Documents -->
+    <string name="documents_title">Dokument</string>
+    <string name="documents_search_placeholder">Sök bland dokument…</string>
+    <string name="documents_last_changed">Senast ändrad %1$s</string>
+    <string name="documents_loading">Läser in dokument…</string>
+    <string name="documents_pending_notice">Sparat på telefonen. Ändringar synkas när du är online.</string>
+    <string name="documents_empty_title">Inga dokument än</string>
+    <string name="documents_empty_body">Spara en anteckning i ett dokument för att börja. Dokumenten finns kvar på telefonen för läsning offline.</string>
+    <string name="documents_folder_empty_title">Den här mappen är tom</string>
+    <string name="documents_folder_empty_body">Dokument i den här mappen visas här.</string>
+    <string name="documents_no_matches_title">Inga dokument matchar</string>
+    <string name="documents_no_matches_body">Prova ett annat namn.</string>
+    <string name="documents_offline_title">Ingen anslutning</string>
+    <string name="documents_offline_body">Dokumenten hämtas från servern. Anslut för att se dem.</string>
+    <string name="documents_offline_notice">Du är offline. Dokument som sparats på telefonen visas.</string>
+    <string name="documents_write_refused">Servern avvisade ändringen.</string>
+    <string name="documents_image">Bild</string>
+    <string name="documents_loading_document">Läser in dokumentet…</string>
+    <string name="documents_empty_document">Det här dokumentet är tomt.</string>
+    <string name="documents_content_unavailable_title">Dokumentet finns inte på telefonen</string>
+    <string name="documents_content_unavailable_body">Anslut för att läsa in det. När det har öppnats finns det kvar på telefonen för läsning offline.</string>
+    <string name="documents_not_found_title">Dokumentet hittades inte</string>
+    <string name="documents_not_found_body">Det kan ha tagits bort i Nostos.</string>
+    <string name="documents_continue_in_nostos">Fortsätt i Nostos</string>
+    <string name="documents_kept_heading">Sparade i det här dokumentet</string>
+    <string name="documents_notes_empty">Inga anteckningar är sparade i det här dokumentet än.</string>
+    <string name="documents_note_open">Öppna</string>
+    <string name="documents_note_remove">Ta bort</string>
+    <string name="documents_keep_action">Spara i ett dokument…</string>
+    <string name="documents_picker_title">Spara i ett dokument</string>
+    <string name="documents_picker_close">Stäng dokumentväljaren</string>
+    <plurals name="documents_picker_description">
+        <item quantity="one">Spara en referens till den här anteckningen i ett dokument. Anteckningen finns kvar i Hjärna; inget kopieras in i din text.</item>
+        <item quantity="other">Spara referenser till de här %1$d anteckningarna i ett dokument. Anteckningarna finns kvar i Hjärna; inget kopieras in i din text.</item>
+    </plurals>
+    <string name="documents_picker_loading">Läser in dokument</string>
+    <string name="documents_picker_load_error">Dokumenten kunde inte läsas in.</string>
+    <string name="documents_picker_new">Nytt dokument</string>
+    <string name="documents_picker_new_subtitle">Skapa ett nytt dokument</string>
+    <string name="documents_picker_title_label">Titel</string>
+    <string name="documents_picker_title_placeholder">Namnge det här dokumentet</string>
+    <string name="documents_picker_empty">Inga dokument än. Skapa ditt första dokument för att spara den här anteckningen i det.</string>
+    <string name="documents_picker_existing_heading">Befintligt dokument</string>
+    <string name="documents_picker_filter_placeholder">Filtrera dokument…</string>
+    <string name="documents_picker_filter_empty">Inga dokument matchar filtret.</string>
+    <string name="documents_picker_open_after">Öppna dokumentet efter att det sparats</string>
+    <string name="documents_picker_keep">Spara i ett dokument</string>
+    <string name="documents_picker_keeping">Sparar…</string>
+    <string name="documents_picker_done">Klar</string>
+    <string name="documents_picker_create_failed">Det gick inte att skapa dokumentet</string>
+    <string name="documents_picker_keep_failed">Det gick inte att kontrollera de sparade källorna</string>
+    <string name="documents_unavailable">Dokument är inte tillgängliga på den här servern.</string>
+    <string name="documents_picker_source_one">källa</string>
+    <string name="documents_picker_source_other">källor</string>
+    <string name="documents_picker_kept">Sparade %1$d %2$s i “%3$s”%4$s</string>
+    <string name="documents_picker_already_one">Den här källan är redan sparad i “%1$s”</string>
+    <string name="documents_picker_already_other">De här källorna är redan sparade i “%1$s”</string>
+    <string name="documents_picker_kept_partial">Sparade %1$d %2$s i “%3$s”; %4$d %5$s kunde inte läggas till%6$s</string>
+    <plurals name="documents_picker_already_suffix">
+        <item quantity="one">" · %1$d fanns redan där"</item>
+        <item quantity="other">" · %1$d fanns redan där"</item>
+    </plurals>
 </resources>

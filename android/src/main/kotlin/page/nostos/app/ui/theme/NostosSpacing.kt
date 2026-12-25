@@ -81,6 +81,7 @@ object NostosSizes {
     val noticePadding = NostosSpacing.large
     const val NOTICE_DANGER_FILL_ALPHA = 0.07f
     const val NOTICE_DANGER_BORDER_ALPHA = 0.22f
+    val documentPickerMaxHeight = 680.dp
 
     // Dock.
     val navBarHeight = 60.dp
@@ -167,6 +168,13 @@ object NostosSizes {
     val quoteRailWidth = 3.dp
     val quoteRailPaddingStart = 14.dp
     val quoteRailPaddingVertical = 2.dp
+
+    // Document reading page.
+    val documentListMarkerWidth = 24.dp
+    val documentCodePadding = 12.dp
+    val documentImageMinHeight = 120.dp
+    val documentImageMaxHeight = 320.dp
+    val documentTableCellWidth = 140.dp
 
     // PDF reader chrome.
     val pdfPenSize = 28.dp
