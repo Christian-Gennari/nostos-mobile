@@ -1008,17 +1008,23 @@ class NotesViewModel(
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         val description = text.trim().takeIf { it.isNotEmpty() }
         topicSaveError.value = false
+        val writeRoutes = state.value.canWriteTopics
         viewModelScope.launch {
             try {
-                saveTopic(
-                    TopicDraft(
-                        id = topic.id,
-                        name = topic.name,
-                        description = description,
-                        kindId = topic.kindId,
-                        kindSource = if (topic.kindId != null) topic.kindSource else null,
-                    ),
-                )
+                if (writeRoutes) {
+                    val result = runWrite { writes.setDescription(topicId, description) }
+                    topicSaveError.value = result !is LibraryWriteResult.Queued
+                } else {
+                    saveTopic(
+                        TopicDraft(
+                            id = topic.id,
+                            name = topic.name,
+                            description = description,
+                            kindId = topic.kindId,
+                            kindSource = if (topic.kindId != null) topic.kindSource else null,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
@@ -1035,17 +1041,23 @@ class NotesViewModel(
         val currentContent = content.value ?: return
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         topicSaveError.value = false
+        val writeRoutes = state.value.canWriteTopics
         viewModelScope.launch {
             try {
-                saveTopic(
-                    TopicDraft(
-                        id = topic.id,
-                        name = topic.name,
-                        description = topic.description,
-                        kindId = kindId,
-                        kindSource = if (kindId != null) KIND_SOURCE_READER else null,
-                    ),
-                )
+                if (writeRoutes) {
+                    val result = runWrite { writes.setKind(listOf(topicId), kindId) }
+                    topicSaveError.value = result !is LibraryWriteResult.Queued
+                } else {
+                    saveTopic(
+                        TopicDraft(
+                            id = topic.id,
+                            name = topic.name,
+                            description = topic.description,
+                            kindId = kindId,
+                            kindSource = if (kindId != null) KIND_SOURCE_READER else null,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {

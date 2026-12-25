@@ -17,5 +17,11 @@ data class BrainWriteActions(
         LibraryWriteResult.Unsupported(ServerFeatures.TOPICS_WRITE)
     },
     val deleteTopic: suspend (id: String) -> Boolean = { false },
+    val setDescription: suspend (id: String, text: String?) -> LibraryWriteResult = { _, _ ->
+        LibraryWriteResult.Unsupported(ServerFeatures.TOPICS_WRITE)
+    },
+    val setKind: suspend (ids: List<String>, kindId: String?) -> LibraryWriteResult = { _, _ ->
+        LibraryWriteResult.Unsupported(ServerFeatures.TOPICS_WRITE)
+    },
     val clearFailure: suspend (kind: LibraryWriteKind, entityId: String) -> Unit = { _, _ -> },
 )

@@ -53,7 +53,11 @@ class BrainViewModelTest {
         val renames = mutableListOf<Pair<String, String>>()
         val merges = mutableListOf<Pair<String, String>>()
         val deletes = mutableListOf<String>()
+        val descriptions = mutableListOf<Pair<String, String?>>()
+        val kindAssignments = mutableListOf<Pair<List<String>, String?>>()
         val clearedFailures = mutableListOf<Pair<LibraryWriteKind, String>>()
+        var setDescriptionResult: (String, String?) -> LibraryWriteResult = { id, _ -> LibraryWriteResult.Queued(id) }
+        var setKindResult: (List<String>, String?) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued() }
         var renameOutcome: (String, String) -> LibraryWriteResult = { id, _ -> LibraryWriteResult.Queued(id) }
         var mergeOutcome: (String, String) -> LibraryWriteResult = { _, target -> LibraryWriteResult.Queued(target) }
         var deleteOutcome: Boolean = true
@@ -198,6 +202,14 @@ class BrainViewModelTest {
                         deleteTopic = { id ->
                             deletes += id
                             deleteOutcome
+                        },
+                        setDescription = { id, text ->
+                            descriptions += id to text
+                            setDescriptionResult(id, text)
+                        },
+                        setKind = { ids, kindId ->
+                            kindAssignments += ids to kindId
+                            setKindResult(ids, kindId)
                         },
                         clearFailure = { kind, entityId ->
                             clearedFailures += kind to entityId
@@ -629,6 +641,56 @@ class BrainViewModelTest {
                 viewModel.state.value.selectedIds
                     .isEmpty(),
             )
+        }
+
+    @Test
+    fun descriptionAndKindEditsUseWriteRoutesWhenSupported(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE)
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openTopic(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+
+            viewModel.saveTopicDescription(SampleData.TOPIC_ATTENTION, "  Owning our focus  ")
+            runCurrent()
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION to "Owning our focus"), fake.descriptions)
+            assertTrue(fake.topicDrafts.isEmpty())
+            assertFalse(viewModel.state.value.topicSaveError)
+
+            viewModel.setTopicKind(SampleData.TOPIC_ATTENTION, personKind.id)
+            runCurrent()
+            assertEquals(listOf(listOf(SampleData.TOPIC_ATTENTION) to personKind.id), fake.kindAssignments)
+            assertTrue(fake.topicDrafts.isEmpty())
+
+            viewModel.setTopicKind(SampleData.TOPIC_ATTENTION, null)
+            runCurrent()
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION) to null, fake.kindAssignments.last())
+
+            fake.setDescriptionResult = { _, _ -> LibraryWriteResult.Invalid("too long") }
+            viewModel.saveTopicDescription(SampleData.TOPIC_ATTENTION, "More")
+            runCurrent()
+            assertTrue(viewModel.state.value.topicSaveError)
+        }
+
+    @Test
+    fun descriptionAndKindEditsFallBackToTheTopicUpsertWithoutTheFeature(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.saveTopicDescription(SampleData.TOPIC_ATTENTION, "Owning our focus")
+            viewModel.setTopicKind(SampleData.TOPIC_ATTENTION, personKind.id)
+            runCurrent()
+            assertTrue(fake.descriptions.isEmpty())
+            assertTrue(fake.kindAssignments.isEmpty())
+            assertEquals(2, fake.topicDrafts.size)
+            assertEquals("Owning our focus", fake.topicDrafts.first().description)
+            assertEquals(personKind.id, fake.topicDrafts.last().kindId)
+            assertEquals("reader", fake.topicDrafts.last().kindSource)
         }
 
     @Test

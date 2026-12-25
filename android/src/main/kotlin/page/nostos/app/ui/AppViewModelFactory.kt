@@ -268,6 +268,12 @@ class AppViewModelFactory(
                                 deleteTopic = { id ->
                                     container.runInAppScope { container.topicRepository.delete(id) }
                                 },
+                                setDescription = { id, text ->
+                                    container.runInAppScope { container.topicRepository.setDescription(id, text) }
+                                },
+                                setKind = { ids, kindId ->
+                                    container.runInAppScope { container.topicRepository.setKind(ids, kindId) }
+                                },
                                 clearFailure = { kind, entityId ->
                                     container.runInAppScope { container.topicRepository.clearFailure(kind, entityId) }
                                 },
