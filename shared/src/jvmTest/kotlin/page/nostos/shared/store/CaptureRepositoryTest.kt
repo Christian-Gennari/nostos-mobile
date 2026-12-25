@@ -393,7 +393,9 @@ class CaptureRepositoryTest {
                 assertEquals(page.nostos.shared.repository.BookType.Audiobook, pending.type)
                 assertEquals(
                     page.nostos.shared.repository.BookType.Audiobook,
-                    harness.device.library.book(localId)?.type,
+                    harness.device.library
+                        .book(localId)
+                        ?.type,
                 )
                 val outcome = harness.sync.uploadPendingBook(localId, harness.device.api)
                 assertEquals(CaptureStepOutcome.Done, outcome.outcome)

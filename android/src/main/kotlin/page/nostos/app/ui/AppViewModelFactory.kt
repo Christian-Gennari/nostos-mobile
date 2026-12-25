@@ -11,8 +11,8 @@ import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
 import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.NetworkStatus
-import page.nostos.app.data.localCoverFile
 import page.nostos.app.data.displayNameOf
+import page.nostos.app.data.localCoverFile
 import page.nostos.app.data.stageSharedFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
@@ -37,6 +37,7 @@ import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ServerFeatures
 import java.io.File
+import java.io.IOException
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -663,16 +664,23 @@ class AppViewModelFactory(
         return viewModel as T
     }
 
+    /** False when the file cannot be read, is not a book, or cannot be stored. */
     private suspend fun addFileBook(
         container: AppContainer,
         uriText: String,
-    ) {
+    ): Boolean {
         val context = container.applicationContext
         val uri = uriText.toUri()
         val staged =
             withContext(Dispatchers.IO) {
-                stageSharedFile(context, uri, displayNameOf(context.contentResolver, uri))
-            } ?: return
+                try {
+                    stageSharedFile(context, uri, displayNameOf(context.contentResolver, uri))
+                } catch (_: IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                }
+            } ?: return false
         val metadata =
             withContext(Dispatchers.IO) {
                 BookMetadataReader.read(File(staged.stagingPath), staged.kind)
@@ -695,8 +703,13 @@ class AppViewModelFactory(
                         sha256 = staged.sha256,
                     )
                 }
-            }.getOrNull() ?: return
+            }.getOrNull()
+        if (localId == null) {
+            withContext(Dispatchers.IO) { File(staged.stagingPath).delete() }
+            return false
+        }
         container.enqueueBookUpload(localId)
         container.requestCaptureSync()
+        return true
     }
 }

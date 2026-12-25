@@ -174,8 +174,7 @@ class BookEditRepository(
     suspend fun removeBooksFromCollection(
         bookIds: List<String>,
         collectionId: String,
-    ): LibraryWriteResult =
-        updateBooksCollection(bookIds) { current -> current.filter { it != collectionId } }
+    ): LibraryWriteResult = updateBooksCollection(bookIds) { current -> current.filter { it != collectionId } }
 
     private suspend fun updateBooksCollection(
         bookIds: List<String>,

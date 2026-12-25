@@ -730,6 +730,7 @@ private fun AppNavHost(
                                                     )
                                                 },
                                                 onDismissFailure = viewModel::dismissFailure,
+                                                onDismissFileAddFailure = viewModel::dismissFileAddFailure,
                                                 onDismissDialog = viewModel::dismissDialog,
                                                 onConfirmDialog = viewModel::confirmDialog,
                                                 modifier = paneModifier,

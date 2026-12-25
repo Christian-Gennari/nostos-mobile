@@ -182,6 +182,7 @@ private data class LibraryOverlay(
     val collectionEditor: CollectionEditorState? = null,
     val collectionMove: CollectionMoveState? = null,
     val collectionError: CollectionError? = null,
+    val fileAddFailed: Boolean = false,
 )
 
 private data class LibraryFeatures(
@@ -227,6 +228,8 @@ data class LibraryUiState(
     val collectionMove: CollectionMoveState? = null,
     val collectionError: CollectionError? = null,
     val failures: List<LibraryFailureNotice> = emptyList(),
+    /** The chosen file could not be read or stored. */
+    val fileAddFailed: Boolean = false,
 ) {
     val hasAnyBooks: Boolean get() = totalCount > 0
     val hasActiveFilters: Boolean
@@ -278,7 +281,7 @@ class LibraryViewModel(
     private val createCollection: suspend (String, String?) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued() },
     private val updateCollection: suspend (String, String, String?) -> LibraryWriteResult = { _, _, _ -> LibraryWriteResult.Queued() },
     private val deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
-    private val addFileBook: suspend (String) -> Unit = {},
+    private val addFileBook: suspend (String) -> Boolean = { true },
     private val observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
     private val resolveFailureName: suspend (LibraryWriteFailure) -> String? = { null },
     private val clearWriteFailure: suspend (LibraryWriteKind, String) -> Unit = { _, _ -> },
@@ -507,6 +510,7 @@ class LibraryViewModel(
                 collectionEditor = aux.overlay.collectionEditor,
                 collectionMove = aux.overlay.collectionMove,
                 collectionError = aux.overlay.collectionError,
+                fileAddFailed = aux.overlay.fileAddFailed,
                 failures =
                     currentData?.failures.orEmpty().map { failure ->
                         val name =
@@ -736,7 +740,14 @@ class LibraryViewModel(
 
     fun addChosenFile(uriText: String) {
         if (uriText.isBlank()) return
-        viewModelScope.launch { addFileBook(uriText) }
+        updateOverlay { it.copy(fileAddFailed = false) }
+        viewModelScope.launch {
+            if (!addFileBook(uriText)) updateOverlay { it.copy(fileAddFailed = true) }
+        }
+    }
+
+    fun dismissFileAddFailure() {
+        updateOverlay { it.copy(fileAddFailed = false) }
     }
 
     fun setFavourite(

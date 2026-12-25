@@ -390,6 +390,8 @@
     <string name="library_write_failed_title">The change was not saved</string>
     <string name="library_failure_book">Book: %1$s</string>
     <string name="library_failure_collection">Collection: %1$s</string>
+    <string name="library_file_failed_title">The file was not added</string>
+    <string name="library_file_failed_body">Choose an EPUB, PDF or audiobook file that is on this phone, and try again.</string>
     <string name="library_failure_dismiss">Dismiss</string>
 
     <string name="notes_clear_search">Clear search</string>

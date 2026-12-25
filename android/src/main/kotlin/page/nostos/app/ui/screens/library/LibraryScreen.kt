@@ -170,6 +170,7 @@ fun LibraryScreen(
     onCreatePaperBook: () -> Unit = {},
     onScanIsbn: () -> Unit = {},
     onDismissFailure: (LibraryFailureNotice) -> Unit = {},
+    onDismissFileAddFailure: () -> Unit = {},
     onDismissDialog: () -> Unit = {},
     onConfirmDialog: () -> Unit = {},
 ) {
@@ -226,6 +227,7 @@ fun LibraryScreen(
                                 onCreatePaperBook = onCreatePaperBook,
                                 onScanIsbn = onScanIsbn,
                                 onDismissFailure = onDismissFailure,
+                                onDismissFileAddFailure = onDismissFileAddFailure,
                             )
                         }
                         libraryContentRows(
@@ -285,6 +287,7 @@ fun LibraryScreen(
                                 onCreatePaperBook = onCreatePaperBook,
                                 onScanIsbn = onScanIsbn,
                                 onDismissFailure = onDismissFailure,
+                                onDismissFileAddFailure = onDismissFileAddFailure,
                             )
                         }
                         libraryGridContent(
@@ -593,6 +596,7 @@ private fun LibraryHeader(
     onCreatePaperBook: () -> Unit,
     onScanIsbn: () -> Unit,
     onDismissFailure: (LibraryFailureNotice) -> Unit,
+    onDismissFileAddFailure: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -662,6 +666,20 @@ private fun LibraryHeader(
             onValueChange = onQueryChange,
             placeholder = stringResource(R.string.library_search_placeholder),
         )
+        if (state.fileAddFailed) {
+            Spacer(Modifier.height(NostosSpacing.small))
+            HelpNotice(
+                title = stringResource(R.string.library_file_failed_title),
+                body = stringResource(R.string.library_file_failed_body),
+                modifier = Modifier.testTag("library-file-failed"),
+                danger = true,
+            ) {
+                NostosTextAction(
+                    text = stringResource(R.string.library_failure_dismiss),
+                    onClick = onDismissFileAddFailure,
+                )
+            }
+        }
         state.failures.forEach { notice ->
             Spacer(Modifier.height(NostosSpacing.small))
             LibraryFailureNoticeCard(

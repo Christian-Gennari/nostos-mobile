@@ -279,4 +279,12 @@ class LibraryActionsScreenshotsTest {
         captureRoot("library-actions-failure-light", ThemeMode.Light)
         captureRoot("library-actions-failure-dark", ThemeMode.Dark)
     }
+
+    @Test
+    fun fileFailureNoticeScreenshots() {
+        state = sampleState().copy(fileAddFailed = true)
+        setLibraryContent()
+        captureRoot("library-actions-file-failed-light", ThemeMode.Light)
+        captureRoot("library-actions-file-failed-dark", ThemeMode.Dark)
+    }
 }

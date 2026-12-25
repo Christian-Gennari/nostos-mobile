@@ -390,6 +390,8 @@
     <string name="library_write_failed_title">Ändringen sparades inte</string>
     <string name="library_failure_book">Bok: %1$s</string>
     <string name="library_failure_collection">Samling: %1$s</string>
+    <string name="library_file_failed_title">Filen lades inte till</string>
+    <string name="library_file_failed_body">Välj en EPUB-, PDF- eller ljudboksfil som finns på telefonen och försök igen.</string>
     <string name="library_failure_dismiss">Stäng</string>
 
     <string name="notes_clear_search">Rensa sökningen</string>
