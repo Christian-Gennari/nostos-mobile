@@ -1249,4 +1249,21 @@
 
     <string name="book_write_failed_title">Ändringen sparades inte</string>
     <string name="book_write_failed_body">Servern avvisade ändringen.</string>
+
+    <!-- Documents -->
+    <string name="documents_title">Dokument</string>
+    <string name="documents_search_placeholder">Sök bland dokument…</string>
+    <string name="documents_last_changed">Senast ändrad %1$s</string>
+    <string name="documents_loading">Läser in dokument…</string>
+    <string name="documents_pending_notice">Sparat på telefonen. Ändringar synkas när du är online.</string>
+    <string name="documents_empty_title">Inga dokument än</string>
+    <string name="documents_empty_body">Spara en anteckning i ett dokument för att börja. Dokumenten finns kvar på telefonen för läsning offline.</string>
+    <string name="documents_folder_empty_title">Den här mappen är tom</string>
+    <string name="documents_folder_empty_body">Dokument i den här mappen visas här.</string>
+    <string name="documents_no_matches_title">Inga dokument matchar</string>
+    <string name="documents_no_matches_body">Prova ett annat namn.</string>
+    <string name="documents_offline_title">Ingen anslutning</string>
+    <string name="documents_offline_body">Dokumenten hämtas från servern. Anslut för att se dem.</string>
+    <string name="documents_offline_notice">Du är offline. Dokument som sparats på telefonen visas.</string>
+    <string name="documents_write_refused">Servern avvisade ändringen.</string>
 </resources>

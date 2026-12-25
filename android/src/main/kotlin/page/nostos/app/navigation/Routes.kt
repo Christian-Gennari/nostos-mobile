@@ -36,6 +36,14 @@ data object SettingsRoute
 data object DownloadsRoute
 
 @Serializable
+data object DocumentsRoute
+
+@Serializable
+data class DocumentRoute(
+    val writingId: String,
+)
+
+@Serializable
 data object ToReadRoute
 
 @Serializable

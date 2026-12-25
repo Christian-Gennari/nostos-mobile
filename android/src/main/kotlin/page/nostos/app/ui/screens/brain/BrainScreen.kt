@@ -68,6 +68,7 @@ import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.notes.BrainPlace
 import page.nostos.app.ui.screens.notes.BrainTopicSummary
 import page.nostos.app.ui.screens.notes.NoteDetailPane
@@ -332,6 +333,17 @@ fun BrainScreen(
 @Composable
 private fun BrainHeader(onOpenCapture: () -> Unit) {
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val documentActions = LocalDocumentActions.current
+    val documents: @Composable () -> Unit = {
+        if (documentActions.showDocuments) {
+            NostosTopBarIconButton(
+                painter = painterResource(R.drawable.ic_file_text),
+                contentDescription = stringResource(R.string.documents_title),
+                onClick = documentActions.onOpenDocuments,
+                modifier = Modifier.testTag("brain-documents"),
+            )
+        }
+    }
     val capture: @Composable () -> Unit = {
         NostosTopBarIconButton(
             painter = painterResource(R.drawable.ic_plus),
@@ -354,6 +366,7 @@ private fun BrainHeader(onOpenCapture: () -> Unit) {
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                documents()
                 capture()
             }
         } else {
@@ -365,6 +378,7 @@ private fun BrainHeader(onOpenCapture: () -> Unit) {
                     text = stringResource(R.string.nav_notes),
                     modifier = Modifier.weight(1f),
                 )
+                documents()
                 capture()
             }
         }

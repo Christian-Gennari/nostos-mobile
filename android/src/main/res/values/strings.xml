@@ -1249,4 +1249,21 @@
 
     <string name="book_write_failed_title">Change not saved</string>
     <string name="book_write_failed_body">The server refused this change.</string>
+
+    <!-- Documents -->
+    <string name="documents_title">Documents</string>
+    <string name="documents_search_placeholder">Search documents…</string>
+    <string name="documents_last_changed">Last changed %1$s</string>
+    <string name="documents_loading">Loading documents…</string>
+    <string name="documents_pending_notice">Saved on this phone. Changes sync when you are online.</string>
+    <string name="documents_empty_title">No documents yet</string>
+    <string name="documents_empty_body">Keep a note in a document to start one. Documents stay on this phone for reading offline.</string>
+    <string name="documents_folder_empty_title">This folder is empty</string>
+    <string name="documents_folder_empty_body">Documents in this folder appear here.</string>
+    <string name="documents_no_matches_title">No documents match</string>
+    <string name="documents_no_matches_body">Try another name.</string>
+    <string name="documents_offline_title">No connection</string>
+    <string name="documents_offline_body">Documents load from your server. Connect to see them.</string>
+    <string name="documents_offline_notice">You are offline. Documents saved on this phone are shown.</string>
+    <string name="documents_write_refused">The server refused this change.</string>
 </resources>

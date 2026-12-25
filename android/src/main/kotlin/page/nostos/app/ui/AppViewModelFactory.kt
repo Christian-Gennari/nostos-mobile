@@ -14,6 +14,7 @@ import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.documents.DocumentsViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.LibraryViewModel
@@ -333,6 +334,22 @@ class AppViewModelFactory(
 
                 modelClass.isAssignableFrom(NotesViewModel::class.java) -> {
                     notesViewModel(savedState, notesTopicId)
+                }
+
+                modelClass.isAssignableFrom(DocumentsViewModel::class.java) -> {
+                    DocumentsViewModel(
+                        observeWritings = { container.writingRepository.observeAll() },
+                        observeSupported = { container.serverFeatures.observeSupports(ServerFeatures.WRITINGS) },
+                        observeFailures = { container.writingRepository.observeFailures() },
+                        observePendingCount = { container.writingRepository.observePendingCount() },
+                        syncDocuments = { container.syncDocuments() },
+                        clearFailure = { kind, entityId ->
+                            container.runInAppScope {
+                                container.writingRepository.clearFailure(kind, entityId)
+                            }
+                        },
+                        savedState = savedState,
+                    )
                 }
 
                 modelClass.isAssignableFrom(ToReadViewModel::class.java) -> {
