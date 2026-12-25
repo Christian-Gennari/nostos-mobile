@@ -49,6 +49,8 @@ data class SettingsUiState(
     val language: AppLanguage = AppLanguage.System,
     val wifiOnlyDownloads: Boolean = true,
     val prompt: UnpairPrompt? = null,
+    val webSettings: List<WebSettingsLink> = emptyList(),
+    val feedbackUrl: String? = null,
 )
 
 sealed interface SettingsEvent {
@@ -94,6 +96,8 @@ class SettingsViewModel(
                 reconnect = (launch as? LaunchState.Home)?.reconnect,
                 theme = themeFlow.value,
                 prompt = promptNow,
+                webSettings = webSettingsLinks(account?.origin),
+                feedbackUrl = feedbackUrl(account?.origin),
             )
         }.combine(themeFlow) { settingsState, theme ->
             settingsState.copy(theme = theme)

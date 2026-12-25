@@ -13,6 +13,8 @@ import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.accept
 import io.ktor.client.request.delete
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -25,6 +27,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
@@ -1099,6 +1102,46 @@ class NostosApi(
             val response = authenticatedGet("/mobile/v1/assistant/status")
             checkStatus(response)
             readAssistantJson(response, AssistantStatusWire.serializer())
+        }
+
+    /**
+     * Uploads one recorded voice clip to the paired server's transcription
+     * route. The audio is sent as multipart `file` with its recording filename
+     * and content type; the server answers with the trimmed text.
+     */
+    suspend fun transcribeAssistantAudio(
+        audio: ByteArray,
+        fileName: String,
+        contentType: String,
+        language: String? = null,
+    ): AssistantTranscriptionResponseWire =
+        call {
+            val token = tokenOrFail()
+            val response =
+                client.post(url("/mobile/v1/assistant/transcribe")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Application.Json)
+                    setBody(
+                        MultiPartFormDataContent(
+                            formData {
+                                append(
+                                    key = "file",
+                                    value = audio,
+                                    headers =
+                                        Headers.build {
+                                            append(HttpHeaders.ContentType, contentType)
+                                            append(HttpHeaders.ContentDisposition, "filename=\"$fileName\"")
+                                        },
+                                )
+                                if (!language.isNullOrBlank()) {
+                                    append("language", language)
+                                }
+                            },
+                        ),
+                    )
+                }
+            checkStatus(response)
+            readAssistantJson(response, AssistantTranscriptionResponseWire.serializer())
         }
 
     /**
