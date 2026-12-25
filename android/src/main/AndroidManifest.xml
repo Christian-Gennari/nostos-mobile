@@ -125,6 +125,11 @@
                 android:name="com.google.android.gms.car.application"
                 android:resource="@xml/automotive_app_desc" />
         </service>
+
+        <service
+            android:name=".readaloud.ReadAloudService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 
 </manifest>
