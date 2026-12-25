@@ -54,6 +54,9 @@ the pictures are sample data.
 
 ## Tokens
 
+The shared components follow the web app's primitives. The mapping and the few
+deliberate differences are in [web-parity.md](web-parity.md).
+
 | Token | Light | Paper | Dark |
 | --- | --- | --- | --- |
 | background | `#FBFBFC` | `#FBF5EB` | `#0D0E11` |
@@ -63,7 +66,7 @@ the pictures are sample data.
 | light text | `#6A6B6F` | `#716558` | `#8B909F` |
 | border | `#E5E7EB` | `#E6DFD3` | `#2A2D37` |
 | primary CTA | `#121316` | `#382B21` | `#F0F1F4` |
-| accent | `#293E32` | `#293E32` | `#A9CFC2` |
+| accent | `#293E32` | `#293E32` | `#8FBFAE` |
 
 Highlight pens: sage `#B7E4CF`, amber `#FFDA00`, blue `#BCD9F2`, rose `#F7C6D9`.
 Highlighted quotes sit beside a square vertical rail in their pen colour across
@@ -71,15 +74,16 @@ all themes, matching the web app.
 
 | Use | Type |
 | --- | --- |
-| Screen title | Newsreader Medium 32 sp |
+| Screen title | Newsreader Medium 28 sp |
 | Book or section title | Newsreader Medium 23 to 28 sp |
 | Quote | Newsreader Regular 19 sp, line height 1.5 |
 | Body | Hanken Grotesk Regular 15 sp |
-| Button and row title | Hanken Grotesk SemiBold 15 to 16 sp |
+| Button | Hanken Grotesk Medium 15 sp |
+| Row title | Hanken Grotesk SemiBold 15 sp |
 | Detail | Hanken Grotesk Regular 13 sp |
 
 Side margin 24 dp. Spacing in steps of 4 dp. Buttons and inputs use 8 dp
-corners (buttons 50 dp high). Covers have 6 dp corners and keep a 2:3 shape.
+corners (buttons 44 dp high in a 48 dp target). Covers have 6 dp corners and keep a 2:3 shape.
 Rows are separated by a line, not put in cards. A highlighted quote is drawn in
 Newsreader beside a 3 dp square rail in its pen colour (or the hairline border
 when no pen is stored), matching the web app.
