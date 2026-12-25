@@ -30,6 +30,11 @@ interface PdfReaderBridgeHost {
 
     fun onViewStateChanged(json: String)
 
+    fun onPageText(
+        pageNumber: Int,
+        json: String,
+    )
+
     fun onError(message: String)
 }
 
@@ -67,6 +72,12 @@ class PdfReaderBridge(
 
     @JavascriptInterface
     fun onViewStateChanged(json: String) = host.onViewStateChanged(json)
+
+    @JavascriptInterface
+    fun onPageText(
+        pageNumber: Int,
+        json: String,
+    ) = host.onPageText(pageNumber, json)
 
     @JavascriptInterface
     fun onError(message: String) = host.onError(message)

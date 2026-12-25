@@ -12,6 +12,10 @@
   --highlight-blue-hover: #a6cbea;
   --highlight-rose: #f7c6d9;
   --highlight-rose-hover: #f2b0c9;
+  /* Theme tokens from docs/web-parity.md: accent in light and dark. */
+  --color-accent: #293e32;
+  --read-aloud-mark-fill: rgba(41, 62, 50, 0.2);
+  --read-aloud-rule: #293e32;
 }
 
 html, body {
@@ -227,6 +231,34 @@ html, body {
   height: 0;
   border-top: 2px dotted #2563eb;
   pointer-events: none;
+}
+
+/* The sentence read aloud: a pale accent wash with a 2 px accent rule under it. */
+.read-aloud-mark-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 11;
+  mix-blend-mode: multiply;
+}
+
+.read-aloud-mark-box {
+  position: absolute;
+  background-color: var(--read-aloud-mark-fill);
+  box-shadow: 0 2px 0 0 var(--read-aloud-rule);
+}
+
+/* Dark reading mode: a pale wash and rule that stay visible over the dark page. */
+body.dark-reading .read-aloud-mark-layer {
+  mix-blend-mode: normal;
+}
+
+body.dark-reading .read-aloud-mark-box {
+  background-color: rgba(143, 191, 174, 0.28);
+  box-shadow: 0 2px 0 0 #8fbfae;
 }
 
 /* Dark reading mode: invert the page canvas only, keeping highlight pens coloured.

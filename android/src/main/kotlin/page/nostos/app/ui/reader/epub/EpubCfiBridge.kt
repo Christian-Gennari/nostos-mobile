@@ -108,7 +108,7 @@ object EpubCfiBridge {
           if (!N) { return {found:false}; }
           var cfi = ${jsString(cfi)};
           var quote = {text: ${jsString(text)}, before: ${jsString(before)}, after: ${jsString(after)}};
-          function norm(s){ return String(s || '').replace(/\\s+/g, ' ').trim(); }
+          function norm(s){ return String(s || '').replace(/\s+/g, ' ').trim(); }
           var range = null;
           var usedCfi = false;
           if (cfi && cfi.indexOf('epubcfi(') === 0) {
@@ -150,10 +150,12 @@ object EpubCfiBridge {
         """.trimIndent()
 
     /**
-     * Selects the stored anchor in the current chapter so Readium can produce a
-     * navigable Locator. A collapsed CFI is widened by one character.
+     * Finds the stored anchor in the current chapter and answers its words with
+     * context, enough for a navigable Locator. A collapsed CFI is widened to the
+     * next character that shows. The page's selection is left alone: one that
+     * stayed behind would swallow the reader's first tap.
      */
-    fun selectAnchorScript(
+    fun locateAnchorScript(
         spineBase: String,
         cfi: String?,
         text: String?,
@@ -166,7 +168,7 @@ object EpubCfiBridge {
           if (!N) { return {found:false}; }
           var cfi = ${jsString(cfi)};
           var quote = {text: ${jsString(text)}, before: ${jsString(before)}, after: ${jsString(after)}};
-          function norm(s){ return String(s || '').replace(/\\s+/g, ' ').trim(); }
+          function norm(s){ return String(s || '').replace(/\s+/g, ' ').trim(); }
           var range = null;
           var usedCfi = false;
           if (cfi && cfi.indexOf('epubcfi(') === 0) {
@@ -188,33 +190,28 @@ object EpubCfiBridge {
           }
           if (!range) { return {found:false}; }
           function expand(node, offset) {
-            if (node && node.nodeType === 3) {
-              var data = node.data || '';
-              if (offset < data.length) {
-                range.setEnd(node, offset + 1);
-              } else if (offset > 0) {
-                range.setStart(node, offset - 1);
-              }
-              return;
-            }
-            var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
+            var root = document.body;
+            var point = document.createRange();
+            point.setStart(node, offset);
+            point.collapse(true);
+            var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
             var current;
             while ((current = walker.nextNode())) {
-              if (!current.data || !current.data.trim()) { continue; }
               if (current.parentNode && N.isReadiumInjected(current.parentNode)) { continue; }
-              range.setStart(current, 0);
-              range.setEnd(current, 1);
-              return;
+              var data = current.data || '';
+              for (var i = 0; i < data.length; i++) {
+                if (/\s/.test(data[i])) { continue; }
+                if (point.comparePoint(current, i) < 0) { continue; }
+                range.setStart(current, i);
+                range.setEnd(current, i + 1);
+                return;
+              }
             }
           }
           if (range.collapsed) {
             expand(range.startContainer, range.startOffset);
           }
           if (!range || range.collapsed) { return {found:false}; }
-          var sel = window.getSelection();
-          if (!sel) { return {found:false}; }
-          sel.removeAllRanges();
-          sel.addRange(range);
           var pre = document.createRange();
           pre.selectNodeContents(document.body);
           try { pre.setEnd(range.startContainer, range.startOffset); } catch (e) {}

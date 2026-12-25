@@ -633,6 +633,73 @@ class NostosApi(
             }
         }
 
+    /**
+     * Reads which natural voices the paired server offers for [language].
+     * A host without a server voice answers `available = false` with a reason.
+     */
+    suspend fun readAloudStatus(language: String?): ReadAloudStatusDto =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/read-aloud/status") {
+                    if (!language.isNullOrBlank()) parameter("language", language)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
+     * Renders [text] as one sentence of audio and returns the bytes as the
+     * server sent them. The text is never logged. A refusal keeps the server's
+     * stable code on [NostosError.ServerError.code], which the reader uses to
+     * choose its fallback notice.
+     */
+    suspend fun readAloudSpeech(
+        text: String,
+        voice: String? = null,
+        language: String? = null,
+    ): ByteArray =
+        call {
+            val token = tokenOrFail()
+            val body =
+                NostosJson.encodeToString(
+                    ReadAloudSpeechRequest.serializer(),
+                    ReadAloudSpeechRequest(text = text, voice = voice, language = language),
+                )
+            val response =
+                client.post(url("/mobile/v1/read-aloud/speech")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    contentType(ContentType.Application.Json)
+                    accept(ContentType.Any)
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            val status = response.status.value
+            if (status in 200..299) {
+                try {
+                    response.body<ByteArray>()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Throwable) {
+                    if (isMalformed(failure)) throw NostosError.MalformedAnswer(failure)
+                    throw wrapFailure(failure)
+                }
+            } else {
+                val detail =
+                    try {
+                        val text = response.bodyAsChannel().toByteArray().decodeToString()
+                        runCatching { NostosJson.decodeFromString(ErrorResponse.serializer(), text) }.getOrNull()
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                throw NostosError.ServerError(
+                    status = status,
+                    detail = detail?.error?.takeIf { it.isNotBlank() },
+                    code = detail?.code?.takeIf { it.isNotBlank() },
+                )
+            }
+        }
+
     /** Reads the whole To read list. */
     suspend fun readingList(): ReadingListResponse =
         call {

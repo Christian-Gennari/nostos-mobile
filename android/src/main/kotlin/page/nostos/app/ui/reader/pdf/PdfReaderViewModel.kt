@@ -23,6 +23,7 @@ import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookDetail
+import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.ProgressState
@@ -79,6 +80,8 @@ data class PdfReaderUiState(
     val bookId: String,
     val title: String = "",
     val author: String? = null,
+    val language: String? = null,
+    val editions: List<BookSummary> = emptyList(),
     val pdfPath: String? = null,
     val contentReady: Boolean = false,
     val unavailable: Boolean = false,
@@ -254,6 +257,8 @@ class PdfReaderViewModel(
             current.copy(
                 title = value?.book?.title.orEmpty(),
                 author = value?.book?.author,
+                language = value?.book?.language,
+                editions = value?.editions.orEmpty(),
                 pdfPath = path,
                 unavailable = !available,
             )

@@ -7,7 +7,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -28,6 +30,7 @@ import page.nostos.app.player.AudioTimeEdit
 import page.nostos.app.player.PlayerUiState
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
+import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
@@ -174,6 +177,59 @@ class AudioPlayerScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.player_clip_play)).performClick()
         assertEquals(1, playedClips)
+    }
+
+    @Test
+    fun playerMenuOffersContinueInAnotherEditionAndItsDeclineOpensWhereLeft() {
+        var chosen: String? = null
+        var openedWhereLeft: String? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state().copy(editions = listOf(ebookEdition)),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onChooseEdition = { targetId ->
+                        chosen = targetId
+                        SwitchEditionOutcome.PlaceNotFound
+                    },
+                    onOpenEditionWhereLeft = { targetId -> openedWhereLeft = targetId },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_more_actions))
+            .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_more_switch_audio_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.switch_edition_title)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.switch_edition_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag("switch-edition-epub").performClick()
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            composeRule
+                .onAllNodesWithText(strings.getString(R.string.switch_edition_declined_exact))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+        assertEquals(SampleData.MIDDLEMARCH_ID, chosen)
+        composeRule.onNodeWithText(strings.getString(R.string.switch_edition_open_where_left)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(SampleData.MIDDLEMARCH_ID, openedWhereLeft)
     }
 
     @Test

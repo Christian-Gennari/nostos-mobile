@@ -18,6 +18,13 @@
         android:name="android.hardware.camera.any"
         android:required="false" />
 
+    <!-- Without this, Android 11 and later hide the phone's speech engine from read aloud. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".NostosApplication"
         android:allowBackup="false"
@@ -130,6 +137,11 @@
                 android:name="com.google.android.gms.car.application"
                 android:resource="@xml/automotive_app_desc" />
         </service>
+
+        <service
+            android:name=".readaloud.ReadAloudService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
     </application>
 
 </manifest>

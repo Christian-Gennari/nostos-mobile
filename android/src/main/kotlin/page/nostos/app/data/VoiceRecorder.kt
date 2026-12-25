@@ -34,6 +34,7 @@ interface VoiceRecorder {
 /** Android MediaRecorder voice notes in the app cache (AAC in an M4A container). */
 class AndroidVoiceRecorder(
     context: Context,
+    private val beforeStart: () -> Unit = {},
 ) : VoiceRecorder {
     private val appContext = context.applicationContext
     private val cacheDir = File(appContext.cacheDir, VOICE_CACHE_DIR)
@@ -46,6 +47,7 @@ class AndroidVoiceRecorder(
         val target = File(cacheDir, "recording-${UUID.randomUUID()}.m4a")
         val next = createRecorder()
         return try {
+            beforeStart()
             next.setAudioSource(MediaRecorder.AudioSource.MIC)
             next.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
             next.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
