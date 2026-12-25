@@ -38,6 +38,8 @@ internal data class BookSummaryRow(
     val firstPublished: String? = null,
     val editionDescription: String? = null,
     val editionSubtitle: String? = null,
+    val duration: String? = null,
+    val narrator: String? = null,
 )
 
 internal data class LibraryCountsRow(

@@ -175,6 +175,9 @@ data class BookSummary(
     val firstPublished: String? = null,
     val editionDescription: String? = null,
     val editionSubtitle: String? = null,
+    /** Audiobook length as the server prints it, for example `08:12:00`. */
+    val duration: String? = null,
+    val narrator: String? = null,
 )
 
 /** The home desk: the book to continue and the other open books. */

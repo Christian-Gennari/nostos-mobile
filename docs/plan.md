@@ -28,7 +28,7 @@ All four need native code at the centre, not at the edge.
 | Area | In 1.0 | Not in 1.0 |
 | --- | --- | --- |
 | Library | Browse, collections (create, rename, move, delete), search, sort, filters with counts, quick actions, multi-select bulk actions, add book (file, paper book, ISBN scan), download, reading status, To read list with suggestions, unlink, "I got this book" and ISBN lookup, full book page (status, finished date, paper page, rating, review, favourite, details, cover, editions, notes, delete, file upload/replace) | Bulk metadata editing, catalogue search, native imports, backups and server settings (linked from Settings) |
-| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages, read aloud with device or server voices | Live read-along sentence sync |
+| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages, read aloud with device or server voices, live read-along sentence sync | — |
 | PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)), read aloud with device or server voices | Highlights across two pages |
 | Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips, continue in another edition | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books, note edit/topics/delete with undo on the book page | Handwriting recognition |
