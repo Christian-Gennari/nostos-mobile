@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +35,7 @@ import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
+import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
 import page.nostos.app.ui.components.NostosSwitch
@@ -119,7 +118,7 @@ fun DownloadsScreen(
             NostosButton(
                 text = stringResource(R.string.downloads_clear_all),
                 onClick = onRequestClearAll,
-                style = NostosButtonStyle.Outline,
+                style = NostosButtonStyle.Danger,
                 modifier = Modifier.testTag("downloads-clear-all"),
             )
         }
@@ -231,7 +230,6 @@ private fun PromptDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
     val title: String
     val body: String
     val confirmLabel: String
@@ -248,44 +246,14 @@ private fun PromptDialog(
             confirmLabel = stringResource(R.string.downloads_remove_collection_action)
         }
     }
-    AlertDialog(
-        onDismissRequest = onCancel,
+    NostosDialog(
+        title = title,
+        body = body,
+        confirmText = confirmLabel,
+        onConfirm = onConfirm,
+        onDismiss = onCancel,
         modifier = Modifier.testTag("downloads-prompt"),
-        containerColor = colors.surface,
-        titleContentColor = colors.text,
-        textContentColor = colors.muted,
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
-            )
-        },
-        text = {
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.muted,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text(
-                    text = confirmLabel,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.error,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                )
-            }
-        },
+        danger = true,
     )
 }
 
@@ -533,6 +501,7 @@ private fun DownloadedBookRow(
             NostosTextAction(
                 text = stringResource(R.string.downloads_action_remove_download),
                 onClick = { onRemove(book.bookId) },
+                danger = true,
             )
         }
     }
@@ -571,6 +540,7 @@ private fun DownloadCollectionRow(
         NostosTextAction(
             text = stringResource(R.string.downloads_remove_collection_action),
             onClick = onRemove,
+            danger = true,
         )
     }
 }

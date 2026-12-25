@@ -185,7 +185,7 @@ fun ConnectScreen(
 
                 state.serverError?.let { error ->
                     Spacer(Modifier.height(NostosSpacing.large))
-                    HelpTextNotice(help = errorHelp(error))
+                    HelpTextNotice(help = errorHelp(error), danger = true)
                 }
 
                 state.httpWarning?.let { ready ->
@@ -216,6 +216,7 @@ fun ConnectScreen(
                         NostosButton(
                             text = stringResource(R.string.connect_remove_confirm),
                             onClick = onConfirmRemoveData,
+                            style = NostosButtonStyle.Danger,
                         )
                         Spacer(Modifier.height(NostosSpacing.small))
                         NostosButton(

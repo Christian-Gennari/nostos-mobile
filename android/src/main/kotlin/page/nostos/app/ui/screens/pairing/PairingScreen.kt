@@ -125,7 +125,7 @@ fun PairingScreen(
                 )
                 state.startError?.let { error ->
                     Spacer(Modifier.height(NostosSpacing.xLarge))
-                    HelpTextNotice(help = errorHelp(error))
+                    HelpTextNotice(help = errorHelp(error), danger = true)
                 }
             }
 
@@ -223,7 +223,7 @@ fun PairingScreen(
                 }
                 state.pollError?.let { error ->
                     Spacer(Modifier.height(NostosSpacing.xLarge))
-                    HelpTextNotice(help = errorHelp(error)) {
+                    HelpTextNotice(help = errorHelp(error), danger = true) {
                         if (error !is NostosError.RateLimited) {
                             NostosButton(
                                 text = stringResource(R.string.pairing_check_again),
@@ -272,7 +272,7 @@ fun PairingScreen(
 
             PairingPhase.AccountError -> {
                 Spacer(Modifier.height(NostosSpacing.xLarge))
-                HelpTextNotice(help = errorHelp(state.accountError ?: NostosError.LocalFailure())) {
+                HelpTextNotice(help = errorHelp(state.accountError ?: NostosError.LocalFailure()), danger = true) {
                     NostosButton(
                         text = stringResource(R.string.action_try_again),
                         onClick = onRetryAccountCheck,
@@ -300,6 +300,7 @@ fun PairingScreen(
                     NostosButton(
                         text = stringResource(R.string.pairing_remove_data_continue),
                         onClick = onRemoveDataAndContinue,
+                        style = NostosButtonStyle.Danger,
                     )
                     Spacer(Modifier.height(NostosSpacing.small))
                     NostosButton(
@@ -333,7 +334,7 @@ private fun TerminalHelp(
     onNewCode: () -> Unit,
 ) {
     Spacer(Modifier.height(NostosSpacing.xLarge))
-    HelpNotice(title = title, body = body) {
+    HelpNotice(title = title, body = body, danger = true) {
         NostosButton(
             text = stringResource(R.string.pairing_new_code),
             onClick = onNewCode,

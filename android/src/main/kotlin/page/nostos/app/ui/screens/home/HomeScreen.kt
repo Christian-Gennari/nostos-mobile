@@ -197,6 +197,7 @@ fun HomeScreen(
                                         R.string.error_local_title,
                                         R.string.error_local_body,
                                     ),
+                                danger = true,
                             ) {
                                 NostosButton(
                                     text = stringResource(R.string.action_try_again),

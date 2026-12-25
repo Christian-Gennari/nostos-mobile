@@ -35,10 +35,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,18 +69,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -92,7 +85,10 @@ import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosSegmented
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
@@ -416,29 +412,17 @@ fun BrainMapScreen(
                 val textMeasurer = rememberTextMeasurer()
                 val labelMaxWidthPx = (132f * density).roundToInt()
                 val labelStyle =
-                    remember(colors.muted) {
-                        TextStyle(
-                            color = colors.muted,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                    MaterialTheme.typography.labelMedium.copy(color = colors.muted)
                 val highlightedLabelStyle =
-                    remember(colors.text) {
-                        TextStyle(
-                            color = colors.text,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    MaterialTheme.typography.labelMedium.copy(
+                        color = colors.text,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 val dimmedLabelStyle =
-                    remember(colors.muted, colors.isLight) {
-                        TextStyle(
-                            color = colors.muted.copy(alpha = if (colors.isLight) 0.38f else 0.50f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Normal,
-                        )
-                    }
+                    MaterialTheme.typography.labelMedium.copy(
+                        color = colors.muted.copy(alpha = if (colors.isLight) 0.38f else 0.50f),
+                        fontWeight = FontWeight.Normal,
+                    )
                 val measuredLabels =
                     remember(currentGraph, labelStyle, highlightedLabelStyle, dimmedLabelStyle, textMeasurer, labelMaxWidthPx) {
                         val constraints = Constraints(maxWidth = labelMaxWidthPx)
@@ -633,7 +617,7 @@ fun BrainMapScreen(
                         val padH = 5f * density
                         val padV = 2f * density
                         val collisionMargin = 4f * density
-                        val cornerRadius = CornerRadius(5f * density, 5f * density)
+                        val cornerRadius = CornerRadius(NostosSizes.segmentOptionCorner.toPx())
                         val nodeScreenRects =
                             currentGraph.nodes.associate { n ->
                                 val nx = centerX + camera.panX + n.x * scale
@@ -782,8 +766,9 @@ fun BrainMapScreen(
                                 ?.name
                                 ?: stringResource(R.string.brain_place_topics)
                         FloatingStatusPill(
-                            label = "${stringResource(R.string.brain_map_scope_around, aroundName)} ×",
+                            label = stringResource(R.string.brain_map_scope_around, aroundName),
                             emphasized = true,
+                            removable = true,
                             onClick = onClearScope,
                             modifier = Modifier.testTag("brain-map-scope-chip"),
                         )
@@ -899,15 +884,7 @@ fun BrainMapScreen(
     }
 
     if (controlsOpen) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { controlsOpen = false },
-            sheetState = sheetState,
-            shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-            containerColor = colors.surface,
-            contentColor = colors.text,
-            scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.32f else 0.54f),
-        ) {
+        NostosSheet(onDismissRequest = { controlsOpen = false }) {
             MapControlsSheetContent(
                 state = state,
                 graph = currentGraph,
@@ -1061,9 +1038,12 @@ private fun FloatingStatusPill(
     emphasized: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    removable: Boolean = false,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(percent = 50)
+    val contentColor = if (emphasized) colors.accent else colors.text
+    val borderColor = if (emphasized) colors.accent else colors.dockBorder
     Box(
         modifier =
             modifier
@@ -1075,23 +1055,37 @@ private fun FloatingStatusPill(
     ) {
         Surface(
             shape = shape,
-            color = if (emphasized) colors.primary else colors.surface,
-            shadowElevation = 2.dp,
-            modifier =
-                Modifier.border(
-                    NostosSpacing.hairline,
-                    if (emphasized) colors.primary else colors.border,
-                    shape,
-                ),
+            color = colors.dockSurface,
+            shadowElevation = NostosSizes.coverElevation,
+            modifier = Modifier.border(NostosSpacing.hairline, borderColor, shape),
         ) {
-            Text(
-                text = label,
-                style = NostosType.chipLabel,
-                color = if (emphasized) colors.onPrimary else colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-            )
+            Row(
+                modifier =
+                    Modifier
+                        .heightIn(min = NostosSizes.chipHeight)
+                        .padding(
+                            horizontal = NostosSizes.chipPaddingHorizontal,
+                            vertical = NostosSizes.chipTouchPadding,
+                        ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                Text(
+                    text = label,
+                    style = NostosType.chipLabel,
+                    color = contentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (removable) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = null,
+                        modifier = Modifier.size(NostosSizes.chipCloseIcon),
+                        tint = contentColor,
+                    )
+                }
+            }
         }
     }
 }
@@ -1121,18 +1115,18 @@ private fun FloatingCircleIconButton(
     ) {
         Surface(
             shape = CircleShape,
-            color = colors.surface,
-            shadowElevation = 3.dp,
+            color = colors.dockSurface,
+            shadowElevation = NostosSizes.coverElevation,
             modifier =
                 Modifier
-                    .size(42.dp)
-                    .border(NostosSpacing.hairline, colors.border, CircleShape),
+                    .size(NostosSizes.buttonHeight)
+                    .border(NostosSpacing.hairline, colors.dockBorder, CircleShape),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.size(NostosSizes.iconSmall),
                     tint = colors.text,
                 )
             }
@@ -1166,19 +1160,22 @@ private fun MapControlsTriggerPill(
     ) {
         Surface(
             shape = shape,
-            color = colors.surface,
-            shadowElevation = 3.dp,
-            modifier = Modifier.border(NostosSpacing.hairline, colors.border, shape),
+            color = colors.dockSurface,
+            shadowElevation = NostosSizes.coverElevation,
+            modifier = Modifier.border(NostosSpacing.hairline, colors.dockBorder, shape),
         ) {
             Row(
-                modifier = Modifier.height(40.dp).padding(horizontal = 14.dp),
+                modifier =
+                    Modifier
+                        .heightIn(min = NostosSizes.buttonHeight)
+                        .padding(horizontal = NostosSizes.buttonCompactPaddingHorizontal),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_filter),
                     contentDescription = null,
-                    modifier = Modifier.size(17.dp),
+                    modifier = Modifier.size(NostosSizes.iconSmall),
                     tint = colors.text,
                 )
                 Text(
@@ -1191,7 +1188,7 @@ private fun MapControlsTriggerPill(
                     Box(
                         modifier =
                             Modifier
-                                .size(7.dp)
+                                .size(NostosSizes.badgeSize)
                                 .background(colors.accent, CircleShape),
                     )
                 }
@@ -1212,12 +1209,15 @@ private fun MapCameraRail(
     val shape = RoundedCornerShape(percent = 50)
     Surface(
         shape = shape,
-        color = colors.surface,
-        shadowElevation = 3.dp,
-        modifier = Modifier.border(NostosSpacing.hairline, colors.border, shape),
+        color = colors.dockSurface,
+        shadowElevation = NostosSizes.coverElevation,
+        modifier = Modifier.border(NostosSpacing.hairline, colors.dockBorder, shape),
     ) {
         Row(
-            modifier = Modifier.height(NostosSizes.touchTarget).padding(horizontal = 4.dp),
+            modifier =
+                Modifier
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .padding(horizontal = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (canFit) {
@@ -1271,7 +1271,7 @@ private fun RailIconAction(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            modifier = Modifier.size(19.dp),
+            modifier = Modifier.size(NostosSizes.iconSmall),
             tint = if (highlighted) colors.accent else colors.text,
         )
     }
@@ -1289,7 +1289,7 @@ private fun MapFloatingSearchOverlay(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
     val needle = query.trim().lowercase()
     val matches =
         remember(topics, needle, query) {
@@ -1305,7 +1305,7 @@ private fun MapFloatingSearchOverlay(
     Surface(
         shape = shape,
         color = colors.surface,
-        shadowElevation = 6.dp,
+        shadowElevation = NostosSizes.menuShadow,
         modifier = modifier.border(NostosSpacing.hairline, colors.border, shape),
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(NostosSpacing.small)) {
@@ -1338,7 +1338,11 @@ private fun MapFloatingSearchOverlay(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(top = NostosSpacing.xSmall),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = NostosSizes.touchTarget * 4)
+                            .padding(top = NostosSpacing.xSmall),
                 ) {
                     items(items = matches, key = { it.topic.id }) { summary ->
                         val isSelected = summary.topic.id == selectedNodeId
@@ -1347,7 +1351,7 @@ private fun MapFloatingSearchOverlay(
                                 Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = NostosSizes.touchTarget)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(NostosSizes.corner))
                                     .background(if (isSelected) colors.surfaceAlt else Color.Transparent)
                                     .clickable(role = Role.Button) { onSelectTopic(summary.topic.id) }
                                     .padding(horizontal = NostosSpacing.small),
@@ -1357,7 +1361,7 @@ private fun MapFloatingSearchOverlay(
                             Box(
                                 modifier =
                                     Modifier
-                                        .size(9.dp)
+                                        .size(NostosSizes.badgeSize)
                                         .background(
                                             fillColors[summary.topic.id]
                                                 ?: topicKindColor(summary.kind?.colorKey, colors.isLight),
@@ -1457,7 +1461,7 @@ internal fun MapControlsSheetContent(
             color = colors.text,
             modifier = Modifier.padding(top = NostosSpacing.medium, bottom = NostosSpacing.small),
         )
-        MapSegmentedControl(
+        NostosSegmented(
             options =
                 listOf(
                     MapColourMode.Kind to stringResource(R.string.brain_map_colour_kind),
@@ -1502,11 +1506,11 @@ internal fun MapControlsSheetContent(
                         } else {
                             stringResource(R.string.brain_map_legend_kind, entry.label, count)
                         }
-                    LegendChip(
+                    NostosChip(
                         label = label,
-                        swatch = topicKindColor(entry.colorKey, colors.isLight),
-                        visible = !hidden,
+                        selected = !hidden,
                         onClick = { onToggleKind(entry.key) },
+                        swatchBackground = topicKindColor(entry.colorKey, colors.isLight),
                     )
                 }
             }
@@ -1519,7 +1523,7 @@ internal fun MapControlsSheetContent(
             color = colors.text,
             modifier = Modifier.padding(top = NostosSpacing.large, bottom = NostosSpacing.small),
         )
-        MapSegmentedControl(
+        NostosSegmented(
             options =
                 (1..3).map { strength ->
                     strength to stringResource(R.string.brain_map_strength_option, strength)
@@ -1536,7 +1540,7 @@ internal fun MapControlsSheetContent(
                 color = colors.text,
                 modifier = Modifier.padding(top = NostosSpacing.large, bottom = NostosSpacing.small),
             )
-            MapSegmentedControl(
+            NostosSegmented(
                 options =
                     (1..BrainGraphBuilder.MAX_DEPTH).map { option ->
                         option to stringResource(R.string.brain_map_depth_option, option)
@@ -1549,121 +1553,6 @@ internal fun MapControlsSheetContent(
                 text = stringResource(R.string.brain_map_clear_scope),
                 onClick = onClearScope,
                 style = NostosButtonStyle.Outline,
-            )
-        }
-    }
-}
-
-@Composable
-private fun <T> MapSegmentedControl(
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val containerShape = RoundedCornerShape(percent = 50)
-    val activeFill = if (colors.isLight) colors.surface else colors.dockPill
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(colors.surfaceAlt, containerShape)
-                .border(NostosSpacing.hairline, colors.border, containerShape)
-                .padding(NostosSpacing.xSmall),
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { (value, label) ->
-            val isSelected = value == selected
-            val itemShape = RoundedCornerShape(percent = 50)
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(itemShape)
-                        .background(if (isSelected) activeFill else Color.Transparent, itemShape)
-                        .then(
-                            if (isSelected) {
-                                Modifier.border(NostosSpacing.hairline, colors.border, itemShape)
-                            } else {
-                                Modifier
-                            },
-                        ).clickable(
-                            role = Role.Button,
-                            onClickLabel = label,
-                            onClick = { onSelect(value) },
-                        ).semantics {
-                            role = Role.Button
-                            this.selected = isSelected
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = if (isSelected) NostosType.navLabelSelected else NostosType.chipLabel,
-                    color = if (isSelected) colors.text else colors.muted,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun LegendChip(
-    label: String,
-    swatch: Color,
-    visible: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(percent = 50)
-    val state = stringResource(if (visible) R.string.settings_selected else R.string.state_not_selected)
-    Box(
-        modifier =
-            Modifier
-                .heightIn(min = NostosSizes.touchTarget)
-                .clip(shape)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics {
-                    role = Role.Button
-                    this.selected = visible
-                    stateDescription = state
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .heightIn(min = NostosSizes.chipHeight)
-                    .background(
-                        if (visible) colors.surfaceAlt else Color.Transparent,
-                        shape,
-                    ).border(
-                        NostosSpacing.hairline,
-                        if (visible) colors.border else colors.border.copy(alpha = 0.6f),
-                        shape,
-                    ).padding(
-                        horizontal = NostosSizes.chipPaddingHorizontal,
-                        vertical = NostosSizes.chipTouchPadding,
-                    ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(NostosSizes.badgeSize)
-                        .background(
-                            if (visible) swatch else swatch.copy(alpha = 0.35f),
-                            CircleShape,
-                        ),
-            )
-            Text(
-                text = label,
-                style = NostosType.chipLabel,
-                color = if (visible) colors.text else colors.lightText,
             )
         }
     }
@@ -1723,7 +1612,7 @@ private fun MapSelectedCard(
 ) {
     val colors = NostosTheme.colors
     val topic = summary.topic
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
     val coTopics =
         remember(state.allEntries, topic.id) {
             coOccurringTopics(topic.id, state.allEntries, state.allTopics)
@@ -1745,7 +1634,7 @@ private fun MapSelectedCard(
     Surface(
         shape = shape,
         color = colors.surface,
-        shadowElevation = 6.dp,
+        shadowElevation = NostosSizes.menuShadow,
         modifier =
             modifier
                 .fillMaxWidth()
@@ -1753,12 +1642,12 @@ private fun MapSelectedCard(
                 .border(NostosSpacing.hairline, colors.border, shape)
                 .testTag("brain-map-selected-card"),
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(14.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(NostosSpacing.medium)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier =
                         Modifier
-                            .size(10.dp)
+                            .size(NostosSizes.badgeSize)
                             .background(nodeColor, CircleShape),
                 )
                 Spacer(Modifier.width(NostosSpacing.small))
@@ -1839,7 +1728,6 @@ private fun MapSelectedCard(
                         text = stringResource(R.string.brain_map_open_topic),
                         onClick = onOpenTopic,
                         leadingIcon = painterResource(R.drawable.ic_book),
-                        leadingIconSpacing = 6.dp,
                         maxLines = 1,
                         contentPadding =
                             PaddingValues(
@@ -1856,7 +1744,6 @@ private fun MapSelectedCard(
                             onClick = onMapAround,
                             style = NostosButtonStyle.Outline,
                             leadingIcon = painterResource(R.drawable.ic_graph),
-                            leadingIconSpacing = 6.dp,
                             maxLines = 1,
                             contentPadding =
                                 PaddingValues(

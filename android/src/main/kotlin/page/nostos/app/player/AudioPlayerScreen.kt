@@ -1,6 +1,7 @@
 package page.nostos.app.player
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,14 +28,11 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,12 +63,15 @@ import kotlinx.coroutines.delay
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuietNotice
@@ -218,18 +219,17 @@ fun AudioPlayerScreen(
                                 .padding(top = NostosSpacing.large),
                     ) {
                         ScreenTitle(text = stringResource(R.string.player_title))
-                        Text(
-                            text = stringResource(R.string.player_error),
+                        HelpNotice(
+                            title = stringResource(R.string.player_error),
                             modifier = Modifier.padding(top = NostosSpacing.medium),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.muted,
-                        )
-                        Spacer(Modifier.height(NostosSpacing.large))
-                        NostosButton(
-                            text = stringResource(R.string.action_try_again),
-                            onClick = onRetry,
-                            style = NostosButtonStyle.Outline,
-                        )
+                            danger = true,
+                        ) {
+                            NostosButton(
+                                text = stringResource(R.string.action_try_again),
+                                onClick = onRetry,
+                                style = NostosButtonStyle.Outline,
+                            )
+                        }
                     }
                 }
 
@@ -459,7 +459,7 @@ private fun PlayerProgress(
     var dragValue by remember(player.bookId, max) { mutableStateOf<Float?>(null) }
     val position = (dragValue ?: player.positionSeconds.toFloat()).coerceIn(0f, max)
     val progressDescription = stringResource(R.string.player_progress_description)
-    val trackColor = if (duration > 0.0) colors.primary else colors.lightText
+    val fillColor = if (duration > 0.0) colors.accentFill else colors.lightText
     Column(modifier = Modifier.fillMaxWidth()) {
         key(player.bookId, max) {
             val sliderState = rememberSliderState(position, 0, 0f..max)
@@ -490,7 +490,8 @@ private fun PlayerProgress(
                             modifier =
                                 Modifier
                                     .size(NostosSizes.playerSliderThumbSize)
-                                    .background(trackColor, CircleShape),
+                                    .background(colors.onAccentFill, CircleShape)
+                                    .border(NostosSpacing.hairline, fillColor, CircleShape),
                         )
                     }
                 },
@@ -522,7 +523,7 @@ private fun PlayerProgress(
                                     Modifier
                                         .fillMaxWidth(fraction)
                                         .fillMaxHeight()
-                                        .background(trackColor),
+                                        .background(fillColor),
                             )
                         }
                     }
@@ -865,15 +866,7 @@ private fun SpeedSheet(
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         Column(
             modifier =
                 Modifier
@@ -970,15 +963,7 @@ private fun SleepSheet(
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         Column(
             modifier =
                 Modifier
@@ -1081,17 +1066,9 @@ private fun ClipsSheet(
     onClearError: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<Annotation?>(null) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         Column(
             modifier =
                 Modifier
@@ -1113,11 +1090,10 @@ private fun ClipsSheet(
                 NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
             }
             if (state.clipEditFailed) {
-                Text(
-                    text = stringResource(R.string.player_clip_save_failed),
+                HelpNotice(
+                    title = stringResource(R.string.player_clip_save_failed),
                     modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.error,
+                    danger = true,
                 )
             }
             Spacer(Modifier.height(NostosSpacing.small))
@@ -1165,39 +1141,17 @@ private fun ClipsSheet(
         }
     }
     pendingDelete?.let { clip ->
-        AlertDialog(
-            onDismissRequest = { pendingDelete = null },
-            containerColor = colors.surface,
-            titleContentColor = colors.text,
-            textContentColor = colors.muted,
-            title = {
-                Text(
-                    text = stringResource(R.string.audio_clip_delete_confirm_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                )
+        NostosDialog(
+            title = stringResource(R.string.audio_clip_delete_confirm_title),
+            body = stringResource(R.string.audio_clip_delete_confirm_body),
+            confirmText = stringResource(R.string.audio_clip_delete),
+            onConfirm = {
+                pendingDelete = null
+                if (editingId == clip.id) editingId = null
+                onDeleteClip(clip)
             },
-            text = {
-                Text(
-                    text = stringResource(R.string.audio_clip_delete_confirm_body),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            confirmButton = {
-                NostosTextAction(
-                    text = stringResource(R.string.audio_clip_delete),
-                    onClick = {
-                        pendingDelete = null
-                        if (editingId == clip.id) editingId = null
-                        onDeleteClip(clip)
-                    },
-                )
-            },
-            dismissButton = {
-                NostosTextAction(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = { pendingDelete = null },
-                )
-            },
+            onDismiss = { pendingDelete = null },
+            danger = true,
         )
     }
 }
@@ -1268,6 +1222,7 @@ private fun ClipSummary(
             NostosTextAction(
                 text = stringResource(R.string.audio_clip_delete),
                 onClick = onDelete,
+                danger = true,
             )
         }
     }

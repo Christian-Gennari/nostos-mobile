@@ -2,7 +2,6 @@ package page.nostos.app.ui.screens.brain
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,9 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,18 +50,18 @@ import androidx.compose.ui.semantics.stateDescription
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.EmptyState
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.rememberNostosHaptics
-import page.nostos.app.ui.screens.notes.BrainCoTopic
 import page.nostos.app.ui.screens.notes.NoteRow
 import page.nostos.app.ui.screens.notes.NotesUiState
-import page.nostos.app.ui.screens.notes.TopicKindDot
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -79,46 +76,14 @@ fun BrainKindPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = NostosTheme.colors
-    if (kind == null) {
-        NostosChip(
-            label = stringResource(R.string.brain_topic_add_kind),
-            selected = false,
-            onClick = onClick,
-            modifier = modifier,
-        )
-        return
-    }
-    val shape = RoundedCornerShape(percent = 50)
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = NostosSizes.touchTarget)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .heightIn(min = NostosSizes.chipHeight)
-                    .background(colors.surfaceAlt, shape)
-                    .border(NostosSpacing.hairline, colors.border, shape)
-                    .padding(
-                        horizontal = NostosSizes.chipPaddingHorizontal,
-                        vertical = NostosSizes.chipTouchPadding,
-                    ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TopicKindDot(kind = kind)
-            Spacer(Modifier.size(NostosSpacing.xSmall))
-            Text(
-                text = kind.name,
-                style = NostosType.chipLabel,
-                color = colors.muted,
-            )
-        }
-    }
+    val swatch = if (kind != null) topicKindColor(kind.colorKey) else null
+    NostosChip(
+        label = kind?.name ?: stringResource(R.string.brain_topic_add_kind),
+        selected = false,
+        onClick = onClick,
+        modifier = modifier,
+        swatchBackground = swatch,
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,15 +95,7 @@ fun BrainKindPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.32f else 0.54f),
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         Column(
             modifier =
                 Modifier
@@ -237,6 +194,7 @@ fun BrainTopicDetailView(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val detail = state.topicDetail
     BackHandler(onBack = onBack)
     if (detail == null) {
@@ -304,9 +262,11 @@ fun BrainTopicDetailView(
                 )
                 detail.withTopicName?.let { withName ->
                     Spacer(Modifier.padding(top = NostosSpacing.small))
-                    BrainSharedFilterChip(
+                    NostosChip(
                         label = stringResource(R.string.brain_topic_shared_with, withName),
+                        selected = true,
                         onClick = { onSelectWith(detail.withTopicId.orEmpty()) },
+                        removable = true,
                     )
                 }
                 Spacer(Modifier.padding(top = NostosSpacing.medium))
@@ -316,11 +276,11 @@ fun BrainTopicDetailView(
                     modifier = Modifier.testTag("brain-topic-kind-pill"),
                 )
                 if (state.topicSaveError) {
-                    Text(
-                        text = stringResource(R.string.brain_topic_save_error),
+                    HelpNotice(
+                        title = stringResource(R.string.error_local_title),
+                        body = stringResource(R.string.brain_topic_save_error),
                         modifier = Modifier.padding(top = NostosSpacing.small),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.error,
+                        danger = true,
                     )
                 }
             }
@@ -440,10 +400,20 @@ fun BrainTopicDetailView(
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         detail.oftenWith.forEach { coTopic ->
-                            BrainCoTopicChip(
-                                coTopic = coTopic,
-                                selected = detail.withTopicId == coTopic.topic.id,
-                                onClick = { onSelectWith(coTopic.topic.id) },
+                            val selected = detail.withTopicId == coTopic.topic.id
+                            val kind = coTopic.topic.kind
+                            val description =
+                                stringResource(R.string.brain_topic_shared_with, coTopic.topic.name)
+                            NostosChip(
+                                label = coTopic.topic.name,
+                                selected = selected,
+                                onClick = {
+                                    haptics.tapSelection()
+                                    onSelectWith(coTopic.topic.id)
+                                },
+                                modifier = Modifier.semantics { contentDescription = description },
+                                swatchBackground = if (kind != null) topicKindColor(kind.colorKey) else null,
+                                removable = selected,
                             )
                         }
                     }
@@ -510,99 +480,6 @@ fun BrainTopicDetailView(
             },
             onDismiss = { showKindPicker = false },
         )
-    }
-}
-
-@Composable
-private fun BrainSharedFilterChip(
-    label: String,
-    onClick: () -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(percent = 50)
-    Box(
-        modifier =
-            Modifier
-                .heightIn(min = NostosSizes.touchTarget)
-                .clickable(role = Role.Button, onClick = onClick)
-                .semantics { role = Role.Button },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .heightIn(min = NostosSizes.chipHeight)
-                    .background(colors.primary, shape)
-                    .padding(
-                        horizontal = NostosSizes.chipPaddingHorizontal,
-                        vertical = NostosSizes.chipTouchPadding,
-                    ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$label ×",
-                style = NostosType.chipLabel,
-                color = colors.onPrimary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BrainCoTopicChip(
-    coTopic: BrainCoTopic,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val haptics = rememberNostosHaptics()
-    val shape = RoundedCornerShape(percent = 50)
-    val background = if (selected) colors.primary else colors.surfaceAlt
-    val content = if (selected) colors.onPrimary else colors.muted
-    val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
-    val description =
-        stringResource(R.string.brain_topic_shared_with, coTopic.topic.name)
-    Box(
-        modifier =
-            Modifier
-                .heightIn(min = NostosSizes.touchTarget)
-                .clickable(
-                    onClickLabel = description,
-                    role = Role.Button,
-                    onClick = {
-                        haptics.tapSelection()
-                        onClick()
-                    },
-                ).semantics {
-                    role = Role.Button
-                    this.selected = selected
-                    stateDescription = state
-                    contentDescription = description
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .heightIn(min = NostosSizes.chipHeight)
-                    .background(background, shape)
-                    .border(NostosSpacing.hairline, if (selected) background else colors.border, shape)
-                    .padding(
-                        horizontal = NostosSizes.chipPaddingHorizontal,
-                        vertical = NostosSizes.chipTouchPadding,
-                    ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        ) {
-            if (coTopic.topic.kind != null) {
-                TopicKindDot(kind = coTopic.topic.kind)
-            }
-            Text(
-                text = if (selected) "${coTopic.topic.name} ×" else coTopic.topic.name,
-                style = NostosType.chipLabel,
-                color = content,
-            )
-        }
     }
 }
 

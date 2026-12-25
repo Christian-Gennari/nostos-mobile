@@ -35,13 +35,13 @@ internal val LibronFontFamily =
         Font(R.font.libron_bold_italic, FontWeight.Bold, FontStyle.Italic),
     )
 
-// Sizes come from the token table in docs/design.md.
+// Sizes come from the token table in docs/design.md and docs/web-parity.md.
 private val ScreenTitle =
     TextStyle(
         fontFamily = NewsreaderFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
         letterSpacing = (-0.01).em,
     )
 
@@ -82,9 +82,9 @@ private val Body =
 private val Button =
     TextStyle(
         fontFamily = HankenGroteskFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
     )
 
 private val RowTitle =
@@ -106,9 +106,9 @@ private val Detail =
 private val NavLabel =
     TextStyle(
         fontFamily = HankenGroteskFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
     )
 
 /** Additional type tokens from docs/design.md that Material's scale lacks. */
@@ -153,15 +153,15 @@ object NostosType {
         TextStyle(
             fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.Medium,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             lineHeight = 18.sp,
         )
     val navLabelSelected: TextStyle =
         TextStyle(
             fontFamily = HankenGroteskFontFamily,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 12.sp,
-            lineHeight = 16.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
         )
     val detailMuted: TextStyle =
         TextStyle(
@@ -169,6 +169,69 @@ object NostosType {
             fontWeight = FontWeight.Normal,
             fontSize = 13.sp,
             lineHeight = 18.sp,
+        )
+    val buttonCompact: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+        )
+    val segmentLabel: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+        )
+    val fieldLabel: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+        )
+    val fieldError: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+        )
+    val menuItem: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+        )
+    val emptyMessage: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 16.sp,
+            lineHeight = 24.sp,
+        )
+    val emptyDetail: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 21.sp,
+        )
+    val dialogTitle: TextStyle =
+        TextStyle(
+            fontFamily = NewsreaderFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
+            lineHeight = 24.sp,
+        )
+    val dialogBody: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 14.sp,
+            lineHeight = 21.sp,
         )
 
     /** Newsreader prose for book descriptions, matching the web app's synopsis typography. */

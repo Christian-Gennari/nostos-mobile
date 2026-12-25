@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
@@ -161,11 +162,11 @@ fun BrainSortScreen(
                 )
                 NotePreview(triage = triage)
                 if (triage.failed) {
-                    Text(
-                        text = stringResource(R.string.brain_sort_failed),
+                    HelpNotice(
+                        title = stringResource(R.string.error_local_title),
+                        body = stringResource(R.string.brain_sort_failed),
                         modifier = Modifier.padding(top = NostosSpacing.medium),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.error,
+                        danger = true,
                     )
                 }
                 Spacer(Modifier.height(NostosSpacing.large))
@@ -182,9 +183,11 @@ fun BrainSortScreen(
                         itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         filtered.forEach { topic ->
-                            SortTopicChip(
-                                topic = topic,
-                                selected = topic.id in triage.selectedTopicIds,
+                            val selected = topic.id in triage.selectedTopicIds
+                            NostosChip(
+                                label = topic.name,
+                                selected = selected,
+                                removable = selected,
                                 onClick = {
                                     onToggleTopic(topic.id)
                                     if (addQuery.isNotBlank()) addQuery = ""
@@ -321,23 +324,4 @@ private fun NotePreview(triage: BrainTriageState) {
             )
         }
     }
-}
-
-@Composable
-private fun SortTopicChip(
-    topic: NoteTopic,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val label =
-        if (selected) {
-            "${topic.name} ×"
-        } else {
-            topic.name
-        }
-    NostosChip(
-        label = label,
-        selected = selected,
-        onClick = onClick,
-    )
 }

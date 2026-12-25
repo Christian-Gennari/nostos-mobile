@@ -24,11 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -63,6 +61,7 @@ import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
+import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuietNotice
@@ -131,6 +130,7 @@ fun BookScreen(
                     ) {
                         HelpTextNotice(
                             help = HelpText(R.string.error_local_title, R.string.error_local_body),
+                            danger = true,
                         ) {
                             NostosButton(
                                 text = stringResource(R.string.action_try_again),
@@ -577,6 +577,7 @@ private fun BookAction(
                     NostosTextAction(
                         text = stringResource(R.string.book_download_remove),
                         onClick = { confirmRemoveOpen = true },
+                        danger = true,
                     )
                 }
             }
@@ -620,6 +621,7 @@ private fun BookAction(
                         NostosTextAction(
                             text = stringResource(R.string.book_download_remove),
                             onClick = { confirmRemoveOpen = true },
+                            danger = true,
                         )
                     } else {
                         BookDownloadBlock(
@@ -671,48 +673,16 @@ private fun BookAction(
         }
     }
     if (confirmRemoveOpen) {
-        AlertDialog(
-            onDismissRequest = { confirmRemoveOpen = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.text,
-            textContentColor = colors.muted,
-            title = {
-                Text(
-                    text = stringResource(R.string.book_remove_download_title),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
+        NostosDialog(
+            title = stringResource(R.string.book_remove_download_title),
+            body = stringResource(R.string.book_remove_download_body),
+            confirmText = stringResource(R.string.book_download_remove),
+            onConfirm = {
+                confirmRemoveOpen = false
+                downloadActions.onRemoveDownload()
             },
-            text = {
-                Text(
-                    text = stringResource(R.string.book_remove_download_body),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmRemoveOpen = false
-                        downloadActions.onRemoveDownload()
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.book_download_remove),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.error,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemoveOpen = false }) {
-                    Text(
-                        text = stringResource(R.string.action_cancel),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text,
-                    )
-                }
-            },
+            onDismiss = { confirmRemoveOpen = false },
+            danger = true,
         )
     }
 }

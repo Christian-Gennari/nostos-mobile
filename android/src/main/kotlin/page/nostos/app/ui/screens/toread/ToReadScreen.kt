@@ -24,15 +24,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +45,7 @@ import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
@@ -58,7 +53,10 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
@@ -76,7 +74,6 @@ import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.BookSummary
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToReadScreen(
     state: ToReadUiState,
@@ -136,6 +133,7 @@ fun ToReadScreen(
                             HelpTextNotice(
                                 help = HelpText(R.string.error_local_title, R.string.error_local_body),
                                 modifier = Modifier.padding(top = NostosSpacing.large),
+                                danger = true,
                             ) {
                                 NostosButton(
                                     text = stringResource(R.string.action_try_again),
@@ -450,25 +448,25 @@ private fun ToReadRow(
                     onClick = { menuOpen = true },
                     tint = colors.muted,
                 )
-                DropdownMenu(
+                NostosMenu(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
-                    containerColor = colors.surface,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.toread_edit)) },
+                    NostosMenuItem(
+                        text = stringResource(R.string.toread_edit),
                         onClick = {
                             menuOpen = false
                             onEdit()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.toread_delete)) },
+                    NostosMenuItem(
+                        text = stringResource(R.string.toread_delete),
                         onClick = {
                             menuOpen = false
                             haptics.confirmAction()
                             onDelete()
                         },
+                        danger = true,
                     )
                 }
             }
@@ -537,15 +535,7 @@ private fun ToReadEditSheet(
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onCancel,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.52f),
-    ) {
+    NostosSheet(onDismissRequest = onCancel) {
         Column(
             modifier =
                 Modifier
@@ -649,11 +639,10 @@ private fun ToReadEditSheet(
                 onSelectBook = onSelectBook,
             )
             if (editing.failed) {
-                Text(
-                    text = stringResource(R.string.toread_save_failed),
+                HelpNotice(
+                    title = stringResource(R.string.toread_save_failed),
                     modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.error,
+                    danger = true,
                 )
             }
             Spacer(Modifier.height(NostosSpacing.xLarge))

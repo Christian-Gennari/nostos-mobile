@@ -37,8 +37,8 @@ fun NostosProgressBar(
     LinearProgressIndicator(
         progress = { shown },
         modifier = modifier.fillMaxWidth().height(NostosSizes.progressTrack),
-        color = colors.primary,
-        trackColor = colors.border,
+        color = colors.progress,
+        trackColor = colors.hover,
         strokeCap = StrokeCap.Round,
         gapSize = 0.dp,
         drawStopIndicator = {},
@@ -51,8 +51,8 @@ fun NostosProgressBar(modifier: Modifier = Modifier) {
     val colors = NostosTheme.colors
     LinearProgressIndicator(
         modifier = modifier.fillMaxWidth().height(NostosSizes.progressTrack),
-        color = colors.primary,
-        trackColor = colors.border,
+        color = colors.progress,
+        trackColor = colors.hover,
         strokeCap = StrokeCap.Round,
         gapSize = 0.dp,
     )
