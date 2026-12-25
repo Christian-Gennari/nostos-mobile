@@ -223,3 +223,70 @@ internal interface CaptureStateDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(state: CaptureStateEntity)
 }
+
+@Dao
+internal interface WritingOutboxDao {
+    @Query("SELECT * FROM writing_outbox ORDER BY queuedAtMillis ASC, entityId ASC")
+    fun observeAll(): Flow<List<WritingOutboxEntity>>
+
+    @Query("SELECT * FROM writing_outbox ORDER BY queuedAtMillis ASC, entityId ASC")
+    suspend fun all(): List<WritingOutboxEntity>
+
+    @Query("SELECT * FROM writing_outbox WHERE kind = :kind ORDER BY queuedAtMillis ASC, entityId ASC")
+    suspend fun forKind(kind: String): List<WritingOutboxEntity>
+
+    @Query("SELECT * FROM writing_outbox WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): WritingOutboxEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: WritingOutboxEntity)
+
+    @Query("DELETE FROM writing_outbox WHERE kind = :kind AND entityId = :entityId")
+    suspend fun delete(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("DELETE FROM writing_outbox WHERE kind = :kind AND entityId = :entityId AND generation = :generation")
+    suspend fun deleteIfGeneration(
+        kind: String,
+        entityId: String,
+        generation: Long,
+    )
+
+    @Query("DELETE FROM writing_outbox WHERE writingId = :writingId")
+    suspend fun deleteForWriting(writingId: String)
+
+    @Query("SELECT COUNT(*) FROM writing_outbox")
+    fun observeCount(): Flow<Int>
+}
+
+@Dao
+internal interface WritingFailureDao {
+    @Query("SELECT * FROM writing_failures ORDER BY failedAtMillis DESC, entityId ASC")
+    fun observeAll(): Flow<List<WritingFailureEntity>>
+
+    @Query("SELECT * FROM writing_failures WHERE writingId = :writingId ORDER BY failedAtMillis DESC, entityId ASC")
+    fun observeForWriting(writingId: String): Flow<List<WritingFailureEntity>>
+
+    @Query("SELECT * FROM writing_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): WritingFailureEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: WritingFailureEntity)
+
+    @Query("DELETE FROM writing_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun clear(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("DELETE FROM writing_failures WHERE writingId = :writingId")
+    suspend fun clearForWriting(writingId: String)
+}

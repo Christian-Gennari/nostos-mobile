@@ -716,6 +716,70 @@ class NostosApi(
         }
     }
 
+    /** Reads the Writing Studio tree metadata (folders and documents, without content). */
+    suspend fun writings(): WritingsResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/writings")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads one document or folder with its content. */
+    suspend fun writing(id: String): WritingContentDto =
+        call {
+            val response = authenticatedGet("/mobile/v1/writings/${id.encodeURLPathPart()}")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Creates a folder or document. A client-made [CreateWritingRequest.id] makes a retry idempotent. */
+    suspend fun createWriting(request: CreateWritingRequest): WritingDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/writings") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads the notes kept in one document. */
+    suspend fun writingNotes(id: String): List<WritingNoteDto> =
+        call {
+            val response = authenticatedGet("/mobile/v1/writings/${id.encodeURLPathPart()}/notes")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Keeps one note in a document. A repeat answers 200 with the same kept note. */
+    suspend fun attachWritingNote(
+        writingId: String,
+        noteId: String,
+    ): WritingNoteDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/writings/${writingId.encodeURLPathPart()}/notes") {
+                    setBody(AddWritingNoteRequest(noteId = noteId))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Removes one kept note from a document. A repeat answers 204. */
+    suspend fun detachWritingNote(
+        writingId: String,
+        noteId: String,
+    ) {
+        call {
+            val response =
+                authenticatedJson(
+                    "DELETE",
+                    "/mobile/v1/writings/${writingId.encodeURLPathPart()}/notes/${noteId.encodeURLPathPart()}",
+                ) {}
+            checkStatus(response)
+        }
+    }
+
     /** Edits one book's metadata and reading fields and returns the full book. */
     suspend fun editBook(
         bookId: String,

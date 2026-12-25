@@ -52,7 +52,7 @@ A change to any of them changes the library revision and page ETag.
 The paired phone protocol adds these features, in order, after the existing
 ones: `book_edit`, `book_delete`, `cover_write`, `collections_write`,
 `editions_write`, `topics_write`, `topic_kinds_write`, `reading_list_link`,
-`assistant_voice`, `isbn_lookup`. The app does not require them to pair; it
+`assistant_voice`, `writings`, `isbn_lookup`. The app does not require them to pair; it
 reads the stored feature list and refuses to queue an edit the server does not
 advertise.
 
@@ -147,6 +147,38 @@ are sent before link and acquired rows, link and acquired routes send before
 deletes and order, and a definite refusal is recorded and reverted by the next
 list pull. Reading list entries keep the server's `suggested_books`; locally
 dismissed suggestions are kept as local records until cleared.
+
+## Documents
+
+`writings` adds the paired-phone Writing Studio routes. Every route answers in
+snake_case and stays in the token owner's scope:
+
+- `GET /writings` answers `{ "writings": [{ id, name, type, parent_id,
+  updated_at }] }` for folders (`Folder`) and documents (`Document`) without
+  their content.
+- `GET /writings/{id}` answers the item with `content` (the Studio's body),
+  `parent_id` and `updated_at`, or 404 when it was deleted.
+- `POST /writings` takes `{ id?, name, type, parent_id? }`. A client-made UUID
+  makes a retry answer 200 with the existing writing; a new one answers 201.
+  A missing name, blank name, unknown type or missing parent is 400.
+- `GET /writings/{id}/notes` answers the notes kept in a document, oldest
+  added first, with the note's book, quote, text, anchor, kind and passage
+  fields; an unknown writing is 404.
+- `POST /writings/{id}/notes` `{ note_id }` keeps a note in a document and
+  answers 201 with the kept note; a repeat answers 200 with the same row, an
+  unknown writing or note is 404 and a folder is 400.
+- `DELETE /writings/{id}/notes/{noteId}` removes one kept note and answers
+  204, also when the note is not kept; an unknown writing is 404.
+
+The app keeps a local copy of the tree and kept notes in `NostosDatabase` and
+queues creates, attaches and detaches in `CaptureDatabase`'s outbox. The tree
+list and every opened document (with its kept notes) read offline. Creates use
+the local UUID, so a retry never makes a second document; creates send before
+attaches and detaches, and every request is idempotent. A definite refusal
+drops the row, records a `LibraryWriteFailure` for the screen and removes an
+optimistic kept note; a 404 for a document deleted on the web drops the local
+copy. Without `writings` the app hides the Documents entry and refuses to
+queue document writes.
 
 ## ISBN lookup
 

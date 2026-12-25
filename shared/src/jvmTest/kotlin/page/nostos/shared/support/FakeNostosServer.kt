@@ -13,8 +13,10 @@ import io.ktor.utils.io.InternalAPI
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.Source
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import page.nostos.shared.protocol.AccountResponse
+import page.nostos.shared.protocol.AddWritingNoteRequest
 import page.nostos.shared.protocol.AnnotationDto
 import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
@@ -28,6 +30,7 @@ import page.nostos.shared.protocol.CreateBookRequest
 import page.nostos.shared.protocol.CreateBookResponse
 import page.nostos.shared.protocol.CreateCollectionRequest
 import page.nostos.shared.protocol.CreateTopicKindRequest
+import page.nostos.shared.protocol.CreateWritingRequest
 import page.nostos.shared.protocol.IsbnLookupResponse
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
@@ -63,6 +66,10 @@ import page.nostos.shared.protocol.UploadCompleteResponse
 import page.nostos.shared.protocol.UploadCreateRequest
 import page.nostos.shared.protocol.UploadStatusResponse
 import page.nostos.shared.protocol.WorkSuggestionsResponse
+import page.nostos.shared.protocol.WritingContentDto
+import page.nostos.shared.protocol.WritingDto
+import page.nostos.shared.protocol.WritingNoteDto
+import page.nostos.shared.protocol.WritingsResponse
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.UuidV7
@@ -247,6 +254,15 @@ data class FakeUploadSession(
     val data: ByteArrayOutputStream = ByteArrayOutputStream(),
 )
 
+data class FakeWriting(
+    val id: String,
+    var name: String,
+    var type: String = "Document",
+    var parentId: String? = null,
+    var content: String = "",
+    var updatedAt: Long = 0L,
+)
+
 class FakeNostosServer(
     private val clock: LocalClock,
 ) {
@@ -270,6 +286,8 @@ class FakeNostosServer(
     private val pairings = mutableMapOf<String, FakePairing>()
     private val tokens = mutableSetOf<String>()
     private val readingList = linkedMapOf<String, FakeReadingListEntry>()
+    private val writings = linkedMapOf<String, FakeWriting>()
+    private val writingNotes = linkedMapOf<String, MutableMap<String, Long>>()
     private val uploads = mutableMapOf<String, FakeUploadSession>()
     private val isbnMetadata = mutableMapOf<String, IsbnLookupResponse>()
 
@@ -310,6 +328,7 @@ class FakeNostosServer(
             "topic_kinds_write",
             "reading_list_link",
             "assistant_voice",
+            "writings",
             "isbn_lookup",
         )
 
@@ -370,6 +389,8 @@ class FakeNostosServer(
         pairings.clear()
         tokens.clear()
         readingList.clear()
+        writings.clear()
+        writingNotes.clear()
         uploads.clear()
         isbnMetadata.clear()
         isbnLookupUnavailable = false
@@ -537,6 +558,28 @@ class FakeNostosServer(
     fun addReadingListEntry(entry: FakeReadingListEntry): FakeReadingListEntry {
         readingList[entry.id] = entry
         return entry
+    }
+
+    fun addWriting(writing: FakeWriting): FakeWriting {
+        writings[writing.id] = writing
+        return writing
+    }
+
+    fun writingsSnapshot(): List<FakeWriting> = writings.values.toList()
+
+    fun removeWriting(id: String): Boolean {
+        writingNotes.remove(id)
+        return writings.remove(id) != null
+    }
+
+    fun keptNotesSnapshot(writingId: String): Map<String, Long> = writingNotes[writingId].orEmpty().toMap()
+
+    fun addKeptNote(
+        writingId: String,
+        noteId: String,
+        addedAt: Long = now(),
+    ) {
+        writingNotes.getOrPut(writingId) { linkedMapOf() }[noteId] = addedAt
     }
 
     fun revision(): String = libraryRevision()
@@ -723,6 +766,30 @@ class FakeNostosServer(
                 progressSync(request)
             }
 
+            method == "GET" && path == "/mobile/v1/writings" -> {
+                writingList()
+            }
+
+            method == "POST" && path == "/mobile/v1/writings" -> {
+                writingCreate(request)
+            }
+
+            method == "GET" && path.matches(Regex("/mobile/v1/writings/[^/]+/notes")) -> {
+                writingNotesList(writingIdFromNotesPath(path))
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/writings/[^/]+/notes")) -> {
+                writingAttachNote(request, writingIdFromNotesPath(path))
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/writings/[^/]+/notes/[^/]+")) -> {
+                writingDetachNote(path)
+            }
+
+            method == "GET" && path.matches(Regex("/mobile/v1/writings/[^/]+")) -> {
+                writingGet(path.substringAfterLast('/'))
+            }
+
             method == "GET" && path == "/mobile/v1/reading-list" -> {
                 readingListGet()
             }
@@ -837,6 +904,152 @@ class FakeNostosServer(
         }
     }
 
+    // ---- writings ----------------------------------------------------------
+
+    private fun writingIdFromNotesPath(path: String): String = path.removePrefix("/mobile/v1/writings/").substringBefore("/notes")
+
+    private fun writingDto(writing: FakeWriting): WritingDto =
+        WritingDto(
+            id = writing.id,
+            name = writing.name,
+            type = writing.type,
+            parentId = writing.parentId,
+            updatedAt = IsoTime.formatUtc(writing.updatedAt),
+        )
+
+    private fun writingContentDto(writing: FakeWriting): WritingContentDto =
+        WritingContentDto(
+            id = writing.id,
+            name = writing.name,
+            type = writing.type,
+            parentId = writing.parentId,
+            content = writing.content,
+            updatedAt = IsoTime.formatUtc(writing.updatedAt),
+        )
+
+    private fun writingNoteDto(
+        noteId: String,
+        addedAt: Long,
+    ): WritingNoteDto? {
+        val note = notes[noteId] ?: return null
+        val book = books[note.bookId]
+        return WritingNoteDto(
+            id = note.id,
+            bookId = note.bookId,
+            bookTitle = book?.title,
+            content = note.content,
+            selectedText = note.selectedText,
+            cfiRange = note.cfiRange,
+            createdAt = IsoTime.formatUtc(note.createdAt),
+            addedAt = IsoTime.formatUtc(addedAt),
+            sourceAnchorKind = note.sourceAnchorKind,
+            sourceAnchorValue = note.sourceAnchorValue,
+            anchorVerified = note.anchorVerified,
+            kind = note.kind,
+            passageTitle = note.passageTitle,
+            passageEnd = note.passageEnd,
+            passageWordCount = null,
+            bookAuthor = book?.author,
+            anchorNeedsRepin = false,
+        )
+    }
+
+    private fun writingList(): FakeResponse =
+        json(
+            200,
+            WritingsResponse(writings.values.map(::writingDto)),
+            WritingsResponse.serializer(),
+        )
+
+    private fun writingGet(id: String): FakeResponse {
+        val writing = writings[id] ?: return errorJson(404, "writing not found")
+        return json(200, writingContentDto(writing), WritingContentDto.serializer())
+    }
+
+    private fun writingCreate(request: FakeRequest): FakeResponse {
+        val body =
+            decode(request, CreateWritingRequest.serializer())
+                ?: return errorJson(400, "request body is required")
+        val id =
+            if (body.id != null) {
+                normalizeGuidOrNull(body.id) ?: return errorJson(400, "invalid writing id")
+            } else {
+                java.util.UUID
+                    .randomUUID()
+                    .toString()
+                    .lowercase(Locale.ROOT)
+            }
+        writings[id]?.let { existing ->
+            return json(200, writingDto(existing), WritingDto.serializer())
+        }
+        val name = body.name.trim()
+        if (name.isEmpty()) return errorJson(400, "name is required")
+        val type = body.type.trim()
+        if (type != "Folder" && type != "Document") return errorJson(400, "Invalid type")
+        val parentId =
+            body.parentId?.let { raw ->
+                val parent = normalizeGuidOrNull(raw) ?: return errorJson(400, "invalid parent")
+                if (writings[parent]?.type != "Folder") return errorJson(400, "parent folder not found")
+                parent
+            }
+        val writing =
+            FakeWriting(
+                id = id,
+                name = name,
+                type = type,
+                parentId = parentId,
+                updatedAt = now(),
+            )
+        writings[id] = writing
+        touchLibrary()
+        return json(201, writingDto(writing), WritingDto.serializer())
+    }
+
+    private fun writingNotesList(writingId: String): FakeResponse {
+        if (!writings.containsKey(writingId)) return errorJson(404, "writing not found")
+        val links = writingNotes[writingId].orEmpty()
+        val list =
+            links.entries
+                .sortedWith(compareBy<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
+                .mapNotNull { (noteId, addedAt) -> writingNoteDto(noteId, addedAt) }
+        return json(200, list, ListSerializer(WritingNoteDto.serializer()))
+    }
+
+    private fun writingAttachNote(
+        request: FakeRequest,
+        writingId: String,
+    ): FakeResponse {
+        val body = decode(request, AddWritingNoteRequest.serializer())
+        val noteId = body?.noteId?.trim().orEmpty()
+        if (noteId.isEmpty()) return errorJson(400, "note_id is required")
+        val writing = writings[writingId] ?: return errorJson(404, "writing not found")
+        if (writing.type == "Folder") return errorJson(400, "Cannot keep notes on a folder.")
+        if (!notes.containsKey(noteId)) return errorJson(404, "note not found")
+        val links = writingNotes.getOrPut(writingId) { linkedMapOf() }
+        val existing = links[noteId]
+        if (existing != null) {
+            val dto = writingNoteDto(noteId, existing) ?: return errorJson(404, "note not found")
+            return json(200, dto, WritingNoteDto.serializer())
+        }
+        val addedAt = now()
+        links[noteId] = addedAt
+        touchLibrary()
+        val dto = writingNoteDto(noteId, addedAt) ?: return errorJson(404, "note not found")
+        return json(201, dto, WritingNoteDto.serializer())
+    }
+
+    private fun writingDetachNote(path: String): FakeResponse {
+        val rest = path.removePrefix("/mobile/v1/writings/")
+        val rawWriting = rest.substringBefore("/notes/")
+        val rawNote = rest.substringAfter("/notes/")
+        val writingId = normalizeGuidOrNull(rawWriting) ?: return errorJson(400, "invalid writing id")
+        val noteId = normalizeGuidOrNull(rawNote) ?: return errorJson(400, "invalid note id")
+        if (!writings.containsKey(writingId)) return errorJson(404, "writing not found")
+        val links = writingNotes[writingId]
+        if (links != null && links.remove(noteId) != null) touchLibrary()
+        return FakeResponse(204)
+    }
+
     private fun isKnownRoute(
         method: String,
         path: String,
@@ -849,6 +1062,9 @@ class FakeNostosServer(
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
                         path == "/mobile/v1/reading-list" ||
+                        path == "/mobile/v1/writings" ||
+                        path.matches(Regex("/mobile/v1/writings/[^/]+")) ||
+                        path.matches(Regex("/mobile/v1/writings/[^/]+/notes")) ||
                         path.matches(Regex("/mobile/v1/books/lookup/[^/]+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
@@ -861,6 +1077,8 @@ class FakeNostosServer(
                 method == "POST" &&
                     (
                         path == "/mobile/v1/topics/sync" ||
+                            path == "/mobile/v1/writings" ||
+                            path.matches(Regex("/mobile/v1/writings/[^/]+/notes")) ||
                             path.matches(Regex("/mobile/v1/topics/[^/]+/merge")) ||
                             path.matches(Regex("/mobile/v1/reading-list/[^/]+/acquired")) ||
                             path == "/mobile/v1/topic-kinds" ||
@@ -901,6 +1119,7 @@ class FakeNostosServer(
                 method == "DELETE" &&
                     (
                         path.matches(Regex("/mobile/v1/reading-list/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/writings/[^/]+/notes/[^/]+")) ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/cover")) ||
                             path.matches(Regex("/mobile/v1/books/[^/]+")) ||

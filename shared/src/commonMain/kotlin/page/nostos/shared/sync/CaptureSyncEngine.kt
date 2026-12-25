@@ -3,20 +3,25 @@ package page.nostos.shared.sync
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import page.nostos.shared.protocol.CreateBookRequest
+import page.nostos.shared.protocol.CreateWritingRequest
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.ReadingListEntryDto
 import page.nostos.shared.protocol.SaveReadingListRequest
 import page.nostos.shared.protocol.UploadCreateRequest
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.ReadingListAcquiredPayload
 import page.nostos.shared.repository.ReadingListLinkPayload
 import page.nostos.shared.repository.ReadingListRepository
+import page.nostos.shared.repository.ServerFeatures
+import page.nostos.shared.repository.WritingRepository
 import page.nostos.shared.repository.decodeReadingListAcquiredPayload
 import page.nostos.shared.repository.decodeReadingListLinkPayload
 import page.nostos.shared.repository.definiteWriteRejectionStatus
 import page.nostos.shared.repository.encodeReadingListAcquiredPayload
 import page.nostos.shared.repository.encodeReadingListLinkPayload
 import page.nostos.shared.repository.encodeSuggestedBooks
+import page.nostos.shared.repository.toEntity
 import page.nostos.shared.repository.writeRejectionMessage
 import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.CaptureStateEntity
@@ -28,6 +33,8 @@ import page.nostos.shared.store.ReadingListFailureEntity
 import page.nostos.shared.store.ReadingListItemEntity
 import page.nostos.shared.store.ReadingListOutboxEntity
 import page.nostos.shared.store.ReadingListOutboxKinds
+import page.nostos.shared.store.WritingFailureEntity
+import page.nostos.shared.store.WritingOutboxKinds
 import page.nostos.shared.store.bookSearchText
 import page.nostos.shared.store.toEntity
 import page.nostos.shared.store.writeTransaction
@@ -44,6 +51,7 @@ import kotlin.random.Random
 data class CaptureSyncOutcome(
     val createdBooks: Int = 0,
     val syncedReadingList: Boolean = false,
+    val syncedWritings: Boolean = false,
     val error: NostosError? = null,
     val outcome: CaptureStepOutcome = CaptureStepOutcome.Done,
 )
@@ -82,6 +90,36 @@ class CaptureSyncEngine(
                 error = failure,
                 outcome = failure?.toStepOutcome() ?: CaptureStepOutcome.Done,
             )
+        }
+
+    /** Pushes queued document writes and pulls the Studio tree. */
+    suspend fun syncWritings(api: NostosApi): CaptureSyncOutcome =
+        mutex.withLock {
+            val writings =
+                try {
+                    syncWritingsLocked(api)
+                    true
+                } catch (error: NostosError) {
+                    return@withLock CaptureSyncOutcome(
+                        syncedWritings = false,
+                        error = error,
+                        outcome = error.toStepOutcome(),
+                    )
+                }
+            CaptureSyncOutcome(syncedWritings = writings, outcome = CaptureStepOutcome.Done)
+        }
+
+    /**
+     * Fetches one document and its kept notes into the local database, so the
+     * reading page works offline. A 404 removes the local copy and records a
+     * refusal; an offline failure keeps the cached copy and returns false.
+     */
+    suspend fun refreshWriting(
+        api: NostosApi,
+        writingId: String,
+    ): Boolean =
+        mutex.withLock {
+            refreshWritingLocked(api, writingId)
         }
 
     /** Creates the server book (when needed) and uploads its file to completion. */
@@ -134,7 +172,16 @@ class CaptureSyncEngine(
                     outcome = error.toStepOutcome(),
                 )
             }
-        return readingList
+        return try {
+            syncWritingsLocked(api)
+            readingList.copy(syncedWritings = true)
+        } catch (error: NostosError) {
+            readingList.copy(
+                syncedWritings = false,
+                error = error,
+                outcome = error.toStepOutcome(),
+            )
+        }
     }
 
     private sealed interface BookCreation {
@@ -854,6 +901,229 @@ class CaptureSyncEngine(
             updatedAtMillis = now,
             suggestedBooksJson = entry.suggestedBooksJson(),
         )
+
+    // ---- Writing Studio documents ------------------------------------------
+
+    private fun writingRepository(): WritingRepository = WritingRepository(mainDb, captureDb, clock, random)
+
+    /** Whether the paired server advertises the Writing Studio routes. */
+    private suspend fun supportsWritings(): Boolean = ServerFeatures(mainDb).supports(ServerFeatures.WRITINGS)
+
+    private suspend fun syncWritingsLocked(api: NostosApi) {
+        if (!supportsWritings()) return
+        val outbox = captureDb.writingOutboxDao()
+        val repo = writingRepository()
+        // 1. Create queued documents first so attaches and detaches find them.
+        for (entry in outbox.forKind(WritingOutboxKinds.CREATE)) {
+            val row = mainDb.writingDao().get(entry.writingId)
+            if (row == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.CREATE, entry.entityId, entry.generation)
+                continue
+            }
+            try {
+                val created =
+                    api.createWriting(
+                        CreateWritingRequest(
+                            id = row.id,
+                            name = entry.name ?: row.name,
+                            type = row.type,
+                            parentId = row.parentId,
+                        ),
+                    )
+                mainDb.writeTransaction {
+                    val latest = mainDb.writingDao().get(row.id) ?: return@writeTransaction
+                    mainDb.writingDao().upsert(
+                        latest.copy(
+                            name = created.name.ifBlank { latest.name },
+                            type = created.type.ifBlank { latest.type },
+                            parentId = created.parentId,
+                            updatedAt = created.updatedAt.ifBlank { latest.updatedAt },
+                            updatedAtMillis =
+                                IsoTime.parseOrNull(created.updatedAt) ?: latest.updatedAtMillis,
+                        ),
+                    )
+                }
+                outbox.deleteIfGeneration(WritingOutboxKinds.CREATE, entry.entityId, entry.generation)
+                clearWritingFailure(entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outbox.deleteIfGeneration(WritingOutboxKinds.CREATE, entry.entityId, entry.generation)
+                    repo.removeWriting(row.id)
+                    recordWritingFailure(
+                        entityId = row.id,
+                        writingId = row.id,
+                        noteId = null,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 2. Attach kept notes to documents that now exist on the server.
+        for (entry in outbox.forKind(WritingOutboxKinds.ATTACH)) {
+            val noteId = entry.noteId
+            if (noteId == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                continue
+            }
+            val writing = mainDb.writingDao().get(entry.writingId)
+            if (writing == null || mainDb.writingNoteDao().get(entry.writingId, noteId) == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                continue
+            }
+            try {
+                val kept = api.attachWritingNote(entry.writingId, noteId)
+                val stillKept =
+                    outbox.get(WritingOutboxKinds.DETACH, entry.entityId) == null &&
+                        mainDb.writingNoteDao().get(entry.writingId, noteId) != null
+                if (stillKept) {
+                    mainDb.writeTransaction {
+                        mainDb.writingNoteDao().upsert(kept.toEntity(entry.writingId))
+                    }
+                }
+                outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                clearWritingFailure(entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                    mainDb.writeTransaction {
+                        mainDb.writingNoteDao().delete(entry.writingId, noteId)
+                    }
+                    val detail = error.writeRejectionMessage()
+                    recordWritingFailure(
+                        entityId = entry.entityId,
+                        writingId = entry.writingId,
+                        noteId = noteId,
+                        status = status,
+                        message = detail,
+                    )
+                    if (status == 404 && detail?.contains("writing", ignoreCase = true) == true) {
+                        repo.removeWriting(entry.writingId)
+                    }
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 3. Remove detached notes.
+        for (entry in outbox.forKind(WritingOutboxKinds.DETACH)) {
+            val noteId = entry.noteId
+            if (noteId == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.DETACH, entry.entityId, entry.generation)
+                continue
+            }
+            try {
+                api.detachWritingNote(entry.writingId, noteId)
+                outbox.deleteIfGeneration(WritingOutboxKinds.DETACH, entry.entityId, entry.generation)
+                clearWritingFailure(entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outbox.deleteIfGeneration(WritingOutboxKinds.DETACH, entry.entityId, entry.generation)
+                    recordWritingFailure(
+                        entityId = entry.entityId,
+                        writingId = entry.writingId,
+                        noteId = noteId,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                    if (status == 404) {
+                        repo.removeWriting(entry.writingId)
+                    }
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 4. Pull the whole tree and reconcile local metadata.
+        val serverWritings = api.writings().writings
+        repo.applyServerWritings(serverWritings)
+    }
+
+    private suspend fun refreshWritingLocked(
+        api: NostosApi,
+        writingId: String,
+    ): Boolean {
+        if (!supportsWritings()) return false
+        val repo = writingRepository()
+        val content =
+            try {
+                api.writing(writingId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status == null) return false
+                if (status == 404) repo.removeWriting(writingId)
+                recordWritingFailure(
+                    entityId = writingId,
+                    writingId = writingId,
+                    noteId = null,
+                    status = status,
+                    message = error.writeRejectionMessage(),
+                )
+                return true
+            }
+        val notes =
+            try {
+                api.writingNotes(writingId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status == null) return false
+                if (status == 404) {
+                    repo.removeWriting(writingId)
+                    recordWritingFailure(
+                        entityId = writingId,
+                        writingId = writingId,
+                        noteId = null,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                } else {
+                    recordWritingFailure(
+                        entityId = writingId,
+                        writingId = writingId,
+                        noteId = null,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                }
+                return true
+            }
+        repo.applyServerContent(content, notes)
+        clearWritingFailure(writingId)
+        return true
+    }
+
+    private suspend fun clearWritingFailure(entityId: String) {
+        captureDb.writeTransaction {
+            captureDb.writingFailureDao().clear(LibraryWriteKind.Writing.wire, entityId)
+        }
+    }
+
+    private suspend fun recordWritingFailure(
+        entityId: String,
+        writingId: String,
+        noteId: String?,
+        status: Int,
+        message: String?,
+    ) {
+        captureDb.writeTransaction {
+            captureDb.writingFailureDao().upsert(
+                WritingFailureEntity(
+                    kind = LibraryWriteKind.Writing.wire,
+                    entityId = entityId,
+                    writingId = writingId,
+                    noteId = noteId,
+                    status = status,
+                    message = message,
+                    failedAtMillis = clock.nowMillis(),
+                ),
+            )
+        }
+    }
 
     companion object {
         const val CHUNK_BYTES: Int = 512 * 1024

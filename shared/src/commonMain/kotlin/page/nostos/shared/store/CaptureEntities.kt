@@ -165,3 +165,50 @@ internal object PendingBookStates {
     /** The server refused the book or the file; the row shows the reason. */
     const val FAILED = "FAILED"
 }
+
+internal object WritingOutboxKinds {
+    /** Creates the local document on the server (idempotent with the local UUID). */
+    const val CREATE = "CREATE"
+
+    /** Keeps a note in a document (idempotent on the server). */
+    const val ATTACH = "ATTACH"
+
+    /** Removes a kept note from a document (idempotent on the server). */
+    const val DETACH = "DETACH"
+}
+
+/**
+ * One queued Writing Studio write. Creates carry the local document id in
+ * [entityId]; attach and detach carry `"<writingId>/<noteId>"` so each pair
+ * has its own row and generation.
+ */
+@Entity(
+    tableName = "writing_outbox",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("writingId"), Index("kind")],
+)
+internal data class WritingOutboxEntity(
+    val kind: String,
+    val entityId: String,
+    val writingId: String,
+    val noteId: String? = null,
+    val name: String? = null,
+    val generation: Long,
+    val queuedAtMillis: Long,
+)
+
+/** The last definite refusal of one queued document create, attach or detach. */
+@Entity(
+    tableName = "writing_failures",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("writingId"), Index("failedAtMillis")],
+)
+internal data class WritingFailureEntity(
+    val kind: String,
+    val entityId: String,
+    val writingId: String,
+    val noteId: String? = null,
+    val status: Int,
+    val message: String? = null,
+    val failedAtMillis: Long,
+)

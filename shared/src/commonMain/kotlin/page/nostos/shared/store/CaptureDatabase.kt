@@ -23,8 +23,10 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
         PendingBookUploadEntity::class,
         CaptureAnnotationMetaEntity::class,
         CaptureStateEntity::class,
+        WritingOutboxEntity::class,
+        WritingFailureEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @ConstructedBy(CaptureDatabaseConstructor::class)
@@ -43,8 +45,12 @@ abstract class CaptureDatabase : RoomDatabase() {
 
     internal abstract fun captureStateDao(): CaptureStateDao
 
+    internal abstract fun writingOutboxDao(): WritingOutboxDao
+
+    internal abstract fun writingFailureDao(): WritingFailureDao
+
     companion object {
-        const val VERSION: Int = 3
+        const val VERSION: Int = 4
         const val DATABASE_NAME: String = "nostos-capture.db"
 
         /** Adds stored reading-list suggestions, local dismissals and write refusals. */
@@ -84,7 +90,35 @@ abstract class CaptureDatabase : RoomDatabase() {
                 }
             }
 
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        /** Adds the queued document create, attach and detach writes and their refusals. */
+        val MIGRATION_3_4: Migration =
+            object : Migration(3, 4) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "CREATE TABLE IF NOT EXISTS `writing_outbox` (" +
+                                "`kind` TEXT NOT NULL, `entityId` TEXT NOT NULL, `writingId` TEXT NOT NULL, " +
+                                "`noteId` TEXT, `name` TEXT, `generation` INTEGER NOT NULL, " +
+                                "`queuedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`kind`, `entityId`))",
+                            "CREATE INDEX IF NOT EXISTS `index_writing_outbox_writingId` " +
+                                "ON `writing_outbox` (`writingId`)",
+                            "CREATE INDEX IF NOT EXISTS `index_writing_outbox_kind` ON `writing_outbox` (`kind`)",
+                            "CREATE TABLE IF NOT EXISTS `writing_failures` (" +
+                                "`kind` TEXT NOT NULL, `entityId` TEXT NOT NULL, `writingId` TEXT NOT NULL, " +
+                                "`noteId` TEXT, `status` INTEGER NOT NULL, `message` TEXT, " +
+                                "`failedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`kind`, `entityId`))",
+                            "CREATE INDEX IF NOT EXISTS `index_writing_failures_writingId` " +
+                                "ON `writing_failures` (`writingId`)",
+                            "CREATE INDEX IF NOT EXISTS `index_writing_failures_failedAtMillis` " +
+                                "ON `writing_failures` (`failedAtMillis`)",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
     }
 }
 
