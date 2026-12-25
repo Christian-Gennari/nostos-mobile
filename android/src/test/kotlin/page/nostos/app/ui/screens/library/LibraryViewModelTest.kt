@@ -21,6 +21,8 @@ import page.nostos.app.data.LibraryView
 import page.nostos.app.testing.InMemoryLibraryChoicesStore
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
+import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.BookPatch
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
@@ -64,6 +66,16 @@ class LibraryViewModelTest {
         onSync: () -> Unit = {},
         onDownloadCollection: (String) -> Unit = {},
         onRemoveCollectionDownloads: (String) -> Unit = {},
+        observeCanEditBooks: () -> Flow<Boolean> = { flowOf(true) },
+        observeCanDeleteBooks: () -> Flow<Boolean> = { flowOf(true) },
+        observeCanManageCollections: () -> Flow<Boolean> = { flowOf(true) },
+        observeBookCollectionIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
+        editBook: suspend (String, BookPatch) -> Unit = { _, _ -> },
+        setBookCollections: suspend (String, List<String>) -> Unit = { _, _ -> },
+        applyReadingStatus: suspend (String, ReadingStatus) -> Unit = { _, _ -> },
+        applyReadingStatusForWork: suspend (String, ReadingStatus) -> Unit = { _, _ -> },
+        loadEditions: suspend (String) -> List<Book> = { emptyList() },
+        deleteBook: suspend (String) -> Unit = {},
     ): LibraryViewModel =
         LibraryViewModel(
             observeLibrary = fake::observeLibrary,
@@ -75,6 +87,16 @@ class LibraryViewModelTest {
             onSync = onSync,
             onDownloadCollection = onDownloadCollection,
             onRemoveCollectionDownloads = onRemoveCollectionDownloads,
+            observeCanEditBooks = observeCanEditBooks,
+            observeCanDeleteBooks = observeCanDeleteBooks,
+            observeCanManageCollections = observeCanManageCollections,
+            observeBookCollectionIds = observeBookCollectionIds,
+            editBook = editBook,
+            setBookCollections = setBookCollections,
+            applyReadingStatus = applyReadingStatus,
+            applyReadingStatusForWork = applyReadingStatusForWork,
+            loadEditions = loadEditions,
+            deleteBook = deleteBook,
         )
 
     @Test
@@ -399,5 +421,204 @@ class LibraryViewModelTest {
             assertNull(store.choices.filter.favourites)
             assertNull(store.choices.filter.unsorted)
             assertNull(store.choices.filter.format)
+        }
+
+    @Test
+    fun quickActionsEditFavouriteRatingCollectionsSelectAndDelete(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val edits = mutableListOf<Pair<String, BookPatch>>()
+            val deletions = mutableListOf<String>()
+            val memberships = MutableStateFlow(listOf(SampleData.COLLECTION_PHILOSOPHY))
+            val savedCollections = mutableListOf<List<String>>()
+            val savedState = SavedStateHandle()
+            val viewModel =
+                createViewModel(
+                    savedState = savedState,
+                    observeBookCollectionIds = { memberships },
+                    editBook = { id, patch -> edits += id to patch },
+                    setBookCollections = { _, ids ->
+                        savedCollections += ids
+                        memberships.value = ids
+                    },
+                    deleteBook = { id -> deletions += id },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.openQuickActions(SampleData.MOBY_ID)
+            runCurrent()
+            assertEquals(
+                SampleData.MOBY_ID,
+                viewModel.state.value.quickActions
+                    ?.book
+                    ?.id,
+            )
+
+            viewModel.setFavourite(SampleData.MOBY_ID, true)
+            viewModel.setRating(SampleData.MOBY_ID, 4)
+            viewModel.setRating(SampleData.MOBY_ID, 9)
+            runCurrent()
+            assertEquals(
+                listOf(
+                    SampleData.MOBY_ID to BookPatch(favourite = true),
+                    SampleData.MOBY_ID to BookPatch(rating = 4),
+                    SampleData.MOBY_ID to BookPatch(rating = 5),
+                ),
+                edits,
+            )
+
+            viewModel.openBookCollections(SampleData.MOBY_ID)
+            runCurrent()
+            assertNull(viewModel.state.value.quickActions)
+            assertEquals(
+                SampleData.MOBY_ID,
+                viewModel.state.value.bookCollections
+                    ?.bookId,
+            )
+            assertEquals(
+                setOf(SampleData.COLLECTION_PHILOSOPHY),
+                viewModel.state.value.bookCollections
+                    ?.selectedIds,
+            )
+
+            viewModel.toggleBookCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            assertEquals(
+                setOf(SampleData.COLLECTION_PHILOSOPHY, SampleData.COLLECTION_CLASSICS),
+                viewModel.state.value.bookCollections
+                    ?.selectedIds,
+            )
+            viewModel.toggleBookCollection(SampleData.COLLECTION_PHILOSOPHY)
+            runCurrent()
+            assertEquals(
+                setOf(SampleData.COLLECTION_CLASSICS),
+                viewModel.state.value.bookCollections
+                    ?.selectedIds,
+            )
+            assertEquals(
+                listOf(
+                    listOf(SampleData.COLLECTION_PHILOSOPHY, SampleData.COLLECTION_CLASSICS).sorted(),
+                    listOf(SampleData.COLLECTION_CLASSICS),
+                ),
+                savedCollections,
+            )
+            viewModel.dismissBookCollections()
+            runCurrent()
+            assertNull(viewModel.state.value.bookCollections)
+
+            viewModel.openQuickActions(SampleData.MOBY_ID)
+            viewModel.startSelection(SampleData.MOBY_ID)
+            runCurrent()
+            assertTrue(viewModel.state.value.selecting)
+            assertEquals(setOf(SampleData.MOBY_ID), viewModel.state.value.selectedIds)
+            assertNull(viewModel.state.value.quickActions)
+            assertEquals(true, savedState.get<Boolean>(LibraryViewModel.KEY_SELECTING))
+            assertEquals(listOf(SampleData.MOBY_ID), savedState.get<ArrayList<String>>(LibraryViewModel.KEY_SELECTED_IDS))
+
+            viewModel.requestDeleteBook(SampleData.MOBY_ID)
+            runCurrent()
+            val dialog = viewModel.state.value.dialog
+            assertTrue(dialog is LibraryDialogState.DeleteBook)
+            assertEquals("Moby-Dick", (dialog as LibraryDialogState.DeleteBook).title)
+            viewModel.dismissDialog()
+            runCurrent()
+            assertNull(viewModel.state.value.dialog)
+            assertTrue(deletions.isEmpty())
+
+            viewModel.requestDeleteBook(SampleData.MOBY_ID)
+            viewModel.confirmDialog()
+            runCurrent()
+            assertNull(viewModel.state.value.dialog)
+            assertEquals(listOf(SampleData.MOBY_ID), deletions)
+        }
+
+    @Test
+    fun finishingOneEditionOfSeveralFollowsTheWebRule(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val statusCalls = mutableListOf<Pair<String, ReadingStatus>>()
+            val workCalls = mutableListOf<Pair<String, ReadingStatus>>()
+            val audioEdition = SampleData.bookFor(SampleData.MIDDLEMARCH_AUDIO_ID)!!
+            val finishedEdition = audioEdition.copy(id = "finished-edition", readingStatus = ReadingStatus.Finished)
+            var editions = listOf(audioEdition, finishedEdition)
+            val viewModel =
+                createViewModel(
+                    loadEditions = { editions },
+                    applyReadingStatus = { id, status -> statusCalls += id to status },
+                    applyReadingStatusForWork = { id, status -> workCalls += id to status },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.setReadingStatus(SampleData.MIDDLEMARCH_ID, ReadingStatus.Finished)
+            runCurrent()
+            assertEquals(
+                listOf(SampleData.MIDDLEMARCH_AUDIO_ID),
+                viewModel.state.value.finishPrompt
+                    ?.otherEditions
+                    ?.map { it.id },
+            )
+            assertEquals(
+                SampleData.MIDDLEMARCH_ID,
+                viewModel.state.value.finishPrompt
+                    ?.bookId,
+            )
+            assertTrue(statusCalls.isEmpty())
+            assertTrue(workCalls.isEmpty())
+
+            viewModel.dismissFinishPrompt()
+            runCurrent()
+            assertNull(viewModel.state.value.finishPrompt)
+            assertTrue(statusCalls.isEmpty())
+
+            viewModel.setReadingStatus(SampleData.MIDDLEMARCH_ID, ReadingStatus.Finished)
+            runCurrent()
+            viewModel.confirmFinishAllEditions()
+            runCurrent()
+            assertNull(viewModel.state.value.finishPrompt)
+            assertEquals(listOf(SampleData.MIDDLEMARCH_ID to ReadingStatus.Finished), workCalls)
+            assertTrue(statusCalls.isEmpty())
+
+            viewModel.setReadingStatus(SampleData.MIDDLEMARCH_ID, ReadingStatus.Finished)
+            runCurrent()
+            viewModel.confirmFinishOnlyEdition()
+            runCurrent()
+            assertEquals(listOf(SampleData.MIDDLEMARCH_ID to ReadingStatus.Finished), statusCalls)
+
+            editions = emptyList()
+            viewModel.setReadingStatus(SampleData.MIDDLEMARCH_ID, ReadingStatus.Finished)
+            runCurrent()
+            assertNull(viewModel.state.value.finishPrompt)
+            assertEquals(
+                listOf(
+                    SampleData.MIDDLEMARCH_ID to ReadingStatus.Finished,
+                    SampleData.MIDDLEMARCH_ID to ReadingStatus.Finished,
+                ),
+                statusCalls,
+            )
+
+            viewModel.setReadingStatus(SampleData.MOBY_ID, ReadingStatus.Reading)
+            runCurrent()
+            assertEquals(SampleData.MOBY_ID to ReadingStatus.Reading, statusCalls.last())
+
+            viewModel.setReadingStatus(SampleData.FRANKENSTEIN_ID, ReadingStatus.Finished)
+            runCurrent()
+            assertNull(viewModel.state.value.finishPrompt)
+            assertEquals(SampleData.FRANKENSTEIN_ID to ReadingStatus.Reading, statusCalls.last())
+        }
+
+    @Test
+    fun serverFeaturesHideEditDeleteAndCollectionManagementControls(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel =
+                createViewModel(
+                    observeCanEditBooks = { flowOf(false) },
+                    observeCanDeleteBooks = { flowOf(false) },
+                    observeCanManageCollections = { flowOf(false) },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertFalse(viewModel.state.value.canEditBooks)
+            assertFalse(viewModel.state.value.canDeleteBooks)
+            assertFalse(viewModel.state.value.canManageCollections)
         }
 }

@@ -282,6 +282,9 @@ internal interface BookCollectionDao {
     @Query("SELECT collectionId FROM book_collections WHERE bookId = :bookId")
     suspend fun collectionsOf(bookId: String): List<String>
 
+    @Query("SELECT collectionId FROM book_collections WHERE bookId = :bookId ORDER BY collectionId ASC")
+    fun observeCollectionIds(bookId: String): Flow<List<String>>
+
     @Query("DELETE FROM book_collections WHERE bookId IN (:bookIds)")
     suspend fun deleteForBooks(bookIds: List<String>)
 

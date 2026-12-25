@@ -112,6 +112,9 @@ class LibraryRepository(
     /** All collections, ordered by name. */
     fun observeCollections(): Flow<List<Collection>> = db.collectionDao().observeAll().map { rows -> rows.map { it.toCollection() } }
 
+    /** The collection ids one book is directly in. */
+    fun observeBookCollectionIds(bookId: String): Flow<List<String>> = db.bookCollectionDao().observeCollectionIds(bookId)
+
     /** Book detail with its other editions (same work id) and its collections. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeBookDetail(bookId: String): Flow<BookDetail?> =

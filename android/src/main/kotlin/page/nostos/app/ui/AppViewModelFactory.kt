@@ -21,6 +21,7 @@ import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
+import page.nostos.shared.repository.ServerFeatures
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -103,6 +104,32 @@ class AppViewModelFactory(
                         onRemoveCollectionDownloads = { collectionId ->
                             container.removeCollectionDownloads(collectionId)
                         },
+                        observeCanEditBooks = {
+                            container.serverFeatures.observeSupports(ServerFeatures.BOOK_EDIT)
+                        },
+                        observeCanDeleteBooks = {
+                            container.serverFeatures.observeSupports(ServerFeatures.BOOK_DELETE)
+                        },
+                        observeCanManageCollections = {
+                            container.serverFeatures.observeSupports(ServerFeatures.COLLECTIONS_WRITE)
+                        },
+                        observeBookCollectionIds = { bookId ->
+                            container.libraryRepository.observeBookCollectionIds(bookId)
+                        },
+                        editBook = { bookId, patch ->
+                            container.bookEditRepository.editBook(bookId, patch)
+                        },
+                        setBookCollections = { bookId, collectionIds ->
+                            container.bookEditRepository.setCollections(bookId, collectionIds)
+                        },
+                        applyReadingStatus = { bookId, status ->
+                            container.progressRepository.setReadingStatus(bookId, status)
+                        },
+                        applyReadingStatusForWork = { bookId, status ->
+                            container.progressRepository.setReadingStatusForWork(bookId, status)
+                        },
+                        loadEditions = { bookId -> container.libraryRepository.editions(bookId) },
+                        deleteBook = { bookId -> container.bookEditRepository.deleteBook(bookId) },
                     )
                 }
 

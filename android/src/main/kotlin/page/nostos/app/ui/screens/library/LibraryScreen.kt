@@ -3,6 +3,7 @@ package page.nostos.app.ui.screens.library
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -50,7 +51,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +75,7 @@ import page.nostos.app.ui.components.LocalCoverSharedTransition
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTopBarIconButton
@@ -122,6 +126,21 @@ fun LibraryScreen(
     onFavouritesToggle: () -> Unit = {},
     onUnsortedToggle: () -> Unit = {},
     onFormatToggle: (String) -> Unit = {},
+    onQuickActions: (String) -> Unit = {},
+    onDismissQuickActions: () -> Unit = {},
+    onOpenQuickActionsCollections: (String) -> Unit = {},
+    onFavouriteChange: (String, Boolean) -> Unit = { _, _ -> },
+    onRatingChange: (String, Int) -> Unit = { _, _ -> },
+    onStatusSelect: (String, ReadingStatus) -> Unit = { _, _ -> },
+    onSelectBook: (String) -> Unit = {},
+    onDeleteBook: (String) -> Unit = {},
+    onDismissBookCollections: () -> Unit = {},
+    onToggleBookCollection: (String) -> Unit = {},
+    onFinishAllEditions: () -> Unit = {},
+    onFinishOnlyEdition: () -> Unit = {},
+    onDismissFinishPrompt: () -> Unit = {},
+    onDismissDialog: () -> Unit = {},
+    onConfirmDialog: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     BoxWithConstraints(
@@ -181,6 +200,7 @@ fun LibraryScreen(
                             showDivider = true,
                             largeText = largeText,
                             onClick = { onOpenBook(book.id) },
+                            onQuickActions = { onQuickActions(book.id) },
                         )
                     },
                 )
@@ -229,6 +249,7 @@ fun LibraryScreen(
                         LibraryGridTile(
                             book = book,
                             onClick = { onOpenBook(book.id) },
+                            onQuickActions = { onQuickActions(book.id) },
                         )
                     },
                 )
@@ -248,6 +269,53 @@ fun LibraryScreen(
             onUnsortedToggle = onUnsortedToggle,
             onFormatToggle = onFormatToggle,
         )
+    }
+    state.quickActions?.let { quickActions ->
+        LibraryQuickActionsSheet(
+            quickActions = quickActions,
+            canEditBooks = state.canEditBooks,
+            canDeleteBooks = state.canDeleteBooks,
+            onDismiss = onDismissQuickActions,
+            onOpen = { bookId ->
+                onDismissQuickActions()
+                onOpenBook(bookId)
+            },
+            onStatusSelect = onStatusSelect,
+            onFavouriteChange = onFavouriteChange,
+            onRatingChange = onRatingChange,
+            onCollections = onOpenQuickActionsCollections,
+            onSelect = onSelectBook,
+            onDelete = onDeleteBook,
+        )
+    }
+    state.bookCollections?.let { bookCollections ->
+        LibraryBookCollectionsSheet(
+            state = bookCollections,
+            collections = state.collections,
+            onToggle = onToggleBookCollection,
+            onDismiss = onDismissBookCollections,
+        )
+    }
+    state.finishPrompt?.let { prompt ->
+        LibraryFinishEditionsDialog(
+            prompt = prompt,
+            onFinishAll = onFinishAllEditions,
+            onFinishOnly = onFinishOnlyEdition,
+            onDismiss = onDismissFinishPrompt,
+        )
+    }
+    when (val dialog = state.dialog) {
+        is LibraryDialogState.DeleteBook -> {
+            LibraryDeleteBookDialog(
+                dialog = dialog,
+                onConfirm = onConfirmDialog,
+                onDismiss = onDismissDialog,
+            )
+        }
+
+        else -> {
+            Unit
+        }
     }
 }
 
@@ -1052,18 +1120,34 @@ private fun CollectionRow(
 private fun LibraryGridTile(
     book: BookSummary,
     onClick: () -> Unit,
+    onQuickActions: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val openLabel = stringResource(R.string.library_open_book, book.title)
+    val actionsLabel = stringResource(R.string.library_book_actions, book.title)
+    val haptics = rememberNostosHaptics()
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(
+                .combinedClickable(
                     onClickLabel = openLabel,
                     role = Role.Button,
                     onClick = onClick,
-                ).semantics(mergeDescendants = true) { role = Role.Button },
+                    onLongClick = {
+                        haptics.confirmAction()
+                        onQuickActions()
+                    },
+                ).semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    customActions =
+                        listOf(
+                            CustomAccessibilityAction(actionsLabel) {
+                                onQuickActions()
+                                true
+                            },
+                        )
+                },
     ) {
         BookCover(
             bookId = book.id,
@@ -1159,89 +1243,115 @@ private fun LibraryListRow(
     showDivider: Boolean,
     largeText: Boolean,
     onClick: () -> Unit,
+    onQuickActions: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val openLabel = stringResource(R.string.library_open_book, book.title)
+    val actionsLabel = stringResource(R.string.library_book_actions, book.title)
+    val haptics = rememberNostosHaptics()
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = NostosSizes.touchTarget)
-                    .clickable(
-                        onClickLabel = openLabel,
-                        role = Role.Button,
-                        onClick = onClick,
-                    ).semantics(mergeDescendants = true) { role = Role.Button }
-                    .padding(vertical = NostosSizes.listRowVertical),
+            modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            BookCover(
-                bookId = book.id,
-                coverVersion = book.coverVersion,
-                title = book.title,
-                author = book.author,
-                modifier = Modifier.width(NostosSizes.rowCoverWidth),
-                contentDescription = coverDescription(book.title, book.author),
-                sharedKey = "cover-${book.id}",
-            )
-            Column(
+            Row(
                 modifier =
                     Modifier
-                        .padding(start = NostosSpacing.large)
-                        .weight(1f),
+                        .weight(1f)
+                        .heightIn(min = NostosSizes.touchTarget)
+                        .combinedClickable(
+                            onClickLabel = openLabel,
+                            role = Role.Button,
+                            onClick = onClick,
+                            onLongClick = {
+                                haptics.confirmAction()
+                                onQuickActions()
+                            },
+                        ).semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            customActions =
+                                listOf(
+                                    CustomAccessibilityAction(actionsLabel) {
+                                        onQuickActions()
+                                        true
+                                    },
+                                )
+                        }.padding(vertical = NostosSizes.listRowVertical),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = book.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                    maxLines = if (largeText) Int.MAX_VALUE else 2,
-                    overflow = TextOverflow.Ellipsis,
+                BookCover(
+                    bookId = book.id,
+                    coverVersion = book.coverVersion,
+                    title = book.title,
+                    author = book.author,
+                    modifier = Modifier.width(NostosSizes.rowCoverWidth),
+                    contentDescription = coverDescription(book.title, book.author),
+                    sharedKey = "cover-${book.id}",
                 )
-                val hasAuthor = !book.author.isNullOrBlank()
-                if (hasAuthor || book.downloaded) {
-                    Row(
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (book.downloaded) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_check_circle),
-                                contentDescription = stringResource(R.string.library_filter_on_phone),
-                                modifier = Modifier.size(NostosSizes.iconTiny),
-                                tint = colors.lightText,
-                            )
-                            if (hasAuthor) {
-                                Spacer(Modifier.width(NostosSpacing.xSmall))
-                            }
-                        }
-                        if (hasAuthor) {
-                            Text(
-                                text = book.author.orEmpty(),
-                                style = NostosType.detailMuted,
-                                color = colors.lightText,
-                                maxLines = if (largeText) Int.MAX_VALUE else 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                Row(
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall).fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+                Column(
+                    modifier =
+                        Modifier
+                            .padding(start = NostosSpacing.large)
+                            .weight(1f),
                 ) {
                     Text(
-                        text = listProgressLabel(book),
-                        modifier = Modifier.weight(1f),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
+                        text = book.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.text,
+                        maxLines = if (largeText) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (book.editionCount > 1) {
-                        Spacer(Modifier.width(NostosSpacing.small))
-                        EditionIndicator(book = book)
+                    val hasAuthor = !book.author.isNullOrBlank()
+                    if (hasAuthor || book.downloaded) {
+                        Row(
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (book.downloaded) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check_circle),
+                                    contentDescription = stringResource(R.string.library_filter_on_phone),
+                                    modifier = Modifier.size(NostosSizes.iconTiny),
+                                    tint = colors.lightText,
+                                )
+                                if (hasAuthor) {
+                                    Spacer(Modifier.width(NostosSpacing.xSmall))
+                                }
+                            }
+                            if (hasAuthor) {
+                                Text(
+                                    text = book.author.orEmpty(),
+                                    style = NostosType.detailMuted,
+                                    color = colors.lightText,
+                                    maxLines = if (largeText) Int.MAX_VALUE else 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.padding(top = NostosSpacing.xSmall).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = listProgressLabel(book),
+                            modifier = Modifier.weight(1f),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                        if (book.editionCount > 1) {
+                            Spacer(Modifier.width(NostosSpacing.small))
+                            EditionIndicator(book = book)
+                        }
                     }
                 }
             }
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_more_vertical),
+                contentDescription = actionsLabel,
+                onClick = onQuickActions,
+                modifier = Modifier.testTag("library-row-actions-${book.id}"),
+            )
         }
         if (showDivider) LineDivider()
     }
@@ -1316,7 +1426,7 @@ private fun formatFilterLabel(format: String): String =
     }
 
 @Composable
-private fun statusLabel(status: ReadingStatus): String =
+internal fun statusLabel(status: ReadingStatus): String =
     stringResource(
         when (status) {
             ReadingStatus.Unread -> R.string.library_status_unread

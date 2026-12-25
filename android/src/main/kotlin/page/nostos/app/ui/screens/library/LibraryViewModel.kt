@@ -13,14 +13,18 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.data.LibraryChoices
 import page.nostos.app.data.LibraryChoicesStore
 import page.nostos.app.data.LibraryView
+import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.BookPatch
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
@@ -38,6 +42,79 @@ data class CollectionNode(
     val depth: Int,
 )
 
+/** One edition shown in the "finish the other editions too" question. */
+data class EditionPromptItem(
+    val id: String,
+    val type: BookType,
+    val format: String?,
+    val edition: String?,
+    val published: String?,
+)
+
+/** The web's question when finishing one edition of a work with other unfinished editions. */
+data class FinishEditionsPromptState(
+    val bookId: String,
+    val bookTitle: String,
+    val otherEditions: List<EditionPromptItem>,
+)
+
+/** The quick-actions sheet for one book. */
+data class QuickActionsState(
+    val book: BookSummary,
+    val collectionIds: Set<String> = emptySet(),
+)
+
+/** The collections membership picker for one book. */
+data class BookCollectionsState(
+    val bookId: String,
+    val title: String,
+    val selectedIds: Set<String> = emptySet(),
+)
+
+/** A modal question owned by the Library screen. */
+sealed interface LibraryDialogState {
+    /** Deleting one book, with the book's title for the question. */
+    data class DeleteBook(
+        val bookId: String,
+        val title: String,
+    ) : LibraryDialogState
+
+    /** Deleting the books ticked in Select mode. */
+    data class DeleteSelection(
+        val bookIds: List<String>,
+    ) : LibraryDialogState
+
+    /** Deleting one collection; its books stay in the library. */
+    data class DeleteCollection(
+        val collectionId: String,
+        val name: String,
+        val bookCount: Int,
+    ) : LibraryDialogState
+}
+
+private data class LibraryOverlay(
+    val selecting: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+    val quickActionsBookId: String? = null,
+    val bookCollectionsBookId: String? = null,
+    val finishPrompt: FinishEditionsPromptState? = null,
+    val dialog: LibraryDialogState? = null,
+)
+
+private data class LibraryFeatures(
+    val canEditBooks: Boolean,
+    val canDeleteBooks: Boolean,
+    val canManageCollections: Boolean,
+)
+
+private data class LibraryAux(
+    val hasError: Boolean,
+    val showLoading: Boolean,
+    val showOptions: Boolean,
+    val features: LibraryFeatures,
+    val overlay: LibraryOverlay,
+)
+
 /** One immutable state for the Library screen. */
 data class LibraryUiState(
     val loaded: Boolean = false,
@@ -53,6 +130,15 @@ data class LibraryUiState(
     val optionsOpen: Boolean = false,
     val selectedCollection: CollectionNode? = null,
     val counts: LibraryCounts = LibraryCounts(),
+    val canEditBooks: Boolean = true,
+    val canDeleteBooks: Boolean = true,
+    val canManageCollections: Boolean = true,
+    val quickActions: QuickActionsState? = null,
+    val bookCollections: BookCollectionsState? = null,
+    val finishPrompt: FinishEditionsPromptState? = null,
+    val selecting: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+    val dialog: LibraryDialogState? = null,
 ) {
     val hasAnyBooks: Boolean get() = totalCount > 0
     val hasActiveFilters: Boolean
@@ -64,6 +150,8 @@ data class LibraryUiState(
                 filter.favourites != null ||
                 filter.unsorted != null ||
                 filter.format != null
+    val selectedBooks: List<BookSummary>
+        get() = books.filter { it.id in selectedIds }
 }
 
 private data class LibraryData(
@@ -84,6 +172,16 @@ class LibraryViewModel(
     private val onSync: () -> Unit = {},
     private val onDownloadCollection: (String) -> Unit = {},
     private val onRemoveCollectionDownloads: (String) -> Unit = {},
+    private val observeCanEditBooks: () -> Flow<Boolean> = { flowOf(true) },
+    private val observeCanDeleteBooks: () -> Flow<Boolean> = { flowOf(true) },
+    private val observeCanManageCollections: () -> Flow<Boolean> = { flowOf(true) },
+    private val observeBookCollectionIds: (String) -> Flow<List<String>> = { flowOf(emptyList()) },
+    private val editBook: suspend (String, BookPatch) -> Unit = { _, _ -> },
+    private val setBookCollections: suspend (String, List<String>) -> Unit = { _, _ -> },
+    private val applyReadingStatus: suspend (String, ReadingStatus) -> Unit = { _, _ -> },
+    private val applyReadingStatusForWork: suspend (String, ReadingStatus) -> Unit = { _, _ -> },
+    private val loadEditions: suspend (String) -> List<Book> = { emptyList() },
+    private val deleteBook: suspend (String) -> Unit = {},
 ) : ViewModel() {
     private val initialChoices = choicesStore.load()
     private val choices = MutableStateFlow(initialChoices)
@@ -92,6 +190,19 @@ class LibraryViewModel(
     private val data = MutableStateFlow<LibraryData?>(null)
     private val error = MutableStateFlow(false)
     private val loadingVisible = MutableStateFlow(false)
+    private val overlay =
+        MutableStateFlow(
+            LibraryOverlay(
+                selecting = savedState.get<Boolean>(KEY_SELECTING) ?: false,
+                selectedIds =
+                    savedState
+                        .get<ArrayList<String>>(KEY_SELECTED_IDS)
+                        ?.toSet()
+                        .orEmpty(),
+                quickActionsBookId = savedState.get<String>(KEY_QUICK_ACTIONS_BOOK),
+                bookCollectionsBookId = savedState.get<String>(KEY_BOOK_COLLECTIONS_BOOK),
+            ),
+        )
     private var observeJob: Job? = null
 
     private val libraryFlow: Flow<List<BookSummary>> =
@@ -99,6 +210,50 @@ class LibraryViewModel(
             .map { it.filter to it.sort }
             .distinctUntilChanged()
             .flatMapLatest { (filter, sort) -> observeLibrary(filter, sort) }
+
+    private val featuresFlow: Flow<LibraryFeatures> =
+        combine(
+            observeCanEditBooks(),
+            observeCanDeleteBooks(),
+            observeCanManageCollections(),
+        ) { canEdit, canDelete, canManage ->
+            LibraryFeatures(canEdit, canDelete, canManage)
+        }
+
+    private val quickActionCollections: Flow<Set<String>> =
+        overlay
+            .map { it.quickActionsBookId }
+            .distinctUntilChanged()
+            .flatMapLatest { bookId ->
+                if (bookId == null) {
+                    flowOf(emptySet())
+                } else {
+                    observeBookCollectionIds(bookId).map { it.toSet() }
+                }
+            }
+
+    private val pickerCollections: Flow<Set<String>> =
+        overlay
+            .map { it.bookCollectionsBookId }
+            .distinctUntilChanged()
+            .flatMapLatest { bookId ->
+                if (bookId == null) {
+                    flowOf(emptySet())
+                } else {
+                    observeBookCollectionIds(bookId).map { it.toSet() }
+                }
+            }
+
+    private val auxFlow: Flow<LibraryAux> =
+        combine(error, loadingVisible, optionsOpen, featuresFlow, overlay) {
+            hasError,
+            showLoading,
+            showOptions,
+            features,
+            currentOverlay,
+            ->
+            LibraryAux(hasError, showLoading, showOptions, features, currentOverlay)
+        }
 
     init {
         startObserving()
@@ -139,6 +294,24 @@ class LibraryViewModel(
         choicesStore.save(updated)
     }
 
+    private fun updateOverlay(transform: (LibraryOverlay) -> LibraryOverlay) {
+        val updated = transform(overlay.value)
+        if (updated == overlay.value) return
+        overlay.value = updated
+        savedState[KEY_SELECTING] = updated.selecting
+        savedState[KEY_SELECTED_IDS] = ArrayList(updated.selectedIds)
+        if (updated.quickActionsBookId == null) {
+            savedState.remove<String>(KEY_QUICK_ACTIONS_BOOK)
+        } else {
+            savedState[KEY_QUICK_ACTIONS_BOOK] = updated.quickActionsBookId
+        }
+        if (updated.bookCollectionsBookId == null) {
+            savedState.remove<String>(KEY_BOOK_COLLECTIONS_BOOK)
+        } else {
+            savedState[KEY_BOOK_COLLECTIONS_BOOK] = updated.bookCollectionsBookId
+        }
+    }
+
     private fun filteredBooks(
         all: List<BookSummary>,
         queryText: String,
@@ -152,43 +325,110 @@ class LibraryViewModel(
         }
     }
 
-    val state: StateFlow<LibraryUiState> =
+    private fun bookFromData(bookId: String): BookSummary? = data.value?.books?.firstOrNull { it.id == bookId }
+
+    private val rawState: Flow<LibraryUiState> =
         combine(
             choices,
             query,
             data,
-            combine(error, loadingVisible, optionsOpen) { hasError, showLoading, showOptions ->
-                Triple(hasError, showLoading, showOptions)
-            },
-        ) { currentChoices, queryText, currentData, (hasError, showLoading, showOptions) ->
+            auxFlow,
+            combine(quickActionCollections, pickerCollections) { quick, picker -> quick to picker },
+        ) { currentChoices, queryText, currentData, aux, memberships ->
+            val visible = filteredBooks(currentData?.books.orEmpty(), queryText)
+            val loaded = currentData != null
+            val visibleIds = if (loaded) visible.mapTo(HashSet()) { it.id } else emptySet()
+            val selectedIds =
+                if (loaded) {
+                    aux.overlay.selectedIds.filterTo(LinkedHashSet()) { it in visibleIds }
+                } else {
+                    aux.overlay.selectedIds
+                }
+            val quickId =
+                if (loaded) {
+                    aux.overlay.quickActionsBookId?.takeIf { it in visibleIds }
+                } else {
+                    null
+                }
+            val quickBook = quickId?.let { id -> visible.firstOrNull { it.id == id } }
+            val pickerId =
+                if (loaded) {
+                    aux.overlay.bookCollectionsBookId?.takeIf { it in visibleIds }
+                } else {
+                    null
+                }
+            val pickerTitle = pickerId?.let { id -> visible.firstOrNull { it.id == id }?.title.orEmpty() }.orEmpty()
             val collections = flattenCollections(currentData?.collections.orEmpty())
             LibraryUiState(
-                loaded = currentData != null,
-                loading = showLoading && currentData == null && !hasError,
-                error = hasError && currentData == null,
-                books = filteredBooks(currentData?.books.orEmpty(), queryText),
+                loaded = loaded,
+                loading = aux.showLoading && currentData == null && !aux.hasError,
+                error = aux.hasError && currentData == null,
+                books = visible,
                 totalCount = currentData?.totalCount ?: 0,
                 collections = collections,
                 view = currentChoices.view,
                 sort = currentChoices.sort,
                 filter = currentChoices.filter,
                 query = queryText,
-                optionsOpen = showOptions,
+                optionsOpen = aux.showOptions,
                 selectedCollection = collections.firstOrNull { it.id == currentChoices.filter.collectionId },
                 counts = currentData?.counts ?: LibraryCounts(),
+                canEditBooks = aux.features.canEditBooks,
+                canDeleteBooks = aux.features.canDeleteBooks,
+                canManageCollections = aux.features.canManageCollections,
+                quickActions =
+                    quickBook?.let { book ->
+                        QuickActionsState(book = book, collectionIds = memberships.first)
+                    },
+                bookCollections =
+                    pickerId?.let { bookId ->
+                        BookCollectionsState(
+                            bookId = bookId,
+                            title = pickerTitle,
+                            selectedIds = memberships.second,
+                        )
+                    },
+                finishPrompt = aux.overlay.finishPrompt,
+                selecting = aux.overlay.selecting,
+                selectedIds = selectedIds,
+                dialog = aux.overlay.dialog,
             )
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue =
-                LibraryUiState(
-                    view = initialChoices.view,
-                    sort = initialChoices.sort,
-                    filter = initialChoices.filter,
-                    query = query.value,
-                    optionsOpen = optionsOpen.value,
-                ),
-        )
+        }
+
+    val state: StateFlow<LibraryUiState> =
+        rawState
+            .onEach { ui ->
+                if (!ui.loaded) return@onEach
+                val current = overlay.value
+                val prunedSelected = if (ui.selecting) ui.selectedIds else emptySet()
+                val quickId = ui.quickActions?.book?.id
+                val pickerId = ui.bookCollections?.bookId
+                if (current.selectedIds != prunedSelected ||
+                    current.quickActionsBookId != quickId ||
+                    current.bookCollectionsBookId != pickerId
+                ) {
+                    updateOverlay {
+                        it.copy(
+                            selectedIds = prunedSelected,
+                            quickActionsBookId = quickId,
+                            bookCollectionsBookId = pickerId,
+                        )
+                    }
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue =
+                    LibraryUiState(
+                        view = initialChoices.view,
+                        sort = initialChoices.sort,
+                        filter = initialChoices.filter,
+                        query = query.value,
+                        optionsOpen = optionsOpen.value,
+                        selecting = overlay.value.selecting,
+                        selectedIds = overlay.value.selectedIds,
+                    ),
+            )
 
     fun updateQuery(value: String) {
         query.value = value
@@ -332,9 +572,156 @@ class LibraryViewModel(
         startObserving()
     }
 
+    // Quick actions
+
+    fun openQuickActions(bookId: String) {
+        updateOverlay { it.copy(quickActionsBookId = bookId, bookCollectionsBookId = null) }
+    }
+
+    fun dismissQuickActions() {
+        updateOverlay { it.copy(quickActionsBookId = null) }
+    }
+
+    fun openBookCollections(bookId: String) {
+        updateOverlay { it.copy(quickActionsBookId = null, bookCollectionsBookId = bookId) }
+    }
+
+    fun dismissBookCollections() {
+        updateOverlay { it.copy(bookCollectionsBookId = null) }
+    }
+
+    fun toggleBookCollection(collectionId: String) {
+        val bookId = overlay.value.bookCollectionsBookId ?: return
+        viewModelScope.launch {
+            val current = observeBookCollectionIds(bookId).first().toSet()
+            val next = if (collectionId in current) current - collectionId else current + collectionId
+            setBookCollections(bookId, next.toList())
+        }
+    }
+
+    fun setFavourite(
+        bookId: String,
+        favourite: Boolean,
+    ) {
+        viewModelScope.launch { editBook(bookId, BookPatch(favourite = favourite)) }
+    }
+
+    fun setRating(
+        bookId: String,
+        rating: Int,
+    ) {
+        viewModelScope.launch { editBook(bookId, BookPatch(rating = rating.coerceIn(0, 5))) }
+    }
+
+    fun setReadingStatus(
+        bookId: String,
+        status: ReadingStatus,
+    ) {
+        val book = bookFromData(bookId)
+        viewModelScope.launch {
+            if (status == ReadingStatus.Finished) {
+                if (book?.readingStatus == ReadingStatus.Finished) {
+                    applyReadingStatus(bookId, ReadingStatus.Reading)
+                    return@launch
+                }
+                val otherEditions =
+                    loadEditions(bookId)
+                        .filter { it.id != bookId && it.readingStatus != ReadingStatus.Finished }
+                if (otherEditions.isEmpty()) {
+                    applyReadingStatus(bookId, ReadingStatus.Finished)
+                } else {
+                    updateOverlay {
+                        it.copy(
+                            finishPrompt =
+                                FinishEditionsPromptState(
+                                    bookId = bookId,
+                                    bookTitle = book?.title.orEmpty(),
+                                    otherEditions =
+                                        otherEditions.map { edition ->
+                                            EditionPromptItem(
+                                                id = edition.id,
+                                                type = edition.type,
+                                                format = edition.format,
+                                                edition = edition.edition,
+                                                published = edition.published,
+                                            )
+                                        },
+                                ),
+                        )
+                    }
+                }
+            } else {
+                applyReadingStatus(bookId, status)
+            }
+        }
+    }
+
+    fun confirmFinishAllEditions() {
+        val prompt = overlay.value.finishPrompt ?: return
+        updateOverlay { it.copy(finishPrompt = null) }
+        viewModelScope.launch { applyReadingStatusForWork(prompt.bookId, ReadingStatus.Finished) }
+    }
+
+    fun confirmFinishOnlyEdition() {
+        val prompt = overlay.value.finishPrompt ?: return
+        updateOverlay { it.copy(finishPrompt = null) }
+        viewModelScope.launch { applyReadingStatus(prompt.bookId, ReadingStatus.Finished) }
+    }
+
+    fun dismissFinishPrompt() {
+        updateOverlay { it.copy(finishPrompt = null) }
+    }
+
+    fun startSelection(bookId: String) {
+        updateOverlay {
+            it.copy(
+                selecting = true,
+                selectedIds = setOf(bookId),
+                quickActionsBookId = null,
+                bookCollectionsBookId = null,
+            )
+        }
+    }
+
+    fun requestDeleteBook(bookId: String) {
+        val title = bookFromData(bookId)?.title.orEmpty()
+        updateOverlay {
+            it.copy(
+                quickActionsBookId = null,
+                dialog = LibraryDialogState.DeleteBook(bookId = bookId, title = title),
+            )
+        }
+    }
+
+    fun dismissDialog() {
+        updateOverlay { it.copy(dialog = null) }
+    }
+
+    fun confirmDialog() {
+        val dialog = overlay.value.dialog ?: return
+        updateOverlay { it.copy(dialog = null) }
+        when (dialog) {
+            is LibraryDialogState.DeleteBook -> {
+                viewModelScope.launch { deleteBook(dialog.bookId) }
+            }
+
+            is LibraryDialogState.DeleteSelection -> {
+                // Filled in with Select mode.
+            }
+
+            is LibraryDialogState.DeleteCollection -> {
+                // Filled in with collection management.
+            }
+        }
+    }
+
     companion object {
         const val KEY_QUERY = "library_query"
         const val KEY_OPTIONS = "library_options_open"
+        const val KEY_SELECTING = "library_selecting"
+        const val KEY_SELECTED_IDS = "library_selected_ids"
+        const val KEY_QUICK_ACTIONS_BOOK = "library_quick_actions_book"
+        const val KEY_BOOK_COLLECTIONS_BOOK = "library_book_collections_book"
         const val LOADING_DELAY_MILLIS = 300L
     }
 }
