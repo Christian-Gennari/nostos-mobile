@@ -9,7 +9,7 @@ object ReaderSizes {
     val footerActionHeight = 64.dp
     val selectionBarMaxWidth = 420.dp
     val selectionBarEstimatedHeight = 180.dp
-    val selectionBarCorner = NostosSizes.menuCorner
+    val selectionBarCorner = NostosSizes.surfaceCorner
     val selectionBarPadding = 10.dp
     val selectionBarShadow = 8.dp
     val penDot = 30.dp
@@ -23,7 +23,6 @@ object ReaderSizes {
     val dialogMaxWidth = NostosSizes.dialogMaxWidth
     val dialogCorner = NostosSizes.dialogCorner
     val imageCorner = NostosSizes.corner
-    val progressBarHeight = NostosSizes.progressTrack
     val noteFieldMinHeight = 120.dp
     val previewLineHeight = 22.dp
     const val SHEET_HEIGHT_FRACTION = 0.78f
