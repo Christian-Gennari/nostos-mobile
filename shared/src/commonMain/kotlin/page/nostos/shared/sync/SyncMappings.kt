@@ -28,8 +28,11 @@ internal fun AnnotationEntity.toWire(
     captureSource: String? = null,
 ): AnnotationDto {
     val audio = AudioAnchorKind.isAudio(sourceAnchorKind)
-    val clipStart = clipStartSeconds ?: if (audio) parseAudioSeconds(sourceAnchorValue) else null
-    val clipEnd = clipEndSeconds ?: if (audio) parseAudioSeconds(passageEnd) else null
+    val hasClipEnd = clipEndSeconds != null || !passageEnd.isNullOrBlank()
+    val clipStart =
+        clipStartSeconds ?: if (audio && hasClipEnd) parseAudioSeconds(sourceAnchorValue) else null
+    val clipEnd =
+        clipEndSeconds ?: if (audio && hasClipEnd) parseAudioSeconds(passageEnd) else null
     val clip = clipStart != null && clipEnd != null
     return AnnotationDto(
         noteId = id,

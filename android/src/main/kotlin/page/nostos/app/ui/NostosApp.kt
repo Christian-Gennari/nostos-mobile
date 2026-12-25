@@ -768,6 +768,15 @@ private fun AppNavHost(
                                     },
                                     onClearClipError = viewModel::clearClipEditFailed,
                                     onDeleteClip = { annotation -> viewModel.deleteClip(annotation.id) },
+                                    onOpenNote = viewModel::openNoteEditor,
+                                    onNoteContentChange = viewModel::updateNoteDraftContent,
+                                    onToggleNoteTopic = viewModel::toggleNoteDraftTopic,
+                                    onSaveNote = viewModel::saveNoteDraft,
+                                    onDismissNote = viewModel::dismissNoteEditor,
+                                    onStartTimeEdit = viewModel::startTimeEdit,
+                                    onTimeEditChange = viewModel::updateTimeEdit,
+                                    onConfirmTimeEdit = viewModel::confirmTimeEdit,
+                                    onCancelTimeEdit = viewModel::cancelTimeEdit,
                                 )
                             }
 

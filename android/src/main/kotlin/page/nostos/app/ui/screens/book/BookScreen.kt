@@ -80,6 +80,7 @@ import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.util.mentionedTopicKeys
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.AudioAnchorKind
 import page.nostos.shared.repository.AudioPlaybackMath
 import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookDetail
@@ -88,6 +89,7 @@ import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.parseAudioSeconds
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -1291,6 +1293,24 @@ private fun BookAnnotationItem(
             }
             val clipStart = annotation.clipStartSeconds
             val clipEnd = annotation.clipEndSeconds
+            val audioNoteTime =
+                if (clipStart == null && clipEnd == null && AudioAnchorKind.isAudio(annotation.sourceAnchorKind)) {
+                    parseAudioSeconds(annotation.sourceAnchorValue) ?: parseAudioSeconds(annotation.cfiRange)
+                } else {
+                    null
+                }
+            if (audioNoteTime != null) {
+                Text(
+                    text =
+                        stringResource(
+                            R.string.player_note_time,
+                            AudioPlaybackMath.formatTime(audioNoteTime),
+                        ),
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
             if (clipStart != null && clipEnd != null) {
                 Row(
                     modifier = Modifier.padding(top = NostosSpacing.small),

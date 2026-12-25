@@ -114,10 +114,11 @@ class AnnotationRepository(
                     .lowercase()
                     .ifEmpty { "unknown" }
             val audioAnchor = AudioAnchorKind.isAudio(rawAnchorKind)
+            val hasClipEnd = draft.clipEndSeconds != null || !draft.passageEnd.isNullOrBlank()
             val clipStart =
-                draft.clipStartSeconds ?: if (audioAnchor) parseAudioSeconds(draft.sourceAnchorValue) else null
+                draft.clipStartSeconds ?: if (audioAnchor && hasClipEnd) parseAudioSeconds(draft.sourceAnchorValue) else null
             val clipEnd =
-                draft.clipEndSeconds ?: if (audioAnchor) parseAudioSeconds(draft.passageEnd) else null
+                draft.clipEndSeconds ?: if (audioAnchor && hasClipEnd) parseAudioSeconds(draft.passageEnd) else null
             require(clipStart == null || (clipStart.isFinite() && clipStart >= 0.0)) {
                 "Clip start must be a non-negative number"
             }

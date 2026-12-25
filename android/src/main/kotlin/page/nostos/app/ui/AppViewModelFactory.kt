@@ -167,6 +167,12 @@ class AppViewModelFactory(
                                 deleted
                             }
                         },
+                        saveAnnotation = { draft ->
+                            container.runInAppScope {
+                                container.annotationRepository.save(draft)
+                            }
+                        },
+                        scheduleSync = { container.scheduleSync() },
                     )
                 }
 
