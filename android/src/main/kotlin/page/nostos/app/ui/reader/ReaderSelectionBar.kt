@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -45,6 +47,7 @@ import kotlin.math.roundToInt
  * top of them. All four Nostos pens, Copy, Add note, Highlight and Save
  * passage are reachable with 48 dp targets.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SelectionBarOverlay(
     state: EpubReaderUiState,
@@ -140,14 +143,27 @@ fun SelectionBarOverlay(
                     modifier = Modifier.weight(1f),
                 )
             }
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 NostosTextAction(
                     text = stringResource(R.string.reader_action_save_passage),
                     onClick = actions.onSavePassage,
+                    enabled = !state.savingSelection,
+                )
+                NostosTextAction(
+                    text =
+                        stringResource(
+                            if (state.passageMark != null) {
+                                R.string.reader_action_complete_passage
+                            } else {
+                                R.string.reader_action_mark_passage
+                            },
+                        ),
+                    onClick = actions.onMarkPassage,
                     enabled = !state.savingSelection,
                 )
                 NostosTextAction(

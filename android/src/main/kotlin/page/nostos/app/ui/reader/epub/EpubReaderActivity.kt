@@ -77,6 +77,7 @@ import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
@@ -186,6 +187,7 @@ class EpubReaderActivity : FragmentActivity() {
                         openBook = { id -> container.progressRepository.openBook(id) },
                         closeBook = { id -> container.progressRepository.closeBook(id) },
                         scheduleSync = { container.scheduleSync() },
+                        passageMarkStore = SharedPrefsPassageMarkStore(applicationContext),
                     )
                 }
             }
@@ -337,6 +339,14 @@ class EpubReaderActivity : FragmentActivity() {
             onMarginsStep = viewModel::stepMargins,
             onVolumeKeysChange = viewModel::setVolumeKeysTurnPages,
             onSwitchToAudio = ::switchToAudio,
+            onMarkPassage = viewModel::markPassageFromSelection,
+            onPassageGoToMark = viewModel::goToPassageMark,
+            onPassageCancel = viewModel::cancelPassageMark,
+            onPassageTitleChange = viewModel::updatePassageTitle,
+            onPassageNoteChange = viewModel::updatePassageNote,
+            onPassageToggleTopic = viewModel::togglePassageTopic,
+            onPassageSave = viewModel::savePassageDraft,
+            onPassageDismiss = viewModel::dismissPassageDraft,
         )
 
     private fun switchToAudio(audioEditionId: String) {
@@ -364,6 +374,7 @@ class EpubReaderActivity : FragmentActivity() {
             state.footnoteText != null -> viewModel.dismissFootnote()
             state.annotationEditor != null -> viewModel.dismissAnnotationEditor()
             state.noteDraft != null -> viewModel.cancelNoteDraft()
+            state.passageDraft != null -> viewModel.dismissPassageDraft()
             state.selection != null -> viewModel.dismissSelection()
             state.sheet != ReaderSheet.None -> viewModel.closeSheet()
             else -> finish()

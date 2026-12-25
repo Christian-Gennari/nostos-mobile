@@ -32,6 +32,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
+import page.nostos.app.ui.reader.PassageMark
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.repository.Annotation
@@ -505,6 +506,70 @@ class PdfReaderScreenTest {
         assertEquals(true, inverted)
         composeRule.onNodeWithText(string(R.string.reader_close)).performClick()
         assertEquals(1, close)
+    }
+
+    @Test
+    fun passagePillAndMarkHereActionsWork() {
+        var goTo = 0
+        var cancel = 0
+        var markHere = 0
+        var markSelection = 0
+        val mark = PassageMark(PassageMark.FORMAT_PDF, "3", "3")
+        var state by
+            mutableStateOf(
+                readyState(currentPage = 3).copy(
+                    passageMark = mark,
+                    selection =
+                        PdfSelection(
+                            pageNumber = 3,
+                            rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
+                            selectedText = "Selected words",
+                            preferTop = true,
+                        ),
+                ),
+            )
+        val actions =
+            PdfReaderActions(
+                markPassage = { markSelection += 1 },
+                markPassageHere = { markHere += 1 },
+                goToPassageMark = { goTo += 1 },
+                cancelPassageMark = { cancel += 1 },
+            )
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = state,
+                    webViewSupported = true,
+                    actions = actions,
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.reader_action_complete_passage)).performClick()
+        assertEquals(1, markSelection)
+
+        composeRule.runOnIdle {
+            state = state.copy(selection = null)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.reader_passage_started)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_passage_go_to_mark)).performClick()
+        composeRule
+            .onNodeWithContentDescription(string(R.string.reader_passage_cancel))
+            .performClick()
+        assertEquals(1, goTo)
+        assertEquals(1, cancel)
+
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.reader_passage_here_complete)).performClick()
+        assertEquals(1, markHere)
+
+        composeRule.runOnIdle {
+            state = state.copy(passageMark = null)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.reader_passage_here_mark)).performClick()
+        assertEquals(2, markHere)
     }
 
     @Test

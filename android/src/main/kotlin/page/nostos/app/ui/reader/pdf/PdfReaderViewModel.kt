@@ -11,6 +11,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import page.nostos.app.ui.reader.PassageDraftState
+import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.PassageMarkStore
+import page.nostos.app.ui.reader.orderedPassageEnds
+import page.nostos.app.ui.reader.passageExcerpt
+import page.nostos.app.ui.util.mentionedTopicKeys
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
@@ -84,6 +90,7 @@ data class PdfReaderUiState(
     val currentYPercent: Double = 0.0,
     val highlights: List<PdfHighlight> = emptyList(),
     val topicNames: List<String> = emptyList(),
+    val topics: List<Topic> = emptyList(),
     val outline: List<PdfOutlineEntry> = emptyList(),
     val remoteOffer: PdfRemoteOffer? = null,
     val selection: PdfSelection? = null,
@@ -106,6 +113,8 @@ data class PdfReaderUiState(
     val rotation: Int = 0,
     val pageInverted: Boolean = true,
     val showViewSettings: Boolean = false,
+    val passageMark: PassageMark? = null,
+    val passageDraft: PassageDraftState? = null,
 )
 
 /**
@@ -132,8 +141,13 @@ class PdfReaderViewModel(
     private val closeBook: () -> Unit = {},
     private val scheduleSync: () -> Unit = {},
     private val pdfViewPreferencesStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
+    private val passageMarkStore: PassageMarkStore = PassageMarkStore.None,
+    private val passageTitleForPages: (Int, Int) -> String = { first, last ->
+        if (first == last) first.toString() else "$first–$last"
+    },
 ) : ViewModel() {
     private val initialViewPreferences: PdfViewPreferences = pdfViewPreferencesStore.load(bookId)
+    private val initialPassageMark: PassageMark? = passageMarkStore.read(bookId)
 
     private val _state =
         MutableStateFlow(
@@ -146,6 +160,7 @@ class PdfReaderViewModel(
                 zoom = initialViewPreferences.zoom,
                 rotation = initialViewPreferences.rotation,
                 pageInverted = initialViewPreferences.pageInverted ?: true,
+                passageMark = initialPassageMark,
             ),
         )
     val state: StateFlow<PdfReaderUiState> = _state.asStateFlow()
@@ -263,7 +278,7 @@ class PdfReaderViewModel(
                 current.editor?.let { edit ->
                     edit.copy(suggestions = topicSuggestionsFor(edit.text, edit.cursor, names))
                 }
-            current.copy(topicNames = names, editor = editor)
+            current.copy(topicNames = names, topics = list, editor = editor)
         }
     }
 
@@ -585,6 +600,192 @@ class PdfReaderViewModel(
         _state.update { it.copy(showNotes = false) }
         goToPosition(page, highlight.jumpYPercent())
     }
+
+    // Passages: two marks in either order, then save sheet.
+
+    /** Uses the open selection's page and words as one end of a passage. */
+    fun markPassageFromSelection() {
+        val selection = state.value.selection ?: return
+        val page = selection.pageNumber.toString()
+        val mark =
+            PassageMark(
+                format = PassageMark.FORMAT_PDF,
+                start = page,
+                end = page,
+                excerpt = passageExcerpt(selection.selectedText),
+            )
+        _state.update {
+            it.copy(
+                selection = null,
+                notice = null,
+                clearSelectionSignal = it.clearSelectionSignal + 1,
+            )
+        }
+        takePassageMark(mark)
+    }
+
+    /** Marks the page on screen, the only way to mark a scanned PDF's pages. */
+    fun markPassageHere() {
+        val current = state.value
+        if (current.numPages <= 0) return
+        val page = current.currentPage.coerceIn(1, current.numPages).toString()
+        takePassageMark(
+            PassageMark(
+                format = PassageMark.FORMAT_PDF,
+                start = page,
+                end = page,
+            ),
+        )
+    }
+
+    private fun takePassageMark(mark: PassageMark) {
+        val first = state.value.passageMark
+        if (first == null || first.format != mark.format) {
+            _state.update { it.copy(passageMark = mark, passageDraft = null) }
+            passageMarkStore.write(bookId, mark)
+            return
+        }
+        val draft = buildPdfPassageDraft(first, mark)
+        if (draft == null) {
+            _state.update { it.copy(passageMark = mark) }
+            passageMarkStore.write(bookId, mark)
+            return
+        }
+        _state.update { it.copy(passageMark = first, passageDraft = draft) }
+    }
+
+    private fun buildPdfPassageDraft(
+        a: PassageMark,
+        b: PassageMark,
+    ): PassageDraftState? {
+        val ends = orderedPassageEnds(a, b) ?: return null
+        val first = ends.first.toIntOrNull() ?: return null
+        val last = ends.second.toIntOrNull() ?: return null
+        val chapter =
+            _state.value.outline
+                .filter { it.pageNumber in 1..first }
+                .maxByOrNull { it.pageNumber }
+                ?.title
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+        val rangeTitle = passageTitleForPages(first, last)
+        val aStart = a.start.toIntOrNull() ?: first
+        val bStart = b.start.toIntOrNull() ?: last
+        val orderedMarks = if (aStart <= bStart) listOf(a, b) else listOf(b, a)
+        val excerpts =
+            orderedMarks
+                .map { it.excerpt.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        val selectedText = excerpts.joinToString(" … ").takeIf { it.isNotBlank() }
+        return PassageDraftState(
+            format = PassageMark.FORMAT_PDF,
+            anchorKind = PdfHighlightCodec.SOURCE_ANCHOR_KIND,
+            start = ends.first,
+            end = ends.second,
+            title = chapter ?: rangeTitle,
+            opening = excerpts.joinToString("\n…\n").ifBlank { rangeTitle },
+            closing = rangeTitle,
+            selectedText = selectedText,
+        )
+    }
+
+    fun goToPassageMark() {
+        val mark = state.value.passageMark ?: return
+        val page = mark.start.toIntOrNull() ?: return
+        goToPosition(page, 0.0)
+    }
+
+    fun cancelPassageMark() {
+        _state.update { it.copy(passageMark = null, passageDraft = null) }
+        passageMarkStore.write(bookId, null)
+    }
+
+    fun updatePassageTitle(title: String) {
+        _state.update { current ->
+            val draft = current.passageDraft ?: return@update current
+            if (draft.saving) current else current.copy(passageDraft = draft.copy(title = title, failed = false))
+        }
+    }
+
+    fun updatePassageNote(note: String) {
+        _state.update { current ->
+            val draft = current.passageDraft ?: return@update current
+            if (draft.saving) current else current.copy(passageDraft = draft.copy(note = note, failed = false))
+        }
+    }
+
+    fun togglePassageTopic(topicId: String) {
+        _state.update { current ->
+            val draft = current.passageDraft ?: return@update current
+            if (draft.saving) return@update current
+            val selected =
+                if (topicId in draft.selectedTopicIds) {
+                    draft.selectedTopicIds - topicId
+                } else {
+                    draft.selectedTopicIds + topicId
+                }
+            current.copy(passageDraft = draft.copy(selectedTopicIds = selected, failed = false))
+        }
+    }
+
+    fun dismissPassageDraft() {
+        if (state.value.passageDraft?.saving == true) return
+        _state.update { it.copy(passageDraft = null) }
+    }
+
+    fun savePassageDraft() {
+        val current = state.value
+        val draft = current.passageDraft ?: return
+        if (draft.saving) return
+        val title = draft.title.trim()
+        if (title.isEmpty()) return
+        _state.update { it.copy(passageDraft = draft.copy(saving = true, failed = false)) }
+        val mentionKeys = mentionedTopicKeys(draft.note)
+        val mentionedIds =
+            current.topics
+                .filter { topicNameKey(it.name) in mentionKeys }
+                .map { it.id }
+        val topicIds = (draft.selectedTopicIds + mentionedIds).distinct()
+        val annotation =
+            AnnotationDraft(
+                bookId = bookId,
+                kind = page.nostos.shared.repository.AnnotationKind.Passage,
+                selectedText = draft.selectedText,
+                content = draft.note.trim(),
+                highlightColour = PdfPen.normalise(current.selectionPen),
+                cfiRange = null,
+                sourceAnchorKind = draft.anchorKind,
+                sourceAnchorValue = draft.start,
+                passageTitle = title,
+                passageEnd = draft.end,
+                topicIds = topicIds,
+            )
+        viewModelScope.launch {
+            val saved = saveDraft(annotation)
+            if (saved) {
+                passageMarkStore.write(bookId, null)
+                _state.update { latest ->
+                    if (latest.passageDraft?.start == draft.start && latest.passageDraft?.end == draft.end) {
+                        latest.copy(passageDraft = null, passageMark = null)
+                    } else {
+                        latest.copy(passageMark = null)
+                    }
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        passageDraft =
+                            latest.passageDraft
+                                ?.takeIf { it.start == draft.start && it.end == draft.end }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Re-pin / navigation helpers ---
 
     /** Jumps to the page of a highlight named by an Ask Nostos evidence card. */
     fun jumpToAnnotation(id: String) {

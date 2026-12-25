@@ -28,6 +28,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.NostosApplication
+import page.nostos.app.R
+import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.SharedPrefsPdfViewPreferencesStore
 import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.assistant.AskNostosContext
@@ -144,6 +146,15 @@ class PdfReaderActivity :
                             selectZoom = viewModel::selectZoom,
                             selectScrollMode = viewModel::selectScrollMode,
                             setPageInverted = viewModel::setPageInverted,
+                            markPassage = viewModel::markPassageFromSelection,
+                            markPassageHere = viewModel::markPassageHere,
+                            goToPassageMark = viewModel::goToPassageMark,
+                            cancelPassageMark = viewModel::cancelPassageMark,
+                            passageTitleChange = viewModel::updatePassageTitle,
+                            passageNoteChange = viewModel::updatePassageNote,
+                            passageToggleTopic = viewModel::togglePassageTopic,
+                            passageSave = viewModel::savePassageDraft,
+                            passageDismiss = viewModel::dismissPassageDraft,
                             jumpRemote = viewModel::jumpToRemote,
                             dismissRemote = viewModel::dismissRemote,
                             retryWeb = viewModel::retryWeb,
@@ -308,6 +319,14 @@ class PdfReaderActivity :
             closeBook = { container.progressRepository.closeBook(id) },
             scheduleSync = { container.scheduleSync() },
             pdfViewPreferencesStore = SharedPrefsPdfViewPreferencesStore(applicationContext),
+            passageMarkStore = SharedPrefsPassageMarkStore(applicationContext),
+            passageTitleForPages = { first, last ->
+                if (first == last) {
+                    getString(R.string.pdf_passage_single_page_title, first)
+                } else {
+                    getString(R.string.pdf_passage_pages_title, first, last)
+                }
+            },
         )
     }
 

@@ -14,12 +14,14 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,6 +38,8 @@ import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
+import page.nostos.app.ui.reader.PassageDraftState
+import page.nostos.app.ui.reader.PassageMark
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
 import page.nostos.app.ui.reader.epub.EpubTocEntry
 import page.nostos.app.ui.reader.epub.PlacementState
@@ -684,5 +688,126 @@ class EpubReaderOverlayTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Moby-Dick").assertIsDisplayed()
         assertClickablesHaveRole()
+    }
+
+    @Test
+    fun openPassageMarkShowsPillWithGoToMarkAndCancel() {
+        var goTo = 0
+        var cancel = 0
+        val mark =
+            PassageMark(
+                format = PassageMark.FORMAT_EPUB,
+                start = "epubcfi(/6/2!/4/2/1:0)",
+                end = "epubcfi(/6/2!/4/2/1:14)",
+                excerpt = "Call me Ishmael.",
+                label = "Loomings",
+            )
+        render(
+            baseState().copy(passageMark = mark),
+            EpubReaderActions(
+                onPassageGoToMark = { goTo += 1 },
+                onPassageCancel = { cancel += 1 },
+            ),
+        )
+        composeRule.onNodeWithText(strings.getString(R.string.reader_passage_started)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_passage_hint)).assertIsDisplayed()
+        composeRule.onNodeWithText("Call me Ishmael.").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_passage_go_to_mark)).performClick()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_passage_cancel))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(1, goTo)
+        assertEquals(1, cancel)
+        assertClickablesHaveRole()
+    }
+
+    @Test
+    fun selectionBarMarksOrCompletesAPassageAndDraftSheetSaves() {
+        var mark = 0
+        var title = ""
+        var note = ""
+        var topic = ""
+        var save = 0
+        var dismiss = 0
+        val openMark =
+            PassageMark(
+                format = PassageMark.FORMAT_EPUB,
+                start = "epubcfi(/6/2!/4/2/1:0)",
+                end = "epubcfi(/6/2!/4/2/1:14)",
+                excerpt = "Call me Ishmael.",
+                label = "Loomings",
+            )
+        var state by
+            mutableStateOf(
+                baseState().copy(
+                    selection = selection(),
+                    passageMark = openMark,
+                    topics = SampleData.topics,
+                    passageDraft =
+                        PassageDraftState(
+                            format = PassageMark.FORMAT_EPUB,
+                            anchorKind = "epub_cfi",
+                            start = "epubcfi(/6/2!/4/2/1:0)",
+                            end = "epubcfi(/6/2!/4/2/2:20)",
+                            title = "Loomings",
+                            opening = "Call me Ishmael.",
+                            closing = "Some years ago",
+                            selectedText = "Call me Ishmael. … Some years ago",
+                        ),
+                ),
+            )
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state = state,
+                    actions =
+                        EpubReaderActions(
+                            onMarkPassage = { mark += 1 },
+                            onPassageTitleChange = {
+                                title = it
+                                state = state.copy(passageDraft = state.passageDraft?.copy(title = it))
+                            },
+                            onPassageNoteChange = { note = it },
+                            onPassageToggleTopic = { topic = it },
+                            onPassageSave = {
+                                state = state.copy(passageDraft = null)
+                                save += 1
+                            },
+                            onPassageDismiss = {
+                                state = state.copy(passageDraft = null)
+                                dismiss += 1
+                            },
+                        ),
+                )
+            }
+        }
+        composeRule
+            .onNode(hasText(strings.getString(R.string.reader_passage_sheet_title)).and(headingMatcher()))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Loomings").performTextReplacement("My passage")
+        assertEquals("My passage", title)
+        composeRule.onAllNodes(hasSetTextAction())[1].performTextReplacement("Why keep it")
+        assertEquals("Why keep it", note)
+        composeRule.onNodeWithText("Memory").performScrollTo().performClick()
+        assertEquals(SampleData.TOPIC_MEMORY, topic)
+        composeRule
+            .onNode(hasText(strings.getString(R.string.reader_passage_save)).and(hasClickAction()))
+            .performScrollTo()
+            .performClick()
+        assertEquals(1, save)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_action_complete_passage)).performClick()
+        assertEquals(1, mark)
+
+        state =
+            baseState().copy(
+                selection = selection(),
+                passageMark = null,
+                passageDraft = null,
+            )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_action_mark_passage)).performClick()
+        assertEquals(2, mark)
     }
 }

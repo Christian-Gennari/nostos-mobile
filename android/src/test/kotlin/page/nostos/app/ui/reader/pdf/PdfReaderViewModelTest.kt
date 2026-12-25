@@ -7,12 +7,15 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
+import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.PassageMarkStore
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -124,6 +127,19 @@ class PdfReaderViewModelTest {
         }
     }
 
+    private class FakePassageMarkStore : PassageMarkStore {
+        val marks = mutableMapOf<String, PassageMark>()
+
+        override fun read(bookId: String): PassageMark? = marks[bookId]
+
+        override fun write(
+            bookId: String,
+            mark: PassageMark?,
+        ) {
+            if (mark == null) marks.remove(bookId) else marks[bookId] = mark
+        }
+    }
+
     private inner class Harness(
         detail: BookDetail? = pdfDetail(),
         stored: ProgressState? = progressState(posJson(1)),
@@ -133,6 +149,10 @@ class PdfReaderViewModelTest {
         initialNoteId: String? = null,
         private val saveFails: Boolean = false,
         viewStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
+        passageStore: PassageMarkStore = PassageMarkStore.None,
+        passageTitleForPages: (Int, Int) -> String = { first, last ->
+            if (first == last) "Page $first" else "Pages $first–$last"
+        },
     ) {
         val detailFlow = MutableStateFlow(detail)
         val annotationsFlow = MutableStateFlow(initialAnnotations)
@@ -204,6 +224,8 @@ class PdfReaderViewModelTest {
                 closeBook = {},
                 scheduleSync = { syncCalls += 1 },
                 pdfViewPreferencesStore = viewStore,
+                passageMarkStore = passageStore,
+                passageTitleForPages = passageTitleForPages,
             )
     }
 
@@ -935,4 +957,154 @@ class PdfReaderViewModelTest {
             ),
         )
     }
+
+    @Test
+    fun markingTwoPagesSavesOnePassageBetweenThem() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePassageMarkStore()
+            val h =
+                Harness(
+                    stored = progressState(posJson(3)),
+                    passageStore = store,
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            h.viewModel.markPassageHere()
+            val first = h.viewModel.state.value.passageMark
+            assertEquals("pdf", first?.format)
+            assertEquals("3", first?.start)
+            assertEquals("3", first?.end)
+            assertEquals(first, store.marks[bookId])
+            assertNull(h.viewModel.state.value.passageDraft)
+
+            h.viewModel.goToPage(7)
+            h.viewModel.markPassageHere()
+            val draft = h.viewModel.state.value.passageDraft
+            assertEquals("pdf", draft?.format)
+            assertEquals("pdf_page", draft?.anchorKind)
+            assertEquals("3", draft?.start)
+            assertEquals("7", draft?.end)
+            assertEquals("Pages 3–7", draft?.title)
+            assertEquals(first, h.viewModel.state.value.passageMark)
+
+            h.viewModel.updatePassageTitle("My passage")
+            h.viewModel.updatePassageNote("Kept [[Memory]]")
+            h.viewModel.togglePassageTopic(SampleData.TOPIC_ATTENTION)
+            h.viewModel.togglePassageTopic(SampleData.TOPIC_MORAL_LUCK)
+            h.viewModel.togglePassageTopic(SampleData.TOPIC_MORAL_LUCK)
+            h.viewModel.savePassageDraft()
+            runCurrent()
+            val saved = h.savedDrafts.single()
+            assertEquals(AnnotationKind.Passage, saved.kind)
+            assertNull(saved.selectedText)
+            assertEquals("My passage", saved.passageTitle)
+            assertEquals("Kept [[Memory]]", saved.content)
+            assertEquals("pdf_page", saved.sourceAnchorKind)
+            assertEquals("3", saved.sourceAnchorValue)
+            assertEquals("7", saved.passageEnd)
+            assertNull(saved.cfiRange)
+            assertEquals("sage", saved.highlightColour)
+            assertEquals(
+                setOf(SampleData.TOPIC_ATTENTION, SampleData.TOPIC_MEMORY),
+                saved.topicIds.toSet(),
+            )
+            assertNull(h.viewModel.state.value.passageDraft)
+            assertNull(h.viewModel.state.value.passageMark)
+            assertNull(store.marks[bookId])
+            assertEquals(1, h.syncCalls)
+            assertEquals(7, h.savedPositions.lastOrNull()?.let { PdfHighlightCodec.parsePosition(it.second)?.pageNumber })
+        }
+
+    @Test
+    fun selectionMarksKeepTheirWordsAndOrderAcrossPages() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePassageMarkStore()
+            val h = Harness(stored = progressState(posJson(3)), passageStore = store)
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            h.viewModel.onSelectionChanged(selectionPayload(page = 6, text = "Last words"))
+            h.viewModel.markPassageFromSelection()
+            assertNull(h.viewModel.state.value.selection)
+            assertTrue(h.viewModel.state.value.clearSelectionSignal > 0)
+            assertEquals(
+                "6",
+                h.viewModel.state.value.passageMark
+                    ?.start,
+            )
+
+            h.viewModel.onSelectionChanged(selectionPayload(page = 4, text = "First words"))
+            h.viewModel.markPassageFromSelection()
+            val draft = h.viewModel.state.value.passageDraft
+            assertEquals("4", draft?.start)
+            assertEquals("6", draft?.end)
+            assertEquals("First words … Last words", draft?.selectedText)
+            assertEquals("Pages 4–6", draft?.title)
+
+            h.viewModel.savePassageDraft()
+            runCurrent()
+            val saved = h.savedDrafts.single()
+            assertEquals("First words … Last words", saved.selectedText)
+            assertEquals("4", saved.sourceAnchorValue)
+            assertEquals("6", saved.passageEnd)
+            assertEquals("Pages 4–6", saved.passageTitle)
+            assertEquals(AnnotationKind.Passage, saved.kind)
+        }
+
+    @Test
+    fun openPassageMarkSurvivesReopeningJumpsAndCancels() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePassageMarkStore()
+            val first = Harness(stored = progressState(posJson(3)), passageStore = store)
+            runCurrent()
+            first.viewModel.onDocumentReady(10)
+            first.viewModel.markPassageHere()
+            first.viewModel.goToPage(7)
+
+            val reopened = Harness(stored = progressState(posJson(7)), passageStore = store)
+            runCurrent()
+            reopened.viewModel.onDocumentReady(10)
+            val mark = reopened.viewModel.state.value.passageMark
+            assertEquals("3", mark?.start)
+            assertEquals("3", mark?.end)
+
+            reopened.viewModel.goToPassageMark()
+            val jump = reopened.viewModel.state.value.jumpRequest
+            assertEquals(3, jump?.pageNumber)
+            reopened.viewModel.cancelPassageMark()
+            assertNull(reopened.viewModel.state.value.passageMark)
+            assertNull(store.marks[bookId])
+
+            reopened.viewModel.markPassageHere()
+            reopened.viewModel.goToPage(5)
+            reopened.viewModel.markPassageHere()
+            assertNotNull(reopened.viewModel.state.value.passageDraft)
+        }
+
+    @Test
+    fun failedPassageSaveKeepsTheDraftAndOpenMark() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakePassageMarkStore()
+            val h = Harness(stored = progressState(posJson(3)), passageStore = store, saveFails = true)
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            h.viewModel.markPassageHere()
+            h.viewModel.goToPage(5)
+            h.viewModel.markPassageHere()
+            h.viewModel.updatePassageNote("Keep this")
+            h.viewModel.savePassageDraft()
+            runCurrent()
+            val draft = h.viewModel.state.value.passageDraft
+            assertNotNull(draft)
+            assertFalse(draft!!.saving)
+            assertTrue(draft.failed)
+            assertEquals(
+                "3",
+                h.viewModel.state.value.passageMark
+                    ?.start,
+            )
+            assertNotNull(store.marks[bookId])
+            assertTrue(h.savedDrafts.isEmpty())
+            assertTrue(h.deletedIds.isEmpty())
+            assertEquals(0, h.syncCalls)
+        }
 }

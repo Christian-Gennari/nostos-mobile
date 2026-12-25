@@ -44,4 +44,12 @@ class EpubReaderActions(
     val onMarginsStep: (Int) -> Unit = {},
     val onVolumeKeysChange: (Boolean) -> Unit = {},
     val onSwitchToAudio: (String) -> Unit = {},
+    val onMarkPassage: () -> Unit = {},
+    val onPassageGoToMark: () -> Unit = {},
+    val onPassageCancel: () -> Unit = {},
+    val onPassageTitleChange: (String) -> Unit = {},
+    val onPassageNoteChange: (String) -> Unit = {},
+    val onPassageToggleTopic: (String) -> Unit = {},
+    val onPassageSave: () -> Unit = {},
+    val onPassageDismiss: () -> Unit = {},
 )

@@ -216,6 +216,9 @@ internal fun placedStateFor(
     when {
         !cfiRange.isNullOrBlank() -> PlacedState.Placed
 
+        sourceAnchorKind == "epub_cfi" && sourceAnchorValue?.trim()?.startsWith("epubcfi(") == true ->
+            PlacedState.Placed
+
         (
             sourceAnchorKind == "pdf_page" || sourceAnchorKind == "page" ||
                 sourceAnchorKind == "paper_page" || sourceAnchorKind == "physical_page"

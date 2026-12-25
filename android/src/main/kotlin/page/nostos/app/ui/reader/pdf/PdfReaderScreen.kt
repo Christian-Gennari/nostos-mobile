@@ -81,6 +81,8 @@ import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.reader.PassageDraftSheet
+import page.nostos.app.ui.reader.PassageMarkPill
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -129,6 +131,15 @@ data class PdfReaderActions(
     val selectZoom: (PdfZoom) -> Unit = {},
     val selectScrollMode: (PdfScrollMode) -> Unit = {},
     val setPageInverted: (Boolean) -> Unit = {},
+    val markPassage: () -> Unit = {},
+    val markPassageHere: () -> Unit = {},
+    val goToPassageMark: () -> Unit = {},
+    val cancelPassageMark: () -> Unit = {},
+    val passageTitleChange: (String) -> Unit = {},
+    val passageNoteChange: (String) -> Unit = {},
+    val passageToggleTopic: (String) -> Unit = {},
+    val passageSave: () -> Unit = {},
+    val passageDismiss: () -> Unit = {},
     val consumeJump: (Long) -> Unit = {},
 )
 
@@ -365,6 +376,15 @@ private fun PdfReaderChrome(
                 state.notice?.let { notice ->
                     PdfNoticeBanner(notice = notice, onDismiss = actions.dismissNotice)
                 }
+                state.passageMark?.let { mark ->
+                    if (state.passageDraft == null && state.selection == null) {
+                        PassageMarkPill(
+                            mark = mark,
+                            onGoToMark = actions.goToPassageMark,
+                            onCancel = actions.cancelPassageMark,
+                        )
+                    }
+                }
                 if (topSelection != null) {
                     PdfSelectionBar(
                         state = state,
@@ -409,6 +429,18 @@ private fun PdfReaderChrome(
         PdfViewSettingsSheet(
             state = state,
             actions = actions,
+        )
+    }
+    state.passageDraft?.let { draft ->
+        PassageDraftSheet(
+            draft = draft,
+            topics = state.topics,
+            penColour = state.selectionPen,
+            onTitleChange = actions.passageTitleChange,
+            onNoteChange = actions.passageNoteChange,
+            onToggleTopic = actions.passageToggleTopic,
+            onSave = actions.passageSave,
+            onDismiss = actions.passageDismiss,
         )
     }
     if (editor != null) {
@@ -519,6 +551,20 @@ private fun PdfReaderTopBar(
                         onClick = {
                             menuExpanded = false
                             actions.openPageNoteEditor()
+                        },
+                    )
+                    NostosMenuItem(
+                        text =
+                            stringResource(
+                                if (state.passageMark != null) {
+                                    R.string.reader_passage_here_complete
+                                } else {
+                                    R.string.reader_passage_here_mark
+                                },
+                            ),
+                        onClick = {
+                            menuExpanded = false
+                            actions.markPassageHere()
                         },
                     )
                     NostosMenuItem(
@@ -741,6 +787,18 @@ private fun PdfSelectionBar(
                 NostosTextAction(
                     text = stringResource(R.string.action_cancel),
                     onClick = actions.cancelSelection,
+                    enabled = !state.saving,
+                )
+                NostosTextAction(
+                    text =
+                        stringResource(
+                            if (state.passageMark != null) {
+                                R.string.reader_action_complete_passage
+                            } else {
+                                R.string.reader_action_mark_passage
+                            },
+                        ),
+                    onClick = actions.markPassage,
                     enabled = !state.saving,
                 )
                 NostosTextAction(

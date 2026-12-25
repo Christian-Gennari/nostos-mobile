@@ -82,4 +82,32 @@ class AnnotationEditTest {
                 db.close()
             }
         }
+
+    @Test
+    fun epubCfiSourceAnchorValueIsPlacedWithoutARangeCfi(): Unit =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            val annotations = AnnotationRepository(db, MutableClock())
+            try {
+                val id =
+                    annotations.save(
+                        AnnotationDraft(
+                            bookId = "book-1",
+                            kind = page.nostos.shared.repository.AnnotationKind.Passage,
+                            selectedText = "Across chapters",
+                            content = "",
+                            sourceAnchorKind = "epub_cfi",
+                            sourceAnchorValue = "epubcfi(/6/2!/4/2/1:0)",
+                            passageEnd = "epubcfi(/6/4!/4/2/1:4)",
+                        ),
+                    )
+                val saved = annotations.get(id)!!
+                assertEquals(page.nostos.shared.repository.PlacedState.Placed, saved.placedState)
+                assertEquals("epub_cfi", saved.sourceAnchorKind)
+                assertEquals("epubcfi(/6/2!/4/2/1:0)", saved.sourceAnchorValue)
+                assertEquals("epubcfi(/6/4!/4/2/1:4)", saved.passageEnd)
+            } finally {
+                db.close()
+            }
+        }
 }
