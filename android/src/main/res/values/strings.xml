@@ -854,7 +854,6 @@
     <string name="ask_voice_transcribing">Transcribing…</string>
     <string name="ask_voice_sending">Sending your note…</string>
     <string name="ask_voice_undo">Undo</string>
-    <string name="ask_voice_timer">%1$s</string>
     <string name="ask_voice_offline">Voice notes need a connection.</string>
     <string name="ask_voice_permission_denied">Microphone access is blocked. Allow it in the phone\'s settings, then try again.</string>
     <string name="ask_voice_recorder_failed">Could not start recording. Try again.</string>

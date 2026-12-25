@@ -854,7 +854,6 @@
     <string name="ask_voice_transcribing">Överför tal till text…</string>
     <string name="ask_voice_sending">Skickar din anteckning…</string>
     <string name="ask_voice_undo">Ångra</string>
-    <string name="ask_voice_timer">%1$s</string>
     <string name="ask_voice_offline">Röstanteckningar behöver en anslutning.</string>
     <string name="ask_voice_permission_denied">Mikrofonåtkomst är blockerad. Tillåt den i telefonens inställningar och försök igen.</string>
     <string name="ask_voice_recorder_failed">Kunde inte starta inspelningen. Försök igen.</string>
