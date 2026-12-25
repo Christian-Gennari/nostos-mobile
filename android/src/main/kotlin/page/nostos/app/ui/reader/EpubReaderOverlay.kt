@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,16 +19,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
@@ -161,20 +160,12 @@ private fun ReaderErrorOverlay(onBack: () -> Unit) {
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = NostosSpacing.medium)) {
             BackButton(onClick = onBack)
-            Column(modifier = Modifier.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.screen)) {
-                Text(
-                    text = stringResource(R.string.reader_open_failed_title),
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
-                Spacer(Modifier.height(NostosSpacing.small))
-                Text(
-                    text = stringResource(R.string.reader_open_failed_body),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
-                )
-            }
+            HelpNotice(
+                title = stringResource(R.string.reader_open_failed_title),
+                body = stringResource(R.string.reader_open_failed_body),
+                modifier = Modifier.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.screen),
+                danger = true,
+            )
         }
     }
 }
@@ -296,26 +287,14 @@ private fun ReaderFooter(
     ) {
         LineDivider()
         Column(modifier = Modifier.padding(horizontal = NostosSpacing.screen)) {
-            Box(
+            NostosProgressBar(
+                progress = (percent / 100.0).toFloat().coerceIn(0f, 1f),
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .padding(top = NostosSpacing.medium, bottom = NostosSpacing.small)
-                        .height(ReaderSizes.progressBarHeight)
-                        .background(colors.border)
-                        .semantics {
-                            contentDescription = progressDesc
-                            progressBarRangeInfo = ProgressBarRangeInfo((percent / 100.0).toFloat(), 0f..1f)
-                        },
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth((percent / 100.0).toFloat().coerceIn(0f, 1f))
-                            .height(ReaderSizes.progressBarHeight)
-                            .background(colors.primary),
-                )
-            }
+                        .semantics { contentDescription = progressDesc },
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,

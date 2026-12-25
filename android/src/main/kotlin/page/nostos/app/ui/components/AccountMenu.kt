@@ -20,14 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
@@ -164,26 +160,7 @@ fun AccountMenuSheet(
     onConnectAgain: () -> Unit,
     onSignOut: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.52f),
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        dragHandle = {
-            Box(
-                modifier =
-                    Modifier
-                        .padding(top = 10.dp, bottom = 6.dp)
-                        .size(width = 36.dp, height = 4.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(colors.border),
-            )
-        },
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         AccountMenuSheetContent(
             profile = profile,
             onOpenSearch = {
@@ -442,7 +419,7 @@ private fun AccountMenuItemRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = NostosSizes.touchTarget)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(NostosSizes.corner))
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -483,33 +460,26 @@ fun AccountSignOutDialog(
     onOpenSettingsToSync: () -> Unit,
     onConfirmSignOut: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
     val body =
         if (pendingChanges > 0) {
             pluralStringResource(R.plurals.account_menu_sign_out_pending_body, pendingChanges, pendingChanges)
         } else {
             stringResource(R.string.account_menu_sign_out_body)
         }
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        containerColor = colors.surface,
-        titleContentColor = colors.text,
-        textContentColor = colors.muted,
-        title = {
-            Text(
-                text = stringResource(R.string.account_menu_sign_out_title),
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium)) {
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
-                if (pendingChanges > 0) {
+    NostosDialog(
+        title = stringResource(R.string.account_menu_sign_out_title),
+        body = body,
+        confirmText =
+            stringResource(
+                if (busy) R.string.account_menu_signing_out else R.string.account_menu_sign_out,
+            ),
+        onConfirm = onConfirmSignOut,
+        onDismiss = onDismiss,
+        danger = true,
+        busy = busy,
+        content =
+            if (pendingChanges > 0) {
+                {
                     NostosButton(
                         text = stringResource(R.string.account_menu_open_settings_to_sync),
                         onClick = onOpenSettingsToSync,
@@ -517,33 +487,8 @@ fun AccountSignOutDialog(
                         style = NostosButtonStyle.Outline,
                     )
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirmSignOut,
-                enabled = !busy,
-            ) {
-                Text(
-                    text =
-                        stringResource(
-                            if (busy) R.string.account_menu_signing_out else R.string.account_menu_sign_out,
-                        ),
-                    color = if (busy) colors.muted else colors.error,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !busy,
-            ) {
-                Text(
-                    text = stringResource(R.string.action_cancel),
-                    color = colors.muted,
-                )
-            }
-        },
+            } else {
+                null
+            },
     )
 }

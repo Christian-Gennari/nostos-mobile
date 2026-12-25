@@ -34,7 +34,6 @@ import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.sp
 import page.nostos.app.ui.theme.NostosColors
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -217,7 +216,7 @@ internal fun buildAssistantInline(
                             SpanStyle(
                                 color = colors.accent,
                                 fontWeight = FontWeight.SemiBold,
-                                fontSize = 11.sp,
+                                fontSize = NostosSizes.askCitationSize,
                                 baselineShift = BaselineShift.Superscript,
                             )
                         if (onCitationClick != null) {
@@ -405,7 +404,7 @@ fun AssistantMarkdown(
                     }
 
                     is AssistantMarkdownBlock.CodeBlock -> {
-                        val shape = RoundedCornerShape(NostosSizes.corner)
+                        val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
                         Box(
                             modifier =
                                 Modifier

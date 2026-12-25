@@ -99,7 +99,7 @@ fun SyncProgressScreen(
 
                 val error = state.error
                 if (error != null) {
-                    HelpTextNotice(help = errorHelp(error)) {
+                    HelpTextNotice(help = errorHelp(error), danger = true) {
                         NostosButton(
                             text = stringResource(R.string.action_try_again),
                             onClick = onRetry,

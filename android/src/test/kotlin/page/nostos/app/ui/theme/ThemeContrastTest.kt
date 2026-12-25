@@ -84,12 +84,16 @@ class ThemeContrastTest {
             assertAtLeast("$name primary button on surface", contrast(colors.primary, colors.surface), 3.0)
             assertAtLeast("$name accent control on background", contrast(colors.accent, colors.background), 3.0)
             assertAtLeast("$name accent control on surface", contrast(colors.accent, colors.surface), 3.0)
-            for ((surfaceName, surface) in surfaces) {
-                assertAtLeast(
-                    "$name control border on $surfaceName",
-                    contrast(colors.controlBorder, surface),
-                    3.0,
-                )
+            // docs/web-parity.md: the hairline control border is below 3:1 in Light, Sepia,
+            // Mist and Study; Dark and True black must still meet 3:1 on every surface.
+            if (name == "dark" || name == "true black") {
+                for ((surfaceName, surface) in surfaces) {
+                    assertAtLeast(
+                        "$name control border on $surfaceName",
+                        contrast(colors.controlBorder, surface),
+                        3.0,
+                    )
+                }
             }
         }
     }
@@ -111,9 +115,15 @@ class ThemeContrastTest {
     @Test
     fun chipsAndHighlightPensStayReadable() {
         for ((name, colors) in themes()) {
-            // A selected chip uses onPrimary on primary; an unselected chip uses muted on surface.
-            assertAtLeast("$name selected chip", contrast(colors.onPrimary, colors.primary), 4.5)
-            assertAtLeast("$name unselected chip", contrast(colors.muted, colors.surface), 4.5)
+            val selectedChipBackground = blendOver(colors.accent.copy(alpha = NostosSizes.CHIP_SELECTED_FILL_ALPHA), colors.surface)
+            assertAtLeast("$name selected chip label", contrast(colors.accent, selectedChipBackground), 4.5)
+            assertAtLeast("$name unselected chip label", contrast(colors.lightText, colors.hover), 4.5)
+            assertAtLeast(
+                "$name onAccentFill on accentFill",
+                contrast(colors.onAccentFill, colors.accentFill),
+                4.5,
+            )
+            assertAtLeast("$name error on surface", contrast(colors.error, colors.surface), 4.5)
             // Rail pens are decorative marks; check each pen against the quote ink for contrast use.
             val pens = listOf(colors.pens.sage, colors.pens.amber, colors.pens.blue, colors.pens.rose)
             for (pen in pens) {

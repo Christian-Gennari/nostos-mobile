@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,17 +35,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,17 +65,21 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.highlightPen
-import page.nostos.app.ui.components.nostosTextFieldColors
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -476,26 +473,25 @@ private fun PdfReaderTopBar(
                     contentDescription = stringResource(R.string.pdf_more_actions),
                     onClick = { menuExpanded = true },
                 )
-                DropdownMenu(
+                NostosMenu(
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
-                    containerColor = colors.surface,
                 ) {
-                    PdfMenuItem(
+                    NostosMenuItem(
                         text = stringResource(R.string.pdf_go_to_page_action),
                         onClick = {
                             menuExpanded = false
                             actions.openGoToPage()
                         },
                     )
-                    PdfMenuItem(
+                    NostosMenuItem(
                         text = stringResource(R.string.pdf_page_note_action),
                         onClick = {
                             menuExpanded = false
                             actions.openPageNoteEditor()
                         },
                     )
-                    PdfMenuItem(
+                    NostosMenuItem(
                         text =
                             stringResource(
                                 if (state.darkReading) {
@@ -510,7 +506,7 @@ private fun PdfReaderTopBar(
                             actions.toggleDarkReading()
                         },
                     )
-                    PdfMenuItem(
+                    NostosMenuItem(
                         text = stringResource(R.string.pdf_single_page_action),
                         selected = state.singlePage,
                         onClick = {
@@ -523,37 +519,6 @@ private fun PdfReaderTopBar(
         }
         LineDivider()
     }
-}
-
-@Composable
-private fun PdfMenuItem(
-    text: String,
-    onClick: () -> Unit,
-    selected: Boolean = false,
-) {
-    val colors = NostosTheme.colors
-    DropdownMenuItem(
-        text = {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
-        },
-        onClick = onClick,
-        trailingIcon =
-            if (selected) {
-                {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_check),
-                        contentDescription = stringResource(R.string.settings_selected),
-                        tint = colors.text,
-                    )
-                }
-            } else {
-                null
-            },
-    )
 }
 
 @Composable
@@ -601,28 +566,18 @@ private fun PdfWebErrorOverlay(onRetry: () -> Unit) {
         modifier = Modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.Center,
     ) {
-        Column(
+        HelpNotice(
+            title = stringResource(R.string.pdf_web_error_title),
+            body = stringResource(R.string.pdf_web_error_body),
             modifier =
                 Modifier
                     .widthIn(max = NostosSizes.contentMaxWidth)
                     .padding(horizontal = NostosSpacing.screen),
+            danger = true,
         ) {
-            Text(
-                text = stringResource(R.string.pdf_web_error_title),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
-            )
-            Spacer(Modifier.padding(top = NostosSpacing.small))
-            Text(
-                text = stringResource(R.string.pdf_web_error_body),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.muted,
-            )
             NostosButton(
                 text = stringResource(R.string.action_try_again),
                 onClick = onRetry,
-                modifier = Modifier.padding(top = NostosSpacing.medium),
                 style = NostosButtonStyle.Outline,
             )
         }
@@ -637,7 +592,7 @@ private fun PdfRemoteOfferBanner(
     val colors = NostosTheme.colors
     Surface(
         modifier = Modifier.widthIn(max = NostosSizes.contentMaxWidth).fillMaxWidth(),
-        shape = RoundedCornerShape(NostosSizes.corner),
+        shape = RoundedCornerShape(NostosSizes.surfaceCorner),
         color = colors.surface,
         border = BorderStroke(NostosSpacing.hairline, colors.border),
         shadowElevation = NostosSizes.coverElevation,
@@ -675,7 +630,6 @@ private fun PdfNoticeBanner(
     notice: PdfReaderNotice,
     onDismiss: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
     val message =
         stringResource(
             when (notice) {
@@ -683,31 +637,15 @@ private fun PdfNoticeBanner(
                 PdfReaderNotice.SaveFailed -> R.string.pdf_save_failed
             },
         )
-    Surface(
+    HelpNotice(
+        title = message,
         modifier = Modifier.widthIn(max = NostosSizes.contentMaxWidth).fillMaxWidth(),
-        shape = RoundedCornerShape(NostosSizes.corner),
-        color = colors.surface,
-        border = BorderStroke(NostosSpacing.hairline, colors.border),
-        shadowElevation = NostosSizes.coverElevation,
+        danger = notice == PdfReaderNotice.SaveFailed,
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = NostosSpacing.medium, end = NostosSpacing.small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = message,
-                modifier = Modifier.weight(1f).padding(vertical = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
-            NostosTextAction(
-                text = stringResource(R.string.pdf_remote_dismiss),
-                onClick = onDismiss,
-            )
-        }
+        NostosTextAction(
+            text = stringResource(R.string.pdf_remote_dismiss),
+            onClick = onDismiss,
+        )
     }
 }
 
@@ -730,7 +668,7 @@ private fun PdfSelectionBar(
                 .widthIn(max = NostosSizes.contentMaxWidth)
                 .fillMaxWidth()
                 .semantics { contentDescription = selectionTitle },
-        shape = RoundedCornerShape(NostosSizes.corner),
+        shape = RoundedCornerShape(NostosSizes.surfaceCorner),
         color = colors.surface,
         border = BorderStroke(NostosSpacing.hairline, colors.border),
         shadowElevation = NostosSizes.coverElevation,
@@ -868,7 +806,6 @@ private fun PdfEditorSheet(
     actions: PdfReaderActions,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val titleRes =
         when (editor.mode) {
             PdfEditorMode.NewHighlight -> {
@@ -904,13 +841,7 @@ private fun PdfEditorSheet(
                 )
         }
     }
-    ModalBottomSheet(
-        onDismissRequest = actions.dismissEditor,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = actions.dismissEditor) {
         Column(
             modifier =
                 Modifier
@@ -955,25 +886,16 @@ private fun PdfEditorSheet(
                     }
                 }
             }
-            OutlinedTextField(
+            NostosMultilineField(
                 value = fieldValue,
                 onValueChange = { value ->
                     fieldValue = value
                     actions.editorTextChange(value.text, value.selection.start)
                 },
-                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.noteEditorMinHeight),
+                label = stringResource(R.string.pdf_note_label),
+                modifier = Modifier.fillMaxWidth(),
                 enabled = !editor.saving,
-                label = { Text(text = stringResource(R.string.pdf_note_label), style = MaterialTheme.typography.bodyLarge) },
-                placeholder = {
-                    Text(
-                        text = stringResource(R.string.pdf_note_hint),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.lightText,
-                    )
-                },
-                shape = RoundedCornerShape(NostosSizes.corner),
-                textStyle = MaterialTheme.typography.bodyLarge,
-                colors = nostosTextFieldColors(),
+                placeholder = stringResource(R.string.pdf_note_hint),
             )
             if (editor.suggestions.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall)) {
@@ -998,10 +920,9 @@ private fun PdfEditorSheet(
                 }
             }
             if (editor.failed) {
-                Text(
-                    text = stringResource(R.string.pdf_save_failed),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.error,
+                HelpNotice(
+                    title = stringResource(R.string.pdf_save_failed),
+                    danger = true,
                 )
             }
             if (editor.mode == PdfEditorMode.EditHighlight) {
@@ -1010,6 +931,7 @@ private fun PdfEditorSheet(
                     onClick = actions.deleteEditorAnnotation,
                     enabled = !editor.saving,
                     modifier = Modifier.fillMaxWidth(),
+                    danger = true,
                 )
             }
             Row(
@@ -1048,14 +970,7 @@ private fun PdfNotesSheet(
     actions: PdfReaderActions,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = actions.closeNotes,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = actions.closeNotes) {
         Column(
             modifier =
                 Modifier
@@ -1186,14 +1101,7 @@ private fun PdfContentsSheet(
     actions: PdfReaderActions,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = actions.closeContents,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = actions.closeContents) {
         Column(
             modifier =
                 Modifier
@@ -1265,7 +1173,6 @@ private fun PdfGoToPageDialog(
     actions: PdfReaderActions,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val errorText =
         if (state.goToPageError) {
             if (state.numPages > 0) {
@@ -1276,13 +1183,7 @@ private fun PdfGoToPageDialog(
         } else {
             null
         }
-    ModalBottomSheet(
-        onDismissRequest = actions.closeGoToPage,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = actions.closeGoToPage) {
         Column(
             modifier =
                 Modifier

@@ -1,8 +1,13 @@
 package page.nostos.app.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,7 +15,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -19,15 +23,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -45,11 +54,130 @@ import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
 
 enum class NostosButtonStyle {
     Primary,
     Outline,
     Quiet,
+    Danger,
+}
+
+private const val PRESSED_SCALE = 0.98f
+private const val DISABLED_ALPHA = 0.5f
+
+@Composable
+private fun NostosButtonImpl(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    style: NostosButtonStyle = NostosButtonStyle.Primary,
+    compact: Boolean = false,
+    leadingIcon: Painter? = null,
+    contentPadding: PaddingValues,
+    leadingIconSpacing: Dp = NostosSpacing.small,
+    maxLines: Int = Int.MAX_VALUE,
+    softWrap: Boolean = true,
+) {
+    val colors = NostosTheme.colors
+    val reducedMotion = LocalReducedMotion.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by
+        animateFloatAsState(
+            targetValue = if (pressed && enabled && !reducedMotion) PRESSED_SCALE else 1f,
+            label = "nostosButtonScale",
+        )
+    val shape = RoundedCornerShape(NostosSizes.corner)
+    val containerColor: Color
+    val contentColor: Color
+    var border: BorderStroke? = null
+    when (style) {
+        NostosButtonStyle.Primary -> {
+            containerColor = colors.primary
+            contentColor = colors.onPrimary
+        }
+
+        NostosButtonStyle.Outline -> {
+            containerColor = colors.surface
+            contentColor = colors.text
+            border = BorderStroke(NostosSpacing.hairline, colors.controlBorder)
+        }
+
+        NostosButtonStyle.Quiet -> {
+            containerColor = Color.Transparent
+            contentColor = colors.muted
+        }
+
+        NostosButtonStyle.Danger -> {
+            containerColor = Color.Transparent
+            contentColor = colors.error
+            border = BorderStroke(NostosSpacing.hairline, colors.error)
+        }
+    }
+    val height = if (compact) NostosSizes.buttonCompactHeight else NostosSizes.buttonHeight
+    val textStyle =
+        if (compact) {
+            NostosType.buttonCompact
+        } else {
+            MaterialTheme.typography.labelLarge
+        }
+    val elevation = if (style == NostosButtonStyle.Primary && enabled) NostosSizes.buttonShadow else 0.dp
+    val width = if (compact) Modifier else Modifier.fillMaxWidth()
+    // The outer box is the 48 dp touch target; the inner one is the button as drawn.
+    Box(
+        modifier =
+            modifier
+                .then(width)
+                .heightIn(min = NostosSizes.touchTarget)
+                .widthIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .then(width)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (enabled) 1f else DISABLED_ALPHA
+                    }.shadow(elevation, shape)
+                    .background(containerColor, shape)
+                    .then(if (border == null) Modifier else Modifier.border(border, shape))
+                    .clip(shape)
+                    .indication(interactionSource, ripple())
+                    .heightIn(min = height)
+                    .padding(contentPadding),
+            horizontalArrangement = Arrangement.spacedBy(leadingIconSpacing, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    painter = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(NostosSizes.iconSmall),
+                    tint = contentColor,
+                )
+            }
+            Text(
+                text = text,
+                style = textStyle,
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
+            )
+        }
+    }
 }
 
 @Composable
@@ -65,109 +193,22 @@ fun NostosButton(
     maxLines: Int = Int.MAX_VALUE,
     softWrap: Boolean = true,
 ) {
-    val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.corner)
-    val label: @Composable () -> Unit = {
-        if (leadingIcon == null) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                textAlign = TextAlign.Center,
-                maxLines = maxLines,
-                softWrap = softWrap,
-                overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
-            )
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = leadingIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(NostosSizes.iconSmall),
-                )
-                Spacer(Modifier.widthIn(min = leadingIconSpacing))
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.labelLarge,
-                    textAlign = TextAlign.Center,
-                    maxLines = maxLines,
-                    softWrap = softWrap,
-                    overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
-                )
-            }
-        }
-    }
-    when (style) {
-        NostosButtonStyle.Primary -> {
-            Button(
-                onClick = onClick,
-                enabled = enabled,
-                modifier =
-                    modifier
-                        .fillMaxWidth()
-                        .heightIn(min = NostosSizes.buttonHeight)
-                        .semantics { role = Role.Button },
-                shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                        disabledContainerColor = colors.surfaceAlt,
-                        disabledContentColor = colors.lightText,
-                    ),
-                contentPadding = contentPadding,
-            ) {
-                label()
-            }
-        }
-
-        NostosButtonStyle.Outline -> {
-            Button(
-                onClick = onClick,
-                enabled = enabled,
-                modifier =
-                    modifier
-                        .fillMaxWidth()
-                        .heightIn(min = NostosSizes.buttonHeight)
-                        .border(NostosSpacing.hairline, colors.controlBorder, shape)
-                        .semantics { role = Role.Button },
-                shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = colors.surface,
-                        contentColor = colors.text,
-                        disabledContainerColor = colors.surfaceAlt,
-                        disabledContentColor = colors.lightText,
-                    ),
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp),
-                contentPadding = contentPadding,
-            ) {
-                label()
-            }
-        }
-
-        NostosButtonStyle.Quiet -> {
-            TextButton(
-                onClick = onClick,
-                enabled = enabled,
-                modifier =
-                    modifier
-                        .fillMaxWidth()
-                        .heightIn(min = NostosSizes.buttonHeight)
-                        .semantics { role = Role.Button },
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        contentColor = colors.text,
-                        disabledContentColor = colors.lightText,
-                    ),
-                contentPadding = contentPadding,
-            ) {
-                label()
-            }
-        }
-    }
+    NostosButtonImpl(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        style = style,
+        compact = false,
+        leadingIcon = leadingIcon,
+        contentPadding = contentPadding,
+        leadingIconSpacing = leadingIconSpacing,
+        maxLines = maxLines,
+        softWrap = softWrap,
+    )
 }
 
-/** One primary action at the design's compact width, for a desk or row. */
+/** One primary action at the design's compact height, for a desk or row. */
 @Composable
 fun NostosCompactButton(
     text: String,
@@ -176,71 +217,19 @@ fun NostosCompactButton(
     enabled: Boolean = true,
     style: NostosButtonStyle = NostosButtonStyle.Primary,
 ) {
-    val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.corner)
-    val contentPadding = PaddingValues(horizontal = NostosSpacing.large, vertical = NostosSpacing.small)
-    val buttonModifier =
-        modifier
-            .widthIn(min = NostosSizes.buttonCompactWidth)
-            .heightIn(min = NostosSizes.buttonCompactHeight)
-            .semantics { role = Role.Button }
-    val textStyle = MaterialTheme.typography.titleMedium
-    when (style) {
-        NostosButtonStyle.Outline -> {
-            Button(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = buttonModifier.border(NostosSpacing.hairline, colors.controlBorder, shape),
-                shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = colors.surface,
-                        contentColor = colors.text,
-                        disabledContainerColor = colors.surfaceAlt,
-                        disabledContentColor = colors.lightText,
-                    ),
-                elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp),
-                contentPadding = contentPadding,
-            ) {
-                Text(text = text, style = textStyle, textAlign = TextAlign.Center)
-            }
-        }
-
-        NostosButtonStyle.Quiet -> {
-            TextButton(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = buttonModifier,
-                colors =
-                    ButtonDefaults.textButtonColors(
-                        contentColor = colors.text,
-                        disabledContentColor = colors.lightText,
-                    ),
-                contentPadding = contentPadding,
-            ) {
-                Text(text = text, style = textStyle, textAlign = TextAlign.Center)
-            }
-        }
-
-        NostosButtonStyle.Primary -> {
-            Button(
-                onClick = onClick,
-                enabled = enabled,
-                modifier = buttonModifier,
-                shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
-                        disabledContainerColor = colors.surfaceAlt,
-                        disabledContentColor = colors.lightText,
-                    ),
-                contentPadding = contentPadding,
-            ) {
-                Text(text = text, style = textStyle, textAlign = TextAlign.Center)
-            }
-        }
-    }
+    NostosButtonImpl(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        style = style,
+        compact = true,
+        contentPadding =
+            PaddingValues(
+                horizontal = NostosSizes.buttonCompactPaddingHorizontal,
+                vertical = NostosSpacing.small,
+            ),
+    )
 }
 
 /**
@@ -305,7 +294,7 @@ fun BackButton(
     }
 }
 
-/** A text-only action with a 48 dp touch target and a button role. */
+/** A text-only ghost action with a 48 dp touch target and a button role. */
 @Composable
 fun NostosTextAction(
     text: String,
@@ -313,14 +302,18 @@ fun NostosTextAction(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     leadingIcon: Painter? = null,
+    danger: Boolean = false,
 ) {
     val colors = NostosTheme.colors
-    val contentColor = if (enabled) colors.text else colors.lightText
+    val shape = RoundedCornerShape(NostosSizes.corner)
+    val baseColor = if (danger) colors.error else colors.muted
+    val contentColor = if (enabled) baseColor else baseColor.copy(alpha = DISABLED_ALPHA)
     Box(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
                 .widthIn(min = NostosSizes.touchTarget)
+                .clip(shape)
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -341,14 +334,14 @@ fun NostosTextAction(
                 )
                 Text(
                     text = text,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.labelLarge,
                     color = contentColor,
                 )
             }
         } else {
             Text(
                 text = text,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = contentColor,
             )
         }
@@ -371,6 +364,7 @@ fun NostosIconButton(
         modifier =
             modifier
                 .size(NostosSizes.touchTarget)
+                .clip(RoundedCornerShape(NostosSizes.iconButtonCorner))
                 .clickable(
                     enabled = enabled,
                     onClickLabel = contentDescription,

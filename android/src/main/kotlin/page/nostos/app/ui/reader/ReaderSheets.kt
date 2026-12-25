@@ -34,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,14 +47,15 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.unit.dp
 import page.nostos.app.R
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuoteBlock
@@ -86,7 +86,6 @@ fun NoteDraftSheet(
     actions: EpubReaderActions,
 ) {
     val draft = state.noteDraft ?: return
-    val colors = NostosTheme.colors
     ReaderBottomSheet(
         onDismiss = actions.onCancelNote,
         scrollable = true,
@@ -118,11 +117,10 @@ fun NoteDraftSheet(
             modifier = Modifier.padding(top = NostosSpacing.small),
         )
         if (draft.failed) {
-            Text(
-                text = stringResource(R.string.reader_note_save_failed),
+            HelpNotice(
+                title = stringResource(R.string.reader_note_save_failed),
                 modifier = Modifier.padding(top = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.error,
+                danger = true,
             )
         }
         Spacer(Modifier.padding(top = NostosSpacing.large))
@@ -147,7 +145,6 @@ fun AnnotationEditorSheet(
     actions: EpubReaderActions,
 ) {
     val editor = state.annotationEditor ?: return
-    val colors = NostosTheme.colors
     ReaderBottomSheet(
         onDismiss = actions.onEditorDismiss,
         scrollable = true,
@@ -188,11 +185,10 @@ fun AnnotationEditorSheet(
             modifier = Modifier.padding(top = NostosSpacing.small),
         )
         if (editor.failed) {
-            Text(
-                text = stringResource(R.string.reader_note_save_failed),
+            HelpNotice(
+                title = stringResource(R.string.reader_note_save_failed),
                 modifier = Modifier.padding(top = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.error,
+                danger = true,
             )
         }
         Spacer(Modifier.padding(top = NostosSpacing.large))
@@ -206,7 +202,7 @@ fun AnnotationEditorSheet(
             text = stringResource(R.string.reader_delete),
             onClick = actions.onEditorDelete,
             enabled = !editor.saving,
-            style = NostosButtonStyle.Outline,
+            style = NostosButtonStyle.Danger,
         )
         Spacer(Modifier.padding(top = NostosSpacing.small))
         NostosButton(
@@ -350,11 +346,10 @@ fun SearchSheet(
             }
 
             search.failed -> {
-                Text(
-                    text = stringResource(R.string.reader_search_failed),
+                HelpNotice(
+                    title = stringResource(R.string.reader_search_failed),
                     modifier = Modifier.padding(vertical = NostosSpacing.medium),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.error,
+                    danger = true,
                 )
             }
 
@@ -547,7 +542,7 @@ fun TextSettingsSheet(
             onSelect = actions.onThemeSelect,
         )
         Spacer(Modifier.padding(top = NostosSpacing.medium))
-        ReaderSegmentedToggle(
+        NostosSegmented(
             options =
                 ReaderPageMode.entries.map { mode ->
                     mode to
@@ -636,64 +631,6 @@ fun TextSettingsSheet(
                 checked = preferences.volumeKeysTurnPages,
                 onCheckedChange = null,
             )
-        }
-    }
-}
-
-@Composable
-private fun <T> ReaderSegmentedToggle(
-    options: List<Pair<T, String>>,
-    selected: T,
-    onSelect: (T) -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val containerShape = RoundedCornerShape(percent = 50)
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .background(colors.surfaceAlt, containerShape)
-                .border(NostosSpacing.hairline, colors.border, containerShape)
-                .padding(NostosSpacing.xSmall),
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        options.forEach { (value, label) ->
-            val isSelected = value == selected
-            val itemShape = RoundedCornerShape(percent = 50)
-            val selectedSurface = if (colors.isLight) colors.surface else colors.dockPill
-            Box(
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(itemShape)
-                        .background(
-                            if (isSelected) selectedSurface else Color.Transparent,
-                            itemShape,
-                        ).then(
-                            if (isSelected) {
-                                Modifier.border(NostosSpacing.hairline, colors.border, itemShape)
-                            } else {
-                                Modifier
-                            },
-                        ).clickable(
-                            role = Role.Button,
-                            onClickLabel = label,
-                            onClick = { onSelect(value) },
-                        ).semantics {
-                            role = Role.Button
-                            this.selected = isSelected
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = if (isSelected) NostosType.navLabelSelected else NostosType.chipLabel,
-                    color = if (isSelected) colors.text else colors.muted,
-                    maxLines = 1,
-                )
-            }
         }
     }
 }

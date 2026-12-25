@@ -37,9 +37,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,11 +69,14 @@ import kotlinx.coroutines.withContext
 import page.nostos.app.R
 import page.nostos.app.data.ImageDecode
 import page.nostos.app.ui.components.BackButton
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosProgressBar
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuietNotice
@@ -100,7 +101,6 @@ private enum class PickerTarget {
     Photo,
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CaptureScreen(
     state: CaptureUiState,
@@ -337,11 +337,10 @@ private fun NoteSection(
         )
     }
     if (state.noteSaveError) {
-        Text(
-            text = stringResource(R.string.capture_save_failed),
+        HelpNotice(
+            title = stringResource(R.string.capture_save_failed),
             modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
+            danger = true,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -492,11 +491,10 @@ private fun PhotoSection(
         )
     }
     if (state.photoError) {
-        Text(
-            text = stringResource(R.string.capture_photo_error),
+        HelpNotice(
+            title = stringResource(R.string.capture_photo_error),
             modifier = Modifier.padding(top = NostosSpacing.medium),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.error,
+            danger = true,
         )
     }
     if (state.ocrLines.isNotEmpty()) {
@@ -515,11 +513,13 @@ private fun PhotoSection(
         NostosTextAction(
             text = stringResource(R.string.capture_clear_photo),
             onClick = onClearPhoto,
+            danger = true,
         )
     } else if (state.photoHasImage && !state.photoBusy) {
         NostosTextAction(
             text = stringResource(R.string.capture_clear_photo),
             onClick = onClearPhoto,
+            danger = true,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -575,11 +575,10 @@ private fun PhotoSection(
         )
     }
     if (state.photoSaveError) {
-        Text(
-            text = stringResource(R.string.capture_save_failed),
+        HelpNotice(
+            title = stringResource(R.string.capture_save_failed),
             modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
+            danger = true,
         )
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -728,10 +727,9 @@ private fun BookSection(
         )
     }
     if (state.bookLookupFailed) {
-        Text(
-            text = stringResource(R.string.capture_lookup_failed),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
+        HelpNotice(
+            title = stringResource(R.string.capture_lookup_failed),
+            danger = true,
         )
     }
     if (state.bookError == CaptureBookError.InvalidIsbn) {
@@ -764,11 +762,10 @@ private fun BookSection(
         label = stringResource(R.string.capture_book_author_label),
     )
     if (state.bookError == CaptureBookError.SaveFailed) {
-        Text(
-            text = stringResource(R.string.capture_save_failed),
+        HelpNotice(
+            title = stringResource(R.string.capture_save_failed),
             modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
+            danger = true,
         )
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -845,29 +842,8 @@ private fun PendingBooksSection(
 
 @Composable
 private fun UploadProgress(percent: Int) {
-    val colors = NostosTheme.colors
     val fraction = (percent.coerceIn(0, 100)) / 100f
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .height(NostosSizes.progressTrack)
-                .background(
-                    colors.surfaceAlt,
-                    RoundedCornerShape(percent = 50),
-                ),
-    ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth(fraction)
-                    .height(NostosSizes.progressTrack)
-                    .background(
-                        colors.accent,
-                        RoundedCornerShape(percent = 50),
-                    ),
-        )
-    }
+    NostosProgressBar(progress = fraction)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -879,7 +855,6 @@ private fun CaptureBookPickerSheet(
     onSelect: (String?) -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
     val needle = query.trim().lowercase(Locale.ROOT)
     val matches =
@@ -896,14 +871,7 @@ private fun CaptureBookPickerSheet(
                 }
             }
         }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = colors.scrim,
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         Column(
             modifier =
                 Modifier

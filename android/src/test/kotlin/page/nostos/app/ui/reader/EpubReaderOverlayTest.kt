@@ -550,7 +550,7 @@ class EpubReaderOverlayTest {
         assertEquals(ReaderTheme.Dark, theme)
         composeRule
             .onNodeWithText(strings.getString(R.string.reader_page_mode_scrolling))
-            .assert(buttonMatcher())
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
             .performClick()
         assertEquals(ReaderPageMode.Scrolling, pageMode)
         composeRule

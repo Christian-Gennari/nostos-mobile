@@ -28,14 +28,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -46,7 +43,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -76,6 +72,7 @@ import page.nostos.app.ui.components.LocalCoverSharedTransition
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.ScreenTitle
@@ -370,6 +367,7 @@ private fun LibraryError(onRetry: () -> Unit) {
     HelpTextNotice(
         help = HelpText(R.string.error_local_title, R.string.error_local_body),
         modifier = Modifier.padding(top = NostosSpacing.large),
+        danger = true,
     ) {
         NostosButton(
             text = stringResource(R.string.action_try_again),
@@ -556,6 +554,7 @@ private fun CollectionDownloadActions(
                 text = stringResource(R.string.library_remove_collection_downloads),
                 onClick = { confirming = true },
                 modifier = Modifier.testTag("library-remove-collection-downloads"),
+                danger = true,
             )
         } else {
             HelpNotice(
@@ -568,7 +567,7 @@ private fun CollectionDownloadActions(
                         confirming = false
                         onRemoveCollectionDownloads(collection.id)
                     },
-                    style = NostosButtonStyle.Outline,
+                    style = NostosButtonStyle.Danger,
                 )
                 NostosButton(
                     text = stringResource(R.string.action_cancel),
@@ -726,16 +725,7 @@ private fun LibraryFilterSheet(
     onCollectionToggle: (String) -> Unit,
     onClearFilters: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = NostosSizes.sheetCorner, topEnd = NostosSizes.sheetCorner),
-        containerColor = colors.surface,
-        contentColor = colors.text,
-        scrimColor = Color.Black.copy(alpha = if (colors.isLight) 0.36f else 0.52f),
-    ) {
+    NostosSheet(onDismissRequest = onDismiss) {
         LibraryFilterSheetContent(
             state = state,
             onDismiss = onDismiss,

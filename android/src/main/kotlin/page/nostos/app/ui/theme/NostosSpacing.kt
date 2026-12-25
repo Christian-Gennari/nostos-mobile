@@ -18,16 +18,79 @@ object NostosSpacing {
 
 /** Component and layout tokens, so screens carry no sizes of their own. */
 object NostosSizes {
-    val buttonHeight = 50.dp
-    val buttonCompactHeight = 48.dp
-    val buttonCompactWidth = 120.dp
+    val buttonHeight = 44.dp
+    val buttonCompactHeight = 36.dp
+    val buttonShadow = 1.dp
+    val buttonCompactPaddingHorizontal = 14.dp
     val corner = 8.dp
+    val iconButtonCorner = 6.dp
+    val segmentOptionCorner = 5.dp
+    val surfaceCorner = 10.dp
+    val menuCorner = 12.dp
+    val dialogCorner = 14.dp
+    val sheetCorner = 18.dp
     val touchTarget = 48.dp
     val iconMedium = 22.dp
     val iconSmall = 18.dp
     val iconTiny = 14.dp
     val emptyMarkSize = 48.dp
+    val emptyStateMarkSize = 32.dp
     val topBarHeight = 52.dp
+
+    // Form fields.
+    val fieldHeight = 48.dp
+    val fieldPaddingHorizontal = 13.dp
+    val fieldPaddingVertical = 12.dp
+    val fieldFocusHalo = 3.dp
+    const val FIELD_FOCUS_HALO_ALPHA = 0.28f
+
+    // Switch, checkbox and range controls.
+    val switchWidth = 42.dp
+    val switchHeight = 24.dp
+    val switchThumb = 18.dp
+    val switchThumbInset = 3.dp
+    val checkboxSize = 18.dp
+    val checkboxCorner = 4.dp
+    val checkboxCheck = 12.dp
+    val rangeTrack = 4.dp
+    val rangeThumb = 14.dp
+
+    // Segmented control and tabs.
+    val segmentInset = 3.dp
+    val segmentOptionMinHeight = 42.dp
+    val segmentPaddingHorizontal = 8.dp
+    val tabPillHeight = 32.dp
+
+    // Menus, dialogs and sheets.
+    val menuInset = 6.dp
+    val menuItemHeight = 48.dp
+    val menuItemCorner = 8.dp
+    val menuShadow = 6.dp
+    val dialogMaxWidth = 420.dp
+    val dialogPadding = NostosSpacing.xLarge
+    val sheetHandleWidth = 36.dp
+    val sheetHandleHeight = 4.dp
+    const val SHEET_HANDLE_ALPHA = 0.28f
+    val sheetHandlePadding = NostosSpacing.medium
+
+    // Chips and notices.
+    val chipCloseIcon = 12.dp
+    const val CHIP_SELECTED_FILL_ALPHA = 0.10f
+    const val CHIP_SELECTED_BORDER_ALPHA = 0.35f
+    val noticePadding = NostosSpacing.large
+    const val NOTICE_DANGER_FILL_ALPHA = 0.07f
+    const val NOTICE_DANGER_BORDER_ALPHA = 0.22f
+
+    // Dock.
+    val navBarHeight = 60.dp
+    val navBarVerticalPadding = 6.dp
+    val navItemCorner = 12.dp
+    val navItemPaddingVertical = 2.dp
+    val navPillWidth = 52.dp
+    val navPillHeight = 28.dp
+    val navIconSize = 20.dp
+    val navAskIconSize = 19.dp
+    val navLabelGap = 3.dp
 
     /** Shifts a trailing 48 dp icon target so its glyph ends at the content margin. */
     val topBarIconInset = (touchTarget - iconMedium) / 2f
@@ -37,10 +100,9 @@ object NostosSizes {
     val searchMarkInset = 7.dp
     val badgeSize = 8.dp
     val badgeContainer = 28.dp
-    val progressTrack = 3.dp
+    val progressTrack = 4.dp
     val contentMaxWidth = 560.dp
     val tabletContentMaxWidth = 720.dp
-    val sheetCorner = 20.dp
     val codeLetterSpacing = 2.sp
 
     // Covers keep the 2:3 shape and 6 dp radius (--radius-lg) from the web app.
@@ -65,7 +127,7 @@ object NostosSizes {
     // Library grid, chips and list rows.
     val gridGap = 6.dp
     val gridRowGap = 16.dp
-    val chipHeight = 36.dp
+    val chipHeight = 32.dp
     val chipPaddingHorizontal = 14.dp
     val chipGap = 8.dp
     val chipTouchPadding = 6.dp
@@ -104,13 +166,21 @@ object NostosSizes {
     val askFabGap = 6.dp
     val askFabIcon = 16.dp
     val askHeaderIcon = 20.dp
+    val askHeaderHeight = 56.dp
+    val askMarkSize = 28.dp
+    val askIconSmall = 16.dp
+    val askEmptyMaxWidth = 520.dp
     val askMessageMaxWidth = 300.dp
-    val askBubbleCorner = 16.dp
-    val askBubbleTailCorner = 4.dp
-    val askCardCorner = 12.dp
+    val askBubbleCorner = 14.dp
+    val askBubbleTailCorner = 3.dp
     val askListMarkerWidth = 22.dp
     val askEvidenceMinHeight = 52.dp
     val askProgressWidth = 32.dp
+    val askCheckboxTopPadding = 2.dp
+    val askCitationSize = 11.sp
+    const val ASK_MARK_FILL_ALPHA = 0.14f
+    const val ASK_MARK_BORDER_ALPHA = 0.28f
+    const val ASK_DIVIDER_ALPHA = 0.7f
 
     // Audiobook player controls.
     val playerPlayButton = 64.dp
@@ -118,8 +188,8 @@ object NostosSizes {
     val playerCoverWidth = 112.dp
     val playerSheetListMaxHeight = 480.dp
     val playerSliderHeight = 48.dp
-    val playerSliderTrackHeight = 4.dp
-    val playerSliderThumbSize = 14.dp
+    val playerSliderTrackHeight = progressTrack
+    val playerSliderThumbSize = rangeThumb
     val playerSliderStepScale = 1.4f
     val photoButtonStackScale = 1.3f
     val photoButtonMinRowWidth = 352.dp

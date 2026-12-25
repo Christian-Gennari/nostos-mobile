@@ -38,7 +38,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
@@ -182,6 +181,7 @@ fun SearchScreen(
                         HelpTextNotice(
                             help = HelpText(R.string.error_local_title, R.string.error_local_body),
                             modifier = Modifier.padding(top = NostosSpacing.large),
+                            danger = true,
                         ) {
                             NostosButton(
                                 text = stringResource(R.string.action_try_again),
