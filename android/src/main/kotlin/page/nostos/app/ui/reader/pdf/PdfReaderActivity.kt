@@ -41,6 +41,7 @@ import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
+import page.nostos.app.ui.reader.EditionSwitchLauncher
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.theme.NostosTheme
@@ -197,6 +198,23 @@ class PdfReaderActivity :
                             zoomOut = {},
                             fitWidth = {},
                             consumeJump = viewModel::consumeJump,
+                            chooseEdition = { targetId ->
+                                EditionSwitchLauncher.switchFromReader(
+                                    activity = this@PdfReaderActivity,
+                                    container = container,
+                                    sourceBookId = viewModel.state.value.bookId,
+                                    targetId = targetId,
+                                )
+                            },
+                            openEditionWhereLeft = { targetId ->
+                                lifecycleScope.launch {
+                                    EditionSwitchLauncher.openWhereLeftFromReader(
+                                        activity = this@PdfReaderActivity,
+                                        container = container,
+                                        targetId = targetId,
+                                    )
+                                }
+                            },
                         )
                     }
                 val controller =

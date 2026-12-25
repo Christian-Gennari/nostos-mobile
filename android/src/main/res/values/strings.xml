@@ -220,6 +220,7 @@
     <string name="book_type_audiobook">Audiobook</string>
     <string name="book_type_ebook">Ebook</string>
     <string name="book_type_physical">Paper book</string>
+    <string name="book_type_pdf">PDF</string>
     <string name="book_unknown_title">Unknown book</string>
     <string name="book_volume_only">Volume %1$s</string>
     <string name="cover_description">Cover of %1$s by %2$s</string>
@@ -623,6 +624,7 @@
     <string name="book_action_continue_reading">Continue reading</string>
     <string name="book_listen_progress">%1$d%% listened</string>
     <string name="player_title">Now playing</string>
+    <string name="player_more_actions">More player options</string>
     <string name="player_loading">Opening the audiobook…</string>
     <string name="player_error">This audiobook could not be opened. Try again.</string>
     <string name="player_play">Play</string>
@@ -1053,7 +1055,6 @@
     <!-- Read aloud, Listen while reading and switch edition -->
     <string name="read_aloud_bar_label">Read aloud</string>
     <string name="read_aloud_voice_button">Voice: %1$s. Change voice</string>
-    <string name="read_aloud_voice_menu">Voice</string>
     <string name="read_aloud_natural_voices">Natural voices</string>
     <string name="read_aloud_device_voice">This device’s voice</string>
     <string name="read_aloud_device_voice_hint">Free, and works without a connection</string>
@@ -1093,8 +1094,6 @@
     <string name="reader_more_listen_section">Listen while reading</string>
     <string name="reader_more_listen">Listen</string>
     <string name="reader_more_listen_hint">Read-aloud voice</string>
-    <string name="reader_more_read_aloud">Read aloud</string>
-    <string name="reader_more_read_aloud_hint">Text-to-speech voice</string>
     <string name="reader_more_stop_read_aloud">Stop reading aloud</string>
     <string name="reader_more_switch_section">Switch edition</string>
     <string name="reader_more_continue_other_edition">Continue in another edition</string>
@@ -1119,5 +1118,4 @@
     <string name="switch_edition_error_generic">Could not find your place just now. Try again, or open it where you left off.</string>
     <string name="switch_edition_error_open">Could not open that edition. Try again.</string>
     <string name="switch_edition_unavailable">Jumping to the same sentence isn’t available right now, so editions open where you left off.</string>
-    <string name="switch_edition_format_pdf">PDF</string>
 </resources>

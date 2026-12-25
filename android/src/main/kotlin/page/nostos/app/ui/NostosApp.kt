@@ -89,6 +89,7 @@ import page.nostos.app.ui.components.ScreenMotion
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
 import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.brain.BrainScreen
@@ -721,6 +722,20 @@ private fun AppNavHost(
                                 LaunchedEffect(route.bookId, route.startSeconds) {
                                     viewModel.open(route.bookId, route.startSeconds)
                                 }
+
+                                suspend fun openEbookEdition(targetId: String) {
+                                    container.playerController.pause()
+                                    val target = container.libraryRepository.book(targetId)
+                                    val local = container.libraryRepository.localFile(targetId)
+                                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
+                                        target != null &&
+                                        ReaderLauncher.isSupportedFormat(target.format)
+                                    ) {
+                                        ReaderLauncher.open(context, targetId, format = target.format)
+                                    } else {
+                                        navController.navigate(BookRoute(targetId))
+                                    }
+                                }
                                 AudioPlayerScreen(
                                     state = state,
                                     onBack = { navController.popBackStack() },
@@ -749,20 +764,40 @@ private fun AppNavHost(
                                         val sourceId = state.player.bookId
                                         if (sourceId != null) {
                                             scope.launch {
-                                                val handoff = container.continueInEdition(sourceId, targetId)
-                                                if (handoff != null) {
-                                                    container.playerController.pause()
-                                                    val target = container.libraryRepository.book(targetId)
-                                                    val local = container.libraryRepository.localFile(targetId)
-                                                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
-                                                        target != null &&
-                                                        ReaderLauncher.isSupportedFormat(target.format)
-                                                    ) {
-                                                        ReaderLauncher.open(context, targetId, format = target.format)
-                                                    } else {
-                                                        navController.navigate(BookRoute(targetId))
-                                                    }
+                                                if (container.continueInEdition(sourceId, targetId) != null) {
+                                                    openEbookEdition(targetId)
                                                 }
+                                            }
+                                        }
+                                    },
+                                    onChooseEdition = chooseEdition@{ targetId ->
+                                        val sourceId =
+                                            state.player.bookId
+                                                ?: return@chooseEdition SwitchEditionOutcome.Failed
+                                        val handoff =
+                                            container.continueInEdition(sourceId, targetId)
+                                                ?: return@chooseEdition SwitchEditionOutcome.PlaceNotFound
+                                        if (handoff.targetType == BookType.Audiobook) {
+                                            navController.navigate(
+                                                PlayerRoute(
+                                                    bookId = handoff.targetBookId,
+                                                    startSeconds = handoff.positionSeconds,
+                                                ),
+                                            ) { launchSingleTop = true }
+                                        } else {
+                                            openEbookEdition(targetId)
+                                        }
+                                        SwitchEditionOutcome.Opened
+                                    },
+                                    onOpenEditionWhereLeft = { targetId ->
+                                        scope.launch {
+                                            val target = container.libraryRepository.book(targetId) ?: return@launch
+                                            if (target.type == BookType.Audiobook) {
+                                                navController.navigate(PlayerRoute(bookId = targetId)) {
+                                                    launchSingleTop = true
+                                                }
+                                            } else {
+                                                openEbookEdition(targetId)
                                             }
                                         }
                                     },

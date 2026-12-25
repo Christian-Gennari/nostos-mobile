@@ -36,6 +36,7 @@ import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMenuLabel
+import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
@@ -61,6 +62,11 @@ fun EpubReaderOverlay(
     readAloudActions: ReadAloudActions = ReadAloudActions(),
 ) {
     var listenSheetOpen by remember { mutableStateOf(false) }
+    var switchEditionOpen by remember { mutableStateOf(false) }
+    val hasOtherEditions =
+        remember(state.bookId, state.editions) {
+            switchEditionTargets(state.bookId, state.editions).isNotEmpty()
+        }
     val modal =
         state.sheet != ReaderSheet.None ||
             state.selection != null ||
@@ -69,12 +75,13 @@ fun EpubReaderOverlay(
             state.footnoteText != null ||
             state.imageInspect != null ||
             state.passageDraft != null ||
-            listenSheetOpen
+            listenSheetOpen ||
+            switchEditionOpen
     BackHandler(enabled = modal) {
-        if (listenSheetOpen) {
-            listenSheetOpen = false
-        } else {
-            actions.onBack()
+        when {
+            switchEditionOpen -> switchEditionOpen = false
+            listenSheetOpen -> listenSheetOpen = false
+            else -> actions.onBack()
         }
     }
     Box(modifier = modifier.fillMaxSize()) {
@@ -162,6 +169,8 @@ fun EpubReaderOverlay(
                                 readAloudState = readAloudState,
                                 readAloudActions = readAloudActions,
                                 onOpenListen = { listenSheetOpen = true },
+                                hasOtherEditions = hasOtherEditions,
+                                onOpenSwitchEdition = { switchEditionOpen = true },
                             )
                         }
                         if (state.remotePercent != null) {
@@ -211,6 +220,16 @@ fun EpubReaderOverlay(
                     readAloudActions.onReadAloud()
                 },
                 onDismiss = { listenSheetOpen = false },
+            )
+        }
+        if (switchEditionOpen) {
+            SwitchEditionDialog(
+                bookTitle = state.bookTitle,
+                editions = state.editions,
+                sourceBookId = state.bookId,
+                onChoose = actions.onChooseEdition,
+                onOpenWhereLeft = actions.onOpenEditionWhereLeft,
+                onDismiss = { switchEditionOpen = false },
             )
         }
         state.passageMark?.let { mark ->
@@ -300,6 +319,8 @@ private fun ReaderTopBar(
     readAloudState: ReadAloudUiState,
     readAloudActions: ReadAloudActions,
     onOpenListen: () -> Unit,
+    hasOtherEditions: Boolean,
+    onOpenSwitchEdition: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
@@ -338,7 +359,7 @@ private fun ReaderTopBar(
                 onClick = onSearch,
                 tint = colors.text,
             )
-            if (readAloudState.available || readAloudState.active) {
+            if (readAloudState.available || readAloudState.active || hasOtherEditions) {
                 Box {
                     NostosIconButton(
                         painter = painterResource(R.drawable.ic_more_vertical),
@@ -350,24 +371,39 @@ private fun ReaderTopBar(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
-                        if (readAloudState.active) {
+                        if (readAloudState.available || readAloudState.active) {
+                            NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
+                            if (readAloudState.active) {
+                                NostosMenuItem(
+                                    text = stringResource(R.string.reader_more_stop_read_aloud),
+                                    painter = painterResource(R.drawable.ic_stop),
+                                    onClick = {
+                                        menuExpanded = false
+                                        readAloudActions.onStop()
+                                    },
+                                )
+                            } else {
+                                NostosMenuItem(
+                                    text = stringResource(R.string.reader_more_listen),
+                                    hint = stringResource(R.string.reader_more_listen_hint),
+                                    painter = painterResource(R.drawable.ic_headphones),
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenListen()
+                                    },
+                                )
+                            }
+                        }
+                        if (hasOtherEditions) {
+                            if (readAloudState.available || readAloudState.active) NostosMenuSeparator()
+                            NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
                             NostosMenuItem(
-                                text = stringResource(R.string.reader_more_stop_read_aloud),
-                                painter = painterResource(R.drawable.ic_stop),
+                                text = stringResource(R.string.switch_edition_title),
+                                hint = stringResource(R.string.reader_more_switch_ebook_hint),
+                                painter = painterResource(R.drawable.ic_arrow_square_out),
                                 onClick = {
                                     menuExpanded = false
-                                    readAloudActions.onStop()
-                                },
-                            )
-                        } else {
-                            NostosMenuItem(
-                                text = stringResource(R.string.reader_more_listen),
-                                hint = stringResource(R.string.reader_more_listen_hint),
-                                painter = painterResource(R.drawable.ic_headphones),
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenListen()
+                                    onOpenSwitchEdition()
                                 },
                             )
                         }

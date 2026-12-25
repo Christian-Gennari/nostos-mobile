@@ -91,6 +91,9 @@ import page.nostos.app.ui.reader.PassageMarkPill
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReadAloudBar
 import page.nostos.app.ui.reader.RepinPill
+import page.nostos.app.ui.reader.SwitchEditionDialog
+import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -154,6 +157,8 @@ data class PdfReaderActions(
     val saveRepin: () -> Unit = {},
     val useCurrentPlaceRepin: () -> Unit = {},
     val consumeJump: (Long) -> Unit = {},
+    val chooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
+    val openEditionWhereLeft: (String) -> Unit = {},
 )
 
 /**
@@ -345,7 +350,14 @@ private fun PdfReaderChrome(
 ) {
     val colors = NostosTheme.colors
     var showListenSheet by remember { mutableStateOf(false) }
-    BackHandler(enabled = showListenSheet) { showListenSheet = false }
+    var showSwitchEdition by remember { mutableStateOf(false) }
+    BackHandler(enabled = showListenSheet || showSwitchEdition) {
+        if (showSwitchEdition) showSwitchEdition = false else showListenSheet = false
+    }
+    val hasOtherEditions =
+        remember(state.bookId, state.editions) {
+            switchEditionTargets(state.bookId, state.editions).isNotEmpty()
+        }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
@@ -357,6 +369,8 @@ private fun PdfReaderChrome(
                 readAloudState = readAloudState,
                 readAloudActions = readAloudActions,
                 onOpenListen = { showListenSheet = true },
+                hasOtherEditions = hasOtherEditions,
+                onOpenSwitchEdition = { showSwitchEdition = true },
             )
         },
         bottomBar = { PdfZoomBar(actions = actions) },
@@ -511,6 +525,16 @@ private fun PdfReaderChrome(
             onDismiss = { showListenSheet = false },
         )
     }
+    if (showSwitchEdition) {
+        SwitchEditionDialog(
+            bookTitle = state.title,
+            editions = state.editions,
+            sourceBookId = state.bookId,
+            onChoose = actions.chooseEdition,
+            onOpenWhereLeft = actions.openEditionWhereLeft,
+            onDismiss = { showSwitchEdition = false },
+        )
+    }
 }
 
 @Composable
@@ -520,6 +544,8 @@ private fun PdfReaderTopBar(
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
     onOpenListen: () -> Unit = {},
+    hasOtherEditions: Boolean = false,
+    onOpenSwitchEdition: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -678,6 +704,19 @@ private fun PdfReaderTopBar(
                                 },
                             )
                         }
+                    }
+                    if (hasOtherEditions) {
+                        NostosMenuSeparator()
+                        NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
+                        NostosMenuItem(
+                            text = stringResource(R.string.switch_edition_title),
+                            hint = stringResource(R.string.reader_more_switch_pdf_hint),
+                            painter = painterResource(R.drawable.ic_arrow_square_out),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSwitchEdition()
+                            },
+                        )
                     }
                 }
             }

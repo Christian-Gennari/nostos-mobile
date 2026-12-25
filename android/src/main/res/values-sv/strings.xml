@@ -220,6 +220,7 @@
     <string name="book_type_audiobook">Ljudbok</string>
     <string name="book_type_ebook">E-bok</string>
     <string name="book_type_physical">Pappersbok</string>
+    <string name="book_type_pdf">PDF</string>
     <string name="book_unknown_title">Okänd bok</string>
     <string name="book_volume_only">Volym %1$s</string>
     <string name="cover_description">Omslag till %1$s av %2$s</string>
@@ -623,6 +624,7 @@
     <string name="book_action_continue_reading">Fortsätt läsa</string>
     <string name="book_listen_progress">%1$d %% lyssnat</string>
     <string name="player_title">Spelar nu</string>
+    <string name="player_more_actions">Fler spelaralternativ</string>
     <string name="player_loading">Öppnar ljudboken…</string>
     <string name="player_error">Ljudboken kunde inte öppnas. Försök igen.</string>
     <string name="player_play">Spela</string>
@@ -1053,7 +1055,6 @@
     <!-- Read aloud, Listen while reading and switch edition -->
     <string name="read_aloud_bar_label">Läs högt</string>
     <string name="read_aloud_voice_button">Röst: %1$s. Byt röst</string>
-    <string name="read_aloud_voice_menu">Röst</string>
     <string name="read_aloud_natural_voices">Naturliga röster</string>
     <string name="read_aloud_device_voice">Den här enhetens röst</string>
     <string name="read_aloud_device_voice_hint">Gratis och fungerar utan anslutning</string>
@@ -1093,8 +1094,6 @@
     <string name="reader_more_listen_section">Lyssna medan du läser</string>
     <string name="reader_more_listen">Lyssna</string>
     <string name="reader_more_listen_hint">Uppläsningsröst</string>
-    <string name="reader_more_read_aloud">Läs högt</string>
-    <string name="reader_more_read_aloud_hint">Talsyntesröst</string>
     <string name="reader_more_stop_read_aloud">Sluta läsa högt</string>
     <string name="reader_more_switch_section">Byt utgåva</string>
     <string name="reader_more_continue_other_edition">Fortsätt i en annan utgåva</string>
@@ -1119,5 +1118,4 @@
     <string name="switch_edition_error_generic">Kunde inte hitta din plats just nu. Försök igen eller öppna där du slutade.</string>
     <string name="switch_edition_error_open">Kunde inte öppna den utgåvan. Försök igen.</string>
     <string name="switch_edition_unavailable">Att hoppa till samma mening är inte tillgängligt just nu, så utgåvor öppnas där du slutade.</string>
-    <string name="switch_edition_format_pdf">PDF</string>
 </resources>

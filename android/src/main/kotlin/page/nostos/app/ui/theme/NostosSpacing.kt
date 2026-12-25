@@ -142,6 +142,7 @@ object NostosSizes {
     val choiceTileSize = 32.dp
     val choiceTileCorner = 8.dp
     val choiceIconSize = 16.dp
+    val choiceSpinnerStroke = 2.dp
     val choiceGap = 12.dp
     val choiceTrailSize = 16.dp
     val choiceTextGap = 2.dp

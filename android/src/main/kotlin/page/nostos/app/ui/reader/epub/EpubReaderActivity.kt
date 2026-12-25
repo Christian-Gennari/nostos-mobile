@@ -86,6 +86,7 @@ import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
+import page.nostos.app.ui.reader.EditionSwitchLauncher
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
@@ -405,6 +406,23 @@ class EpubReaderActivity : FragmentActivity() {
             onRepinNote = viewModel::beginRepin,
             onRepinCancel = viewModel::cancelRepin,
             onSaveRepin = viewModel::saveRepinFromSelection,
+            onChooseEdition = { targetId ->
+                EditionSwitchLauncher.switchFromReader(
+                    activity = this,
+                    container = (application as NostosApplication).container,
+                    sourceBookId = viewModel.state.value.bookId,
+                    targetId = targetId,
+                )
+            },
+            onOpenEditionWhereLeft = { targetId ->
+                lifecycleScope.launch {
+                    EditionSwitchLauncher.openWhereLeftFromReader(
+                        activity = this@EpubReaderActivity,
+                        container = (application as NostosApplication).container,
+                        targetId = targetId,
+                    )
+                }
+            },
         )
 
     private fun switchToAudio(audioEditionId: String) {

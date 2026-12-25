@@ -28,9 +28,9 @@ All four need native code at the centre, not at the edge.
 | Area | In 1.0 | Not in 1.0 |
 | --- | --- | --- |
 | Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, imports, backups, server settings |
-| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages | Live read-along sentence sync |
-| PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)) | Highlights across two pages |
-| Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips | Casting |
+| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages, read aloud with device or server voices | Live read-along sentence sync |
+| PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)), read aloud with device or server voices | Highlights across two pages |
+| Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips, continue in another edition | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books | Handwriting recognition |
 | Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
 | Write | "Continue in Nostos" opens the draft on the web | Writing Studio, Ask Nostos |

@@ -76,6 +76,8 @@ import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
@@ -88,6 +90,9 @@ import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.reader.SwitchEditionDialog
+import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -151,12 +156,20 @@ fun AudioPlayerScreen(
     onConfirmTimeEdit: () -> Unit = {},
     onCancelTimeEdit: () -> Unit = {},
     onRepin: (Annotation) -> Unit = {},
+    onChooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
+    onOpenEditionWhereLeft: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val player = state.player
     var showSpeedSheet by rememberSaveable { mutableStateOf(false) }
     var showSleepSheet by rememberSaveable { mutableStateOf(false) }
     var showClipsSheet by rememberSaveable { mutableStateOf(false) }
+    var showSwitchEdition by rememberSaveable { mutableStateOf(false) }
+    var playerMenuOpen by remember { mutableStateOf(false) }
+    val hasOtherEditions =
+        remember(player.bookId, state.editions) {
+            switchEditionTargets(player.bookId, state.editions).isNotEmpty()
+        }
     var showSavedNotice by remember { mutableStateOf(false) }
     LaunchedEffect(player.clipSavedCount) {
         if (player.clipSavedCount > 0) {
@@ -222,6 +235,30 @@ fun AudioPlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+                if (hasOtherEditions) {
+                    Box {
+                        NostosIconButton(
+                            painter = painterResource(R.drawable.ic_more_vertical),
+                            contentDescription = stringResource(R.string.player_more_actions),
+                            onClick = { playerMenuOpen = true },
+                            tint = colors.text,
+                        )
+                        NostosMenu(
+                            expanded = playerMenuOpen,
+                            onDismissRequest = { playerMenuOpen = false },
+                        ) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.switch_edition_title),
+                                hint = stringResource(R.string.reader_more_switch_audio_hint),
+                                painter = painterResource(R.drawable.ic_arrow_square_out),
+                                onClick = {
+                                    playerMenuOpen = false
+                                    showSwitchEdition = true
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -393,6 +430,16 @@ fun AudioPlayerScreen(
             onToggleTopic = onToggleNoteTopic,
             onSave = onSaveNote,
             onDismiss = onDismissNote,
+        )
+    }
+    if (showSwitchEdition) {
+        SwitchEditionDialog(
+            bookTitle = player.title.takeIf { it.isNotBlank() },
+            editions = state.editions,
+            sourceBookId = player.bookId,
+            onChoose = onChooseEdition,
+            onOpenWhereLeft = onOpenEditionWhereLeft,
+            onDismiss = { showSwitchEdition = false },
         )
     }
 }

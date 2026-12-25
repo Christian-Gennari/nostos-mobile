@@ -23,6 +23,7 @@ object ReaderSizes {
     val dialogMaxWidth = NostosSizes.dialogMaxWidth
     val dialogCorner = NostosSizes.dialogCorner
     val imageCorner = NostosSizes.corner
+    val switchEditionMaxHeight = 560.dp
     val noteFieldMinHeight = 120.dp
     val previewLineHeight = 22.dp
     const val SHEET_HEIGHT_FRACTION = 0.78f
@@ -43,11 +44,9 @@ object ReaderSizes {
     val readAloudVoiceMaxWidth = 140.dp
     val readAloudCompactWidth = 400.dp
     val readAloudBarWrapWidth = 336.dp
-    val readAloudCaretSize = 12.dp
     val readAloudNoticeShadow = 2.dp
     val readAloudNoticePaddingHorizontal = 12.dp
     val readAloudNoticePaddingVertical = 6.dp
-    val readAloudNoticeIconSize = 16.dp
     val readAloudNoticeGap = 8.dp
     const val READ_ALOUD_RING_DELAY_MS = 1000L
 }
