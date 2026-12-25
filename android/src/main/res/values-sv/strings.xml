@@ -1029,6 +1029,90 @@
     <string name="audio_clip_delete_confirm_title">Ta bort det här klippet?</string>
     <string name="audio_clip_delete_confirm_body">Detta tar bort klippet och dess anteckning från ditt bibliotek.</string>
 
+    <!-- Brain topic actions -->
+    <string name="action_dismiss">Stäng</string>
+    <string name="brain_topic_actions">Åtgärder för ämnet</string>
+    <string name="brain_topic_row_actions">Åtgärder för %1$s</string>
+    <string name="brain_topic_action_rename">Byt namn</string>
+    <string name="brain_topic_action_merge">Slå samman med…</string>
+    <string name="brain_topic_action_kind">Typ</string>
+    <string name="brain_topic_action_delete">Ta bort ämnet</string>
+    <string name="brain_topic_rename_title">Byt namn på ämnet</string>
+    <string name="brain_topic_rename_label">Ämnets namn</string>
+    <string name="brain_topic_rename_confirm">Byt namn</string>
+    <string name="brain_topic_rename_required">Ett ämne behöver ett namn.</string>
+    <string name="brain_topic_rename_invalid">Ett ämnesnamn är 1 till 200 tecken på en rad, utan [[, ]] eller |, och börjar inte med [ eller slutar med ].</string>
+    <string name="brain_topic_rename_failed">Kunde inte byta namn på ämnet. Försök igen.</string>
+    <string name="brain_topic_merge_picker_title">Slå samman ”%1$s” med…</string>
+    <string name="brain_topic_merge_search_placeholder">Sök ämnen att slå samman med</string>
+    <string name="brain_topic_merge_continue">Fortsätt</string>
+    <string name="brain_topic_merge_no_match">Inga andra ämnen matchar.</string>
+    <string name="brain_topic_merge_empty">Inga andra ämnen än.</string>
+    <string name="brain_topic_merge_confirm_title">Slå samman ”%1$s” med ”%2$s”?</string>
+    <string name="brain_topic_merge_confirm">Slå samman ämnen</string>
+    <plurals name="brain_topic_merge_confirm_body">
+        <item quantity="one">%1$d anteckning flyttas till ”%2$s”, och dess [[%3$s]] blir [[%4$s]]. ”%3$s” försvinner.</item>
+        <item quantity="other">%1$d anteckningar flyttas till ”%2$s”, och deras [[%3$s]] blir [[%4$s]]. ”%3$s” försvinner.</item>
+    </plurals>
+    <string name="brain_topic_delete_title">Ta bort ”%1$s”?</string>
+    <string name="brain_topic_delete_body">Ämnet tas bort från sina anteckningar. I texten blir [[%1$s]] vanliga ord, så inget du skrev går förlorat.</string>
+    <string name="brain_topic_delete_confirm">Ta bort ämnet</string>
+    <string name="brain_write_failure_title">Kunde inte spara ändringen</string>
+    <string name="brain_write_failure_body">Servern avvisade ändringen.</string>
+
+    <!-- Brain kinds -->
+    <string name="brain_place_kinds">Typer</string>
+    <string name="brain_kinds_title">Typer</string>
+    <string name="brain_kinds_editor_title">Dina typer</string>
+    <string name="brain_kinds_editor_lead">Vad ett ämne är: en person, en plats, en idé. Högst tolv, en färg var.</string>
+    <string name="brain_kinds_empty">Inga typer än.</string>
+    <string name="brain_kinds_new">Ny typ</string>
+    <string name="brain_kinds_at_limit">Alla 12 typer används. Ta bort en för att lägga till en till.</string>
+    <string name="brain_kinds_new_title">Ny typ</string>
+    <string name="brain_kinds_new_body">En ledig färg väljs åt den.</string>
+    <string name="brain_kinds_name_label">Typens namn</string>
+    <string name="brain_kinds_add">Lägg till typ</string>
+    <string name="brain_kinds_rename_title">Byt namn på typen</string>
+    <string name="brain_kinds_rename_confirm">Byt namn</string>
+    <string name="brain_kinds_name_required">En typ behöver ett namn.</string>
+    <string name="brain_kinds_name_exists">En typ med det här namnet finns redan.</string>
+    <string name="brain_kinds_save_failed">Kunde inte spara typen. Försök igen.</string>
+    <string name="brain_kinds_rename_action">Byt namn på %1$s</string>
+    <string name="brain_kinds_colour_action">Ändra färgen på %1$s</string>
+    <string name="brain_kinds_colour_title">Färg för %1$s</string>
+    <string name="brain_kinds_colour_hint">Färger som ingen annan typ har är lediga. Väljer du en färg som en annan typ har erbjuds ett byte.</string>
+    <string name="brain_kinds_colour_current">Nuvarande färg</string>
+    <string name="brain_kinds_colour_free">Använd den här färgen</string>
+    <string name="brain_kinds_colour_taken">Färgen används av %1$s. Byta färger?</string>
+    <string name="brain_kinds_swap_title">Byta färger?</string>
+    <string name="brain_kinds_swap_body">%1$s använder redan den här färgen. Byta deras med %2$s?</string>
+    <string name="brain_kinds_swap_confirm">Byt</string>
+    <string name="brain_kinds_move_up">Flytta %1$s upp</string>
+    <string name="brain_kinds_move_down">Flytta %1$s ner</string>
+    <string name="brain_kinds_delete">Ta bort %1$s</string>
+    <string name="brain_kinds_drag">Ändra ordning för %1$s</string>
+    <string name="brain_kinds_delete_title">Ta bort %1$s</string>
+    <string name="brain_kinds_delete_confirm">Ta bort typen</string>
+    <plurals name="brain_kinds_delete_body">
+        <item quantity="one">%1$d ämne har ingen typ längre. Ämnena finns kvar.</item>
+        <item quantity="other">%1$d ämnen har ingen typ längre. Ämnena finns kvar.</item>
+    </plurals>
+    <plurals name="brain_kinds_topic_count">
+        <item quantity="one">%1$d ämne</item>
+        <item quantity="other">%1$d ämnen</item>
+    </plurals>
+    <string name="brain_kinds_sorter_title">Ämnen</string>
+    <string name="brain_kinds_sorter_lead">Markera ämnen för att sätta eller rensa deras typ på en gång.</string>
+    <string name="brain_kinds_sorter_all">Alla ämnen</string>
+    <string name="brain_kinds_sorter_no_topics">Ämnen visas här när en anteckning har ett.</string>
+    <string name="brain_kinds_select_topic">Markera %1$s</string>
+    <string name="brain_kinds_select_all">Välj alla</string>
+    <string name="brain_kinds_clear_selection">Rensa valet</string>
+    <string name="brain_kinds_set_kind">Sätt typ…</string>
+    <string name="brain_kinds_clear_kind">Rensa typ</string>
+    <string name="brain_kinds_set_kind_title">Sätt typ</string>
+    <string name="brain_kinds_bulk_failed">Kunde inte sätta typerna. Försök igen.</string>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Välj</string>
     <string name="notes_select_notes">Välj anteckningar</string>
@@ -1072,7 +1156,6 @@
     <string name="topic_picker_no_match">Inga ämnen matchar.</string>
 
     <!-- Book page actions -->
-    <string name="action_dismiss">Stäng</string>
     <string name="book_more_actions">Fler alternativ</string>
     <string name="book_menu_edit_details">Bokdetaljer</string>
     <string name="book_menu_editions">Utgåvor</string>

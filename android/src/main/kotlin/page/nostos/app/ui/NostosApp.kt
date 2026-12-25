@@ -909,6 +909,15 @@ private fun AppNavHost(
                                         ),
                                     onNoteDetailShown = viewModel::showNoteContext,
                                     onCreateEditTopic = viewModel::createEditTopic,
+                                    onRenameTopic = viewModel::renameTopic,
+                                    onMergeTopic = viewModel::mergeTopic,
+                                    onDeleteTopic = viewModel::deleteTopic,
+                                    onClearTopicFailure = viewModel::clearTopicFailure,
+                                    onCreateKind = viewModel::createKind,
+                                    onUpdateKind = viewModel::updateKind,
+                                    onReorderKinds = viewModel::reorderKinds,
+                                    onDeleteKind = viewModel::deleteKind,
+                                    onSetTopicKinds = viewModel::setTopicKinds,
                                 )
                             }
 

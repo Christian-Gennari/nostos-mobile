@@ -148,6 +148,11 @@ object NostosSizes {
     val topicLabelPaddingHorizontal = 10.dp
     val topicLabelPaddingVertical = 2.dp
 
+    // Topic kinds editor.
+    val kindSwatch = 20.dp
+    val kindSwatchOption = 28.dp
+    val kindSwatchSelectedBorder = 2.dp
+
     // Square left accent rail for highlighted quotes (.nostos-accent-rail).
     val quoteRailWidth = 3.dp
     val quoteRailPaddingStart = 14.dp

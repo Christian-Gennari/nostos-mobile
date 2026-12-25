@@ -1029,6 +1029,90 @@
     <string name="audio_clip_delete_confirm_title">Delete this clip?</string>
     <string name="audio_clip_delete_confirm_body">This removes the clip and its note from your library.</string>
 
+    <!-- Brain topic actions -->
+    <string name="action_dismiss">Dismiss</string>
+    <string name="brain_topic_actions">Topic actions</string>
+    <string name="brain_topic_row_actions">Actions for %1$s</string>
+    <string name="brain_topic_action_rename">Rename</string>
+    <string name="brain_topic_action_merge">Merge into…</string>
+    <string name="brain_topic_action_kind">Kind</string>
+    <string name="brain_topic_action_delete">Delete topic</string>
+    <string name="brain_topic_rename_title">Rename topic</string>
+    <string name="brain_topic_rename_label">Topic name</string>
+    <string name="brain_topic_rename_confirm">Rename</string>
+    <string name="brain_topic_rename_required">A topic needs a name.</string>
+    <string name="brain_topic_rename_invalid">A topic name is 1 to 200 characters on one line, without [[, ]] or |, and does not start with [ or end with ].</string>
+    <string name="brain_topic_rename_failed">Could not rename the topic. Try again.</string>
+    <string name="brain_topic_merge_picker_title">Merge “%1$s” into…</string>
+    <string name="brain_topic_merge_search_placeholder">Search topics to merge into</string>
+    <string name="brain_topic_merge_continue">Continue</string>
+    <string name="brain_topic_merge_no_match">No other topics match.</string>
+    <string name="brain_topic_merge_empty">No other topics yet.</string>
+    <string name="brain_topic_merge_confirm_title">Merge “%1$s” into “%2$s”?</string>
+    <string name="brain_topic_merge_confirm">Merge topics</string>
+    <plurals name="brain_topic_merge_confirm_body">
+        <item quantity="one">%1$d note moves to “%2$s”, and its [[%3$s]] becomes [[%4$s]]. “%3$s” goes away.</item>
+        <item quantity="other">%1$d notes move to “%2$s”, and their [[%3$s]] becomes [[%4$s]]. “%3$s” goes away.</item>
+    </plurals>
+    <string name="brain_topic_delete_title">Delete “%1$s”?</string>
+    <string name="brain_topic_delete_body">It is removed from its notes. In their text, [[%1$s]] becomes plain words, so nothing you wrote is lost.</string>
+    <string name="brain_topic_delete_confirm">Delete topic</string>
+    <string name="brain_write_failure_title">Could not save this change</string>
+    <string name="brain_write_failure_body">The server refused this change.</string>
+
+    <!-- Brain kinds -->
+    <string name="brain_place_kinds">Kinds</string>
+    <string name="brain_kinds_title">Kinds</string>
+    <string name="brain_kinds_editor_title">Your kinds</string>
+    <string name="brain_kinds_editor_lead">What a topic is: a Person, a Place, an Idea. Twelve at most, one colour each.</string>
+    <string name="brain_kinds_empty">No kinds yet.</string>
+    <string name="brain_kinds_new">New kind</string>
+    <string name="brain_kinds_at_limit">All 12 kinds are in use. Delete one to add another.</string>
+    <string name="brain_kinds_new_title">New kind</string>
+    <string name="brain_kinds_new_body">A free colour is chosen for it.</string>
+    <string name="brain_kinds_name_label">Kind name</string>
+    <string name="brain_kinds_add">Add kind</string>
+    <string name="brain_kinds_rename_title">Rename kind</string>
+    <string name="brain_kinds_rename_confirm">Rename</string>
+    <string name="brain_kinds_name_required">A kind needs a name.</string>
+    <string name="brain_kinds_name_exists">A kind with this name already exists.</string>
+    <string name="brain_kinds_save_failed">Could not save the kind. Try again.</string>
+    <string name="brain_kinds_rename_action">Rename %1$s</string>
+    <string name="brain_kinds_colour_action">Change the colour of %1$s</string>
+    <string name="brain_kinds_colour_title">Colour for %1$s</string>
+    <string name="brain_kinds_colour_hint">Colours no other kind holds are free. Picking a colour another kind holds offers a swap.</string>
+    <string name="brain_kinds_colour_current">Current colour</string>
+    <string name="brain_kinds_colour_free">Use this colour</string>
+    <string name="brain_kinds_colour_taken">Colour used by %1$s. Swap colours?</string>
+    <string name="brain_kinds_swap_title">Swap colours?</string>
+    <string name="brain_kinds_swap_body">%1$s already uses this colour. Swap theirs with %2$s?</string>
+    <string name="brain_kinds_swap_confirm">Swap</string>
+    <string name="brain_kinds_move_up">Move %1$s up</string>
+    <string name="brain_kinds_move_down">Move %1$s down</string>
+    <string name="brain_kinds_delete">Delete %1$s</string>
+    <string name="brain_kinds_drag">Reorder %1$s</string>
+    <string name="brain_kinds_delete_title">Delete %1$s</string>
+    <string name="brain_kinds_delete_confirm">Delete kind</string>
+    <plurals name="brain_kinds_delete_body">
+        <item quantity="one">%1$d topic will have no kind. The topics stay.</item>
+        <item quantity="other">%1$d topics will have no kind. The topics stay.</item>
+    </plurals>
+    <plurals name="brain_kinds_topic_count">
+        <item quantity="one">%1$d topic</item>
+        <item quantity="other">%1$d topics</item>
+    </plurals>
+    <string name="brain_kinds_sorter_title">Topics</string>
+    <string name="brain_kinds_sorter_lead">Tick topics to set or clear their kind at once.</string>
+    <string name="brain_kinds_sorter_all">All topics</string>
+    <string name="brain_kinds_sorter_no_topics">Topics appear here when a note carries one.</string>
+    <string name="brain_kinds_select_topic">Select %1$s</string>
+    <string name="brain_kinds_select_all">Select all</string>
+    <string name="brain_kinds_clear_selection">Clear selection</string>
+    <string name="brain_kinds_set_kind">Set kind…</string>
+    <string name="brain_kinds_clear_kind">Clear kind</string>
+    <string name="brain_kinds_set_kind_title">Set kind</string>
+    <string name="brain_kinds_bulk_failed">Could not set the kinds. Try again.</string>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Select</string>
     <string name="notes_select_notes">Select notes</string>
@@ -1072,7 +1156,6 @@
     <string name="topic_picker_no_match">No topics match.</string>
 
     <!-- Book page actions -->
-    <string name="action_dismiss">Dismiss</string>
     <string name="book_more_actions">More options</string>
     <string name="book_menu_edit_details">Book details</string>
     <string name="book_menu_editions">Editions</string>
