@@ -182,12 +182,14 @@ fun NostosMultilineField(
     trailing: (@Composable () -> Unit)? = null,
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    placeholder: String? = null,
 ) {
     NostosField(
         value = value,
         onValueChange = onValueChange,
         label = label,
         modifier = modifier,
+        placeholder = placeholder,
         enabled = true,
         supportingText = supportingText,
         isError = isError,

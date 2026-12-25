@@ -288,7 +288,8 @@ internal fun BookEditionsSheet(
             val candidates = localLinkCandidates(libraryBooks, book, state.query)
             if (candidates.truncated) {
                 Text(
-                    text = pluralStringResource(
+                    text =
+                        pluralStringResource(
                             R.plurals.book_editions_most_recent,
                             candidates.shown.size,
                             candidates.shown.size,
