@@ -1624,6 +1624,11 @@ private data class AskRouteBook(
 )
 
 private fun NavController.navigateToTopLevel(destination: TopLevelDestination) {
+    // Navigating to Home would restore whatever was opened on top of it, so a
+    // book opened from Home would stay on screen. Go back to Home instead.
+    if (destination == TopLevelDestination.Home && popBackStack<HomeRoute>(inclusive = false, saveState = true)) {
+        return
+    }
     navigate(destination.route) {
         popUpTo<HomeRoute> {
             saveState = true
