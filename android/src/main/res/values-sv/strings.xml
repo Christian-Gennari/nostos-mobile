@@ -300,7 +300,7 @@
     <string name="library_status_finished">Läst</string>
     <string name="library_status_label">Lässtatus</string>
     <string name="library_status_reading">Läser</string>
-    <string name="library_status_unread">Oläst</string>
+    <string name="library_status_unread">Inte påbörjad</string>
     <string name="library_type_label">Typ</string>
     <string name="library_filter_counted">%1$s · %2$d</string>
     <string name="library_filter_ebooks">E-böcker</string>

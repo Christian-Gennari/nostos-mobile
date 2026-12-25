@@ -120,6 +120,7 @@ internal fun LibraryQuickActionsSheet(
             }
             Spacer(Modifier.padding(top = NostosSpacing.small))
             if (canEditBooks) {
+                val favouriteLabel = stringResource(R.string.library_quick_favourite)
                 Row(
                     modifier =
                         Modifier
@@ -129,7 +130,7 @@ internal fun LibraryQuickActionsSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = stringResource(R.string.library_quick_favourite),
+                        text = favouriteLabel,
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.text,
@@ -137,7 +138,10 @@ internal fun LibraryQuickActionsSheet(
                     NostosSwitch(
                         checked = book.favourite,
                         onCheckedChange = { onFavouriteChange(book.id, it) },
-                        modifier = Modifier.testTag("quick-favourite"),
+                        modifier =
+                            Modifier
+                                .testTag("quick-favourite")
+                                .semantics { contentDescription = favouriteLabel },
                     )
                 }
                 Row(
