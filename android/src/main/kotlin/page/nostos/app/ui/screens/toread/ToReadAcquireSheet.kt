@@ -105,12 +105,14 @@ internal fun ToReadAcquireSheet(
                             color = colors.muted,
                         )
                     }
-                    Spacer(Modifier.height(NostosSpacing.medium))
-                    Text(
-                        text = stringResource(R.string.toread_notes_becomes_note),
-                        style = NostosType.detailMuted,
-                        color = colors.muted,
-                    )
+                    if (acquire.hasReason) {
+                        Spacer(Modifier.height(NostosSpacing.medium))
+                        Text(
+                            text = stringResource(R.string.toread_acquire_reason_note),
+                            style = NostosType.detailMuted,
+                            color = colors.muted,
+                        )
+                    }
                 }
             }
             item(key = "acquire-library-heading") {

@@ -792,6 +792,7 @@
     <string name="toread_failure_dismiss">Dismiss</string>
     <string name="toread_write_refused">The server refused this change.</string>
     <string name="toread_acquire_action">I got this book</string>
+    <string name="toread_acquire_reason_note">Your reason for reading it becomes a note on the book.</string>
     <string name="toread_acquire_title">I got this book</string>
     <string name="toread_notes_becomes_note">It moves onto the book as a note when you add it to your library.</string>
     <string name="toread_acquire_from_library">From your library</string>

@@ -69,6 +69,7 @@ data class ToReadAcquireState(
     val author: String? = null,
     val isbn: String? = null,
     val publishedDate: String? = null,
+    val hasReason: Boolean = false,
     val choices: List<ToReadAcquireChoice> = emptyList(),
     val busy: Boolean = false,
     val failed: Boolean = false,
@@ -354,7 +355,7 @@ class ToReadViewModel(
                 val lookedUpAuthor = metadata.author?.trim()?.takeIf { it.isNotEmpty() }
                 editing.value =
                     latest.copy(
-                        title = title,
+                        title = latest.title.ifBlank { title },
                         author = if (latest.author.isBlank()) lookedUpAuthor.orEmpty() else latest.author,
                         lookupBusy = false,
                         lookupMessage = null,
@@ -449,6 +450,7 @@ class ToReadViewModel(
                 author = entry.author,
                 isbn = entry.isbn,
                 publishedDate = entry.publishedDate,
+                hasReason = !entry.notes.isNullOrBlank(),
                 choices = preferred + others,
             )
     }

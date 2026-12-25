@@ -792,6 +792,7 @@
     <string name="toread_failure_dismiss">Stäng</string>
     <string name="toread_write_refused">Servern avvisade ändringen.</string>
     <string name="toread_acquire_action">Jag har skaffat boken</string>
+    <string name="toread_acquire_reason_note">Din anledning att läsa den blir en anteckning på boken.</string>
     <string name="toread_acquire_title">Jag har skaffat boken</string>
     <string name="toread_notes_becomes_note">Det blir en anteckning på boken när du lägger till den i biblioteket.</string>
     <string name="toread_acquire_from_library">Från ditt bibliotek</string>
