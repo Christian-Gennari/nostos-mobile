@@ -1,12 +1,17 @@
 package page.nostos.app.ui
 
 import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,8 +21,10 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
+import page.nostos.app.player.AudioNoteDraft
 import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerUiState
+import page.nostos.app.player.AudioTimeEdit
 import page.nostos.app.player.PlayerUiState
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
@@ -226,5 +233,272 @@ class AudioPlayerScreenTest {
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).performClick()
         assertEquals(390.0, editedStart, 0.001)
         assertEquals(420.0, editedEnd, 0.001)
+    }
+
+    @Test
+    fun tappingTheClockOpensTimeEditingAndShowsValidationError() {
+        var started = 0
+        var changed = ""
+        var confirmed = 0
+        var cancelled = 0
+        var state by
+            mutableStateOf(
+                state().copy(
+                    timeEdit = AudioTimeEdit(text = "6:40"),
+                ),
+            )
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state,
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onStartTimeEdit = { started += 1 },
+                    onTimeEditChange = {
+                        changed = it
+                        state = state.copy(timeEdit = state.timeEdit?.copy(text = it, error = false))
+                    },
+                    onConfirmTimeEdit = { confirmed += 1 },
+                    onCancelTimeEdit = { cancelled += 1 },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithText(strings.getString(R.string.player_time_edit_label))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_time_jump, "6:40"))
+            .assertDoesNotExist()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("1:30")
+        assertEquals("1:30", changed)
+        composeRule.onNodeWithText(strings.getString(R.string.player_time_go)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
+        assertEquals(1, confirmed)
+        assertEquals(1, cancelled)
+        assertEquals(0, started)
+
+        state =
+            state.copy(
+                timeEdit = AudioTimeEdit(text = "nope", error = true),
+            )
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.player_time_edit_error))
+            .assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingThePlaybackTimeStartsTheClockEditor() {
+        var started = 0
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state(),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onStartTimeEdit = { started += 1 },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_time_jump, "6:40"))
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, started)
+    }
+
+    @Test
+    fun addNoteActionOpensTheNoteEditorWithTopicsAndSaves() {
+        var opened = 0
+        var content = ""
+        var toggled = ""
+        var saved = 0
+        var dismissed = 0
+        var state by
+            mutableStateOf(
+                state().copy(
+                    noteDraft =
+                        AudioNoteDraft(
+                            timeSeconds = 400.0,
+                            content = "Remember this",
+                            selectedTopicIds = setOf(SampleData.TOPIC_MEMORY),
+                        ),
+                ),
+            )
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state,
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onOpenNote = { opened += 1 },
+                    onNoteContentChange = { content = it },
+                    onToggleNoteTopic = { toggled = it },
+                    onSaveNote = { saved += 1 },
+                    onDismissNote = { dismissed += 1 },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithText(strings.getString(R.string.player_note_new_title, "6:40"))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.player_note_time, "6:40")).assertIsDisplayed()
+        composeRule.onNodeWithText("Memory").assertIsDisplayed()
+        composeRule.onNodeWithText("Attention").performClick()
+        assertEquals(SampleData.TOPIC_ATTENTION, toggled)
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("A new thought")
+        assertEquals("A new thought", content)
+        composeRule.onNodeWithText(strings.getString(R.string.action_save)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_close)).performClick()
+        assertEquals(1, saved)
+        assertEquals(1, dismissed)
+
+        state = state.copy(noteDraft = state.noteDraft?.copy(failed = true))
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.player_note_save_failed))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
+        assertEquals(2, dismissed)
+        assertEquals(0, opened)
+    }
+
+    @Test
+    fun staleClipInTheListOffersRepinAtTheCurrentTime() {
+        val stale =
+            clip.copy(
+                id = "stale-audio",
+                kind = AnnotationKind.Note,
+                placedState = page.nostos.shared.repository.PlacedState.NotPlaced,
+                content = "Old note",
+                selectedText = null,
+                sourceAnchorKind = "unknown",
+                sourceAnchorValue = null,
+                passageEnd = null,
+                clipStartSeconds = null,
+                clipEndSeconds = null,
+            )
+        var repinned: Annotation? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state().copy(annotations = listOf(stale)),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onRepin = { repinned = it },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_clips_title))
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_not_placed_description))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Old note").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_action)).performClick()
+        assertEquals("stale-audio", repinned?.id)
+    }
+
+    @Test
+    fun addNoteActionIsShownWithTheCurrentTimestamp() {
+        var opened = 0
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state(),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onOpenNote = { opened += 1 },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_add_note_at, "6:40"))
+            .performScrollTo()
+            .performClick()
+        assertEquals(1, opened)
     }
 }

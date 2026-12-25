@@ -167,6 +167,37 @@ class AppViewModelFactory(
                                 deleted
                             }
                         },
+                        saveAnnotation = { draft ->
+                            container.runInAppScope {
+                                container.annotationRepository.save(draft)
+                            }
+                        },
+                        scheduleSync = { container.scheduleSync() },
+                        repinAnnotation = {
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                            ->
+                            container.runInAppScope {
+                                container.annotationRepository.repin(
+                                    id = id,
+                                    sourceAnchorKind = sourceAnchorKind,
+                                    sourceAnchorValue = sourceAnchorValue,
+                                    cfiRange = cfiRange,
+                                    passageEnd = passageEnd,
+                                    selectedText = selectedText,
+                                    contextBefore = contextBefore,
+                                    contextAfter = contextAfter,
+                                    passageTitle = passageTitle,
+                                )
+                            }
+                        },
                     )
                 }
 

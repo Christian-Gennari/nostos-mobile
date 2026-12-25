@@ -15,11 +15,20 @@ import kotlinx.coroutines.launch
 import org.readium.r2.shared.publication.Locator
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.ui.reader.HighlightPen
+import page.nostos.app.ui.reader.PassageDraftState
+import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.PassageMarkStore
 import page.nostos.app.ui.reader.PixelBounds
 import page.nostos.app.ui.reader.ReaderPageMode
 import page.nostos.app.ui.reader.ReaderPreferences
 import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.ReaderTypeface
+import page.nostos.app.ui.reader.RepinUiState
+import page.nostos.app.ui.reader.cfiPointEnds
+import page.nostos.app.ui.reader.cfiRangeFromEnds
+import page.nostos.app.ui.reader.compareCfi
+import page.nostos.app.ui.reader.orderedPassageEnds
+import page.nostos.app.ui.reader.passageExcerpt
 import page.nostos.app.ui.util.parseTopicMentions
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
@@ -176,6 +185,9 @@ data class EpubReaderUiState(
     val navigation: ReaderNavigationRequest? = null,
     val footnoteText: String? = null,
     val imageInspect: ReaderImageInspect? = null,
+    val passageMark: PassageMark? = null,
+    val passageDraft: PassageDraftState? = null,
+    val repin: RepinUiState? = null,
 )
 
 /**
@@ -201,12 +213,27 @@ class EpubReaderViewModel(
     private val openBook: (String) -> Unit = {},
     private val closeBook: (String) -> Unit = {},
     private val scheduleSync: () -> Unit = {},
+    private val passageMarkStore: PassageMarkStore = PassageMarkStore.None,
+    @Suppress("LongParameterList")
+    private val repinAnnotation: suspend (
+        id: String,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String?,
+        contextBefore: String?,
+        contextAfter: String?,
+        passageTitle: String?,
+    ) -> Boolean = { _, _, _, _, _, _, _, _, _ -> false },
 ) : ViewModel() {
+    private val initialPassageMark: PassageMark? = passageMarkStore.read(bookId)
     private val _state =
         MutableStateFlow(
             EpubReaderUiState(
                 bookId = bookId,
                 preferences = preferencesStore.load(),
+                passageMark = initialPassageMark,
             ),
         )
     val state: StateFlow<EpubReaderUiState> = _state.asStateFlow()
@@ -1080,6 +1107,270 @@ class EpubReaderViewModel(
 
     fun dismissImage() {
         _state.update { it.copy(imageInspect = null) }
+    }
+
+    // Re-pin: a stale highlight or passage gets a new place from a new selection.
+
+    /** Leaves the notes list and asks the reader to select the text again. */
+    fun beginRepin(id: String) {
+        val annotation = state.value.annotations.firstOrNull { it.id == id } ?: return
+        _state.update { current ->
+            current.copy(
+                repin =
+                    RepinUiState(
+                        annotationId = id,
+                        isPassage = annotation.kind == AnnotationKind.Passage,
+                    ),
+                selection = null,
+                noteDraft = null,
+                annotationEditor = null,
+                savingSelection = false,
+                sheet = ReaderSheet.None,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    fun cancelRepin() {
+        if (state.value.repin?.saving == true) return
+        _state.update {
+            it.copy(
+                repin = null,
+                selection = null,
+                noteDraft = null,
+                savingSelection = false,
+            )
+        }
+    }
+
+    fun saveRepinFromSelection() {
+        val current = state.value
+        val repin = current.repin ?: return
+        if (repin.saving) return
+        val selection = current.selection ?: return
+        val ends = cfiPointEnds(selection.cfi) ?: return
+        _state.update { it.copy(repin = repin.copy(saving = true, failed = false)) }
+        viewModelScope.launch {
+            val saved =
+                try {
+                    repinAnnotation(
+                        repin.annotationId,
+                        EPUB_CFI_ANCHOR,
+                        ends.first,
+                        selection.cfi,
+                        if (repin.isPassage) ends.second else null,
+                        selection.text,
+                        selection.before,
+                        selection.after,
+                        selection.passageTitle ?: selection.chapterTitle,
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                _state.update { latest ->
+                    if (latest.repin?.annotationId == repin.annotationId) {
+                        latest.copy(
+                            repin = null,
+                            selection = null,
+                            savingSelection = false,
+                            placements = latest.placements + (repin.annotationId to PlacementState.Placed),
+                        )
+                    } else {
+                        latest.copy(selection = null, savingSelection = false)
+                    }
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        repin =
+                            latest.repin
+                                ?.takeIf { it.annotationId == repin.annotationId }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
+    }
+
+    // Passages: two marks in either order, then save sheet.
+
+    /** Uses the open selection as one end of a passage. */
+    fun markPassageFromSelection() {
+        val selection = state.value.selection ?: return
+        val ends = cfiPointEnds(selection.cfi) ?: return
+        val mark =
+            PassageMark(
+                format = PassageMark.FORMAT_EPUB,
+                start = ends.first,
+                end = ends.second,
+                excerpt = passageExcerpt(selection.text),
+                label = selection.chapterTitle ?: selection.passageTitle,
+            )
+        discardSelectionForPassage()
+        takePassageMark(mark)
+    }
+
+    private fun discardSelectionForPassage() {
+        _state.update { current ->
+            current.copy(selection = null, noteDraft = null, savingSelection = false)
+        }
+    }
+
+    private fun takePassageMark(mark: PassageMark) {
+        val first = state.value.passageMark
+        if (first == null || first.format != mark.format) {
+            _state.update { it.copy(passageMark = mark, passageDraft = null) }
+            passageMarkStore.write(bookId, mark)
+            return
+        }
+        val draft = buildEpubPassageDraft(first, mark)
+        if (draft == null) {
+            _state.update { it.copy(passageMark = mark) }
+            passageMarkStore.write(bookId, mark)
+            return
+        }
+        _state.update { it.copy(passageMark = first, passageDraft = draft) }
+    }
+
+    private fun buildEpubPassageDraft(
+        a: PassageMark,
+        b: PassageMark,
+    ): PassageDraftState? {
+        val ends = orderedPassageEnds(a, b) ?: return null
+        val startMark = if (compareCfi(a.start, b.start) <= 0) a else b
+        val endMark = if (compareCfi(a.end, b.end) >= 0) a else b
+        val orderedMarks = listOf(startMark, endMark)
+        val excerpts =
+            orderedMarks
+                .map { it.excerpt.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+        val selectedText = excerpts.joinToString(" … ").takeIf { it.isNotBlank() }
+        val title =
+            startMark.label?.takeIf { it.isNotBlank() }
+                ?: endMark.label?.takeIf { it.isNotBlank() }
+                ?: selectedText?.let { passageExcerpt(it, 48) }
+                ?: ""
+        return PassageDraftState(
+            format = PassageMark.FORMAT_EPUB,
+            anchorKind = EPUB_CFI_ANCHOR,
+            start = ends.first,
+            end = ends.second,
+            title = title,
+            opening = startMark.excerpt.ifBlank { ends.first },
+            closing = endMark.excerpt.ifBlank { ends.second },
+            selectedText = selectedText,
+        )
+    }
+
+    fun goToPassageMark() {
+        val mark = state.value.passageMark ?: return
+        requestNavigation { navId ->
+            ReaderNavigationRequest(
+                id = navId,
+                locatorString = mark.start,
+                quoteText = mark.excerpt.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    fun cancelPassageMark() {
+        _state.update { it.copy(passageMark = null, passageDraft = null) }
+        passageMarkStore.write(bookId, null)
+    }
+
+    fun updatePassageTitle(title: String) {
+        _state.update { current ->
+            val draft = current.passageDraft ?: return@update current
+            if (draft.saving) current else current.copy(passageDraft = draft.copy(title = title, failed = false))
+        }
+    }
+
+    fun updatePassageNote(note: String) {
+        _state.update { current ->
+            val draft = current.passageDraft ?: return@update current
+            if (draft.saving) current else current.copy(passageDraft = draft.copy(note = note, failed = false))
+        }
+    }
+
+    fun togglePassageTopic(topicId: String) {
+        _state.update { current ->
+            val draft = current.passageDraft ?: return@update current
+            if (draft.saving) return@update current
+            val selected =
+                if (topicId in draft.selectedTopicIds) {
+                    draft.selectedTopicIds - topicId
+                } else {
+                    draft.selectedTopicIds + topicId
+                }
+            current.copy(passageDraft = draft.copy(selectedTopicIds = selected, failed = false))
+        }
+    }
+
+    fun dismissPassageDraft() {
+        if (state.value.passageDraft?.saving == true) return
+        _state.update { it.copy(passageDraft = null) }
+    }
+
+    fun savePassageDraft() {
+        val current = state.value
+        val draft = current.passageDraft ?: return
+        if (draft.saving) return
+        val title = draft.title.trim()
+        if (title.isEmpty()) return
+        _state.update { it.copy(passageDraft = draft.copy(saving = true, failed = false)) }
+        val topicIds = (draft.selectedTopicIds + linkedTopicIds(draft.note, current.topics)).distinct()
+        val annotation =
+            AnnotationDraft(
+                bookId = bookId,
+                kind = AnnotationKind.Passage,
+                selectedText = draft.selectedText,
+                content = draft.note.trim(),
+                highlightColour = current.selectionPen.wireName,
+                cfiRange = cfiRangeFromEnds(draft.start, draft.end),
+                sourceAnchorKind = EPUB_CFI_ANCHOR,
+                sourceAnchorValue = draft.start,
+                contextBefore = null,
+                contextAfter = null,
+                passageTitle = title,
+                passageEnd = draft.end,
+                topicIds = topicIds,
+            )
+        viewModelScope.launch {
+            val saved =
+                try {
+                    saveAnnotation(annotation)
+                    true
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                passageMarkStore.write(bookId, null)
+                _state.update { latest ->
+                    if (latest.passageDraft?.start == draft.start && latest.passageDraft?.end == draft.end) {
+                        latest.copy(passageDraft = null, passageMark = null)
+                    } else {
+                        latest.copy(passageMark = null)
+                    }
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        passageDraft =
+                            latest.passageDraft
+                                ?.takeIf { it.start == draft.start && it.end == draft.end }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
     }
 
     private fun Annotation.toDraft(

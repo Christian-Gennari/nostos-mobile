@@ -86,10 +86,10 @@ class AudioPlayerController(
     private val onSyncNeeded: () -> Unit,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
     private val createPlayer: (Context) -> ExoPlayer = { ctx -> defaultPlayer(ctx, okHttpClient) },
-) {
+) : AudioPlayer {
     private val appContext = context.applicationContext
     private val mutableState = MutableStateFlow(PlayerUiState())
-    val state: StateFlow<PlayerUiState> = mutableState.asStateFlow()
+    override val state: StateFlow<PlayerUiState> = mutableState.asStateFlow()
 
     private var player: ExoPlayer? = null
     private var currentBook: Book? = null
@@ -188,9 +188,9 @@ class AudioPlayerController(
     }
 
     /** Loads [bookId] and starts (or prepares) playback at [startSeconds] or the saved playhead. */
-    fun playBook(
+    override fun playBook(
         bookId: String,
-        startSeconds: Double? = null,
+        startSeconds: Double?,
     ) {
         val current = mutableState.value
         val active = player
@@ -281,7 +281,7 @@ class AudioPlayerController(
     }
 
     /** Toggles play and pause. */
-    fun togglePlayPause() {
+    override fun togglePlayPause() {
         val exo = player ?: return
         if (exo.isPlaying) {
             pause()
@@ -319,7 +319,7 @@ class AudioPlayerController(
     }
 
     /** Seeks to whole-book [seconds] and saves the position at once. */
-    fun seekTo(seconds: Double) {
+    override fun seekTo(seconds: Double) {
         seekToInternal(seconds, persist = true)
     }
 
@@ -361,12 +361,12 @@ class AudioPlayerController(
     fun currentChapterIndex(): Int = AudioPlaybackMath.chapterIndexAt(mutableState.value.chapters, currentPositionSeconds())
 
     /** Skips backward by the configured number of seconds. */
-    fun skipBackward() {
+    override fun skipBackward() {
         skipBy(-preferences.skipBackwardSeconds.value.toDouble())
     }
 
     /** Skips forward by the configured number of seconds. */
-    fun skipForward() {
+    override fun skipForward() {
         skipBy(preferences.skipForwardSeconds.value.toDouble())
     }
 
@@ -386,13 +386,13 @@ class AudioPlayerController(
     }
 
     /** Jumps to a chapter by list index. */
-    fun skipToChapter(index: Int) {
+    override fun skipToChapter(index: Int) {
         val chapter = mutableState.value.chapters.getOrNull(index) ?: return
         seekTo(chapter.startSeconds)
     }
 
     /** Jumps to the previous chapter, or the start of this one. */
-    fun previousChapter() {
+    override fun previousChapter() {
         val chapters = mutableState.value.chapters
         if (chapters.isEmpty()) return
         val currentIndex = currentChapterIndex().coerceAtLeast(0)
@@ -403,7 +403,7 @@ class AudioPlayerController(
     }
 
     /** Jumps to the next chapter when one follows. */
-    fun nextChapter() {
+    override fun nextChapter() {
         val chapters = mutableState.value.chapters
         if (chapters.isEmpty()) return
         val next = currentChapterIndex() + 1
@@ -411,7 +411,7 @@ class AudioPlayerController(
     }
 
     /** Saves the per-book playback speed, applies it and queues the progress sync. */
-    fun setSpeed(speed: Float) {
+    override fun setSpeed(speed: Float) {
         val clamped = AudioPlaybackMath.clampSpeed(speed)
         val book = currentBook
         if (book != null) preferences.setSpeed(book.id, clamped)
@@ -422,18 +422,18 @@ class AudioPlayerController(
         }
     }
 
-    fun setSkipBackwardSeconds(seconds: Int) {
+    override fun setSkipBackwardSeconds(seconds: Int) {
         preferences.setSkipBackwardSeconds(seconds)
         mutableState.update { it.copy(skipBackwardSeconds = preferences.skipBackwardSeconds.value) }
     }
 
-    fun setSkipForwardSeconds(seconds: Int) {
+    override fun setSkipForwardSeconds(seconds: Int) {
         preferences.setSkipForwardSeconds(seconds)
         mutableState.update { it.copy(skipForwardSeconds = preferences.skipForwardSeconds.value) }
     }
 
     /** Sets a wall-clock sleep timer of [minutes] minutes; null cancels it. */
-    fun setSleepTimerMinutes(minutes: Int?) {
+    override fun setSleepTimerMinutes(minutes: Int?) {
         if (minutes == null || minutes <= 0) {
             clearSleepTimer()
             return
@@ -450,7 +450,7 @@ class AudioPlayerController(
     }
 
     /** Stops playback when the current chapter ends. */
-    fun setSleepAtChapterEnd() {
+    override fun setSleepAtChapterEnd() {
         val stateNow = mutableState.value
         val duration = stateNow.durationSeconds.takeIf { it > 0.0 }
         val chapterIndex = AudioPlaybackMath.chapterIndexAt(stateNow.chapters, currentPositionSeconds())
@@ -478,7 +478,7 @@ class AudioPlayerController(
     }
 
     /** Cancels any active sleep timer. */
-    fun cancelSleepTimer() {
+    override fun cancelSleepTimer() {
         clearSleepTimer()
     }
 
@@ -495,7 +495,7 @@ class AudioPlayerController(
     }
 
     /** One-tap capture of the last 30 seconds as a durable annotation clip. */
-    fun saveClip30s(): Job? {
+    override fun saveClip30s(): Job? {
         val book = currentBook ?: return null
         val position = currentPositionSeconds()
         val bounds = AudioPlaybackMath.clipBounds(position)

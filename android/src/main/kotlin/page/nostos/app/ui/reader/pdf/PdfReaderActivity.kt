@@ -9,6 +9,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -27,7 +28,14 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import page.nostos.app.AppContainer
 import page.nostos.app.NostosApplication
+import page.nostos.app.R
+import page.nostos.app.data.SharedPrefsPassageMarkStore
+import page.nostos.app.data.SharedPrefsPdfViewPreferencesStore
 import page.nostos.app.data.wrapWithAppLanguage
+import page.nostos.app.ui.assistant.AskNostosContext
+import page.nostos.app.ui.assistant.AskNostosHost
+import page.nostos.app.ui.assistant.AskNostosViewModel
+import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
 import java.io.File
@@ -55,6 +63,12 @@ class PdfReaderActivity :
             }
         }
     }
+
+    private val assistantViewModel: AskNostosViewModel by lazy {
+        ViewModelProvider(this, AskNostosViewModel.factory(container))[AskNostosViewModel::class.java]
+    }
+
+    private var askContext by mutableStateOf<AskNostosContext?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase.wrapWithAppLanguage())
@@ -113,6 +127,7 @@ class PdfReaderActivity :
                             selectSelectionPen = viewModel::selectSelectionPen,
                             saveSelectionPassage = viewModel::saveSelectionPassage,
                             addNoteToSelection = viewModel::openEditorForSelection,
+                            askNostos = { askContext = pdfAskNostosContext(viewModel.state.value) },
                             cancelSelection = viewModel::cancelSelection,
                             dismissNotice = viewModel::dismissNotice,
                             selectEditorColour = viewModel::selectEditorColour,
@@ -123,6 +138,27 @@ class PdfReaderActivity :
                             deleteEditorAnnotation = viewModel::deleteEditorAnnotation,
                             toggleDarkReading = viewModel::toggleDarkReading,
                             toggleSinglePage = viewModel::toggleSinglePage,
+                            openViewSettings = viewModel::openViewSettings,
+                            closeViewSettings = viewModel::closeViewSettings,
+                            rotateLeft = viewModel::rotateCounterClockwise,
+                            rotateRight = viewModel::rotateClockwise,
+                            resetRotation = viewModel::resetRotation,
+                            selectZoom = viewModel::selectZoom,
+                            selectScrollMode = viewModel::selectScrollMode,
+                            setPageInverted = viewModel::setPageInverted,
+                            markPassage = viewModel::markPassageFromSelection,
+                            markPassageHere = viewModel::markPassageHere,
+                            goToPassageMark = viewModel::goToPassageMark,
+                            cancelPassageMark = viewModel::cancelPassageMark,
+                            passageTitleChange = viewModel::updatePassageTitle,
+                            passageNoteChange = viewModel::updatePassageNote,
+                            passageToggleTopic = viewModel::togglePassageTopic,
+                            passageSave = viewModel::savePassageDraft,
+                            passageDismiss = viewModel::dismissPassageDraft,
+                            repinNote = viewModel::beginRepin,
+                            repinCancel = viewModel::cancelRepin,
+                            saveRepin = viewModel::saveRepinFromSelection,
+                            useCurrentPlaceRepin = viewModel::useCurrentPlaceForRepin,
                             jumpRemote = viewModel::jumpToRemote,
                             dismissRemote = viewModel::dismissRemote,
                             retryWeb = viewModel::retryWeb,
@@ -140,27 +176,52 @@ class PdfReaderActivity :
                             fitWidth = { webController?.fitWidth() },
                         )
                     }
-                PdfReaderScreen(
-                    state = state,
-                    webViewSupported = PdfWebViewVersion.isSupported(webViewMajor),
-                    webViewMajor = webViewMajor,
-                    actions = controller,
-                    webController = webController,
-                    modifier = Modifier.fillMaxSize(),
-                    webContent = { modifier ->
-                        val assetServer = server
-                        if (assetServer != null && state.contentReady && !state.unavailable) {
-                            PdfWebView(
-                                server = assetServer,
-                                bridge = bridge,
-                                backgroundColor = colors.background.toArgb(),
-                                onController = { webController = it },
-                                onError = viewModel::onWebError,
-                                modifier = modifier,
-                            )
-                        }
-                    },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    PdfReaderScreen(
+                        state = state,
+                        webViewSupported = PdfWebViewVersion.isSupported(webViewMajor),
+                        webViewMajor = webViewMajor,
+                        actions = controller,
+                        webController = webController,
+                        modifier = Modifier.fillMaxSize(),
+                        webContent = { modifier ->
+                            val assetServer = server
+                            if (assetServer != null && state.contentReady && !state.unavailable) {
+                                PdfWebView(
+                                    server = assetServer,
+                                    bridge = bridge,
+                                    backgroundColor = colors.background.toArgb(),
+                                    onController = { webController = it },
+                                    onError = viewModel::onWebError,
+                                    modifier = modifier,
+                                )
+                            }
+                        },
+                    )
+                    askContext?.let { context ->
+                        AskNostosHost(
+                            viewModel = assistantViewModel,
+                            context = context,
+                            onDismiss = { askContext = null },
+                            onOpenEvidence = { evidence ->
+                                val handle = evidence.handle
+                                val noteId = handle.noteId
+                                if (noteId != null && (handle.bookId == null || handle.bookId == viewModel.state.value.bookId)) {
+                                    viewModel.jumpToAnnotation(noteId)
+                                }
+                            },
+                            onOpenSource = { source ->
+                                if (source.bookId.isNotBlank() && source.bookId != viewModel.state.value.bookId) {
+                                    ReaderLauncher.open(
+                                        context = this@PdfReaderActivity,
+                                        bookId = source.bookId,
+                                        format = source.format,
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -204,6 +265,10 @@ class PdfReaderActivity :
 
     override fun onHighlightTapped(id: String) {
         viewModel.openEditorForHighlight(id)
+    }
+
+    override fun onViewStateChanged(json: String) {
+        viewModel.onViewStateChanged(json)
     }
 
     override fun onError(message: String) {
@@ -257,6 +322,40 @@ class PdfReaderActivity :
             openBook = { container.progressRepository.openBook(id) },
             closeBook = { container.progressRepository.closeBook(id) },
             scheduleSync = { container.scheduleSync() },
+            pdfViewPreferencesStore = SharedPrefsPdfViewPreferencesStore(applicationContext),
+            passageMarkStore = SharedPrefsPassageMarkStore(applicationContext),
+            passageTitleForPages = { first, last ->
+                if (first == last) {
+                    getString(R.string.pdf_passage_single_page_title, first)
+                } else {
+                    getString(R.string.pdf_passage_pages_title, first, last)
+                }
+            },
+            repinAnnotation = {
+                id,
+                sourceAnchorKind,
+                sourceAnchorValue,
+                cfiRange,
+                passageEnd,
+                selectedText,
+                contextBefore,
+                contextAfter,
+                passageTitle,
+                ->
+                container.runInAppScope {
+                    container.annotationRepository.repin(
+                        id = id,
+                        sourceAnchorKind = sourceAnchorKind,
+                        sourceAnchorValue = sourceAnchorValue,
+                        cfiRange = cfiRange,
+                        passageEnd = passageEnd,
+                        selectedText = selectedText,
+                        contextBefore = contextBefore,
+                        contextAfter = contextAfter,
+                        passageTitle = passageTitle,
+                    )
+                }
+            },
         )
     }
 

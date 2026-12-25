@@ -56,7 +56,8 @@ fun EpubReaderOverlay(
             state.noteDraft != null ||
             state.annotationEditor != null ||
             state.footnoteText != null ||
-            state.imageInspect != null
+            state.imageInspect != null ||
+            state.passageDraft != null
     BackHandler(enabled = modal) { actions.onBack() }
     Box(modifier = modifier.fillMaxSize()) {
         when {
@@ -97,6 +98,19 @@ fun EpubReaderOverlay(
 
             state.noteDraft != null -> {
                 NoteDraftSheet(state = state, actions = actions)
+            }
+
+            state.passageDraft != null -> {
+                PassageDraftSheet(
+                    draft = state.passageDraft,
+                    topics = state.topics,
+                    penColour = state.selectionPen.wireName,
+                    onTitleChange = actions.onPassageTitleChange,
+                    onNoteChange = actions.onPassageNoteChange,
+                    onToggleTopic = actions.onPassageToggleTopic,
+                    onSave = actions.onPassageSave,
+                    onDismiss = actions.onPassageDismiss,
+                )
             }
 
             state.selection != null -> {
@@ -146,6 +160,63 @@ fun EpubReaderOverlay(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
+            }
+        }
+        state.passageMark?.let { mark ->
+            val showPill =
+                state.repin == null &&
+                    state.passageDraft == null &&
+                    state.selection == null &&
+                    state.noteDraft == null &&
+                    state.annotationEditor == null &&
+                    state.imageInspect == null &&
+                    state.footnoteText == null &&
+                    state.sheet == ReaderSheet.None &&
+                    !state.error &&
+                    !state.loading
+            if (showPill) {
+                PassageMarkPill(
+                    mark = mark,
+                    onGoToMark = actions.onPassageGoToMark,
+                    onCancel = actions.onPassageCancel,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(
+                                top = if (state.chromeVisible) NostosSizes.topBarHeight else NostosSpacing.small,
+                                start = NostosSpacing.medium,
+                                end = NostosSpacing.medium,
+                            ),
+                )
+            }
+        }
+        state.repin?.let { repin ->
+            val showRepin =
+                state.passageDraft == null &&
+                    state.selection == null &&
+                    state.noteDraft == null &&
+                    state.annotationEditor == null &&
+                    state.imageInspect == null &&
+                    state.footnoteText == null &&
+                    state.sheet == ReaderSheet.None &&
+                    !state.error &&
+                    !state.loading
+            if (showRepin) {
+                RepinPill(
+                    repin = repin,
+                    hint = stringResource(R.string.reader_repin_hint_epub),
+                    onCancel = actions.onRepinCancel,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(
+                                top = if (state.chromeVisible) NostosSizes.topBarHeight else NostosSpacing.small,
+                                start = NostosSpacing.medium,
+                                end = NostosSpacing.medium,
+                            ),
+                )
             }
         }
     }

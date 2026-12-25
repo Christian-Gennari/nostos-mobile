@@ -74,16 +74,21 @@ import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.reader.PassageDraftSheet
+import page.nostos.app.ui.reader.PassageMarkPill
+import page.nostos.app.ui.reader.RepinPill
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.shared.repository.PlacedState
 
 /** Callbacks of the PDF reader chrome; grouped so screens and tests stay readable. */
 data class PdfReaderActions(
@@ -119,6 +124,28 @@ data class PdfReaderActions(
     val zoomIn: () -> Unit = {},
     val zoomOut: () -> Unit = {},
     val fitWidth: () -> Unit = {},
+    val askNostos: () -> Unit = {},
+    val openViewSettings: () -> Unit = {},
+    val closeViewSettings: () -> Unit = {},
+    val rotateLeft: () -> Unit = {},
+    val rotateRight: () -> Unit = {},
+    val resetRotation: () -> Unit = {},
+    val selectZoom: (PdfZoom) -> Unit = {},
+    val selectScrollMode: (PdfScrollMode) -> Unit = {},
+    val setPageInverted: (Boolean) -> Unit = {},
+    val markPassage: () -> Unit = {},
+    val markPassageHere: () -> Unit = {},
+    val goToPassageMark: () -> Unit = {},
+    val cancelPassageMark: () -> Unit = {},
+    val passageTitleChange: (String) -> Unit = {},
+    val passageNoteChange: (String) -> Unit = {},
+    val passageToggleTopic: (String) -> Unit = {},
+    val passageSave: () -> Unit = {},
+    val passageDismiss: () -> Unit = {},
+    val repinNote: (String) -> Unit = {},
+    val repinCancel: () -> Unit = {},
+    val saveRepin: () -> Unit = {},
+    val useCurrentPlaceRepin: () -> Unit = {},
     val consumeJump: (Long) -> Unit = {},
 )
 
@@ -146,6 +173,15 @@ fun PdfReaderScreen(
     }
     LaunchedEffect(webController, state.singlePage) {
         webController?.setSinglePage(state.singlePage)
+    }
+    LaunchedEffect(webController, state.rotation) {
+        webController?.setRotation(state.rotation)
+    }
+    LaunchedEffect(webController, state.zoom) {
+        webController?.setZoom(state.zoom)
+    }
+    LaunchedEffect(webController, state.pageInverted) {
+        webController?.setPageInverted(state.pageInverted)
     }
     LaunchedEffect(webController, state.jumpRequest?.id, state.webReady) {
         val jump = state.jumpRequest
@@ -346,6 +382,26 @@ private fun PdfReaderChrome(
                 state.notice?.let { notice ->
                     PdfNoticeBanner(notice = notice, onDismiss = actions.dismissNotice)
                 }
+                state.passageMark?.let { mark ->
+                    if (state.passageDraft == null && state.selection == null) {
+                        PassageMarkPill(
+                            mark = mark,
+                            onGoToMark = actions.goToPassageMark,
+                            onCancel = actions.cancelPassageMark,
+                        )
+                    }
+                }
+                state.repin?.let { repin ->
+                    if (state.passageDraft == null && state.selection == null) {
+                        RepinPill(
+                            repin = repin,
+                            hint = stringResource(R.string.reader_repin_hint_pdf),
+                            onCancel = actions.repinCancel,
+                            onUseHere = actions.useCurrentPlaceRepin,
+                            useHereLabel = stringResource(R.string.reader_repin_use_page),
+                        )
+                    }
+                }
                 if (topSelection != null) {
                     PdfSelectionBar(
                         state = state,
@@ -384,6 +440,24 @@ private fun PdfReaderChrome(
         PdfGoToPageDialog(
             state = state,
             actions = actions,
+        )
+    }
+    if (state.showViewSettings) {
+        PdfViewSettingsSheet(
+            state = state,
+            actions = actions,
+        )
+    }
+    state.passageDraft?.let { draft ->
+        PassageDraftSheet(
+            draft = draft,
+            topics = state.topics,
+            penColour = state.selectionPen,
+            onTitleChange = actions.passageTitleChange,
+            onNoteChange = actions.passageNoteChange,
+            onToggleTopic = actions.passageToggleTopic,
+            onSave = actions.passageSave,
+            onDismiss = actions.passageDismiss,
         )
     }
     if (editor != null) {
@@ -458,6 +532,11 @@ private fun PdfReaderTopBar(
                 )
             }
             NostosIconButton(
+                painter = painterResource(R.drawable.ic_text_aa),
+                contentDescription = stringResource(R.string.pdf_view_settings_action),
+                onClick = actions.openViewSettings,
+            )
+            NostosIconButton(
                 painter = painterResource(R.drawable.ic_list),
                 contentDescription = stringResource(R.string.pdf_contents_action),
                 onClick = actions.openContents,
@@ -489,6 +568,20 @@ private fun PdfReaderTopBar(
                         onClick = {
                             menuExpanded = false
                             actions.openPageNoteEditor()
+                        },
+                    )
+                    NostosMenuItem(
+                        text =
+                            stringResource(
+                                if (state.passageMark != null) {
+                                    R.string.reader_passage_here_complete
+                                } else {
+                                    R.string.reader_passage_here_mark
+                                },
+                            ),
+                        onClick = {
+                            menuExpanded = false
+                            actions.markPassageHere()
                         },
                     )
                     NostosMenuItem(
@@ -687,51 +780,99 @@ private fun PdfSelectionBar(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                PdfPen.entries.forEach { pen ->
-                    PdfPenSwatch(
-                        pen = pen,
-                        selected = state.selectionPen == pen.id,
-                        enabled = !state.saving,
-                        onClick = { actions.selectSelectionPen(pen.id) },
+            if (state.repin != null) {
+                val repin = state.repin
+                if (repin.failed) {
+                    Text(
+                        text = stringResource(R.string.reader_repin_failed),
+                        style = NostosType.detailMuted,
+                        color = colors.error,
                     )
                 }
-                NostosTextAction(
-                    text = copyLabel,
-                    onClick = {
-                        copyToClipboard(context, copyLabel, selection.selectedText, copiedLabel)
-                    },
-                    enabled = !state.saving,
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = actions.cancelSelection,
-                    enabled = !state.saving,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NostosButton(
-                    text = stringResource(R.string.pdf_add_note),
-                    onClick = actions.addNoteToSelection,
-                    enabled = !state.saving,
-                    style = NostosButtonStyle.Outline,
-                    modifier = Modifier.weight(1f),
-                )
-                NostosButton(
-                    text = stringResource(R.string.pdf_save_passage),
-                    onClick = actions.saveSelectionPassage,
-                    enabled = !state.saving,
-                    modifier = Modifier.weight(1f),
-                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NostosTextAction(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = actions.cancelSelection,
+                        enabled = !state.saving && !repin.saving,
+                    )
+                    NostosButton(
+                        text =
+                            stringResource(
+                                if (repin.saving) R.string.pdf_saving else R.string.reader_repin_here,
+                            ),
+                        onClick = actions.saveRepin,
+                        enabled = !state.saving && !repin.saving,
+                    )
+                }
+            } else {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PdfPen.entries.forEach { pen ->
+                        PdfPenSwatch(
+                            pen = pen,
+                            selected = state.selectionPen == pen.id,
+                            enabled = !state.saving,
+                            onClick = { actions.selectSelectionPen(pen.id) },
+                        )
+                    }
+                    NostosTextAction(
+                        text = copyLabel,
+                        onClick = {
+                            copyToClipboard(context, copyLabel, selection.selectedText, copiedLabel)
+                        },
+                        enabled = !state.saving,
+                    )
+                    NostosTextAction(
+                        text = stringResource(R.string.action_cancel),
+                        onClick = actions.cancelSelection,
+                        enabled = !state.saving,
+                    )
+                    NostosTextAction(
+                        text =
+                            stringResource(
+                                if (state.passageMark != null) {
+                                    R.string.reader_action_complete_passage
+                                } else {
+                                    R.string.reader_action_mark_passage
+                                },
+                            ),
+                        onClick = actions.markPassage,
+                        enabled = !state.saving,
+                    )
+                    NostosTextAction(
+                        text = stringResource(R.string.reader_action_ask),
+                        onClick = actions.askNostos,
+                        enabled = !state.saving,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    NostosButton(
+                        text = stringResource(R.string.pdf_add_note),
+                        onClick = actions.addNoteToSelection,
+                        enabled = !state.saving,
+                        style = NostosButtonStyle.Outline,
+                        modifier = Modifier.weight(1f),
+                    )
+                    NostosButton(
+                        text = stringResource(R.string.pdf_save_passage),
+                        onClick = actions.saveSelectionPassage,
+                        enabled = !state.saving,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
@@ -1016,6 +1157,7 @@ private fun PdfNoteRow(
 ) {
     val colors = NostosTheme.colors
     val page = highlight.pageNumber
+    val needsRepin = highlight.annotation.placedState == PlacedState.NotPlaced
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.medium)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
             Column(
@@ -1083,7 +1225,20 @@ private fun PdfNoteRow(
                             color = colors.lightText,
                         )
                     }
+                    if (needsRepin) {
+                        Text(
+                            text = stringResource(R.string.reader_not_placed_description),
+                            style = NostosType.detailMuted,
+                            color = colors.text,
+                        )
+                    }
                 }
+            }
+            if (needsRepin) {
+                NostosTextAction(
+                    text = stringResource(R.string.reader_repin_action),
+                    onClick = { actions.repinNote(highlight.id) },
+                )
             }
             NostosTextAction(
                 text = stringResource(R.string.notes_edit_action),
@@ -1232,3 +1387,164 @@ private fun PdfGoToPageDialog(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PdfViewSettingsSheet(
+    state: PdfReaderUiState,
+    actions: PdfReaderActions,
+) {
+    val colors = NostosTheme.colors
+    val scrollMode = if (state.singlePage) PdfScrollMode.Page else PdfScrollMode.Scroll
+    val selectedPreset: PdfZoom? =
+        when (state.zoom) {
+            PdfZoom.FitWidth, PdfZoom.WholePage -> state.zoom
+            is PdfZoom.Percent -> state.zoom.takeIf { it.value == 100 }
+        }
+    val zoomOptions: List<Pair<PdfZoom?, String>> =
+        listOf(
+            PdfZoom.FitWidth to stringResource(R.string.pdf_zoom_fit_width),
+            PdfZoom.WholePage to stringResource(R.string.pdf_zoom_whole_page),
+            PdfZoom.Percent(100) to stringResource(R.string.pdf_zoom_actual_size),
+        )
+    NostosSheet(onDismissRequest = actions.closeViewSettings) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xScreen),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.pdf_view_settings_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.reader_close),
+                    onClick = actions.closeViewSettings,
+                )
+            }
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_reading_mode))
+            NostosSegmented(
+                options =
+                    listOf(
+                        PdfScrollMode.Scroll to stringResource(R.string.pdf_scroll_mode_scroll),
+                        PdfScrollMode.Page to stringResource(R.string.pdf_scroll_mode_page),
+                    ),
+                selected = scrollMode,
+                onSelect = actions.selectScrollMode,
+            )
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_zoom))
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_zoom_out),
+                    contentDescription = stringResource(R.string.pdf_zoom_out),
+                    onClick = actions.zoomOut,
+                )
+                Text(
+                    text = pdfZoomLabel(state.zoom),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.text,
+                )
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_zoom_in),
+                    contentDescription = stringResource(R.string.pdf_zoom_in),
+                    onClick = actions.zoomIn,
+                )
+            }
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_rotation))
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                PdfLabeledTextAction(
+                    text = stringResource(R.string.pdf_rotate_left),
+                    description = stringResource(R.string.pdf_rotate_left_description),
+                    onClick = actions.rotateLeft,
+                    modifier = Modifier.weight(1f),
+                )
+                PdfLabeledTextAction(
+                    text = stringResource(R.string.pdf_rotate_reset),
+                    description = stringResource(R.string.pdf_rotate_reset_description),
+                    onClick = actions.resetRotation,
+                    modifier = Modifier.weight(1f),
+                )
+                PdfLabeledTextAction(
+                    text = stringResource(R.string.pdf_rotate_right),
+                    description = stringResource(R.string.pdf_rotate_right_description),
+                    onClick = actions.rotateRight,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Text(
+                text = stringResource(R.string.pdf_settings_rotation_value, state.rotation),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+            PdfSettingsLabel(stringResource(R.string.pdf_settings_page_fit))
+            NostosSegmented(
+                options = zoomOptions,
+                selected = selectedPreset,
+                onSelect = { preset -> if (preset != null) actions.selectZoom(preset) },
+            )
+            if (state.darkReading) {
+                PdfSettingsLabel(stringResource(R.string.pdf_settings_page_colours))
+                NostosSegmented(
+                    options =
+                        listOf(
+                            true to stringResource(R.string.pdf_page_colour_inverted),
+                            false to stringResource(R.string.pdf_page_colour_printed),
+                        ),
+                    selected = state.pageInverted,
+                    onSelect = actions.setPageInverted,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfSettingsLabel(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.semantics { heading() },
+        style = NostosType.sectionLabel,
+        color = NostosTheme.colors.text,
+    )
+}
+
+@Composable
+private fun PdfLabeledTextAction(
+    text: String,
+    description: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NostosTextAction(
+        text = text,
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = description },
+    )
+}
+
+@Composable
+private fun pdfZoomLabel(zoom: PdfZoom): String =
+    when (zoom) {
+        PdfZoom.FitWidth -> stringResource(R.string.pdf_zoom_fit_width)
+        PdfZoom.WholePage -> stringResource(R.string.pdf_zoom_whole_page)
+        is PdfZoom.Percent -> stringResource(R.string.pdf_zoom_percent, zoom.value)
+    }

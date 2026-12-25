@@ -14,9 +14,9 @@
   var BASE = new URL('./', document.baseURI).href;
   var VIEWER_FILE = 'viewer-6.5.1534-es5.mjs';
   var WORKER_FILE = 'pdf.worker-6.5.1534-es5.mjs';
-  var MIN_ZOOM = 0.5;
-  var MAX_ZOOM = 5;
-  var ZOOM_STEP = 1.2;
+  var MIN_ZOOM_PERCENT = 10;
+  var MAX_ZOOM_PERCENT = 400;
+  var ZOOM_STEP_PERCENT = 10;
   var MAX_CANVAS = 6;
   var PAGE_GAP = 12;
   var PAGE_PAD_TOP = 12;
@@ -42,11 +42,13 @@
   var pagesContainer = null;
   var numPages = 0;
   var ready = false;
-  var baseScale = 1;
-  var zoom = 1;
-  var generation = 1;
+  var zoomMode = 'page-width';
+  var renderedZoomPercent = 100;
+  var rotation = 0;
+  var pageInverted = true;
   var dark = false;
   var singlePage = false;
+  var generation = 1;
   var currentPage = 1;
   var lastReported = { pageNumber: 1, yPercent: 0 };
   var pendingJump = null;
@@ -131,6 +133,9 @@
       dark: false,
       singlePage: false,
       highlights: [],
+      zoom: 'page-width',
+      rotation: 0,
+      pageInverted: true,
     };
   }
 
@@ -138,6 +143,8 @@
     if (!document.body) return;
     if (dark) document.body.classList.add('dark-reading');
     else document.body.classList.remove('dark-reading');
+    if (pageInverted) document.body.classList.add('page-inverted');
+    else document.body.classList.remove('page-inverted');
   }
 
   function applySinglePageState() {
@@ -146,14 +153,48 @@
     else scroller.classList.remove('single-page');
   }
 
+  function normaliseRotation(value) {
+    var angle = Number(value) || 0;
+    var wrapped = ((angle % 360) + 360) % 360;
+    return (Math.round(wrapped / 90) % 4) * 90;
+  }
+
+  function currentScale() {
+    var first = pageSizes.get(1) || defaultSize();
+    var dims = rotatedSize(first);
+    var width = (scroller ? scroller.clientWidth : 0) || window.innerWidth || 360;
+    var height = (scroller ? scroller.clientHeight : 0) || window.innerHeight || 640;
+    if (typeof zoomMode === 'number') {
+      return clamp(zoomMode, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT) / 100;
+    }
+    if (zoomMode === 'page-fit') {
+      var fitWidth = width / Math.max(1, dims.width);
+      var fitHeight = height / Math.max(1, dims.height);
+      return Math.max(0.01, Math.min(fitWidth, fitHeight));
+    }
+    return Math.max(0.01, width / Math.max(1, dims.width));
+  }
+
+  function rotatedSize(size) {
+    if (rotation % 180 !== 0) {
+      return { width: size.height, height: size.width, rotation: size.rotation || 0 };
+    }
+    return { width: size.width, height: size.height, rotation: size.rotation || 0 };
+  }
+
+  function combinedRotation(pageNumber) {
+    var size = pageSizes.get(pageNumber) || defaultSize();
+    return (((size.rotation || 0) + rotation) % 360 + 360) % 360;
+  }
+
   function pageScale() {
-    return baseScale * zoom;
+    return currentScale();
   }
 
   function defaultSize() {
     var first = pageSizes.get(1);
     if (first) return first;
-    return { width: 612, height: 792 };
+    return { width: 612, height: 792, rotation: 0 };
   }
 
   function ensurePageSize(pageNumber) {
@@ -187,7 +228,8 @@
     if (
       old &&
       Math.abs(old.width - size.width) < 0.01 &&
-      Math.abs(old.height - size.height) < 0.01
+      Math.abs(old.height - size.height) < 0.01 &&
+      (old.rotation || 0) === (size.rotation || 0)
     ) {
       return;
     }
@@ -227,7 +269,7 @@
     for (var pageNumber = 1; pageNumber <= numPages; pageNumber++) {
       var el = pageEls.get(pageNumber);
       if (!el) continue;
-      var size = pageSizes.get(pageNumber) || defaultSize();
+      var size = rotatedSize(pageSizes.get(pageNumber) || defaultSize());
       var width = size.width * scale;
       var height = size.height * scale;
       el.style.width = width + 'px';
@@ -508,7 +550,7 @@
           if (token !== renderTokens.get(pageNumber) || renderGeneration !== generation) return null;
           if (!wantedPages.includes(pageNumber)) return null;
           var scale = pageScale();
-          var viewport = page.getViewport({ scale: scale });
+          var viewport = page.getViewport({ scale: scale, rotation: combinedRotation(pageNumber) });
           var ratio = Math.min(2, window.devicePixelRatio || 1);
 
           pageEl.style.width = viewport.width + 'px';
@@ -692,13 +734,36 @@
     if (foundId) callBridge('onHighlightTapped', [foundId]);
   }
 
+  function normaliseZoomMode(value) {
+    if (typeof value === 'number' || (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()))) {
+      var numeric = Number(value);
+      if (!isFinite(numeric) || numeric <= 0) return null;
+      return clamp(Math.round(numeric), MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
+    }
+    if (value === 'page-fit' || value === 'whole-page') return 'page-fit';
+    if (value === 'page-width' || value === 'fit-width') return 'page-width';
+    return null;
+  }
+
+  function reportViewState() {
+    if (!scroller) return;
+    renderedZoomPercent = round5(pageScale() * 100);
+    callBridge('onViewStateChanged', [
+      JSON.stringify({
+        zoom: zoomMode,
+        renderedPercent: renderedZoomPercent,
+        rotation: rotation,
+      }),
+    ]);
+  }
+
   function setZoomValue(newZoom) {
-    zoom = round5(clamp(newZoom, MIN_ZOOM, MAX_ZOOM));
+    zoomMode = clamp(newZoom, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
     layoutAllPages();
   }
 
-  function previewZoom(newZoom) {
-    pendingZoomPreview = newZoom;
+  function previewZoom(percent) {
+    pendingZoomPreview = clamp(percent, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
     if (zoomPreviewRaf) return;
     zoomPreviewRaf = window.requestAnimationFrame(function () {
       zoomPreviewRaf = 0;
@@ -706,7 +771,8 @@
       var target = pendingZoomPreview;
       pendingZoomPreview = null;
       var position = getPosition();
-      setZoomValue(target);
+      zoomMode = Math.round(target);
+      setZoomValue(zoomMode);
       scrollToPosition(position.pageNumber, position.yPercent);
       updateRenderedSizesForZoom();
     });
@@ -717,7 +783,8 @@
       var target = pendingZoomPreview;
       pendingZoomPreview = null;
       var pos = getPosition();
-      setZoomValue(target);
+      zoomMode = Math.round(clamp(target, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT));
+      setZoomValue(zoomMode);
       scrollToPosition(pos.pageNumber, pos.yPercent);
     }
     generation++;
@@ -725,38 +792,61 @@
     layoutAllPages();
     updateVisiblePages();
     scheduleReport(0);
+    reportViewState();
   }
 
-  function applyZoom(newZoom) {
-    var target = clamp(newZoom, MIN_ZOOM, MAX_ZOOM);
-    if (Math.abs(target - zoom) < 0.001) return;
+  function applyZoomMode(value) {
+    var target = normaliseZoomMode(value);
+    if (target === null) return;
+    if (target === zoomMode) return;
     var position = getPosition();
-    zoom = round5(target);
+    zoomMode = target;
     generation++;
     evictAllRendered();
     layoutAllPages();
     scrollToPosition(position.pageNumber, position.yPercent);
     updateVisiblePages();
     scheduleReport(0);
+    reportViewState();
+  }
+
+  function stepZoom(direction) {
+    var base = typeof zoomMode === 'number' ? zoomMode : Math.round(renderedZoomPercent || 100);
+    var next = clamp(base + direction * ZOOM_STEP_PERCENT, MIN_ZOOM_PERCENT, MAX_ZOOM_PERCENT);
+    applyZoomMode(next);
   }
 
   function zoomIn() {
-    applyZoom(zoom * ZOOM_STEP);
+    stepZoom(1);
   }
 
   function zoomOut() {
-    applyZoom(zoom / ZOOM_STEP);
+    stepZoom(-1);
   }
 
   function fitWidth() {
     if (scroller) scroller.scrollLeft = 0;
-    applyZoom(1);
+    applyZoomMode('page-width');
+  }
+
+  function applyRotation(degrees) {
+    var next = normaliseRotation(degrees);
+    if (next === rotation) return;
+    var position = getPosition();
+    rotation = next;
+    generation++;
+    evictAllRendered();
+    layoutAllPages();
+    scrollToPosition(position.pageNumber, position.yPercent);
+    updateVisiblePages();
+    scheduleReport(0);
+    reportViewState();
   }
 
   function toggleDoubleTapZoom() {
     var selection = window.getSelection();
     if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) return;
-    applyZoom(zoom > 1.05 ? 1 : 2);
+    applyZoomMode(renderedZoomPercent > 105 ? 'page-width' : 200);
   }
 
   function touchDistance(touches) {
@@ -772,7 +862,7 @@
       'touchstart',
       function (event) {
         if (event.touches.length === 2) {
-          pinch = { distance: touchDistance(event.touches), zoom: zoom };
+          pinch = { distance: touchDistance(event.touches), startPercent: renderedZoomPercent };
           touchTap = null;
           lastTap = null;
         } else if (event.touches.length === 1) {
@@ -791,7 +881,7 @@
       function (event) {
         if (event.touches.length === 2 && pinch) {
           if (pinch.distance > 0) {
-            previewZoom(pinch.zoom * (touchDistance(event.touches) / pinch.distance));
+            previewZoom(pinch.startPercent * (touchDistance(event.touches) / pinch.distance));
           }
           if (event.cancelable) event.preventDefault();
         } else if (event.touches.length === 1 && touchTap) {
@@ -859,16 +949,14 @@
     if (!first) return;
     var width = scroller.clientWidth || window.innerWidth;
     if (!width) return;
-    var newBase = width / first.width;
-    if (Math.abs(newBase - baseScale) < 0.0001) return;
     var pos = getPosition();
-    baseScale = newBase;
     generation++;
     evictAllRendered();
     layoutAllPages();
     scrollToPosition(pos.pageNumber, pos.yPercent);
     updateVisiblePages();
     scheduleReport(0);
+    reportViewState();
   }
 
   function flattenOutline(items, depth, out) {
@@ -977,6 +1065,15 @@
     applySinglePageState();
   }
 
+  function setPageInverted(value) {
+    pageInverted = !!value;
+    applyAlgebraicStates();
+  }
+
+  function setZoomMode(value) {
+    applyZoomMode(value);
+  }
+
   function boot() {
     var initial = readInitialState();
     manager = new globalThis.NostosPdfAnnotation.PdfAnnotationManager();
@@ -984,6 +1081,10 @@
     if (!annotationsOverridden) annotations = initialAnnotations;
     dark = initial.dark === true ? true : initial.dark === false ? false : dark;
     singlePage = !!initial.singlePage;
+    rotation = normaliseRotation(initial.rotation);
+    var parsedZoom = normaliseZoomMode(initial.zoom);
+    zoomMode = parsedZoom === null ? 'page-width' : parsedZoom;
+    pageInverted = initial.pageInverted !== false;
     applyAlgebraicStates();
 
     scroller = document.getElementById('scroller');
@@ -1021,8 +1122,6 @@
         ]);
       })
       .then(function () {
-        var width = scroller.clientWidth || window.innerWidth || 360;
-        baseScale = width / defaultSize().width;
         createPageSkeleton();
         layoutAllPages();
         var jump = pendingJump || { pageNumber: initialPage, yPercent: initialY };
@@ -1033,6 +1132,7 @@
         lastReported = { pageNumber: 0, yPercent: -1 };
         currentPage = jump.pageNumber;
         updateVisiblePages();
+        reportViewState();
         callBridge('onDocumentReady', [numPages]);
         scheduleReport(0);
         loadOutline();
@@ -1045,6 +1145,9 @@
     setHighlights: setHighlights,
     setDark: setDark,
     setSinglePage: setSinglePage,
+    setPageInverted: setPageInverted,
+    setRotation: applyRotation,
+    setZoom: setZoomMode,
     clearSelection: clearSelection,
     zoomIn: zoomIn,
     zoomOut: zoomOut,
@@ -1054,7 +1157,10 @@
         ready: ready,
         pageNumber: currentPage,
         numPages: numPages,
-        zoom: zoom,
+        zoom: zoomMode,
+        renderedPercent: renderedZoomPercent,
+        rotation: rotation,
+        pageInverted: pageInverted,
         dark: dark,
         singlePage: singlePage,
         rendered: rendered.size,
