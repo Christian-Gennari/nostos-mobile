@@ -3,20 +3,38 @@ package page.nostos.shared.sync
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import page.nostos.shared.protocol.CreateBookRequest
+import page.nostos.shared.protocol.CreateWritingRequest
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.ReadingListEntryDto
 import page.nostos.shared.protocol.SaveReadingListRequest
 import page.nostos.shared.protocol.UploadCreateRequest
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.ReadingListAcquiredPayload
+import page.nostos.shared.repository.ReadingListLinkPayload
 import page.nostos.shared.repository.ReadingListRepository
+import page.nostos.shared.repository.ServerFeatures
+import page.nostos.shared.repository.WritingRepository
+import page.nostos.shared.repository.decodeReadingListAcquiredPayload
+import page.nostos.shared.repository.decodeReadingListLinkPayload
+import page.nostos.shared.repository.definiteWriteRejectionStatus
+import page.nostos.shared.repository.encodeReadingListAcquiredPayload
+import page.nostos.shared.repository.encodeReadingListLinkPayload
+import page.nostos.shared.repository.encodeSuggestedBooks
+import page.nostos.shared.repository.toEntity
+import page.nostos.shared.repository.writeRejectionMessage
 import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.CaptureStateEntity
 import page.nostos.shared.store.NostosDatabase
+import page.nostos.shared.store.OutboxKinds
 import page.nostos.shared.store.PendingBookStates
 import page.nostos.shared.store.PendingBookUploadEntity
+import page.nostos.shared.store.ReadingListFailureEntity
 import page.nostos.shared.store.ReadingListItemEntity
 import page.nostos.shared.store.ReadingListOutboxEntity
 import page.nostos.shared.store.ReadingListOutboxKinds
+import page.nostos.shared.store.WritingFailureEntity
+import page.nostos.shared.store.WritingOutboxKinds
 import page.nostos.shared.store.bookSearchText
 import page.nostos.shared.store.toEntity
 import page.nostos.shared.store.writeTransaction
@@ -33,6 +51,7 @@ import kotlin.random.Random
 data class CaptureSyncOutcome(
     val createdBooks: Int = 0,
     val syncedReadingList: Boolean = false,
+    val syncedWritings: Boolean = false,
     val error: NostosError? = null,
     val outcome: CaptureStepOutcome = CaptureStepOutcome.Done,
 )
@@ -71,6 +90,36 @@ class CaptureSyncEngine(
                 error = failure,
                 outcome = failure?.toStepOutcome() ?: CaptureStepOutcome.Done,
             )
+        }
+
+    /** Pushes queued document writes and pulls the Studio tree. */
+    suspend fun syncWritings(api: NostosApi): CaptureSyncOutcome =
+        mutex.withLock {
+            val writings =
+                try {
+                    syncWritingsLocked(api)
+                    true
+                } catch (error: NostosError) {
+                    return@withLock CaptureSyncOutcome(
+                        syncedWritings = false,
+                        error = error,
+                        outcome = error.toStepOutcome(),
+                    )
+                }
+            CaptureSyncOutcome(syncedWritings = writings, outcome = CaptureStepOutcome.Done)
+        }
+
+    /**
+     * Fetches one document and its kept notes into the local database, so the
+     * reading page works offline. A 404 removes the local copy and records a
+     * refusal; an offline failure keeps the cached copy and returns false.
+     */
+    suspend fun refreshWriting(
+        api: NostosApi,
+        writingId: String,
+    ): Boolean =
+        mutex.withLock {
+            refreshWritingLocked(api, writingId)
         }
 
     /** Creates the server book (when needed) and uploads its file to completion. */
@@ -123,7 +172,16 @@ class CaptureSyncEngine(
                     outcome = error.toStepOutcome(),
                 )
             }
-        return readingList
+        return try {
+            syncWritingsLocked(api)
+            readingList.copy(syncedWritings = true)
+        } catch (error: NostosError) {
+            readingList.copy(
+                syncedWritings = false,
+                error = error,
+                outcome = error.toStepOutcome(),
+            )
+        }
     }
 
     private sealed interface BookCreation {
@@ -235,6 +293,36 @@ class CaptureSyncEngine(
                                 entityId = item.id,
                                 generation = (existing?.generation ?: 0L) + 1L,
                                 queuedAtMillis = now,
+                            ),
+                        )
+                }
+            }
+            for (link in captureDb.readingListOutboxDao().forKind(ReadingListOutboxKinds.LINK)) {
+                val payload = decodeReadingListLinkPayload(link.payload) ?: continue
+                if (payload.bookId == localId) {
+                    captureDb
+                        .readingListOutboxDao()
+                        .upsert(
+                            link.copy(
+                                payload =
+                                    encodeReadingListLinkPayload(
+                                        payload.copy(bookId = serverBookId),
+                                    ),
+                            ),
+                        )
+                }
+            }
+            for (acquired in captureDb.readingListOutboxDao().forKind(ReadingListOutboxKinds.ACQUIRED)) {
+                val payload = decodeReadingListAcquiredPayload(acquired.payload) ?: continue
+                if (payload.bookId == localId) {
+                    captureDb
+                        .readingListOutboxDao()
+                        .upsert(
+                            acquired.copy(
+                                payload =
+                                    encodeReadingListAcquiredPayload(
+                                        payload.copy(bookId = serverBookId),
+                                    ),
                             ),
                         )
                 }
@@ -362,13 +450,15 @@ class CaptureSyncEngine(
             val createdUpload =
                 try {
                     api.createBookUpload(
-                        serverBookId,
-                        UploadCreateRequest(
-                            fileName = current.fileName ?: "book.${current.format ?: "bin"}",
-                            totalBytes = totalBytes,
-                            contentType = current.contentType ?: "application/octet-stream",
-                            sha256 = sha256,
-                        ),
+                        bookId = serverBookId,
+                        request =
+                            UploadCreateRequest(
+                                fileName = current.fileName ?: "book.${current.format ?: "bin"}",
+                                totalBytes = totalBytes,
+                                contentType = current.contentType ?: "application/octet-stream",
+                                sha256 = sha256,
+                            ),
+                        replace = current.replaceExisting,
                     )
                 } catch (error: NostosError) {
                     return handleUploadError(localId, error)
@@ -496,21 +586,21 @@ class CaptureSyncEngine(
         val now = clock.nowMillis()
         val outboxDao = captureDb.readingListOutboxDao()
         val dao = captureDb.readingListDao()
-        // 1. Create and edit live entries.
+        val failureDao = captureDb.readingListFailureDao()
+        // 1. Create and edit live entries. A tombstone with a pending acquire
+        // still creates/updates the entry so the server has it before the
+        // acquire route writes the reason note and removes it.
         for (entry in outboxDao.forKind(ReadingListOutboxKinds.ITEM)) {
             val row = dao.get(entry.entityId)
-            if (row == null || row.deletedAtMillis != null) {
+            val acquiredPending = outboxDao.get(ReadingListOutboxKinds.ACQUIRED, entry.entityId) != null
+            if (row == null || (row.deletedAtMillis != null && !acquiredPending)) {
                 outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ITEM, entry.entityId, entry.generation)
                 continue
             }
             val request = row.toSaveRequest(validBookId(row.bookId))
             val serverRow =
                 if (row.serverId == null) {
-                    try {
-                        api.createReadingListEntry(request)
-                    } catch (error: NostosError) {
-                        throw error
-                    }
+                    api.createReadingListEntry(request)
                 } else {
                     try {
                         api.updateReadingListEntry(row.serverId, request)
@@ -523,10 +613,93 @@ class CaptureSyncEngine(
                         throw error
                     }
                 }
-            dao.upsert(row.applyServer(serverRow, now))
+            val updated = row.applyServer(serverRow, now)
+            if (awaitsCreation(row.bookId)) {
+                // The linked book has no server id yet: keep the link and the
+                // queued edit, so the run after the book is created sends it.
+                dao.upsert(updated.copy(bookId = row.bookId, linkedBookId = row.linkedBookId))
+                continue
+            }
+            dao.upsert(updated)
             outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ITEM, entry.entityId, entry.generation)
         }
-        // 2. Send deletes whose undo window has passed.
+        // 2. Link or unlink entries with the dedicated route.
+        for (entry in outboxDao.forKind(ReadingListOutboxKinds.LINK)) {
+            val row = dao.get(entry.entityId)
+            if (row == null || outboxDao.get(ReadingListOutboxKinds.ACQUIRED, entry.entityId) != null) {
+                outboxDao.deleteIfGeneration(ReadingListOutboxKinds.LINK, entry.entityId, entry.generation)
+                continue
+            }
+            val payload = decodeReadingListLinkPayload(entry.payload)
+            if (payload == null) {
+                outboxDao.deleteIfGeneration(ReadingListOutboxKinds.LINK, entry.entityId, entry.generation)
+                recordReadingListFailure(entry.entityId, 0, "invalid_link_payload")
+                continue
+            }
+            val serverId = row.serverId
+            if (serverId == null) {
+                outboxDao.deleteIfGeneration(ReadingListOutboxKinds.LINK, entry.entityId, entry.generation)
+                recordReadingListFailure(entry.entityId, 0, "reading_list_entry_not_created")
+                continue
+            }
+            try {
+                val updated = api.linkReadingListEntry(serverId, payload.bookId)
+                dao.upsert(row.applyServer(updated, clock.nowMillis()))
+                outboxDao.deleteIfGeneration(ReadingListOutboxKinds.LINK, entry.entityId, entry.generation)
+                failureDao.clear(OutboxKinds.READING_LIST_WRITE, entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outboxDao.deleteIfGeneration(ReadingListOutboxKinds.LINK, entry.entityId, entry.generation)
+                    recordReadingListFailure(entry.entityId, status, error.writeRejectionMessage())
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 3. Acquire entries: the server writes the reason note on the book
+        // and removes the entry, so it disappears here on success.
+        for (entry in outboxDao.forKind(ReadingListOutboxKinds.ACQUIRED)) {
+            val row = dao.get(entry.entityId)
+            if (row == null) {
+                outboxDao.deleteForEntity(entry.entityId)
+                continue
+            }
+            val payload = decodeReadingListAcquiredPayload(entry.payload)
+            if (payload == null || payload.bookId.isBlank()) {
+                outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ACQUIRED, entry.entityId, entry.generation)
+                recordReadingListFailure(entry.entityId, 0, "invalid_acquired_payload")
+                continue
+            }
+            val serverId = row.serverId
+            if (serverId == null) {
+                outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ACQUIRED, entry.entityId, entry.generation)
+                // The entry exists only here: show it again instead of losing it.
+                dao.upsert(row.copy(deletedAtMillis = null, updatedAtMillis = now))
+                recordReadingListFailure(entry.entityId, 0, "reading_list_entry_not_created")
+                continue
+            }
+            if (awaitsCreation(payload.bookId)) continue
+            try {
+                api.markReadingListAcquired(serverId, payload.bookId)
+                dao.delete(row.id)
+                outboxDao.deleteForEntity(row.id)
+                captureDb.readingListDismissedSuggestionDao().deleteForEntry(row.id)
+                failureDao.clear(OutboxKinds.READING_LIST_WRITE, row.id)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ACQUIRED, entry.entityId, entry.generation)
+                    recordReadingListFailure(entry.entityId, status, error.writeRejectionMessage())
+                    // Drop the hidden row; the next pull restores the server's
+                    // entry when the refusal kept it on the list.
+                    dao.delete(row.id)
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 4. Send deletes whose undo window has passed.
         val currentNow = clock.nowMillis()
         for (entry in outboxDao.forKind(ReadingListOutboxKinds.DELETE)) {
             val row = dao.get(entry.entityId)
@@ -543,6 +716,7 @@ class CaptureSyncEngine(
             if (row.serverId == null) {
                 dao.delete(row.id)
                 outboxDao.deleteForEntity(row.id)
+                captureDb.readingListDismissedSuggestionDao().deleteForEntry(row.id)
                 continue
             }
             try {
@@ -552,8 +726,9 @@ class CaptureSyncEngine(
             }
             dao.delete(row.id)
             outboxDao.deleteForEntity(row.id)
+            captureDb.readingListDismissedSuggestionDao().deleteForEntry(row.id)
         }
-        // 3. Replace the Next up shelf order after creates so server ids exist.
+        // 5. Replace the Next up shelf order after creates so server ids exist.
         val orderEntry = outboxDao.get(ReadingListOutboxKinds.ORDER, ReadingListOutboxKinds.ORDER_ENTITY_ID)
         if (orderEntry != null) {
             val shelf = dao.nextUpLive()
@@ -562,6 +737,7 @@ class CaptureSyncEngine(
                 for (serverEntry in response.entries) {
                     val local = dao.getByServerId(serverEntry.id) ?: continue
                     if (outboxDao.get(ReadingListOutboxKinds.ITEM, local.id) != null) continue
+                    if (outboxDao.get(ReadingListOutboxKinds.LINK, local.id) != null) continue
                     dao.upsert(local.applyServer(serverEntry, clock.nowMillis()))
                 }
                 outboxDao.deleteIfGeneration(
@@ -571,9 +747,27 @@ class CaptureSyncEngine(
                 )
             }
         }
-        // 4. Pull the whole server list and reconcile rows without local edits.
+        // 6. Pull the whole server list and reconcile rows without local edits.
         val server = api.readingList()
         reconcileLocked(server.entries)
+    }
+
+    private suspend fun recordReadingListFailure(
+        entityId: String,
+        status: Int,
+        message: String?,
+    ) {
+        captureDb.writeTransaction {
+            captureDb.readingListFailureDao().upsert(
+                ReadingListFailureEntity(
+                    kind = OutboxKinds.READING_LIST_WRITE,
+                    entityId = entityId,
+                    status = status,
+                    message = message,
+                    failedAtMillis = clock.nowMillis(),
+                ),
+            )
+        }
     }
 
     private suspend fun reconcileLocked(serverEntries: List<ReadingListEntryDto>) {
@@ -583,6 +777,9 @@ class CaptureSyncEngine(
             val outbox = captureDb.readingListOutboxDao()
             val pendingEdits = outbox.forKind(ReadingListOutboxKinds.ITEM).map { it.entityId }.toSet()
             val pendingDeletes = outbox.forKind(ReadingListOutboxKinds.DELETE).map { it.entityId }.toSet()
+            val pendingLinks = outbox.forKind(ReadingListOutboxKinds.LINK).map { it.entityId }.toSet()
+            val pendingAcquired = outbox.forKind(ReadingListOutboxKinds.ACQUIRED).map { it.entityId }.toSet()
+            val pendingLocal = pendingEdits + pendingDeletes + pendingLinks + pendingAcquired
             val localAll = dao.getAll()
             val byServer = localAll.mapNotNull { row -> row.serverId?.let { it to row } }.toMap()
             val byId = localAll.associateBy { it.id }
@@ -592,7 +789,7 @@ class CaptureSyncEngine(
                 val existing = byServer[serverEntry.id] ?: byId[serverEntry.id]
                 if (existing == null) {
                     val id = serverEntry.id.ifBlank { UuidV7.newId(now, random) }
-                    if (id in pendingEdits || id in pendingDeletes) continue
+                    if (id in pendingLocal) continue
                     val row =
                         ReadingListItemEntity(
                             id = id,
@@ -610,13 +807,14 @@ class CaptureSyncEngine(
                             nextPosition = serverPosition(serverEntry),
                             createdAtMillis = IsoTime.parseOrNull(serverEntry.createdAt) ?: now,
                             updatedAtMillis = now,
+                            suggestedBooksJson = serverEntry.suggestedBooksJson(),
                         )
                     dao.upsert(row)
                     seenLocal += row.id
                     continue
                 }
                 seenLocal += existing.id
-                if (existing.id in pendingEdits || existing.id in pendingDeletes) {
+                if (existing.id in pendingLocal) {
                     if (existing.serverId != serverEntry.id && serverEntry.id.isNotBlank()) {
                         dao.upsert(existing.copy(serverId = serverEntry.id))
                     }
@@ -628,22 +826,42 @@ class CaptureSyncEngine(
             // Rows that the server no longer knows, with no local edit waiting.
             for (local in localAll) {
                 if (local.id in seenLocal) continue
-                if (local.id in pendingEdits || local.id in pendingDeletes) continue
+                if (local.id in pendingLocal) continue
                 if (local.serverId == null) continue
                 if (local.serverId in serverIds) continue
                 dao.delete(local.id)
                 outbox.deleteForEntity(local.id)
+                captureDb.readingListDismissedSuggestionDao().deleteForEntry(local.id)
             }
         }
     }
 
+    private fun ReadingListEntryDto.suggestedBooksJson(): String? =
+        encodeSuggestedBooks(
+            suggestedBooks.map {
+                page.nostos.shared.repository.ReadingListSuggestedBook(
+                    id = it.id,
+                    title = it.title,
+                    author = it.author,
+                    coverUrl = it.coverUrl,
+                    coverVersion = it.coverVersion,
+                )
+            },
+        )
+
     private fun serverPosition(entry: ReadingListEntryDto): Int? =
         if (entry.isNextUp || entry.nextPosition != null) entry.nextPosition ?: 0 else null
 
+    /** Whether [bookId] is a book added on this phone that a later sync can still create. */
+    private suspend fun awaitsCreation(bookId: String?): Boolean {
+        val pending = bookId?.let { captureDb.pendingBookDao().get(it) } ?: return false
+        return pending.serverBookId == null && pending.state != PendingBookStates.FAILED
+    }
+
     private suspend fun validBookId(bookId: String?): String? {
         val value = bookId?.takeIf { it.isNotBlank() } ?: return null
-        val stillPending = captureDb.pendingBookDao().get(value)?.serverBookId == null
-        if (stillPending) return null
+        val pending = captureDb.pendingBookDao().get(value)
+        if (pending != null && pending.serverBookId == null) return null
         if (mainDb.bookDao().get(value) == null) return null
         return value
     }
@@ -674,14 +892,241 @@ class CaptureSyncEngine(
             notes = entry.notes ?: entry.why ?: notes,
             recommendedBy = entry.recommendedBy ?: recommendedBy,
             publishedDate = entry.publishedDate ?: publishedDate,
-            bookId = entry.bookId ?: bookId,
-            linkedBookId = entry.linkedBookId ?: linkedBookId,
-            coverUrl = entry.coverUrl ?: coverUrl,
-            coverVersion = entry.coverVersion ?: coverVersion,
+            bookId = entry.bookId,
+            linkedBookId = entry.linkedBookId,
+            coverUrl = entry.coverUrl,
+            coverVersion = entry.coverVersion,
             nextPosition = serverPosition(entry),
             createdAtMillis = IsoTime.parseOrNull(entry.createdAt) ?: createdAtMillis,
             updatedAtMillis = now,
+            suggestedBooksJson = entry.suggestedBooksJson(),
         )
+
+    // ---- Writing Studio documents ------------------------------------------
+
+    private fun writingRepository(): WritingRepository = WritingRepository(mainDb, captureDb, clock, random)
+
+    /** Whether the paired server advertises the Writing Studio routes. */
+    private suspend fun supportsWritings(): Boolean = ServerFeatures(mainDb).supports(ServerFeatures.WRITINGS)
+
+    private suspend fun syncWritingsLocked(api: NostosApi) {
+        if (!supportsWritings()) return
+        val outbox = captureDb.writingOutboxDao()
+        val repo = writingRepository()
+        // 1. Create queued documents first so attaches and detaches find them.
+        for (entry in outbox.forKind(WritingOutboxKinds.CREATE)) {
+            val row = mainDb.writingDao().get(entry.writingId)
+            if (row == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.CREATE, entry.entityId, entry.generation)
+                continue
+            }
+            try {
+                val created =
+                    api.createWriting(
+                        CreateWritingRequest(
+                            id = row.id,
+                            name = entry.name ?: row.name,
+                            type = row.type,
+                            parentId = row.parentId,
+                        ),
+                    )
+                mainDb.writeTransaction {
+                    val latest = mainDb.writingDao().get(row.id) ?: return@writeTransaction
+                    mainDb.writingDao().upsert(
+                        latest.copy(
+                            name = created.name.ifBlank { latest.name },
+                            type = created.type.ifBlank { latest.type },
+                            parentId = created.parentId,
+                            updatedAt = created.updatedAt.ifBlank { latest.updatedAt },
+                            updatedAtMillis =
+                                IsoTime.parseOrNull(created.updatedAt) ?: latest.updatedAtMillis,
+                        ),
+                    )
+                }
+                outbox.deleteIfGeneration(WritingOutboxKinds.CREATE, entry.entityId, entry.generation)
+                clearWritingFailure(entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outbox.deleteIfGeneration(WritingOutboxKinds.CREATE, entry.entityId, entry.generation)
+                    repo.removeWriting(row.id)
+                    recordWritingFailure(
+                        entityId = row.id,
+                        writingId = row.id,
+                        noteId = null,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 2. Attach kept notes to documents that now exist on the server.
+        for (entry in outbox.forKind(WritingOutboxKinds.ATTACH)) {
+            val noteId = entry.noteId
+            if (noteId == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                continue
+            }
+            // A note made or changed offline goes up with the next library sync,
+            // which asks for this sync again. Until then the server refuses it.
+            if (mainDb.outboxDao().get(OutboxKinds.ANNOTATION, noteId) != null) continue
+            val writing = mainDb.writingDao().get(entry.writingId)
+            if (writing == null || mainDb.writingNoteDao().get(entry.writingId, noteId) == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                continue
+            }
+            try {
+                val kept = api.attachWritingNote(entry.writingId, noteId)
+                val stillKept =
+                    outbox.get(WritingOutboxKinds.DETACH, entry.entityId) == null &&
+                        mainDb.writingNoteDao().get(entry.writingId, noteId) != null
+                if (stillKept) {
+                    mainDb.writeTransaction {
+                        mainDb.writingNoteDao().upsert(kept.toEntity(entry.writingId))
+                    }
+                }
+                outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                clearWritingFailure(entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
+                    mainDb.writeTransaction {
+                        mainDb.writingNoteDao().delete(entry.writingId, noteId)
+                    }
+                    val detail = error.writeRejectionMessage()
+                    recordWritingFailure(
+                        entityId = entry.entityId,
+                        writingId = entry.writingId,
+                        noteId = noteId,
+                        status = status,
+                        message = detail,
+                    )
+                    if (status == 404 && detail?.contains("writing", ignoreCase = true) == true) {
+                        repo.removeWriting(entry.writingId)
+                    }
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 3. Remove detached notes.
+        for (entry in outbox.forKind(WritingOutboxKinds.DETACH)) {
+            val noteId = entry.noteId
+            if (noteId == null) {
+                outbox.deleteIfGeneration(WritingOutboxKinds.DETACH, entry.entityId, entry.generation)
+                continue
+            }
+            try {
+                api.detachWritingNote(entry.writingId, noteId)
+                outbox.deleteIfGeneration(WritingOutboxKinds.DETACH, entry.entityId, entry.generation)
+                clearWritingFailure(entry.entityId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    outbox.deleteIfGeneration(WritingOutboxKinds.DETACH, entry.entityId, entry.generation)
+                    recordWritingFailure(
+                        entityId = entry.entityId,
+                        writingId = entry.writingId,
+                        noteId = noteId,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                    if (status == 404) {
+                        repo.removeWriting(entry.writingId)
+                    }
+                } else {
+                    throw error
+                }
+            }
+        }
+        // 4. Pull the whole tree and reconcile local metadata.
+        val serverWritings = api.writings().writings
+        repo.applyServerWritings(serverWritings)
+    }
+
+    private suspend fun refreshWritingLocked(
+        api: NostosApi,
+        writingId: String,
+    ): Boolean {
+        if (!supportsWritings()) return false
+        val repo = writingRepository()
+        val content =
+            try {
+                api.writing(writingId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status == null) return false
+                if (status == 404) repo.removeWriting(writingId)
+                recordWritingFailure(
+                    entityId = writingId,
+                    writingId = writingId,
+                    noteId = null,
+                    status = status,
+                    message = error.writeRejectionMessage(),
+                )
+                return true
+            }
+        val notes =
+            try {
+                api.writingNotes(writingId)
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status == null) return false
+                if (status == 404) {
+                    repo.removeWriting(writingId)
+                    recordWritingFailure(
+                        entityId = writingId,
+                        writingId = writingId,
+                        noteId = null,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                } else {
+                    recordWritingFailure(
+                        entityId = writingId,
+                        writingId = writingId,
+                        noteId = null,
+                        status = status,
+                        message = error.writeRejectionMessage(),
+                    )
+                }
+                return true
+            }
+        repo.applyServerContent(content, notes)
+        clearWritingFailure(writingId)
+        return true
+    }
+
+    private suspend fun clearWritingFailure(entityId: String) {
+        captureDb.writeTransaction {
+            captureDb.writingFailureDao().clear(LibraryWriteKind.Writing.wire, entityId)
+        }
+    }
+
+    private suspend fun recordWritingFailure(
+        entityId: String,
+        writingId: String,
+        noteId: String?,
+        status: Int,
+        message: String?,
+    ) {
+        captureDb.writeTransaction {
+            captureDb.writingFailureDao().upsert(
+                WritingFailureEntity(
+                    kind = LibraryWriteKind.Writing.wire,
+                    entityId = entityId,
+                    writingId = writingId,
+                    noteId = noteId,
+                    status = status,
+                    message = message,
+                    failedAtMillis = clock.nowMillis(),
+                ),
+            )
+        }
+    }
 
     companion object {
         const val CHUNK_BYTES: Int = 512 * 1024

@@ -29,8 +29,36 @@ internal data class ReadingListItemEntity(
     val nextPosition: Int? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
-    /** Set while a local delete waits for its undo window and to be sent. */
+    /** Set while a local delete or acquire hides the row until the server confirms it. */
     val deletedAtMillis: Long? = null,
+    /** JSON array of the server's `suggested_books` for this entry. */
+    val suggestedBooksJson: String? = null,
+)
+
+/** One suggestion a person dismissed on this phone; kept until suggestions change. */
+@Entity(
+    tableName = "reading_list_dismissed_suggestions",
+    primaryKeys = ["entryId", "bookId"],
+    indices = [Index("entryId")],
+)
+internal data class ReadingListDismissedSuggestionEntity(
+    val entryId: String,
+    val bookId: String,
+    val dismissedAtMillis: Long,
+)
+
+/** The last definite refusal of one queued To read link or acquire write. */
+@Entity(
+    tableName = "reading_list_failures",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("entityId")],
+)
+internal data class ReadingListFailureEntity(
+    val kind: String,
+    val entityId: String,
+    val status: Int,
+    val message: String? = null,
+    val failedAtMillis: Long,
 )
 
 @Entity(
@@ -45,6 +73,8 @@ internal data class ReadingListOutboxEntity(
     /** Incremented by every edit so a response never clears a newer edit. */
     val generation: Long,
     val queuedAtMillis: Long,
+    /** Small JSON payload for link and acquired writes; null for older kinds. */
+    val payload: String? = null,
 )
 
 /**
@@ -81,6 +111,9 @@ internal data class PendingBookUploadEntity(
     val contentType: String? = null,
     val totalBytes: Long = 0,
     val sha256: String? = null,
+    /** True when the upload replaces an existing server book file with `?replace=true`. */
+    @ColumnInfo(defaultValue = "0")
+    val replaceExisting: Boolean = false,
     val uploadId: String? = null,
     val offset: Long = 0,
     /** [PendingBookStates] value. */
@@ -110,6 +143,8 @@ internal object ReadingListOutboxKinds {
     const val ITEM = "ITEM"
     const val DELETE = "DELETE"
     const val ORDER = "ORDER"
+    const val LINK = "LINK"
+    const val ACQUIRED = "ACQUIRED"
 
     const val ORDER_ENTITY_ID = "next_up"
 }
@@ -130,3 +165,50 @@ internal object PendingBookStates {
     /** The server refused the book or the file; the row shows the reason. */
     const val FAILED = "FAILED"
 }
+
+internal object WritingOutboxKinds {
+    /** Creates the local document on the server (idempotent with the local UUID). */
+    const val CREATE = "CREATE"
+
+    /** Keeps a note in a document (idempotent on the server). */
+    const val ATTACH = "ATTACH"
+
+    /** Removes a kept note from a document (idempotent on the server). */
+    const val DETACH = "DETACH"
+}
+
+/**
+ * One queued Writing Studio write. Creates carry the local document id in
+ * [entityId]; attach and detach carry `"<writingId>/<noteId>"` so each pair
+ * has its own row and generation.
+ */
+@Entity(
+    tableName = "writing_outbox",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("writingId"), Index("kind")],
+)
+internal data class WritingOutboxEntity(
+    val kind: String,
+    val entityId: String,
+    val writingId: String,
+    val noteId: String? = null,
+    val name: String? = null,
+    val generation: Long,
+    val queuedAtMillis: Long,
+)
+
+/** The last definite refusal of one queued document create, attach or detach. */
+@Entity(
+    tableName = "writing_failures",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("writingId"), Index("failedAtMillis")],
+)
+internal data class WritingFailureEntity(
+    val kind: String,
+    val entityId: String,
+    val writingId: String,
+    val noteId: String? = null,
+    val status: Int,
+    val message: String? = null,
+    val failedAtMillis: Long,
+)

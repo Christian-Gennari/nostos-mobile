@@ -752,10 +752,338 @@
     return rangeAtRawOffsets(rawModel, chosen.rawStart, chosen.rawEnd);
   }
 
+  // ---------------------------------------------------------------------------
+  // Read-aloud prose model
+  // ---------------------------------------------------------------------------
+
+  var PROSE_BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,figcaption,dt,dd,aside';
+  var PROSE_IGNORED_SELECTOR = 'script,style,nav,svg,math';
+  var SPAN_CONTEXT_LENGTH = 200;
+
+  function normalizeSourceText(value) {
+    return String(value || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/ *\n+ */g, '\n')
+      .trim();
+  }
+
+  function proseTextBlocks(doc) {
+    var body = doc && doc.body;
+    if (!body || typeof body.querySelectorAll !== 'function') {
+      return [];
+    }
+    return Array.prototype.slice
+      .call(body.querySelectorAll(PROSE_BLOCK_SELECTOR))
+      .filter(function (element) {
+        if (element.closest(PROSE_IGNORED_SELECTOR)) {
+          return false;
+        }
+        return !(element.parentElement && element.parentElement.closest(PROSE_BLOCK_SELECTOR));
+      });
+  }
+
+  /**
+   * The chapter's reading prose: one line per block, newlines inside a block
+   * turned into spaces. Same length and offsets as the book-text model.
+   */
+  function normalizedProse(doc) {
+    return proseTextBlocks(doc)
+      .map(function (block) {
+        return normalizeSourceText(block.textContent || '');
+      })
+      .filter(Boolean)
+      .map(function (block) {
+        return block.replace(/\n/g, ' ');
+      })
+      .join('\n');
+  }
+
+  function rangeAtNormalizedElementOffset(doc, element, targetOffset) {
+    var walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
+    var normalizedOffset = 0;
+    var pendingSpace = false;
+    var node = walker.nextNode();
+    while (node) {
+      var text = node.textContent || '';
+      for (var rawOffset = 0; rawOffset < text.length; rawOffset++) {
+        var ch = text[rawOffset];
+        if (/\s/.test(ch)) {
+          pendingSpace = true;
+          continue;
+        }
+        if (normalizedOffset === 0) {
+          pendingSpace = false; // A block's leading white space is not in the prose.
+        }
+        if (pendingSpace) {
+          if (normalizedOffset >= targetOffset) {
+            var spaceRange = doc.createRange();
+            spaceRange.setStart(node, rawOffset);
+            spaceRange.collapse(true);
+            return spaceRange;
+          }
+          normalizedOffset++;
+          pendingSpace = false;
+        }
+        if (normalizedOffset >= targetOffset) {
+          var range = doc.createRange();
+          range.setStart(node, rawOffset);
+          range.collapse(true);
+          return range;
+        }
+        normalizedOffset++;
+      }
+      node = walker.nextNode();
+    }
+    return null;
+  }
+
+  function rangeAtNormalizedResourceOffset(doc, targetOffset) {
+    var blocks = proseTextBlocks(doc);
+    var resourceOffset = 0;
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i];
+      var normalized = normalizeSourceText(block.textContent || '');
+      if (!normalized) {
+        continue;
+      }
+      var end = resourceOffset + normalized.length;
+      if (targetOffset <= end) {
+        var local = Math.max(0, Math.min(normalized.length - 1, targetOffset - resourceOffset));
+        return rangeAtNormalizedElementOffset(doc, block, local);
+      }
+      resourceOffset = end + 1;
+    }
+    return null;
+  }
+
+  function proseRangeForSpan(doc, startOffset, length) {
+    if (length <= 0) {
+      return null;
+    }
+    var start = rangeAtNormalizedResourceOffset(doc, startOffset);
+    var last = rangeAtNormalizedResourceOffset(doc, startOffset + length - 1);
+    if (!start || !last) {
+      return null;
+    }
+    var startNode = start.startContainer;
+    var endNode = last.startContainer;
+    var endOffset = last.startOffset;
+    if (endNode.nodeType !== TEXT_NODE) {
+      return null;
+    }
+    var textLength = (endNode.textContent || '').length;
+    if (endOffset >= textLength) {
+      return null;
+    }
+    var range = doc.createRange();
+    range.setStart(startNode, start.startOffset);
+    range.setEnd(endNode, endOffset + 1);
+    return range;
+  }
+
+  function proseViewport(doc) {
+    var view = (doc && doc.defaultView) || (typeof window !== 'undefined' ? window : null);
+    return {
+      left: 0,
+      top: 0,
+      right: view ? view.innerWidth : 0,
+      bottom: view ? view.innerHeight : 0
+    };
+  }
+
+  function rectIntersectsViewport(rect, viewport) {
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.right > viewport.left &&
+      rect.left < viewport.right &&
+      rect.bottom > viewport.top &&
+      rect.top < viewport.bottom
+    );
+  }
+
+  function proseSpanVisible(doc, startOffset, length) {
+    var range = proseRangeForSpan(doc, startOffset, length);
+    if (!range) {
+      return false;
+    }
+    var viewport = proseViewport(doc);
+    var rects = range.getClientRects();
+    for (var i = 0; i < rects.length; i++) {
+      if (rectIntersectsViewport(rects[i], viewport)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The normalized offset of the first reading character on the visible page,
+   * or -1 when no text shows.
+   */
+  function firstVisibleProseOffset(doc) {
+    if (!doc || !doc.body) {
+      return -1;
+    }
+    var viewport = proseViewport(doc);
+    var blocks = proseTextBlocks(doc);
+    var resourceOffset = 0;
+    for (var b = 0; b < blocks.length; b++) {
+      var block = blocks[b];
+      var normalized = normalizeSourceText(block.textContent || '');
+      if (!normalized) {
+        continue;
+      }
+      var walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+      var normOffset = 0;
+      var pendingSpace = false;
+      var node = walker.nextNode();
+      while (node) {
+        var text = node.textContent || '';
+        var nodeVisible = false;
+        if (text.trim()) {
+          var nodeRange = doc.createRange();
+          nodeRange.selectNodeContents(node);
+          var nodeRects = nodeRange.getClientRects();
+          for (var r = 0; r < nodeRects.length; r++) {
+            if (rectIntersectsViewport(nodeRects[r], viewport)) {
+              nodeVisible = true;
+              break;
+            }
+          }
+        }
+        // Text before the page counts too, or the offset would point too early.
+        for (var raw = 0; raw < text.length; raw++) {
+          var ch = text[raw];
+          if (/\s/.test(ch)) {
+            pendingSpace = true;
+            continue;
+          }
+          if (normOffset === 0) {
+            pendingSpace = false; // A block's leading white space is not in the prose.
+          }
+          if (pendingSpace) {
+            normOffset++;
+            pendingSpace = false;
+          }
+          if (nodeVisible) {
+            var charRange = doc.createRange();
+            charRange.setStart(node, raw);
+            charRange.setEnd(node, raw + 1);
+            var rects = charRange.getClientRects();
+            for (var c = 0; c < rects.length; c++) {
+              if (rectIntersectsViewport(rects[c], viewport)) {
+                return resourceOffset + normOffset;
+              }
+            }
+          }
+          normOffset++;
+        }
+        node = walker.nextNode();
+      }
+      resourceOffset += normalized.length + 1;
+    }
+    return -1;
+  }
+
+
+  /**
+   * The normalized prose offset matching a DOM point (node, offset), or -1
+   * when the point is outside the reading blocks.
+   */
+  function proseOffsetAtPoint(doc, node, offset) {
+    var blocks = proseTextBlocks(doc);
+    var resourceOffset = 0;
+    for (var b = 0; b < blocks.length; b++) {
+      var block = blocks[b];
+      var normalized = normalizeSourceText(block.textContent || '');
+      if (!normalized) {
+        continue;
+      }
+      if (block === node || block.contains(node)) {
+        var walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+        var norm = 0;
+        var pendingSpace = false;
+        var current = walker.nextNode();
+        while (current) {
+          var text = current.textContent || '';
+          for (var i = 0; i < text.length; i++) {
+            var ch = text[i];
+            if (/\s/.test(ch)) {
+              pendingSpace = true;
+              continue;
+            }
+            if (norm === 0) {
+              pendingSpace = false; // A block's leading white space is not in the prose.
+            }
+            if (pendingSpace) {
+              norm++;
+              pendingSpace = false;
+            }
+            if (current === node && i >= offset) {
+              return resourceOffset + norm;
+            }
+            norm++;
+          }
+          if (current === node && offset >= text.length) {
+            return resourceOffset + Math.min(norm, Math.max(0, normalized.length - 1));
+          }
+          current = walker.nextNode();
+        }
+        return resourceOffset + Math.min(norm, Math.max(0, normalized.length - 1));
+      }
+      resourceOffset += normalized.length + 1;
+    }
+    return -1;
+  }
+
+  /** The normalized offset where the current DOM selection starts, or -1. */
+  function selectionProseOffset(doc) {
+    if (!doc) {
+      return -1;
+    }
+    var view = doc.defaultView || (typeof window !== 'undefined' ? window : null);
+    var selection = view ? view.getSelection() : null;
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      return -1;
+    }
+    var range = selection.getRangeAt(0);
+    if (!range || range.collapsed) {
+      return -1;
+    }
+    return proseOffsetAtPoint(doc, range.startContainer, range.startOffset);
+  }
+
+  /** The span's own characters with some context, line breaks included, or null. */
+  function proseSpanText(doc, startOffset, length) {
+    var range = proseRangeForSpan(doc, startOffset, length);
+    if (!range) {
+      return null;
+    }
+    var before = doc.createRange();
+    before.selectNodeContents(doc.body);
+    before.setEnd(range.startContainer, range.startOffset);
+    var after = doc.createRange();
+    after.selectNodeContents(doc.body);
+    after.setStart(range.endContainer, range.endOffset);
+    return {
+      text: range.toString(),
+      before: before.toString().slice(-SPAN_CONTEXT_LENGTH),
+      after: after.toString().slice(0, SPAN_CONTEXT_LENGTH)
+    };
+  }
+
   return {
     cfiFromRange: cfiFromRange,
     rangeFromCfi: rangeFromCfi,
     rangeFromQuote: rangeFromQuote,
-    isReadiumInjected: isReadiumInjected
+    isReadiumInjected: isReadiumInjected,
+    normalizedProse: normalizedProse,
+    proseRangeForSpan: proseRangeForSpan,
+    proseSpanVisible: proseSpanVisible,
+    firstVisibleProseOffset: firstVisibleProseOffset,
+    selectionProseOffset: selectionProseOffset,
+    proseSpanText: proseSpanText
   };
 });

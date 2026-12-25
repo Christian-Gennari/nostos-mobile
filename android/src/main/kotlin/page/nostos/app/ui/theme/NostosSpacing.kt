@@ -66,6 +66,7 @@ object NostosSizes {
     val menuItemHeight = 48.dp
     val menuItemCorner = 8.dp
     val menuShadow = 6.dp
+    val menuNoteMaxWidth = 272.dp
     val dialogMaxWidth = 420.dp
     val dialogPadding = NostosSpacing.xLarge
     val sheetHandleWidth = 36.dp
@@ -80,6 +81,7 @@ object NostosSizes {
     val noticePadding = NostosSpacing.large
     const val NOTICE_DANGER_FILL_ALPHA = 0.07f
     const val NOTICE_DANGER_BORDER_ALPHA = 0.22f
+    val documentPickerMaxHeight = 680.dp
 
     // Dock.
     val navBarHeight = 60.dp
@@ -120,6 +122,7 @@ object NostosSizes {
     val coverFontStep = 1.sp
     val homeCoverWidth = 92.dp
     val rowCoverWidth = 40.dp
+    val suggestionCoverWidth = 28.dp
     val bookCoverWidth = 124.dp
     val fabSize = 56.dp
     val fabCorner = 16.dp
@@ -136,6 +139,15 @@ object NostosSizes {
     val rowGap = 14.dp
     val rowVertical = 11.dp
     val listRowVertical = 8.dp
+    val choiceRowPaddingHorizontal = 12.dp
+    val choiceRowPaddingVertical = 10.dp
+    val choiceTileSize = 32.dp
+    val choiceTileCorner = 8.dp
+    val choiceIconSize = 16.dp
+    val choiceSpinnerStroke = 2.dp
+    val choiceGap = 12.dp
+    val choiceTrailSize = 16.dp
+    val choiceTextGap = 2.dp
     val undoBarGap = 12.dp
     val progressLineWidth = 2.dp
     val noteEditorMinHeight = 120.dp
@@ -147,10 +159,22 @@ object NostosSizes {
     val topicLabelPaddingHorizontal = 10.dp
     val topicLabelPaddingVertical = 2.dp
 
+    // Topic kinds editor.
+    val kindSwatch = 20.dp
+    val kindSwatchOption = 28.dp
+    val kindSwatchSelectedBorder = 2.dp
+
     // Square left accent rail for highlighted quotes (.nostos-accent-rail).
     val quoteRailWidth = 3.dp
     val quoteRailPaddingStart = 14.dp
     val quoteRailPaddingVertical = 2.dp
+
+    // Document reading page.
+    val documentListMarkerWidth = 24.dp
+    val documentCodePadding = 12.dp
+    val documentImageMinHeight = 120.dp
+    val documentImageMaxHeight = 320.dp
+    val documentTableCellWidth = 140.dp
 
     // PDF reader chrome.
     val pdfPenSize = 28.dp
@@ -199,6 +223,14 @@ object NostosSizes {
     val heroMinRowWidth = 300.dp
     const val LARGE_TEXT_SCALE = 1.5f
     val minThreeColumnWidth = 340.dp
+
+    // Book page controls and sheets.
+    const val PAGE_INPUT_MAX_DIGITS = 6
+    val starTouchTarget = touchTarget
+
+    /** Empty space at each side of a star, so a row of stars can start at the text margin. */
+    val starInset = (starTouchTarget - iconMedium) / 2
+    val pageInputWidth = 80.dp
 
     /** Below this width, large text moves Home's Capture action into the top bar. */
     val narrowCaptureTopBarWidth = 360.dp

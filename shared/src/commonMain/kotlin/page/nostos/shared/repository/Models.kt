@@ -635,6 +635,10 @@ enum class LibraryWriteKind(
     Cover("COVER"),
     BookDelete("BOOK_DELETE"),
     Collection("COLLECTION"),
+    Topic("TOPIC"),
+    TopicKind("TOPIC_KIND_WRITE"),
+    ReadingList("READING_LIST_WRITE"),
+    Writing("WRITING_WRITE"),
     ;
 
     companion object {

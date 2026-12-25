@@ -55,6 +55,8 @@ sealed class NostosError(
         val status: Int,
         /** The server's safe `{ "error": ... }` message, when it sent one. */
         val detail: String? = null,
+        /** The stable `{ "code": ... }` value on routes that send one, such as read-aloud. */
+        val code: String? = null,
     ) : NostosError("server error $status")
 
     /** The answer could not be read as the expected wire shape. */

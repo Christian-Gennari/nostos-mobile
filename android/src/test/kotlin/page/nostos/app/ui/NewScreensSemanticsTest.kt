@@ -18,16 +18,15 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -361,8 +360,10 @@ class NewScreensSemanticsTest {
             .assert(buttonMatcher())
             .performClick()
         assertEquals(1, downloads)
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.book_rating_value, 4)).assertExists()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
+            .performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.book_rating_value, 4)))
         composeRule.onNodeWithText(strings.getString(R.string.book_detail_language)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("English").assertExists()
         composeRule.onNodeWithText("EPUB").assertExists()
@@ -386,7 +387,10 @@ class NewScreensSemanticsTest {
         composeRule.waitForIdle()
         scrollToTop()
         composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).assert(buttonMatcher())
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
+            .performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.book_rating_none)))
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes))
             .assertDoesNotExist()
@@ -531,7 +535,7 @@ class NewScreensSemanticsTest {
     }
 
     @Test
-    fun notesLongPressOpensTheSameOverflowMenu() {
+    fun notesOverflowMenuOpensFromTheRowAction() {
         var deleted: String? = null
         var edited: String? = null
         composeRule.setContent {
@@ -555,16 +559,18 @@ class NewScreensSemanticsTest {
             }
         }
         composeRule
-            .onNodeWithText("we should die of that roar", substring = true)
-            .performTouchInput { longClick() }
+            .onAllNodesWithContentDescription(strings.getString(R.string.notes_more_actions))
+            .onFirst()
+            .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.notes_edit_action)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.notes_copy)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.notes_share)).assertIsDisplayed()
+        composeRule.onAllNodesWithText(strings.getString(R.string.notes_select_action)).onLast().assertIsDisplayed()
         composeRule
             .onNodeWithText(strings.getString(R.string.notes_delete_action))
             .performClick()
-        assertEquals(SampleData.ANNOTATION_SILENCE, deleted)
+        assertEquals(SampleData.ANNOTATION_UNHISTORIC, deleted)
         assertEquals(null, edited)
         assertClickablesHaveRole()
     }

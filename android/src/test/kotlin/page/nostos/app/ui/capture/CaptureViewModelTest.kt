@@ -17,8 +17,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import page.nostos.app.data.BookFileMetadata
 import page.nostos.app.data.IsbnMetadata
 import page.nostos.app.data.OcrEngine
+import page.nostos.app.data.SharedFileKind
+import page.nostos.app.data.StagedSharedFile
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.CaptureSources
@@ -35,12 +38,21 @@ class CaptureViewModelTest {
 
     private class Fixture(
         private val initialText: String? = null,
+        private val initialBookTitle: String? = null,
+        private val initialBookAuthor: String? = null,
+        private val initialBookIsbn: String? = null,
+        private val initialBookPublishedDate: String? = null,
+        private val acquireEntryId: String? = null,
+        private val initialBookId: String? = null,
+        private val initialPage: String? = null,
         private val initialMode: String? = null,
         private val openScannerOnStart: Boolean = false,
     ) {
         val pending = MutableStateFlow(emptyList<page.nostos.shared.repository.PendingBook>())
         val savedNotes = mutableListOf<SavedNote>()
         val paperDrafts = mutableListOf<PaperBookDraft>()
+        val sharedDrafts = mutableListOf<Pair<PaperBookDraft, StagedSharedFile>>()
+        val acquired = mutableListOf<Pair<String, String>>()
         val queued = mutableListOf<String>()
         val retried = mutableListOf<String>()
         var changes = 0
@@ -73,6 +85,10 @@ class CaptureViewModelTest {
                     paperDrafts += draft
                     "local-book-${paperDrafts.size}"
                 },
+                addSharedFileBook = { draft, file ->
+                    sharedDrafts += draft to file
+                    "local-shared-${sharedDrafts.size}"
+                },
                 isOnline = { online },
                 lookupIsbn = { lookupResult },
                 ocrEngine = ocr,
@@ -81,6 +97,14 @@ class CaptureViewModelTest {
                 retryPendingBook = { retried += it },
                 savedState = savedState,
                 initialText = initialText,
+                initialBookTitle = initialBookTitle,
+                initialBookAuthor = initialBookAuthor,
+                initialBookIsbn = initialBookIsbn,
+                initialBookPublishedDate = initialBookPublishedDate,
+                acquireEntryId = acquireEntryId,
+                onAcquireBook = { entryId, bookId -> acquired += entryId to bookId },
+                initialBookId = initialBookId,
+                initialPage = initialPage,
                 initialMode = initialMode,
                 openScannerOnStart = openScannerOnStart,
             )
@@ -93,6 +117,24 @@ class CaptureViewModelTest {
         val page: Int?,
         val source: String,
     )
+
+    @Test
+    fun initialBookPageAndModePrefillTheCaptureFlow(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val photo = Fixture(initialBookId = "book-1", initialPage = "42", initialMode = "photo").create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Photo, photo.state.value.mode)
+            assertEquals("book-1", photo.state.value.photoBookId)
+            assertEquals("42", photo.state.value.photoPage)
+            assertEquals("book-1", photo.state.value.noteBookId)
+            assertEquals("42", photo.state.value.notePage)
+
+            val note = Fixture(initialBookId = "book-2", initialMode = "note").create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Note, note.state.value.mode)
+            assertEquals("book-2", note.state.value.noteBookId)
+            assertEquals("", note.state.value.notePage)
+        }
 
     @Test
     fun quickNoteSavesOfflineWithPageAndSource(): Unit =
@@ -238,6 +280,68 @@ class CaptureViewModelTest {
             assertEquals(CaptureBookError.InvalidIsbn, viewModel.state.value.bookError)
             viewModel.onBarcodeScanned("not-a-book")
             assertEquals(CaptureBookError.InvalidIsbn, viewModel.state.value.bookError)
+        }
+
+    @Test
+    fun bookPrefillOpensBookModeAndAcquiresAfterSaving(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture =
+                Fixture(
+                    initialBookTitle = "Paper Wish",
+                    initialBookAuthor = "Writer",
+                    initialBookIsbn = "9780143127741",
+                    initialBookPublishedDate = "2020",
+                    acquireEntryId = "entry-1",
+                )
+            val viewModel = fixture.create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Book, viewModel.state.value.mode)
+            assertEquals("Paper Wish", viewModel.state.value.bookTitle)
+            assertEquals("Writer", viewModel.state.value.bookAuthor)
+            assertEquals("9780143127741", viewModel.state.value.bookIsbn)
+
+            viewModel.saveBook()
+            advanceUntilIdle()
+            val draft = fixture.paperDrafts.single()
+            assertEquals("Paper Wish", draft.title)
+            assertEquals("Writer", draft.author)
+            assertEquals("9780143127741", draft.isbn)
+            assertEquals("2020", draft.publishedDate)
+            assertEquals(listOf("entry-1" to "local-book-1"), fixture.acquired)
+            assertEquals(listOf("local-book-1"), fixture.queued)
+            assertEquals(CaptureSavedNotice.PaperBook, viewModel.state.value.savedNotice)
+        }
+
+    @Test
+    fun sharedFileBookUsesEntryPrefillAndAcquires(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture =
+                Fixture(
+                    initialBookTitle = "Paper Wish",
+                    initialBookAuthor = "",
+                    initialBookIsbn = "9780143127741",
+                    acquireEntryId = "entry-1",
+                )
+            val viewModel = fixture.create()
+            advanceUntilIdle()
+            val staged =
+                StagedSharedFile(
+                    stagingPath = "/tmp/wish.epub",
+                    fileName = "wish.epub",
+                    kind = SharedFileKind.Epub,
+                    totalBytes = 100L,
+                    sha256 = "abc",
+                )
+            viewModel.saveSharedFile(staged, BookFileMetadata(title = "File title", author = "File author"))
+            advanceUntilIdle()
+            val (draft, file) = fixture.sharedDrafts.single()
+            assertEquals("Paper Wish", draft.title)
+            assertEquals("File author", draft.author)
+            assertEquals("9780143127741", draft.isbn)
+            assertEquals(staged, file)
+            assertEquals(listOf("entry-1" to "local-shared-1"), fixture.acquired)
+            assertEquals(listOf("local-shared-1"), fixture.queued)
+            assertEquals(CaptureSavedNotice.PaperBook, viewModel.state.value.savedNotice)
         }
 
     @Test

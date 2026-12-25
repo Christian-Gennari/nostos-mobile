@@ -33,14 +33,77 @@ class CaptureRepository(
     }
 
     /** Every pending book creation and upload, newest first. */
-    fun observePendingBooks(): Flow<List<PendingBook>> = captureDb.pendingBookDao().observeAll().map { rows -> rows.map { it.toModel() } }
+    fun observePendingBooks(): Flow<List<PendingBook>> =
+        captureDb.pendingBookDao().observeAll().map { rows ->
+            rows.filterNot { it.replaceExisting }.map { it.toModel() }
+        }
 
     /** Pending or failed captures only, without finished rows. */
     fun observeActivePendingBooks(): Flow<List<PendingBook>> =
         captureDb.pendingBookDao().observePending().map { rows -> rows.map { it.toModel() } }
 
+    /** The replacement file upload row for [bookId], or null when none is recorded. */
+    fun observeFileUpload(bookId: String): Flow<PendingBook?> =
+        captureDb.pendingBookDao().observe(bookId).map { row ->
+            row?.takeIf { it.replaceExisting && it.localId == bookId }?.toModel()
+        }
+
     /** One pending row, or null when it is gone. */
     suspend fun pendingBook(localId: String): PendingBook? = captureDb.pendingBookDao().get(localId)?.toModel()
+
+    /**
+     * Records a private staged copy of a new or replacement book file for
+     * [bookId] and returns it ready for the resumable upload worker. The row
+     * keeps its upload session and offset, so a killed app resumes the file.
+     */
+    suspend fun startReplaceFile(
+        bookId: String,
+        localFilePath: String,
+        fileName: String,
+        contentType: String,
+        totalBytes: Long,
+        sha256: String?,
+    ): Boolean {
+        val cleanName = fileName.trim()
+        if (cleanName.isEmpty() || totalBytes <= 0L) return false
+        return captureDb.writeTransaction {
+            val book = mainDb.bookDao().get(bookId) ?: return@writeTransaction false
+            val now = clock.nowMillis()
+            captureDb
+                .pendingBookDao()
+                .upsert(
+                    PendingBookUploadEntity(
+                        localId = bookId,
+                        serverBookId = bookId,
+                        title = book.title,
+                        author = book.author,
+                        isbn = book.isbn,
+                        type = book.type,
+                        format = book.format,
+                        mediaType = book.mediaType,
+                        subtitle = book.subtitle,
+                        description = book.description,
+                        publisher = book.publisher,
+                        publishedDate = book.published,
+                        language = book.language,
+                        series = book.series,
+                        volume = book.volume,
+                        narrator = book.narrator,
+                        pageCount = book.pageCount,
+                        localFilePath = localFilePath,
+                        fileName = cleanName,
+                        contentType = contentType,
+                        totalBytes = totalBytes,
+                        sha256 = sha256,
+                        replaceExisting = true,
+                        state = PendingBookStates.UPLOAD_QUEUED,
+                        createdAtMillis = now,
+                        updatedAtMillis = now,
+                    ),
+                )
+            true
+        }
+    }
 
     /** The capture source recorded for an annotation, or null for notes made in the reader. */
     suspend fun captureSourceFor(annotationId: String): String? = captureDb.captureMetaDao().captureSource(annotationId)
@@ -344,6 +407,7 @@ internal fun PendingBookUploadEntity.toModel(): PendingBook =
         state = PendingBookState.fromWire(state),
         error = error,
         createdAtMillis = createdAtMillis,
+        replaceExisting = replaceExisting,
     )
 
 /** The local book type a staged file creates: audio types are audiobooks, the rest ebooks. */

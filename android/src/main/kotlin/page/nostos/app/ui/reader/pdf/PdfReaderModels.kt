@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import page.nostos.app.R
+import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -292,6 +293,21 @@ fun pdfHighlightDraft(
         topicIds = topicIds,
     )
 
+/** The Ask Nostos context for the open PDF, carrying its book, page and selected words. */
+fun pdfAskNostosContext(state: PdfReaderUiState): AskNostosContext {
+    val selection = state.selection
+    return AskNostosContext(
+        surface = "reader",
+        route = "/reader/${state.bookId}",
+        bookId = state.bookId,
+        bookTitle = state.title.trim().takeIf { it.isNotEmpty() },
+        bookFormat = "pdf",
+        readerType = "pdf",
+        pdfPage = selection?.pageNumber ?: state.currentPage.coerceAtLeast(1),
+        selectedText = selection?.selectedText,
+    )
+}
+
 /** Builds a page note draft with no located geometry (`{pageNumber, yPercent: 0, rects: []}`). */
 fun pdfPageNoteDraft(
     bookId: String,
@@ -379,6 +395,9 @@ object PdfWebPayloads {
         dark: Boolean,
         singlePage: Boolean,
         highlights: List<PdfHighlight>,
+        zoom: String = PdfZoom.JS_FIT_WIDTH,
+        rotation: Int = 0,
+        pageInverted: Boolean = true,
     ): String =
         buildJsonObject {
             put("bookUrl", bookUrl)
@@ -387,5 +406,9 @@ object PdfWebPayloads {
             put("dark", dark)
             put("singlePage", singlePage)
             put("highlights", highlightsArray(highlights))
+            put("rotation", PdfViewPreferences.normaliseRotation(rotation))
+            put("pageInverted", pageInverted)
+            val numericZoom = zoom.trim().toIntOrNull()
+            if (numericZoom != null) put("zoom", numericZoom) else put("zoom", zoom)
         }.toString()
 }

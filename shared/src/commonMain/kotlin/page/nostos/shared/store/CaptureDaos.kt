@@ -109,8 +109,62 @@ internal interface ReadingListOutboxDao {
     @Query("SELECT COUNT(*) FROM reading_list_outbox")
     fun observeCount(): Flow<Int>
 
-    @Query("SELECT entityId FROM reading_list_outbox WHERE kind IN ('ITEM', 'DELETE')")
+    @Query("SELECT entityId FROM reading_list_outbox WHERE kind IN ('ITEM', 'DELETE', 'LINK', 'ACQUIRED')")
     fun observePendingEntityIds(): Flow<List<String>>
+}
+
+@Dao
+internal interface ReadingListDismissedSuggestionDao {
+    @Query("SELECT * FROM reading_list_dismissed_suggestions ORDER BY entryId ASC, bookId ASC")
+    fun observeAll(): Flow<List<ReadingListDismissedSuggestionEntity>>
+
+    @Query("SELECT * FROM reading_list_dismissed_suggestions WHERE entryId = :entryId ORDER BY bookId ASC")
+    suspend fun forEntry(entryId: String): List<ReadingListDismissedSuggestionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: ReadingListDismissedSuggestionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<ReadingListDismissedSuggestionEntity>)
+
+    @Query("DELETE FROM reading_list_dismissed_suggestions WHERE entryId = :entryId")
+    suspend fun deleteForEntry(entryId: String)
+
+    @Query("DELETE FROM reading_list_dismissed_suggestions WHERE entryId = :entryId AND bookId = :bookId")
+    suspend fun delete(
+        entryId: String,
+        bookId: String,
+    )
+
+    @Query("DELETE FROM reading_list_dismissed_suggestions")
+    suspend fun clear()
+}
+
+@Dao
+internal interface ReadingListFailureDao {
+    @Query("SELECT * FROM reading_list_failures ORDER BY failedAtMillis DESC, entityId ASC")
+    fun observeAll(): Flow<List<ReadingListFailureEntity>>
+
+    @Query("SELECT * FROM reading_list_failures WHERE entityId = :entityId ORDER BY failedAtMillis DESC")
+    fun observeFor(entityId: String): Flow<List<ReadingListFailureEntity>>
+
+    @Query("SELECT * FROM reading_list_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): ReadingListFailureEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: ReadingListFailureEntity)
+
+    @Query("DELETE FROM reading_list_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun clear(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("DELETE FROM reading_list_failures WHERE entityId = :entityId")
+    suspend fun clearFor(entityId: String)
 }
 
 @Dao
@@ -120,6 +174,9 @@ internal interface PendingBookDao {
 
     @Query("SELECT * FROM pending_book_uploads WHERE state != 'DONE' ORDER BY createdAtMillis DESC, localId ASC")
     fun observePending(): Flow<List<PendingBookUploadEntity>>
+
+    @Query("SELECT * FROM pending_book_uploads WHERE localId = :localId")
+    fun observe(localId: String): Flow<PendingBookUploadEntity?>
 
     @Query("SELECT * FROM pending_book_uploads WHERE localId = :localId")
     suspend fun get(localId: String): PendingBookUploadEntity?
@@ -165,4 +222,71 @@ internal interface CaptureStateDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(state: CaptureStateEntity)
+}
+
+@Dao
+internal interface WritingOutboxDao {
+    @Query("SELECT * FROM writing_outbox ORDER BY queuedAtMillis ASC, entityId ASC")
+    fun observeAll(): Flow<List<WritingOutboxEntity>>
+
+    @Query("SELECT * FROM writing_outbox ORDER BY queuedAtMillis ASC, entityId ASC")
+    suspend fun all(): List<WritingOutboxEntity>
+
+    @Query("SELECT * FROM writing_outbox WHERE kind = :kind ORDER BY queuedAtMillis ASC, entityId ASC")
+    suspend fun forKind(kind: String): List<WritingOutboxEntity>
+
+    @Query("SELECT * FROM writing_outbox WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): WritingOutboxEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: WritingOutboxEntity)
+
+    @Query("DELETE FROM writing_outbox WHERE kind = :kind AND entityId = :entityId")
+    suspend fun delete(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("DELETE FROM writing_outbox WHERE kind = :kind AND entityId = :entityId AND generation = :generation")
+    suspend fun deleteIfGeneration(
+        kind: String,
+        entityId: String,
+        generation: Long,
+    )
+
+    @Query("DELETE FROM writing_outbox WHERE writingId = :writingId")
+    suspend fun deleteForWriting(writingId: String)
+
+    @Query("SELECT COUNT(*) FROM writing_outbox")
+    fun observeCount(): Flow<Int>
+}
+
+@Dao
+internal interface WritingFailureDao {
+    @Query("SELECT * FROM writing_failures ORDER BY failedAtMillis DESC, entityId ASC")
+    fun observeAll(): Flow<List<WritingFailureEntity>>
+
+    @Query("SELECT * FROM writing_failures WHERE writingId = :writingId ORDER BY failedAtMillis DESC, entityId ASC")
+    fun observeForWriting(writingId: String): Flow<List<WritingFailureEntity>>
+
+    @Query("SELECT * FROM writing_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): WritingFailureEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: WritingFailureEntity)
+
+    @Query("DELETE FROM writing_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun clear(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("DELETE FROM writing_failures WHERE writingId = :writingId")
+    suspend fun clearForWriting(writingId: String)
 }

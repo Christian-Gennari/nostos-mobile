@@ -60,12 +60,14 @@ asks for it.
 5. **Position moves by most recent time.** If another device is ahead while the
    book is open in the reader, the reader offers a quiet "Jump to 42%". When the
    book is closed, the newer position is applied to the local progress at once.
-6. **Order of a sync:** topics, annotations, collections created or changed,
-   progress, book edits, covers, deletes, library, downloads. Progress goes
-   before book edits so an explicit finished date applies after the status.
-   Rating, favourite and review are the work's: a local edit writes every local
-   edition with the same work id, and a pending edit wins over the library
-   snapshot until the server confirms it.
+6. **Order of a sync:** new topics (`/topics/sync`), kind writes, then topic
+   renames, merges, descriptions, kind assignments and deletes, then
+   annotations, collections created or changed, progress, book edits, covers,
+   book deletes, library, downloads. Progress goes before book edits so an
+   explicit finished date applies after the status. Rating, favourite and
+   review are the work's: a local edit writes every local edition with the
+   same work id, and a pending edit wins over the library snapshot until the
+   server confirms it.
 7. **Library writes are optimistic and safe to reject.** Books, covers and
    collections are written to Room with an outbox row in one transaction, and
    repeated edits merge into one pending patch. A network error keeps the row;
@@ -77,6 +79,17 @@ asks for it.
    `floor(page / pageCount * 100)` percent (clamped 1..100, 0 without a page
    count); the last page counts as finished. A paper note anchor is sent as
    `physical_page`; older local `page` rows still read and sync the same way.
+   Topic and kind writes use the same optimistic outbox and refusal handling:
+   rename, merge and delete rewrite local note text with the server's
+   `[[Name]]` rules without queueing note edits, and an unsent local note edit
+   keeps its row and is rewritten in place. A rename onto an existing folded
+   name becomes a merge. A created kind adopts the server's id in topics,
+   pending rows and the kind order. To read unlink and acquire live in
+   `CaptureDatabase`'s outbox; acquiring removes the entry locally at once.
+   Reading list entries keep the wire's suggested books plus a local record of
+   dismissed suggestions. ISBN lookup uses the paired server when it advertises
+   `isbn_lookup` and the phone is online; without the feature or offline it
+   keeps the Open Library lookup.
 8. **Capture has its own database and queues.** To read list entries, offline
    paper book creation and resumable shared-file uploads live in
    `CaptureDatabase` (`nostos-capture.db`). Notes still go through the
@@ -93,6 +106,16 @@ asks for it.
    Resuming sends an HTTP Range request, completion renames the `.part` file
    atomically, and Wi-Fi-only is the default with a per-download mobile-data
    override. Removing a file never deletes book metadata, notes or progress.
+11. **Documents are a copy; document writes are phone data.** The tree, cached
+   content and kept notes live in `NostosDatabase` because they copy the
+   paired server. Creates, note attaches and detaches queue in
+   `CaptureDatabase`'s outbox with the same retry and refusal rules as the
+   other capture writes: a client UUID makes a create idempotent, creates
+   send before attaches and detaches, a definite refusal drops the row and
+   records a `LibraryWriteFailure`, and a 404 for a document deleted on the
+   web drops its local copy. Every opened document and its kept notes stay
+   readable offline. Without the `writings` feature the app hides Documents
+   and queues nothing.
 
 ## Highlight anchors
 
@@ -118,6 +141,8 @@ about 64 characters before and after it.
 - Unpairing deletes books, notes and the token from the phone. If changes have
   not synced, the app says so first.
 - No analytics or trackers. Crash reports are shared only if the person chooses to.
+- Ask Nostos voice notes are recorded only into the app cache and deleted after transcription, on cancel and at app start. The app asks for `RECORD_AUDIO` on the first tap and never logs audio or text.
+- Settings links to the web app carry only the paired server's origin and a fixed section path; feedback opens `https://nostos.page/feedback?from=app` only on Nostos Cloud. No token, email or personal value goes in a URL.
 
 ## Tests
 

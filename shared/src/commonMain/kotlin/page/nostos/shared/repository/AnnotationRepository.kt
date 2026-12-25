@@ -1,8 +1,12 @@
 package page.nostos.shared.repository
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import page.nostos.shared.store.AnnotationEntity
+import page.nostos.shared.store.AnnotationTopicEntity
+import page.nostos.shared.store.AnnotationWithTopics
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.OutboxKinds
 import page.nostos.shared.store.PlacedStates
@@ -34,6 +38,9 @@ class AnnotationRepository(
      */
     companion object {
         const val UNDO_WINDOW_MILLIS = 10_000L
+
+        /** How many related notes or same-book peers an open note shows. */
+        const val RELATED_LIMIT = 4
     }
 
     /** Recent annotations across books, newest edit first. */
@@ -107,10 +114,11 @@ class AnnotationRepository(
                     .lowercase()
                     .ifEmpty { "unknown" }
             val audioAnchor = AudioAnchorKind.isAudio(rawAnchorKind)
+            val hasClipEnd = draft.clipEndSeconds != null || !draft.passageEnd.isNullOrBlank()
             val clipStart =
-                draft.clipStartSeconds ?: if (audioAnchor) parseAudioSeconds(draft.sourceAnchorValue) else null
+                draft.clipStartSeconds ?: if (audioAnchor && hasClipEnd) parseAudioSeconds(draft.sourceAnchorValue) else null
             val clipEnd =
-                draft.clipEndSeconds ?: if (audioAnchor) parseAudioSeconds(draft.passageEnd) else null
+                draft.clipEndSeconds ?: if (audioAnchor && hasClipEnd) parseAudioSeconds(draft.passageEnd) else null
             require(clipStart == null || (clipStart.isFinite() && clipStart >= 0.0)) {
                 "Clip start must be a non-negative number"
             }
@@ -395,6 +403,74 @@ class AnnotationRepository(
             true
         }
 
+    /**
+     * Moves a live note's anchor to a new place, keeping its content, quote
+     * (unless [selectedText] replaces it), colour, kind and topic links, and
+     * queues the update for sync in the same transaction. Returns false when
+     * the annotation is gone, deleted or the audio bounds are invalid.
+     */
+    suspend fun repin(
+        id: String,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String? = null,
+        contextBefore: String? = null,
+        contextAfter: String? = null,
+        passageTitle: String? = null,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis != null) return@writeTransaction false
+            val rawAnchorKind =
+                sourceAnchorKind
+                    .trim()
+                    .lowercase()
+                    .ifEmpty { "unknown" }
+            val audioAnchor = AudioAnchorKind.isAudio(rawAnchorKind)
+            val hasClipEnd = !passageEnd.isNullOrBlank()
+            val clipStart = if (audioAnchor && hasClipEnd) parseAudioSeconds(sourceAnchorValue) else null
+            val clipEnd = if (audioAnchor && hasClipEnd) parseAudioSeconds(passageEnd) else null
+            if (clipStart != null && clipEnd != null && clipEnd <= clipStart) return@writeTransaction false
+            val anchorKind =
+                if (audioAnchor && clipStart != null && clipEnd != null) {
+                    AudioAnchorKind.CLIP
+                } else {
+                    rawAnchorKind
+                }
+            val startValue = sourceAnchorValue ?: clipStart?.let { formatAudioSeconds(it) }
+            val endValue = passageEnd ?: clipEnd?.let { formatAudioSeconds(it) }
+            val nextSelectedText = selectedText ?: existing.selectedText
+            val now = db.effectiveNowMillis(clock)
+            val updated =
+                existing.copy(
+                    cfiRange = cfiRange,
+                    sourceAnchorKind = anchorKind,
+                    sourceAnchorValue = startValue,
+                    contextBefore = contextBefore ?: existing.contextBefore,
+                    contextAfter = contextAfter ?: existing.contextAfter,
+                    passageTitle = passageTitle ?: existing.passageTitle,
+                    passageEnd = endValue,
+                    clipStartSeconds = clipStart,
+                    clipEndSeconds = clipEnd,
+                    selectedText = nextSelectedText,
+                    placedState =
+                        wirePlacedStateFor(
+                            cfiRange,
+                            anchorKind,
+                            startValue,
+                            nextSelectedText,
+                        ),
+                    updatedAtMillis = now,
+                    serverUpdatedAtMillis = existing.serverUpdatedAtMillis,
+                )
+            val links = db.annotationDao().topicsOf(id).map { it.topicId }
+            db.annotationDao().replaceAnnotationIndex(updated, links, db.searchDao())
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            true
+        }
+
     /** Marks whether the reader could place the annotation in the book. Local only. */
     suspend fun setPlacedState(
         id: String,
@@ -410,5 +486,175 @@ class AnnotationRepository(
                 }
             db.annotationDao().upsert(existing.copy(placedState = wire))
             true
+        }
+
+    /**
+     * Adds one live topic to every listed live note that does not already have
+     * it, keeping text and other topics. All links, rows and outbox entries are
+     * written in one transaction. Returns the number of notes changed.
+     */
+    suspend fun addTopicToNotes(
+        noteIds: List<String>,
+        topicId: String,
+    ): Int =
+        db.writeTransaction {
+            val topic = db.topicDao().get(topicId)?.takeIf { it.deletedAtMillis == null } ?: return@writeTransaction 0
+            val ids = noteIds.distinct()
+            if (ids.isEmpty()) return@writeTransaction 0
+            val changed =
+                ids.mapNotNull { id ->
+                    val existing = db.annotationDao().get(id) ?: return@mapNotNull null
+                    if (existing.deletedAtMillis != null) return@mapNotNull null
+                    if (db.annotationDao().topicsOf(id).any { it.topicId == topic.id }) return@mapNotNull null
+                    existing
+                }
+            if (changed.isEmpty()) return@writeTransaction 0
+            val now = db.effectiveNowMillis(clock)
+            db.annotationDao().insertTopics(changed.map { AnnotationTopicEntity(it.id, topic.id) })
+            db.annotationDao().upsertAll(changed.map { it.copy(updatedAtMillis = now) })
+            for (existing in changed) {
+                db.outboxDao().enqueue(OutboxKinds.ANNOTATION, existing.id, now)
+            }
+            changed.size
+        }
+
+    /**
+     * Deletes every listed live annotation in one transaction, keeping a
+     * tombstone and one outbox entry per row. Returns false when none exists.
+     */
+    suspend fun deleteAll(ids: List<String>): Boolean =
+        db.writeTransaction {
+            val distinct = ids.distinct()
+            if (distinct.isEmpty()) return@writeTransaction false
+            val now = db.effectiveNowMillis(clock)
+            var found = false
+            for (id in distinct) {
+                val existing = db.annotationDao().get(id) ?: continue
+                found = true
+                if (existing.deletedAtMillis != null) continue
+                val tombstone = existing.copy(deletedAtMillis = now, updatedAtMillis = now)
+                db.annotationDao().upsert(tombstone)
+                db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            }
+            found
+        }
+
+    /**
+     * Restores every listed tombstoned annotation in one transaction, with its
+     * topics and search entry, and queues it for sync. Returns true when all
+     * were restored.
+     */
+    suspend fun restoreAll(ids: List<String>): Boolean =
+        db.writeTransaction {
+            val distinct = ids.distinct()
+            if (distinct.isEmpty()) return@writeTransaction false
+            val now = db.effectiveNowMillis(clock)
+            var allRestored = true
+            for (id in distinct) {
+                val existing = db.annotationDao().get(id)
+                if (existing == null || existing.deletedAtMillis == null) {
+                    allRestored = false
+                    continue
+                }
+                val restored = existing.copy(deletedAtMillis = null, updatedAtMillis = now)
+                db.annotationDao().replaceAnnotationIndex(
+                    restored,
+                    db.annotationDao().topicsOf(id).map { it.topicId },
+                    db.searchDao(),
+                )
+                db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            }
+            allRestored
+        }
+
+    private suspend fun bookTitles(bookIds: List<String>): Map<String, String> {
+        if (bookIds.isEmpty()) return emptyMap()
+        return db.bookDao().getByIds(bookIds.distinct()).associate { it.id to it.title }
+    }
+
+    private fun AnnotationWithTopics.toRelatedNote(
+        titles: Map<String, String>,
+        sharedTopics: List<String>,
+    ): RelatedNote {
+        val quote = annotation.selectedText?.trim().orEmpty()
+        val isQuote = quote.isNotEmpty()
+        val excerpt = if (isQuote) quote else plainNoteText(annotation.content).trim()
+        return RelatedNote(
+            id = annotation.id,
+            bookId = annotation.bookId,
+            bookTitle = titles[annotation.bookId].orEmpty(),
+            createdAtMillis = annotation.createdAtMillis,
+            excerpt = excerpt,
+            isQuote = isQuote,
+            sharedTopics = sharedTopics,
+        )
+    }
+
+    /**
+     * Notes that share at least one live topic with [noteId], most shared
+     * topics first, then newest, capped at [limit]. The note itself and deleted
+     * notes are never included.
+     */
+    suspend fun relatedNotes(
+        noteId: String,
+        limit: Int = RELATED_LIMIT,
+    ): List<RelatedNote> =
+        withContext(Dispatchers.Default) {
+            if (limit <= 0) return@withContext emptyList()
+            val note =
+                db
+                    .annotationDao()
+                    .get(noteId)
+                    ?.takeIf { it.deletedAtMillis == null }
+                    ?: return@withContext emptyList()
+            val linkIds = db.annotationDao().topicsOf(note.id).map { it.topicId }
+            if (linkIds.isEmpty()) return@withContext emptyList()
+            val topics =
+                db
+                    .topicDao()
+                    .getByIds(linkIds.distinct())
+                    .filter { it.deletedAtMillis == null }
+                    .sortedWith(compareBy({ it.normalizedName }, { it.id }))
+            if (topics.isEmpty()) return@withContext emptyList()
+            val topicOrder = topics.map { it.id }
+            val topicNames = topics.associate { it.id to it.name }
+            val candidates = db.annotationDao().candidatesWithTopics(note.id, topicOrder)
+            val titles = bookTitles(candidates.map { it.annotation.bookId })
+            candidates
+                .mapNotNull { candidate ->
+                    val linked = candidate.topicLinks.map { it.topicId }.toSet()
+                    val sharedIds = topicOrder.filter { it in linked }
+                    if (sharedIds.isEmpty()) {
+                        null
+                    } else {
+                        candidate to sharedIds.map { topicNames.getValue(it) }
+                    }
+                }.sortedWith(
+                    compareByDescending<Pair<AnnotationWithTopics, List<String>>> { it.second.size }
+                        .thenByDescending { it.first.annotation.createdAtMillis }
+                        .thenBy { it.first.annotation.id },
+                ).take(limit)
+                .map { (candidate, shared) -> candidate.toRelatedNote(titles, shared) }
+        }
+
+    /**
+     * Other live notes of the same book as [noteId], newest first, capped at
+     * [limit]. The note itself is never included.
+     */
+    suspend fun moreFromBook(
+        noteId: String,
+        limit: Int = RELATED_LIMIT,
+    ): List<RelatedNote> =
+        withContext(Dispatchers.Default) {
+            if (limit <= 0) return@withContext emptyList()
+            val note =
+                db
+                    .annotationDao()
+                    .get(noteId)
+                    ?.takeIf { it.deletedAtMillis == null }
+                    ?: return@withContext emptyList()
+            val candidates = db.annotationDao().candidatesForBook(note.id, note.bookId, limit)
+            val titles = bookTitles(candidates.map { it.annotation.bookId })
+            candidates.map { it.toRelatedNote(titles, emptyList()) }
         }
 }

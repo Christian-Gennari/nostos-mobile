@@ -214,19 +214,33 @@ internal fun placedStateFor(
     selectedText: String?,
 ): PlacedState =
     when {
-        !cfiRange.isNullOrBlank() -> PlacedState.Placed
+        !cfiRange.isNullOrBlank() -> {
+            PlacedState.Placed
+        }
+
+        sourceAnchorKind == "epub_cfi" && sourceAnchorValue?.trim()?.startsWith("epubcfi(") == true -> {
+            PlacedState.Placed
+        }
 
         (
             sourceAnchorKind == "pdf_page" || sourceAnchorKind == "page" ||
                 sourceAnchorKind == "paper_page" || sourceAnchorKind == "physical_page"
         ) &&
-            (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> PlacedState.Placed
+            (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> {
+            PlacedState.Placed
+        }
 
-        AudioAnchorKind.isAudio(sourceAnchorKind) && parseAudioSeconds(sourceAnchorValue) != null -> PlacedState.Placed
+        AudioAnchorKind.isAudio(sourceAnchorKind) && parseAudioSeconds(sourceAnchorValue) != null -> {
+            PlacedState.Placed
+        }
 
-        !selectedText.isNullOrBlank() -> PlacedState.NotPlaced
+        !selectedText.isNullOrBlank() -> {
+            PlacedState.NotPlaced
+        }
 
-        else -> PlacedState.Unknown
+        else -> {
+            PlacedState.Unknown
+        }
     }
 
 internal fun wirePlacedStateFor(

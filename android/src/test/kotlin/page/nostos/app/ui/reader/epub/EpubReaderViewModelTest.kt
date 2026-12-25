@@ -23,6 +23,8 @@ import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.app.ui.reader.HighlightPen
+import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.PassageMarkStore
 import page.nostos.app.ui.reader.PixelBounds
 import page.nostos.app.ui.reader.ReaderPageMode
 import page.nostos.app.ui.reader.ReaderPreferences
@@ -59,6 +61,19 @@ class EpubReaderViewModelTest {
         }
     }
 
+    private class FakePassageMarkStore : PassageMarkStore {
+        val marks = mutableMapOf<String, PassageMark>()
+
+        override fun read(bookId: String): PassageMark? = marks[bookId]
+
+        override fun write(
+            bookId: String,
+            mark: PassageMark?,
+        ) {
+            if (mark == null) marks.remove(bookId) else marks[bookId] = mark
+        }
+    }
+
     private class FakeReader {
         val detail = MutableStateFlow<BookDetail?>(SampleData.mobyDetail)
         val annotations = MutableStateFlow(SampleData.annotations.filter { it.bookId == SampleData.MOBY_ID })
@@ -87,11 +102,14 @@ class EpubReaderViewModelTest {
         var searchFailure: Throwable? = null
         var saveGate: CompletableDeferred<Unit>? = null
         var deleteResult = true
+        var repinResult = true
+        val repinCalls = mutableListOf<List<String?>>()
         private var newId = 0
 
         fun viewModel(
             initialAnnotationId: String? = null,
             preferencesStore: ReaderPreferencesStore = InMemoryPreferencesStore(),
+            passageMarkStore: PassageMarkStore = PassageMarkStore.None,
         ): EpubReaderViewModel =
             EpubReaderViewModel(
                 bookId = SampleData.MOBY_ID,
@@ -152,6 +170,49 @@ class EpubReaderViewModelTest {
                 openBook = { id -> openedBooks += id },
                 closeBook = { id -> closedBooks += id },
                 scheduleSync = { syncs += 1 },
+                passageMarkStore = passageMarkStore,
+                repinAnnotation = {
+                    id,
+                    sourceAnchorKind,
+                    sourceAnchorValue,
+                    cfiRange,
+                    passageEnd,
+                    selectedText,
+                    contextBefore,
+                    contextAfter,
+                    passageTitle,
+                    ->
+                    repinCalls +=
+                        listOf(
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                        )
+                    if (repinResult) {
+                        annotations.value =
+                            annotations.value.map { annotation ->
+                                if (annotation.id == id) {
+                                    annotation.copy(
+                                        cfiRange = cfiRange,
+                                        sourceAnchorKind = sourceAnchorKind,
+                                        sourceAnchorValue = sourceAnchorValue,
+                                        passageEnd = passageEnd,
+                                        selectedText = selectedText ?: annotation.selectedText,
+                                        placedState = PlacedState.Placed,
+                                    )
+                                } else {
+                                    annotation
+                                }
+                            }
+                    }
+                    repinResult
+                },
             )
 
         private fun upsertAnnotation(
@@ -496,6 +557,243 @@ class EpubReaderViewModelTest {
                     .containsKey(id),
             )
             assertEquals(3, fake.syncs)
+        }
+    }
+
+    @Test
+    fun repinMovesAStalePassageWithANewSelectionKeepingTextAndTopics() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val stale =
+                SampleData.annotations
+                    .first()
+                    .copy(
+                        id = "stale-1",
+                        kind = AnnotationKind.Passage,
+                        selectedText = "Old words",
+                        content = "Keep this note",
+                        topicIds = listOf(SampleData.TOPIC_ATTENTION),
+                        placedState = PlacedState.NotPlaced,
+                        cfiRange = null,
+                    )
+            fake.annotations.value = listOf(stale)
+            val viewModel = fake.viewModel()
+            runCurrent()
+
+            viewModel.beginRepin("stale-1")
+            val repin = viewModel.state.value.repin
+            assertEquals("stale-1", repin?.annotationId)
+            assertEquals(true, repin?.isPassage)
+            assertFalse(repin?.failed ?: true)
+
+            viewModel.onSelectionCaptured(
+                selection(
+                    text = "New words",
+                    cfi = "epubcfi(/6/2!/4/2,/2:0,/2:10)",
+                ),
+            )
+            viewModel.saveRepinFromSelection()
+            runCurrent()
+            assertEquals(
+                listOf(
+                    "stale-1",
+                    "epub_cfi",
+                    "epubcfi(/6/2!/4/2/2:0)",
+                    "epubcfi(/6/2!/4/2,/2:0,/2:10)",
+                    "epubcfi(/6/2!/4/2/2:10)",
+                    "New words",
+                    "Chapter 1. Loomings. ",
+                    " Some years ago",
+                    "Chapter 1",
+                ),
+                fake.repinCalls.single(),
+            )
+            assertNull(viewModel.state.value.repin)
+            assertNull(viewModel.state.value.selection)
+            assertEquals(PlacementState.Placed, viewModel.state.value.placements["stale-1"])
+            assertEquals(1, fake.syncs)
+            val updated = fake.annotations.value.single()
+            assertEquals("Keep this note", updated.content)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), updated.topicIds)
+            assertEquals(PlacedState.Placed, updated.placedState)
+        }
+    }
+
+    @Test
+    fun repinFailuresStayInThePillAndCancelClearsIt() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            fake.repinResult = false
+            val stale =
+                SampleData.annotations
+                    .first()
+                    .copy(
+                        id = "stale-1",
+                        kind = AnnotationKind.Note,
+                        selectedText = "Old words",
+                        content = "Keep this note",
+                        placedState = PlacedState.NotPlaced,
+                        cfiRange = null,
+                    )
+            fake.annotations.value = listOf(stale)
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.beginRepin("stale-1")
+            assertEquals(
+                false,
+                viewModel.state.value.repin
+                    ?.isPassage,
+            )
+            viewModel.onSelectionCaptured(selection())
+            viewModel.saveRepinFromSelection()
+            runCurrent()
+            val failed = viewModel.state.value.repin
+            assertNotNull(failed)
+            assertFalse(failed!!.saving)
+            assertTrue(failed.failed)
+            assertNotNull(viewModel.state.value.selection)
+            assertEquals(0, fake.syncs)
+
+            viewModel.cancelRepin()
+            assertNull(viewModel.state.value.repin)
+            assertNull(viewModel.state.value.selection)
+        }
+    }
+
+    @Test
+    fun markingTwoSelectionsSavesOnePassageWithStartAndEnd() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val store = FakePassageMarkStore()
+            val viewModel = fake.viewModel(passageMarkStore = store)
+            runCurrent()
+
+            viewModel.onSelectionCaptured(selection())
+            viewModel.markPassageFromSelection()
+            runCurrent()
+            val first = viewModel.state.value.passageMark
+            assertNotNull(first)
+            assertEquals("epub", first?.format)
+            assertEquals("epubcfi(/6/2!/4/2/1:0)", first?.start)
+            assertEquals("epubcfi(/6/2!/4/2/1:14)", first?.end)
+            assertEquals("Call me Ishmael.", first?.excerpt)
+            assertNull(viewModel.state.value.selection)
+            assertNull(viewModel.state.value.passageDraft)
+            assertEquals(first, store.marks[SampleData.MOBY_ID])
+
+            viewModel.onSelectionCaptured(
+                selection(
+                    text = "Some years ago",
+                    cfi = "epubcfi(/6/2!/4/2,/2:0,/2:20)",
+                ),
+            )
+            viewModel.markPassageFromSelection()
+            runCurrent()
+            val draft = viewModel.state.value.passageDraft
+            assertNotNull(draft)
+            assertEquals("epub", draft?.format)
+            assertEquals("epub_cfi", draft?.anchorKind)
+            assertEquals("epubcfi(/6/2!/4/2/1:0)", draft?.start)
+            assertEquals("epubcfi(/6/2!/4/2/2:20)", draft?.end)
+            assertEquals("Loomings", draft?.title)
+            assertTrue(draft?.selectedText?.contains("Call me Ishmael.") == true)
+            assertTrue(draft?.selectedText?.contains("Some years ago") == true)
+            // The pill stays open while its save sheet is shown.
+            assertEquals(first, viewModel.state.value.passageMark)
+
+            viewModel.updatePassageTitle("A remembered passage")
+            viewModel.updatePassageNote("Why [[Memory]]")
+            viewModel.togglePassageTopic(SampleData.TOPIC_ATTENTION)
+            viewModel.togglePassageTopic(SampleData.TOPIC_MORAL_LUCK)
+            viewModel.togglePassageTopic(SampleData.TOPIC_MORAL_LUCK)
+            viewModel.savePassageDraft()
+            runCurrent()
+            val saved = fake.savedDrafts.single()
+            assertEquals(AnnotationKind.Passage, saved.kind)
+            assertEquals("A remembered passage", saved.passageTitle)
+            assertEquals("Why [[Memory]]", saved.content)
+            assertEquals("epubcfi(/6/2!/4/2/1:0)", saved.sourceAnchorValue)
+            assertEquals("epubcfi(/6/2!/4/2/2:20)", saved.passageEnd)
+            assertEquals("epubcfi(/6/2!/4/2,/1:0,/2:20)", saved.cfiRange)
+            assertEquals("epub_cfi", saved.sourceAnchorKind)
+            assertEquals("sage", saved.highlightColour)
+            assertEquals(
+                setOf(SampleData.TOPIC_ATTENTION, SampleData.TOPIC_MEMORY),
+                saved.topicIds.toSet(),
+            )
+            assertNull(viewModel.state.value.passageDraft)
+            assertNull(viewModel.state.value.passageMark)
+            assertNull(store.marks[SampleData.MOBY_ID])
+            assertEquals(1, fake.syncs)
+        }
+    }
+
+    @Test
+    fun openPassageMarkSurvivesReopeningAndJumpsBackToItsStart() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val store = FakePassageMarkStore()
+            val first = fake.viewModel(passageMarkStore = store)
+            runCurrent()
+            first.onSelectionCaptured(selection())
+            first.markPassageFromSelection()
+            runCurrent()
+
+            val reopened = FakeReader().viewModel(passageMarkStore = store)
+            runCurrent()
+            val mark = reopened.state.value.passageMark
+            assertNotNull(mark)
+            assertEquals(PassageMark.FORMAT_EPUB, mark?.format)
+            assertEquals("epubcfi(/6/2!/4/2/1:0)", mark?.start)
+            assertEquals("epubcfi(/6/2!/4/2/1:14)", mark?.end)
+
+            reopened.goToPassageMark()
+            val navigation = reopened.state.value.navigation
+            assertNotNull(navigation)
+            assertEquals("epubcfi(/6/2!/4/2/1:0)", navigation?.locatorString)
+            assertEquals("Call me Ishmael.", navigation?.quoteText)
+
+            reopened.cancelPassageMark()
+            assertNull(reopened.state.value.passageMark)
+            assertNull(store.marks[SampleData.MOBY_ID])
+        }
+    }
+
+    @Test
+    fun failedOrUntitledPassageSaveKeepsTheDraftAndMark() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val store = FakePassageMarkStore()
+            val viewModel = fake.viewModel(passageMarkStore = store)
+            runCurrent()
+            viewModel.onSelectionCaptured(selection())
+            viewModel.markPassageFromSelection()
+            viewModel.onSelectionCaptured(
+                selection(text = "Some years ago", cfi = "epubcfi(/6/2!/4/2,/2:0,/2:20)"),
+            )
+            viewModel.markPassageFromSelection()
+            runCurrent()
+
+            viewModel.updatePassageTitle("  ")
+            viewModel.savePassageDraft()
+            runCurrent()
+            assertTrue(fake.savedDrafts.isEmpty())
+            assertNotNull(viewModel.state.value.passageDraft)
+
+            fake.saveGate = CompletableDeferred<Unit>().apply { completeExceptionally(RuntimeException("disk full")) }
+            viewModel.updatePassageTitle("A title")
+            viewModel.savePassageDraft()
+            runCurrent()
+            val draft = viewModel.state.value.passageDraft
+            assertNotNull(draft)
+            assertFalse(draft!!.saving)
+            assertTrue(draft.failed)
+            assertEquals("A title", draft.title)
+            assertNotNull(viewModel.state.value.passageMark)
+            assertNotNull(store.marks[SampleData.MOBY_ID])
+            viewModel.dismissPassageDraft()
+            assertNull(viewModel.state.value.passageDraft)
+            assertNotNull(viewModel.state.value.passageMark)
         }
     }
 

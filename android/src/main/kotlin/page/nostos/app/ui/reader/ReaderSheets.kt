@@ -459,6 +459,7 @@ fun NotesSheet(
                         annotation = annotation,
                         unplaced = unplaced,
                         onClick = { actions.onAnnotationClick(annotation.id) },
+                        onRepin = { actions.onRepinNote(annotation.id) },
                     )
                     LineDivider()
                 }
@@ -472,50 +473,61 @@ private fun AnnotationDrawerRow(
     annotation: Annotation,
     unplaced: Boolean,
     onClick: () -> Unit,
+    onRepin: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = NostosSizes.touchTarget)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = stringResource(R.string.reader_open_highlight),
-                    onClick = onClick,
-                ).semantics(mergeDescendants = true) { role = Role.Button }
-                .padding(vertical = NostosSpacing.medium),
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.medium),
+        verticalAlignment = Alignment.Top,
     ) {
-        if (quote != null) {
-            QuoteBlock(
-                text = quote,
-                style = MaterialTheme.typography.titleLarge,
-                pen = highlightPen(annotation.highlightColour),
-            )
-        }
-        if (annotation.content.isNotBlank()) {
-            Text(
-                text = annotation.content,
-                modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (quote != null) colors.muted else colors.text,
-            )
-        }
-        annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
-            Text(
-                text = passage,
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
+        Column(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.reader_open_highlight),
+                        onClick = onClick,
+                    ).semantics(mergeDescendants = true) { role = Role.Button },
+        ) {
+            if (quote != null) {
+                QuoteBlock(
+                    text = quote,
+                    style = MaterialTheme.typography.titleLarge,
+                    pen = highlightPen(annotation.highlightColour),
+                )
+            }
+            if (annotation.content.isNotBlank()) {
+                Text(
+                    text = annotation.content,
+                    modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (quote != null) colors.muted else colors.text,
+                )
+            }
+            annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
+                Text(
+                    text = passage,
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+            if (unplaced) {
+                Text(
+                    text = stringResource(R.string.reader_not_placed_description),
+                    modifier = Modifier.padding(top = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.text,
+                )
+            }
         }
         if (unplaced) {
-            Text(
-                text = stringResource(R.string.reader_not_placed_description),
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = NostosType.detailMuted,
-                color = colors.text,
+            NostosTextAction(
+                text = stringResource(R.string.reader_repin_action),
+                onClick = onRepin,
             )
         }
     }

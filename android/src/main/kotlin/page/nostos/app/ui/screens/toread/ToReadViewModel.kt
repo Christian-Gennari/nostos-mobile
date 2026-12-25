@@ -10,17 +10,30 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import page.nostos.app.data.IsbnMetadata
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
+import page.nostos.shared.util.isbnFromBarcode
+import page.nostos.shared.util.normalizeIsbn
 
 /** One entry with its linked library book when this phone knows it. */
 data class ToReadEntry(
     val entry: ReadingListEntry,
     val book: BookSummary?,
 )
+
+/** The quiet message shown under the ISBN field after a lookup. */
+enum class ToReadIsbnMessage {
+    NotFound,
+    Unavailable,
+    InvalidIsbn,
+}
 
 /** The add or edit sheet state. */
 data class ToReadEditState(
@@ -36,6 +49,33 @@ data class ToReadEditState(
     val saving: Boolean = false,
     val failed: Boolean = false,
     val missingTitle: Boolean = false,
+    val lookupBusy: Boolean = false,
+    /** What the last lookup filled in; a later lookup may replace it, but never typed words. */
+    val lookedUpTitle: String? = null,
+    val lookedUpAuthor: String? = null,
+    val lookupMessage: ToReadIsbnMessage? = null,
+    val scannerOpen: Boolean = false,
+)
+
+/** One library book offered when the reader says they got a book. */
+data class ToReadAcquireChoice(
+    val id: String,
+    val title: String,
+    val author: String? = null,
+    val coverVersion: String? = null,
+)
+
+/** The "I got this book" sheet state for one unowned entry. */
+data class ToReadAcquireState(
+    val entryId: String,
+    val title: String,
+    val author: String? = null,
+    val isbn: String? = null,
+    val publishedDate: String? = null,
+    val hasReason: Boolean = false,
+    val choices: List<ToReadAcquireChoice> = emptyList(),
+    val busy: Boolean = false,
+    val failed: Boolean = false,
 )
 
 /** The deleted entry waiting for an undo. */
@@ -52,9 +92,12 @@ data class ToReadUiState(
     val nextUp: List<ToReadEntry> = emptyList(),
     val someday: List<ToReadEntry> = emptyList(),
     val editing: ToReadEditState? = null,
+    val acquire: ToReadAcquireState? = null,
     val undo: ToReadUndo? = null,
     val pendingCount: Int = 0,
     val books: List<BookSummary> = emptyList(),
+    val failures: List<LibraryWriteFailure> = emptyList(),
+    val linkWritesSupported: Boolean = true,
 ) {
     val totalCount: Int get() = nextUp.size + someday.size
 }
@@ -62,6 +105,15 @@ data class ToReadUiState(
 private data class ToReadContent(
     val entries: List<ReadingListEntry>,
     val books: List<BookSummary>,
+    val failures: List<LibraryWriteFailure>,
+    val linkWritesSupported: Boolean,
+)
+
+private data class ToReadOverlays(
+    val editing: ToReadEditState?,
+    val acquire: ToReadAcquireState?,
+    val undo: ToReadUndo?,
+    val pendingCount: Int,
 )
 
 class ToReadViewModel(
@@ -73,15 +125,25 @@ class ToReadViewModel(
     private val moveNextUp: suspend (String, Boolean) -> Boolean,
     private val deleteEntry: suspend (String) -> Boolean,
     private val restoreEntry: suspend (String) -> Boolean,
+    private val dismissSuggestedBook: suspend (String, String) -> Boolean = { _, _ -> true },
+    private val observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
+    private val observeLinkSupported: () -> Flow<Boolean> = { flowOf(true) },
+    private val unlinkEntry: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued(it) },
+    private val markAcquired: suspend (String, String) -> LibraryWriteResult = { entryId, _ -> LibraryWriteResult.Queued(entryId) },
+    private val clearFailure: suspend (String) -> Unit = {},
+    private val lookupIsbn: suspend (String) -> IsbnMetadata? = { null },
+    private val isOnline: () -> Boolean = { true },
     private val onLocalChange: () -> Unit = {},
 ) : ViewModel() {
     private val content = MutableStateFlow<ToReadContent?>(null)
     private val error = MutableStateFlow(false)
     private val loadingVisible = MutableStateFlow(false)
     private val editing = MutableStateFlow<ToReadEditState?>(null)
+    private val acquire = MutableStateFlow<ToReadAcquireState?>(null)
     private val undo = MutableStateFlow<ToReadUndo?>(null)
     private var observeJob: Job? = null
     private var undoTimer: Job? = null
+    private var isbnLookupJob: Job? = null
 
     init {
         startObserving()
@@ -97,8 +159,13 @@ class ToReadViewModel(
         observeJob =
             viewModelScope.launch {
                 try {
-                    combine(observeEntries(), observeBooks()) { entries, books ->
-                        ToReadContent(entries, books)
+                    combine(
+                        observeEntries(),
+                        observeBooks(),
+                        observeFailures(),
+                        observeLinkSupported(),
+                    ) { entries, books, failures, linkSupported ->
+                        ToReadContent(entries, books, failures, linkSupported)
                     }.collect { newContent ->
                         content.value = newContent
                         error.value = false
@@ -127,10 +194,10 @@ class ToReadViewModel(
         ) { currentContent, hasError, showLoading ->
             Triple(currentContent, hasError, showLoading)
         }.combine(
-            combine(editing, undo, observePendingCount()) { edit, deleted, pending ->
-                Triple(edit, deleted, pending)
+            combine(editing, acquire, undo, observePendingCount()) { edit, acquiring, deleted, pending ->
+                ToReadOverlays(edit, acquiring, deleted, pending)
             },
-        ) { (currentContent, hasError, showLoading), (edit, deleted, pending) ->
+        ) { (currentContent, hasError, showLoading), overlays ->
             val entries = currentContent?.let { toEntries(it) }.orEmpty()
             val shelf = entries.filter { it.entry.isNextUp }
             val rest = entries.filterNot { it.entry.isNextUp }
@@ -140,15 +207,18 @@ class ToReadViewModel(
                 error = hasError && currentContent == null,
                 nextUp = shelf,
                 someday = rest,
-                editing = edit,
-                undo = deleted,
-                pendingCount = pending,
+                editing = overlays.editing,
+                acquire = overlays.acquire,
+                undo = overlays.undo,
+                pendingCount = overlays.pendingCount,
                 books = currentContent?.books.orEmpty(),
+                failures = currentContent?.failures.orEmpty(),
+                linkWritesSupported = currentContent?.linkWritesSupported ?: true,
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = ToReadUiState(editing = editing.value),
+            initialValue = ToReadUiState(editing = editing.value, acquire = acquire.value),
         )
 
     fun retry() {
@@ -156,11 +226,13 @@ class ToReadViewModel(
     }
 
     fun openAdd() {
+        isbnLookupJob?.cancel()
         editing.value = ToReadEditState()
     }
 
     fun openEdit(id: String) {
         val entry = content.value?.entries?.firstOrNull { it.id == id } ?: return
+        isbnLookupJob?.cancel()
         val linkedId = entry.bookId ?: entry.linkedBookId
         val bookTitle =
             content.value
@@ -182,17 +254,18 @@ class ToReadViewModel(
     }
 
     fun cancelEdit() {
+        isbnLookupJob?.cancel()
         editing.value = null
     }
 
     fun updateEditTitle(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(title = value, missingTitle = false, failed = false)
+        editing.value = current.copy(title = value, missingTitle = false, failed = false, lookupMessage = null)
     }
 
     fun updateEditAuthor(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(author = value)
+        editing.value = current.copy(author = value, lookupMessage = null)
     }
 
     fun updateEditNotes(value: String) {
@@ -207,7 +280,97 @@ class ToReadViewModel(
 
     fun updateEditIsbn(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(isbn = value)
+        isbnLookupJob?.cancel()
+        isbnLookupJob = null
+        editing.value = current.copy(isbn = value, lookupBusy = false, lookupMessage = null)
+        val isbn = normalizeIsbn(value) ?: return
+        startIsbnLookup(isbn)
+    }
+
+    fun openEditScanner() {
+        val current = editing.value ?: return
+        editing.value = current.copy(scannerOpen = true, lookupMessage = null)
+    }
+
+    fun closeEditScanner() {
+        val current = editing.value ?: return
+        editing.value = current.copy(scannerOpen = false)
+    }
+
+    fun onEditBarcodeScanned(code: String) {
+        val current = editing.value ?: return
+        val isbn = isbnFromBarcode(code)
+        if (isbn == null) {
+            isbnLookupJob?.cancel()
+            isbnLookupJob = null
+            editing.value =
+                current.copy(
+                    scannerOpen = false,
+                    lookupBusy = false,
+                    lookupMessage = ToReadIsbnMessage.InvalidIsbn,
+                )
+            return
+        }
+        isbnLookupJob?.cancel()
+        isbnLookupJob = null
+        editing.value =
+            current.copy(
+                isbn = isbn,
+                scannerOpen = false,
+                lookupBusy = false,
+                lookupMessage = null,
+            )
+        startIsbnLookup(isbn)
+    }
+
+    private fun startIsbnLookup(isbn: String) {
+        val current = editing.value ?: return
+        isbnLookupJob?.cancel()
+        val entryId = current.id
+        editing.value = current.copy(lookupBusy = true, lookupMessage = null)
+        isbnLookupJob =
+            viewModelScope.launch {
+                val result =
+                    if (!isOnline()) {
+                        Result.failure(IllegalStateException("offline"))
+                    } else {
+                        try {
+                            Result.success(lookupIsbn(isbn))
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (failure: Throwable) {
+                            Result.failure(failure)
+                        }
+                    }
+                val latest = editing.value ?: return@launch
+                if (latest.id != entryId) return@launch
+                if (latest.isbn.let(::normalizeIsbn) != isbn) return@launch
+                if (result.isFailure) {
+                    editing.value = latest.copy(lookupBusy = false, lookupMessage = ToReadIsbnMessage.Unavailable)
+                    return@launch
+                }
+                val metadata = result.getOrNull()
+                val title = metadata?.title?.trim()?.takeIf { it.isNotEmpty() }
+                if (metadata == null || title == null) {
+                    editing.value = latest.copy(lookupBusy = false, lookupMessage = ToReadIsbnMessage.NotFound)
+                    return@launch
+                }
+                val lookedUpAuthor = metadata.author?.trim()?.takeIf { it.isNotEmpty() }
+                editing.value =
+                    latest.copy(
+                        title = if (latest.title.isBlank() || latest.title == latest.lookedUpTitle) title else latest.title,
+                        author =
+                            if (latest.author.isBlank() || latest.author == latest.lookedUpAuthor) {
+                                lookedUpAuthor.orEmpty()
+                            } else {
+                                latest.author
+                            },
+                        lookedUpTitle = title,
+                        lookedUpAuthor = lookedUpAuthor,
+                        lookupBusy = false,
+                        lookupMessage = null,
+                    )
+            }
     }
 
     fun updateEditNextUp(value: Boolean) {
@@ -217,7 +380,117 @@ class ToReadViewModel(
 
     fun selectEditBook(book: BookSummary?) {
         val current = editing.value ?: return
+        if (book == null && current.id != null && current.bookId != null) {
+            unlink(current.id)
+            return
+        }
         editing.value = current.copy(bookId = book?.id, bookTitle = book?.title)
+    }
+
+    fun unlink(id: String) {
+        viewModelScope.launch {
+            val result =
+                try {
+                    unlinkEntry(id)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            if (result !is LibraryWriteResult.Queued) return@launch
+            val current = editing.value
+            if (current?.id == id) {
+                editing.value = current.copy(bookId = null, bookTitle = null)
+            }
+            onLocalChange()
+        }
+    }
+
+    fun dismissFailure(entityId: String) {
+        viewModelScope.launch {
+            try {
+                clearFailure(entityId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The notice stays if the local store cannot clear it.
+            }
+        }
+    }
+
+    fun openAcquire(id: String) {
+        val current = content.value ?: return
+        val entry = current.entries.firstOrNull { it.id == id } ?: return
+        val linkedId = entry.bookId ?: entry.linkedBookId
+        val suggestions = entry.visibleSuggestedBooks
+        val preferredIds =
+            buildList {
+                linkedId?.let { add(it) }
+                suggestions.forEach { suggestion -> add(suggestion.id) }
+            }.distinct()
+        val booksById = current.books.associateBy { it.id }
+        val suggestionsById = suggestions.associateBy { it.id }
+        val preferred =
+            preferredIds.mapNotNull { bookId ->
+                val libraryBook = booksById[bookId]
+                val suggestion = suggestionsById[bookId]
+                val title = libraryBook?.title ?: suggestion?.title ?: return@mapNotNull null
+                ToReadAcquireChoice(
+                    id = bookId,
+                    title = title,
+                    author = libraryBook?.author ?: suggestion?.author,
+                    coverVersion = libraryBook?.coverVersion ?: suggestion?.coverVersion,
+                )
+            }
+        val others =
+            current.books
+                .filter { it.id !in preferredIds }
+                .map { book ->
+                    ToReadAcquireChoice(
+                        id = book.id,
+                        title = book.title,
+                        author = book.author,
+                        coverVersion = book.coverVersion,
+                    )
+                }
+        acquire.value =
+            ToReadAcquireState(
+                entryId = entry.id,
+                title = entry.title,
+                author = entry.author,
+                isbn = entry.isbn,
+                publishedDate = entry.publishedDate,
+                hasReason = !entry.notes.isNullOrBlank(),
+                choices = preferred + others,
+            )
+    }
+
+    fun closeAcquire() {
+        acquire.value = null
+    }
+
+    fun acquireWithBook(bookId: String) {
+        val current = acquire.value ?: return
+        if (current.busy || bookId.isBlank()) return
+        acquire.value = current.copy(busy = true, failed = false)
+        viewModelScope.launch {
+            val result =
+                try {
+                    markAcquired(current.entryId, bookId)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            val latest = acquire.value ?: return@launch
+            if (latest.entryId != current.entryId) return@launch
+            if (result is LibraryWriteResult.Queued) {
+                acquire.value = null
+                onLocalChange()
+            } else {
+                acquire.value = latest.copy(busy = false, failed = true)
+            }
+        }
     }
 
     fun saveEdit() {
@@ -251,11 +524,39 @@ class ToReadViewModel(
             val latest = editing.value ?: return@launch
             if (latest.id != current.id) return@launch
             if (result.isSuccess) {
+                isbnLookupJob?.cancel()
                 editing.value = null
                 onLocalChange()
             } else {
                 editing.value = latest.copy(saving = false, failed = true)
             }
+        }
+    }
+
+    fun linkSuggested(
+        entryId: String,
+        bookId: String,
+    ) {
+        val entry = content.value?.entries?.firstOrNull { it.id == entryId } ?: return
+        viewModelScope.launch {
+            val result =
+                try {
+                    saveEntry(entry.toDraft(bookId = bookId))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Throwable) {
+                    Result.failure(failure)
+                }
+            if (result.isSuccess) onLocalChange()
+        }
+    }
+
+    fun dismissSuggestion(
+        entryId: String,
+        bookId: String,
+    ) {
+        viewModelScope.launch {
+            runLocal { dismissSuggestedBook(entryId, bookId) }
         }
     }
 
@@ -287,7 +588,10 @@ class ToReadViewModel(
         viewModelScope.launch {
             val deleted = runLocal { deleteEntry(id) }
             if (!deleted) return@launch
-            if (editing.value?.id == id) editing.value = null
+            if (editing.value?.id == id) {
+                isbnLookupJob?.cancel()
+                editing.value = null
+            }
             undo.value = ToReadUndo(id)
             onLocalChange()
             undoTimer?.cancel()
@@ -329,6 +633,19 @@ class ToReadViewModel(
         }
 
     private fun String.orNullIfBlank(): String? = trim().takeIf { it.isNotEmpty() }
+
+    private fun ReadingListEntry.toDraft(bookId: String? = this.bookId): ReadingListDraft =
+        ReadingListDraft(
+            id = id,
+            title = title,
+            author = author,
+            isbn = isbn,
+            notes = notes,
+            recommendedBy = recommendedBy,
+            publishedDate = publishedDate,
+            bookId = bookId,
+            isNextUp = isNextUp,
+        )
 
     companion object {
         const val LOADING_DELAY_MILLIS = 300L

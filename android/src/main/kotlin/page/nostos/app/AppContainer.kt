@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -33,6 +35,7 @@ import page.nostos.app.data.AndroidDownloadNetworkChecker
 import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
+import page.nostos.app.data.AndroidVoiceRecorder
 import page.nostos.app.data.BookDownloadManager
 import page.nostos.app.data.BookUploadScheduler
 import page.nostos.app.data.DailyHighlightStore
@@ -49,21 +52,30 @@ import page.nostos.app.data.NetworkWatcher
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
 import page.nostos.app.data.PlaybackPreferencesStore
+import page.nostos.app.data.ReadAloudPreferencesStore
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsDownloadPreferences
 import page.nostos.app.data.SharedPrefsLibraryChoicesStore
 import page.nostos.app.data.SharedPrefsPlaybackPreferencesStore
+import page.nostos.app.data.SharedPrefsReadAloudPreferencesStore
 import page.nostos.app.data.SharedPrefsReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.data.VoiceRecorder
 import page.nostos.app.data.WorkManagerBookUploadScheduler
 import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
 import page.nostos.app.player.AudioPlayerController
 import page.nostos.app.player.ClipPlayerController
+import page.nostos.app.readaloud.AndroidDeviceSpeechEngine
+import page.nostos.app.readaloud.AndroidReadAloudAudioPlayer
+import page.nostos.app.readaloud.ReadAloudAudioFocus
+import page.nostos.app.readaloud.ReadAloudService
+import page.nostos.app.readaloud.ReadAloudSession
+import page.nostos.app.readaloud.ReadAloudStatus
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
@@ -93,6 +105,7 @@ import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
 import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.TopicRepository
+import page.nostos.shared.repository.WritingRepository
 import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.NostosDatabase
@@ -190,10 +203,22 @@ class AppContainer(
             .TesseractOcrEngine(appContext)
     }
 
-    /** Optional online ISBN metadata lookup; only called when a network exists. */
+    /** Online ISBN lookup: the paired server when it supports it, else Open Library. */
     val isbnLookup: page.nostos.app.data.IsbnLookup =
         page.nostos.app.data
-            .OpenLibraryIsbnLookup()
+            .ServerFirstIsbnLookup(
+                fallback =
+                    page.nostos.app.data
+                        .OpenLibraryIsbnLookup(),
+                isOnline = {
+                    page.nostos.app.data.NetworkStatus
+                        .isOnline(appContext)
+                },
+                supportsServerLookup = {
+                    this::serverFeatures.isInitialized && serverFeatures.supports(ServerFeatures.ISBN_LOOKUP)
+                },
+                apiProvider = { api },
+            )
 
     /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
     private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }
@@ -220,6 +245,17 @@ class AppContainer(
     /** Per-book audiobook speed and the device's skip button lengths. */
     val playbackPreferencesStore: PlaybackPreferencesStore = SharedPrefsPlaybackPreferencesStore(appContext)
 
+    /** Ask Nostos voice notes, recorded only into the app's private cache. */
+    val voiceRecorder: VoiceRecorder =
+        AndroidVoiceRecorder(appContext) {
+            // Otherwise the microphone hears the book.
+            playerController.pause()
+            readAloudSession.pause()
+        }
+
+    /** The read-aloud voice and speed remembered on this phone. */
+    val readAloudPreferencesStore: ReadAloudPreferencesStore = SharedPrefsReadAloudPreferencesStore(appContext)
+
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
 
@@ -241,6 +277,8 @@ class AppContainer(
     lateinit var serverFeatures: ServerFeatures
         private set
     lateinit var readingListRepository: ReadingListRepository
+        private set
+    lateinit var writingRepository: WritingRepository
         private set
     lateinit var captureRepository: CaptureRepository
         private set
@@ -267,6 +305,14 @@ class AppContainer(
     lateinit var clipPlayerController: ClipPlayerController
         private set
 
+    /** Read-aloud voices, controller and voice choice for the open book. */
+    lateinit var readAloudSession: ReadAloudSession
+        private set
+
+    private lateinit var readAloudAudioFocus: ReadAloudAudioFocus
+    private var readAloudPlaybackJob: Job? = null
+    private var readAloudAudiobookJob: Job? = null
+
     private var api: NostosApi? = null
     private var engineOrigin: String? = null
     private var engineAccountId: String? = null
@@ -276,6 +322,7 @@ class AppContainer(
     private var editTriggerJob: Job? = null
     private var tombstoneWakeJob: Job? = null
     private var captureEditTriggerJob: Job? = null
+    private var writingEditTriggerJob: Job? = null
     private var captureWakeJob: Job? = null
     private var statusJob: Job? = null
     private var widgetJob: Job? = null
@@ -303,6 +350,7 @@ class AppContainer(
 
     init {
         bindRepositories()
+        runCatching { voiceRecorder.clearCache() }
     }
 
     /** Reads a widget, shortcut or deep-link intent into the pending launch target. */
@@ -401,10 +449,14 @@ class AppContainer(
         editTriggerJob?.cancel()
         tombstoneWakeJob?.cancel()
         captureEditTriggerJob?.cancel()
+        writingEditTriggerJob?.cancel()
         captureWakeJob?.cancel()
         if (::downloadManager.isInitialized) downloadManager.close()
         if (::playerController.isInitialized) playerController.release()
         if (::clipPlayerController.isInitialized) clipPlayerController.release()
+        readAloudPlaybackJob?.cancel()
+        readAloudAudiobookJob?.cancel()
+        if (::readAloudSession.isInitialized) readAloudSession.stop()
         libraryRepository = LibraryRepository(database)
         serverFeatures = ServerFeatures(database)
         bookEditRepository =
@@ -450,7 +502,15 @@ class AppContainer(
                 originProvider = { sessionStore.state.value?.origin },
                 okHttpClient = okHttpClient,
             )
-        readingListRepository = ReadingListRepository(captureDatabase, clock)
+        bindReadAloud()
+        readingListRepository = ReadingListRepository(captureDatabase, clock, serverFeatures = serverFeatures)
+        writingRepository =
+            WritingRepository(
+                db = database,
+                captureDb = captureDatabase,
+                clock = clock,
+                serverFeatures = serverFeatures,
+            )
         captureRepository =
             CaptureRepository(
                 mainDb = database,
@@ -462,6 +522,15 @@ class AppContainer(
         captureEditTriggerJob =
             scope.launch {
                 readingListRepository
+                    .observePendingCount()
+                    .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
+                    .collect { pending ->
+                        if (pending > 0) requestCaptureSync()
+                    }
+            }
+        writingEditTriggerJob =
+            scope.launch {
+                writingRepository
                     .observePendingCount()
                     .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
                     .collect { pending ->
@@ -494,6 +563,72 @@ class AppContainer(
                     }
             }
         if (observersStarted) startWidgetObserver()
+    }
+
+    /**
+     * Wires read aloud: the two voices, the phone's voice preference, audio
+     * focus and the foreground service while it plays. The audiobook pauses
+     * when reading aloud starts; the audiobook starting stops reading aloud.
+     */
+    private fun bindReadAloud() {
+        readAloudAudioFocus =
+            ReadAloudAudioFocus(appContext) {
+                readAloudSession.pauseForInterruption()
+            }
+        readAloudSession =
+            ReadAloudSession(
+                scope = scope,
+                preferences = readAloudPreferencesStore,
+                featureEnabled = { serverFeatures.supports(ServerFeatures.READ_ALOUD) },
+                readStatus = { language ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.readAloudStatus(language)
+                },
+                fetchSpeech = { text, voiceId, language ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.readAloudSpeech(text, voice = voiceId, language = language)
+                },
+                audioPlayer = AndroidReadAloudAudioPlayer(appContext),
+                speechEngine = AndroidDeviceSpeechEngine(appContext),
+                pauseAudiobook = { playerController.pause() },
+            )
+        readAloudPlaybackJob =
+            scope.launch {
+                readAloudSession.state
+                    .map { it.status }
+                    .distinctUntilChanged()
+                    .collect { status ->
+                        when (status) {
+                            ReadAloudStatus.Starting, ReadAloudStatus.Playing -> {
+                                if (readAloudAudioFocus.acquire()) {
+                                    ReadAloudService.start(appContext)
+                                } else if (status == ReadAloudStatus.Starting) {
+                                    // A call holds the sound, and there is no sentence to resume at yet.
+                                    readAloudSession.stop()
+                                } else {
+                                    readAloudSession.pauseForInterruption()
+                                }
+                            }
+
+                            ReadAloudStatus.Paused -> {
+                                readAloudAudioFocus.abandon()
+                            }
+
+                            ReadAloudStatus.Idle -> {
+                                readAloudAudioFocus.abandon()
+                            }
+                        }
+                    }
+            }
+        readAloudAudiobookJob =
+            scope.launch {
+                playerController.state
+                    .map { it.isPlaying }
+                    .distinctUntilChanged()
+                    .collect { playing ->
+                        if (playing) readAloudSession.stopForAudiobook()
+                    }
+            }
     }
 
     /**
@@ -634,6 +769,48 @@ class AppContainer(
     }
 
     /**
+     * Pulls the Writing Studio tree and pushes queued document writes,
+     * waiting for the answer. False when the phone is offline or not paired.
+     */
+    suspend fun syncDocuments(): Boolean {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return false
+        if (home.reconnect != null) return false
+        val currentApi = api ?: return false
+        return captureSyncMutex.withLock {
+            try {
+                captureSyncEngine.syncWritings(currentApi).syncedWritings
+            } catch (cancellation: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    /**
+     * Fetches one document and its kept notes into the local database so it
+     * reads offline. False when the phone could not reach the server.
+     */
+    suspend fun refreshDocument(writingId: String): Boolean {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return false
+        if (home.reconnect != null) return false
+        val currentApi = api ?: return false
+        return captureSyncMutex.withLock {
+            try {
+                captureSyncEngine.refreshWriting(currentApi, writingId)
+            } catch (cancellation: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    /**
      * Runs one capture sync and keeps transient failures quiet. Cancellation
      * from a closed API client after re-pairing is ignored; cancellation of
      * this coroutine still propagates.
@@ -676,6 +853,32 @@ class AppContainer(
     /** Queues one pending book or staged file upload in WorkManager. */
     fun enqueueBookUpload(localId: String) {
         bookUploadScheduler.enqueue(localId)
+    }
+
+    /** The file upload state for a book replacement, or null when none is queued. */
+    fun observeBookFileUpload(bookId: String) = captureRepository.observeFileUpload(bookId)
+
+    /**
+     * Records a staged replacement file for [bookId] and queues the resumable
+     * upload so a killed app resumes it.
+     */
+    suspend fun startBookFileReplace(
+        bookId: String,
+        staged: page.nostos.app.data.StagedBookFile,
+    ): Boolean {
+        val started =
+            runCatching {
+                captureRepository.startReplaceFile(
+                    bookId = bookId,
+                    localFilePath = staged.stagingPath,
+                    fileName = staged.fileName,
+                    contentType = staged.contentType,
+                    totalBytes = staged.totalBytes,
+                    sha256 = staged.sha256,
+                )
+            }.getOrDefault(false)
+        if (started) enqueueBookUpload(bookId)
+        return started
     }
 
     /** Clears a failed upload marker and queues it again. */

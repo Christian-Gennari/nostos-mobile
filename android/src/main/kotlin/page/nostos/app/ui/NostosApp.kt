@@ -4,7 +4,10 @@ import android.app.Activity
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -46,16 +49,22 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
 import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.NOSTOS_CLOUD_ACCOUNT_URL
 import page.nostos.app.data.isNostosCloudOrigin
+import page.nostos.app.data.saveLocalCoverJpeg
+import page.nostos.app.data.stageBookFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
+import page.nostos.app.navigation.DocumentRoute
+import page.nostos.app.navigation.DocumentsRoute
 import page.nostos.app.navigation.DownloadsRoute
 import page.nostos.app.navigation.HomeRoute
 import page.nostos.app.navigation.LibraryRoute
@@ -71,6 +80,7 @@ import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.player.ClipPlayerBar
 import page.nostos.app.player.MiniPlayerBar
+import page.nostos.app.ui.assistant.AskNostosAvailability
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
@@ -90,12 +100,24 @@ import page.nostos.app.ui.components.ScreenMotion
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
 import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.screens.book.BookPageUiActions
 import page.nostos.app.ui.screens.book.BookScreen
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.brain.BrainScreen
 import page.nostos.app.ui.screens.connect.ConnectEvent
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.document.DocumentScreen
+import page.nostos.app.ui.screens.document.DocumentViewModel
+import page.nostos.app.ui.screens.document.openDocumentWebPage
+import page.nostos.app.ui.screens.document.writingStudioUrl
+import page.nostos.app.ui.screens.documents.DocumentActions
+import page.nostos.app.ui.screens.documents.DocumentPickerHost
+import page.nostos.app.ui.screens.documents.DocumentPickerViewModel
+import page.nostos.app.ui.screens.documents.DocumentsScreen
+import page.nostos.app.ui.screens.documents.DocumentsViewModel
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.downloads.DownloadsScreen
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeScreen
@@ -103,11 +125,13 @@ import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.AdaptiveLibraryScreen
 import page.nostos.app.ui.screens.library.LibraryScreen
 import page.nostos.app.ui.screens.library.LibraryViewModel
+import page.nostos.app.ui.screens.notes.NoteSelectionActions
 import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.pairing.PairingEvent
 import page.nostos.app.ui.screens.pairing.PairingScreen
 import page.nostos.app.ui.screens.pairing.PairingViewModel
 import page.nostos.app.ui.screens.pairing.openPairingPage
+import page.nostos.app.ui.screens.search.SearchCommandId
 import page.nostos.app.ui.screens.search.SearchScreen
 import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsEvent
@@ -118,11 +142,13 @@ import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
 import page.nostos.shared.protocol.AssistantSourceReferenceWire
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.ServerFeatures
 import android.graphics.Color as AndroidColor
 
 @Composable
@@ -167,6 +193,18 @@ fun NostosApp(container: AppContainer) {
                 }
             }
         }
+    }
+}
+
+/** Gives every screen the document actions, inside the shared cover transition. */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+private fun DocumentActionsLayout(
+    actions: DocumentActions,
+    content: @Composable SharedTransitionScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalDocumentActions provides actions) {
+        SharedTransitionLayout(content = content)
     }
 }
 
@@ -225,6 +263,10 @@ private fun AppNavHost(
         container.consumePendingPlayer()
     }
     val session by container.sessionStore.state.collectAsStateWithLifecycle()
+    val writingsSupported by
+        remember(container) {
+            container.serverFeatures.observeSupports(ServerFeatures.WRITINGS)
+        }.collectAsStateWithLifecycle(initialValue = false)
     val isSignedIn = launchState is LaunchState.Home
     val showBottomBar =
         isSignedIn &&
@@ -234,8 +276,12 @@ private fun AppNavHost(
     val showMiniPlayer = isSignedIn && playerState.bookId != null && playerState.loaded && !onPlayerScreen
     val askViewModel: AskNostosViewModel =
         viewModel(factory = remember(container) { AskNostosViewModel.factory(container) })
+    val askState by askViewModel.state.collectAsStateWithLifecycle()
+    val currentTheme by container.themeStore.themeMode.collectAsStateWithLifecycle()
+    val currentThemeIsDark = currentTheme.isDark()
     var askOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var pickerIdsCsv by rememberSaveable { mutableStateOf("") }
     var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
     var signOutBusy by remember { mutableStateOf(false) }
     val accountProfile =
@@ -398,7 +444,25 @@ private fun AppNavHost(
         askOpen = false
         accountMenuOpen = true
     }
-    SharedTransitionLayout {
+    val documentActions =
+        DocumentActions(
+            showDocuments = writingsSupported,
+            onOpenDocuments = {
+                navController.navigate(DocumentsRoute) { launchSingleTop = true }
+            },
+            onOpenDocument = { id ->
+                navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+            },
+            onKeepNotes =
+                if (writingsSupported) {
+                    { noteIds ->
+                        if (noteIds.isNotEmpty()) pickerIdsCsv = noteIds.joinToString(",")
+                    }
+                } else {
+                    null
+                },
+        )
+    DocumentActionsLayout(documentActions) {
         val sharedTransitionScope = this
         Scaffold(
             containerColor = NostosTheme.colors.background,
@@ -711,6 +775,72 @@ private fun AppNavHost(
                                 )
                             }
 
+                            composable<DocumentsRoute> {
+                                val viewModel: DocumentsViewModel = viewModel(factory = factory)
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                    viewModel.refresh()
+                                }
+                                DocumentsScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::retry,
+                                    onQueryChange = viewModel::updateQuery,
+                                    onClearQuery = viewModel::clearQuery,
+                                    onOpenFolder = viewModel::openFolder,
+                                    onOpenDocument = { id ->
+                                        navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+                                    },
+                                    onFolderUp = { viewModel.goUp() },
+                                    onDismissFailure = viewModel::dismissFailure,
+                                )
+                            }
+
+                            composable<DocumentRoute> { entry ->
+                                val route = entry.toRoute<DocumentRoute>()
+                                val documentFactory =
+                                    remember(container, route.writingId) {
+                                        AppViewModelFactory(container, documentWritingId = route.writingId)
+                                    }
+                                val viewModel: DocumentViewModel =
+                                    viewModel(key = "document:${route.writingId}", factory = documentFactory)
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                val origin = container.currentSessionOrigin()
+                                DocumentScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::refresh,
+                                    onRemoveNote = viewModel::removeNote,
+                                    onDismissFailure = viewModel::dismissFailure,
+                                    onOpenNote = { note -> navController.navigate(BookRoute(note.bookId, note.noteId)) },
+                                    onOpenCitation = { citation ->
+                                        scope.launch {
+                                            val note =
+                                                citation.noteId?.let { id ->
+                                                    runCatching { container.annotationRepository.get(id) }.getOrNull()
+                                                }
+                                            if (note != null) {
+                                                navController.navigate(BookRoute(note.bookId, note.id))
+                                            } else if (
+                                                runCatching { container.libraryRepository.book(citation.bookId) }.getOrNull() != null
+                                            ) {
+                                                navController.navigate(BookRoute(citation.bookId))
+                                            }
+                                        }
+                                    },
+                                    onOpenLink = { url -> openDocumentWebPage(context, url) },
+                                    onContinueInWeb =
+                                        origin?.let { base ->
+                                            {
+                                                openDocumentWebPage(
+                                                    context,
+                                                    writingStudioUrl(base, route.writingId),
+                                                )
+                                            }
+                                        },
+                                )
+                            }
+
                             composable<ToReadRoute> {
                                 val viewModel: ToReadViewModel = viewModel(factory = factory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
@@ -742,6 +872,28 @@ private fun AppNavHost(
                                     },
                                     onDelete = viewModel::delete,
                                     onUndoDelete = viewModel::undoDelete,
+                                    onLinkSuggested = viewModel::linkSuggested,
+                                    onDismissSuggestion = viewModel::dismissSuggestion,
+                                    onUnlink = viewModel::unlink,
+                                    onDismissFailure = viewModel::dismissFailure,
+                                    onOpenAcquire = viewModel::openAcquire,
+                                    onCloseAcquire = viewModel::closeAcquire,
+                                    onAcquireBook = viewModel::acquireWithBook,
+                                    onOpenScanner = viewModel::openEditScanner,
+                                    onCloseScanner = viewModel::closeEditScanner,
+                                    onBarcodeScanned = viewModel::onEditBarcodeScanned,
+                                    onAddBookForAcquire = { acquire ->
+                                        viewModel.closeAcquire()
+                                        navController.navigate(
+                                            CaptureRoute(
+                                                bookTitle = acquire.title,
+                                                bookAuthor = acquire.author,
+                                                bookIsbn = acquire.isbn,
+                                                bookPublishedDate = acquire.publishedDate,
+                                                acquireEntryId = acquire.entryId,
+                                            ),
+                                        )
+                                    },
                                 )
                             }
 
@@ -750,9 +902,22 @@ private fun AppNavHost(
                                 CaptureHost(
                                     container = container,
                                     initialText = route.initialText,
+                                    initialBookTitle = route.bookTitle,
+                                    initialBookAuthor = route.bookAuthor,
+                                    initialBookIsbn = route.bookIsbn,
+                                    initialBookPublishedDate = route.bookPublishedDate,
+                                    acquireEntryId = route.acquireEntryId,
+                                    initialBookId = route.initialBookId,
+                                    initialPage = route.initialPage,
                                     initialMode = route.initialMode,
                                     openScanner = route.openScanner,
                                     onBack = { navController.popBackStack() },
+                                    onSaved =
+                                        if (route.acquireEntryId != null) {
+                                            { navController.popBackStack() }
+                                        } else {
+                                            {}
+                                        },
                                 )
                             }
 
@@ -778,6 +943,20 @@ private fun AppNavHost(
                                 val state by viewModel.state.collectAsStateWithLifecycle()
                                 LaunchedEffect(route.bookId, route.startSeconds) {
                                     viewModel.open(route.bookId, route.startSeconds)
+                                }
+
+                                suspend fun openEbookEdition(targetId: String) {
+                                    container.playerController.pause()
+                                    val target = container.libraryRepository.book(targetId)
+                                    val local = container.libraryRepository.localFile(targetId)
+                                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
+                                        target != null &&
+                                        ReaderLauncher.isSupportedFormat(target.format)
+                                    ) {
+                                        ReaderLauncher.open(context, targetId, format = target.format)
+                                    } else {
+                                        navController.navigate(BookRoute(targetId))
+                                    }
                                 }
                                 AudioPlayerScreen(
                                     state = state,
@@ -807,25 +986,55 @@ private fun AppNavHost(
                                         val sourceId = state.player.bookId
                                         if (sourceId != null) {
                                             scope.launch {
-                                                val handoff = container.continueInEdition(sourceId, targetId)
-                                                if (handoff != null) {
-                                                    container.playerController.pause()
-                                                    val target = container.libraryRepository.book(targetId)
-                                                    val local = container.libraryRepository.localFile(targetId)
-                                                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
-                                                        target != null &&
-                                                        ReaderLauncher.isSupportedFormat(target.format)
-                                                    ) {
-                                                        ReaderLauncher.open(context, targetId, format = target.format)
-                                                    } else {
-                                                        navController.navigate(BookRoute(targetId))
-                                                    }
+                                                if (container.continueInEdition(sourceId, targetId) != null) {
+                                                    openEbookEdition(targetId)
                                                 }
+                                            }
+                                        }
+                                    },
+                                    onChooseEdition = chooseEdition@{ targetId ->
+                                        val sourceId =
+                                            state.player.bookId
+                                                ?: return@chooseEdition SwitchEditionOutcome.Failed
+                                        val handoff =
+                                            container.continueInEdition(sourceId, targetId)
+                                                ?: return@chooseEdition SwitchEditionOutcome.PlaceNotFound
+                                        if (handoff.targetType == BookType.Audiobook) {
+                                            navController.navigate(
+                                                PlayerRoute(
+                                                    bookId = handoff.targetBookId,
+                                                    startSeconds = handoff.positionSeconds,
+                                                ),
+                                            ) { launchSingleTop = true }
+                                        } else {
+                                            openEbookEdition(targetId)
+                                        }
+                                        SwitchEditionOutcome.Opened
+                                    },
+                                    onOpenEditionWhereLeft = { targetId ->
+                                        scope.launch {
+                                            val target = container.libraryRepository.book(targetId) ?: return@launch
+                                            if (target.type == BookType.Audiobook) {
+                                                navController.navigate(PlayerRoute(bookId = targetId)) {
+                                                    launchSingleTop = true
+                                                }
+                                            } else {
+                                                openEbookEdition(targetId)
                                             }
                                         }
                                     },
                                     onClearClipError = viewModel::clearClipEditFailed,
                                     onDeleteClip = { annotation -> viewModel.deleteClip(annotation.id) },
+                                    onOpenNote = viewModel::openNoteEditor,
+                                    onNoteContentChange = viewModel::updateNoteDraftContent,
+                                    onToggleNoteTopic = viewModel::toggleNoteDraftTopic,
+                                    onSaveNote = viewModel::saveNoteDraft,
+                                    onDismissNote = viewModel::dismissNoteEditor,
+                                    onStartTimeEdit = viewModel::startTimeEdit,
+                                    onTimeEditChange = viewModel::updateTimeEdit,
+                                    onConfirmTimeEdit = viewModel::confirmTimeEdit,
+                                    onCancelTimeEdit = viewModel::cancelTimeEdit,
+                                    onRepin = viewModel::repinAtCurrentTime,
                                 )
                             }
 
@@ -900,6 +1109,37 @@ private fun AppNavHost(
                                     onTriageSkip = viewModel::triageSkipNext,
                                     onTriagePrevious = viewModel::triagePrevious,
                                     onTriageExit = viewModel::triageExit,
+                                    selection =
+                                        NoteSelectionActions(
+                                            onToggleSelecting = viewModel::toggleSelecting,
+                                            onStartSelecting = viewModel::startSelecting,
+                                            onSetSelected = viewModel::setSelected,
+                                            onSelectAll = viewModel::selectAll,
+                                            onAddTopic = viewModel::addTopicToSelection,
+                                            onCreateTopic = viewModel::createTopicForSelection,
+                                            onDeleteSelected = viewModel::deleteSelected,
+                                            onLeaveSelection = viewModel::leaveSelection,
+                                            onKeepInDocument =
+                                                if (writingsSupported) {
+                                                    {
+                                                        val ids = state.selectedIds
+                                                        if (ids.isNotEmpty()) pickerIdsCsv = ids.joinToString(",")
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                        ),
+                                    onNoteDetailShown = viewModel::showNoteContext,
+                                    onCreateEditTopic = viewModel::createEditTopic,
+                                    onRenameTopic = viewModel::renameTopic,
+                                    onMergeTopic = viewModel::mergeTopic,
+                                    onDeleteTopic = viewModel::deleteTopic,
+                                    onClearTopicFailure = viewModel::clearTopicFailure,
+                                    onCreateKind = viewModel::createKind,
+                                    onUpdateKind = viewModel::updateKind,
+                                    onReorderKinds = viewModel::reorderKinds,
+                                    onDeleteKind = viewModel::deleteKind,
+                                    onSetTopicKinds = viewModel::setTopicKinds,
                                 )
                             }
 
@@ -945,6 +1185,61 @@ private fun AppNavHost(
                                             } else {
                                                 null
                                             },
+                                        onOpenCollection = { collectionId ->
+                                            val choices = container.libraryChoicesStore.load()
+                                            container.libraryChoicesStore.save(
+                                                choices.copy(
+                                                    filter = choices.filter.copy(collectionId = collectionId),
+                                                ),
+                                            )
+                                            navController.navigate(LibraryRoute) {
+                                                popUpTo<HomeRoute>()
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onCommand = { command ->
+                                            when (command) {
+                                                SearchCommandId.AddBook -> {
+                                                    navController.navigate(CaptureRoute(initialMode = "book"))
+                                                }
+
+                                                SearchCommandId.CaptureThought -> {
+                                                    openAskNostos?.invoke()
+                                                }
+
+                                                SearchCommandId.SwitchTheme -> {
+                                                    container.themeStore.setTheme(
+                                                        if (currentThemeIsDark) ThemeMode.Light else ThemeMode.Dark,
+                                                    )
+                                                }
+
+                                                SearchCommandId.GoHome -> {
+                                                    selectTopLevel(TopLevelDestination.Home)
+                                                }
+
+                                                SearchCommandId.GoLibrary -> {
+                                                    selectTopLevel(TopLevelDestination.Library)
+                                                }
+
+                                                SearchCommandId.GoBrain -> {
+                                                    selectTopLevel(TopLevelDestination.Notes)
+                                                }
+
+                                                SearchCommandId.GoToRead -> {
+                                                    navController.navigate(ToReadRoute) { launchSingleTop = true }
+                                                }
+
+                                                SearchCommandId.GoSettings -> {
+                                                    navController.navigate(SettingsRoute) { launchSingleTop = true }
+                                                }
+
+                                                SearchCommandId.GoDownloads -> {
+                                                    navController.navigate(DownloadsRoute) { launchSingleTop = true }
+                                                }
+                                            }
+                                        },
+                                        assistantAvailable =
+                                            showAskInDock && askState.availability == AskNostosAvailability.Available,
                                     )
                                 }
                             }
@@ -984,6 +1279,7 @@ private fun AppNavHost(
                                         }
                                     },
                                     onOpenBilling = { openPairingPage(context, NOSTOS_CLOUD_ACCOUNT_URL) },
+                                    onOpenWebSettings = { url -> openPairingPage(context, url) },
                                 )
                             }
                         }
@@ -1002,6 +1298,23 @@ private fun AppNavHost(
                     }
                 }
             }
+        }
+        if (pickerIdsCsv.isNotEmpty()) {
+            val ids = remember(pickerIdsCsv) { pickerIdsCsv.split(',').filter { it.isNotBlank() } }
+            val pickerFactory =
+                remember(container, ids) {
+                    AppViewModelFactory(container, pickerNoteIds = ids)
+                }
+            val pickerViewModel: DocumentPickerViewModel =
+                viewModel(key = "document-picker:$pickerIdsCsv", factory = pickerFactory)
+            DocumentPickerHost(
+                viewModel = pickerViewModel,
+                onDismiss = { pickerIdsCsv = "" },
+                onOpenDocument = { id ->
+                    pickerIdsCsv = ""
+                    navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+                },
+            )
         }
         if (askOpen) {
             AskNostosHost(
@@ -1088,6 +1401,122 @@ private fun BookDestination(
     val viewModel: BookViewModel =
         viewModel(key = "book:$bookId:${highlightId.orEmpty()}", factory = bookFactory)
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val coverPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val saved =
+                        withContext(Dispatchers.IO) {
+                            runCatching { saveLocalCoverJpeg(context, bookId, uri) }.getOrNull()
+                        }
+                    if (saved != null) viewModel.coverChosen(saved) else viewModel.coverFailed()
+                }
+            }
+        }
+    val filePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    val staged =
+                        withContext(Dispatchers.IO) {
+                            runCatching { stageBookFile(context, uri) }.getOrNull()
+                        }
+                    if (staged != null) viewModel.startReplaceFile(staged) else viewModel.fileStagingFailed()
+                }
+            }
+        }
+    LaunchedEffect(state.deleted) {
+        if (state.deleted) onBack()
+    }
+    val pageActions =
+        BookPageUiActions(
+            onRequestReadingStatus = viewModel::requestReadingStatus,
+            onDismissReset = viewModel::dismissResetConfirm,
+            onConfirmReset = viewModel::confirmResetProgress,
+            onConfirmFinishAll = viewModel::confirmFinishAllEditions,
+            onFinishOnly = viewModel::chooseFinishOnlyThisEdition,
+            onCancelFinishPrompt = viewModel::cancelFinishPrompt,
+            onSetFinishedDate = viewModel::setFinishedDate,
+            onStepPaperPage = viewModel::stepPaperPage,
+            onCommitPaperPage = viewModel::commitPaperPageText,
+            onOpenEditDetails = viewModel::openEditDetails,
+            onRate = viewModel::rate,
+            onRateEdition = viewModel::rateEdition,
+            onEditionRatingAction = viewModel::toggleEditionRatingAction,
+            onToggleFavourite = viewModel::toggleFavourite,
+            onOpenReview = viewModel::openReviewEditor,
+            onReviewDraftChange = viewModel::updateReviewDraft,
+            onDismissReview = viewModel::dismissReviewEditor,
+            onSaveReview = viewModel::saveReview,
+            onClearReview = viewModel::clearReview,
+            onRemoveEditionReview = viewModel::removeEditionReview,
+            onEditDraftChange = viewModel::updateEditDraft,
+            onSelectEditTab = viewModel::selectEditTab,
+            onRevealEditField = viewModel::revealEditField,
+            onRequestCloseEdit = viewModel::requestCloseEdit,
+            onCancelDiscardEdit = viewModel::cancelDiscardEdit,
+            onConfirmDiscardEdit = viewModel::confirmDiscardEdit,
+            onSaveEdit = viewModel::saveEdit,
+            onToggleEditCollection = viewModel::toggleEditCollection,
+            onNewCollectionNameChange = viewModel::updateNewCollectionName,
+            onCreateEditCollection = viewModel::createEditCollection,
+            onFillIsbn = viewModel::fillEditFromIsbn,
+            onOpenEditions = viewModel::openEditions,
+            onCloseEditions = viewModel::closeEditions,
+            onEditionsQueryChange = viewModel::updateEditionsQuery,
+            onRetryEditionSuggestions = viewModel::retryEditionSuggestions,
+            onRequestLinkEdition = viewModel::requestLinkEdition,
+            onRequestUnlinkEdition = viewModel::requestUnlinkEdition,
+            onCancelEditionAction = viewModel::cancelEditionAction,
+            onConfirmLinkEdition = viewModel::confirmLinkEdition,
+            onConfirmUnlinkEdition = viewModel::confirmUnlinkEdition,
+            onDismissEditionsFailure = viewModel::dismissEditionsFailure,
+            onRequestDelete = viewModel::requestDeleteBook,
+            onDismissDelete = viewModel::dismissDeleteConfirm,
+            onConfirmDelete = viewModel::confirmDeleteBook,
+            onRequestRemoveCover = viewModel::requestRemoveCover,
+            onDismissRemoveCover = viewModel::dismissRemoveCover,
+            onConfirmRemoveCover = viewModel::confirmRemoveCover,
+            onChangeCover = {
+                coverPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            onRequestReplaceFile = viewModel::requestReplaceFile,
+            onDismissReplaceFile = viewModel::dismissReplaceFileConfirm,
+            onPickBookFile = { filePicker.launch(arrayOf("*/*")) },
+            onRetryReplaceFile = viewModel::retryReplaceFile,
+            onDismissLocalError = viewModel::dismissLocalError,
+            onDismissFailure = viewModel::dismissFailure,
+            onEditNote = viewModel::editNote,
+            onNoteTextChange = viewModel::updateNoteEditText,
+            onNoteColourChange = viewModel::updateNoteEditColour,
+            onNoteTopicSuggestion = viewModel::applyNoteEditTopicSuggestion,
+            onNoteAddTopic = viewModel::addNoteEditTopic,
+            onNoteRemoveTopic = viewModel::removeNoteEditTopic,
+            onSaveNoteEdit = viewModel::saveNoteEdit,
+            onCancelNoteEdit = viewModel::cancelNoteEdit,
+            onDeleteNote = viewModel::deleteNote,
+            onUndoNoteDelete = viewModel::undoNoteDelete,
+            onAddNote = {
+                navController.navigate(
+                    CaptureRoute(
+                        initialBookId = bookId,
+                        initialPage = state.paperPage?.toString(),
+                        initialMode = "note",
+                    ),
+                ) { launchSingleTop = true }
+            },
+            onAddPhotoQuote = {
+                navController.navigate(
+                    CaptureRoute(
+                        initialBookId = bookId,
+                        initialPage = state.paperPage?.toString(),
+                        initialMode = "photo",
+                    ),
+                ) { launchSingleTop = true }
+            },
+        )
     val content: @Composable () -> Unit = {
         BookScreen(
             state = state,
@@ -1152,7 +1581,16 @@ private fun BookDestination(
                 container.playerController.pause()
                 container.clipPlayerController.play(annotation.bookId, annotation)
             },
+            onRepin = { annotation ->
+                val book = state.detail?.book
+                if (book != null && ReaderLauncher.isSupportedFormat(book.format)) {
+                    ReaderLauncher.open(context, book.id, annotation.id, format = book.format)
+                } else if (book != null) {
+                    navController.navigate(PlayerRoute(book.id))
+                }
+            },
             showBack = showBack,
+            actions = pageActions,
         )
     }
     if (useSharedCover) {

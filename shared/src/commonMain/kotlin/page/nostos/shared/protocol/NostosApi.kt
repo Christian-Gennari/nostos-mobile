@@ -13,6 +13,8 @@ import io.ktor.client.plugins.timeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.accept
 import io.ktor.client.request.delete
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -25,6 +27,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
@@ -342,6 +345,123 @@ class NostosApi(
             readJson(response)
         }
 
+    /** Renames a topic; the server may merge it into an existing topic with the same folded name. */
+    suspend fun renameTopic(
+        id: String,
+        name: String,
+    ): TopicMutationResponse =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topics/${id.encodeURLPathPart()}") {
+                    setBody(TopicRenameRequest(name = name))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Merges topic [id] into [targetId]. */
+    suspend fun mergeTopic(
+        id: String,
+        targetId: String,
+    ): TopicMutationResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/topics/${id.encodeURLPathPart()}/merge") {
+                    setBody(TopicMergeRequest(targetId = targetId))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Sets or clears one topic's description; an empty string clears it. */
+    suspend fun setTopicDescription(
+        id: String,
+        description: String,
+    ): TopicMutationResponse =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topics/${id.encodeURLPathPart()}/description") {
+                    setBody(TopicDescriptionRequest(description = description))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Sets or clears the kind of the given topics. */
+    suspend fun setTopicsKind(
+        topicIds: List<String>,
+        kindId: String?,
+    ): TopicsResponse =
+        call {
+            val body =
+                NostosExplicitNullsJson.encodeToString(
+                    SetTopicsKindRequest.serializer(),
+                    SetTopicsKindRequest(topicIds = topicIds, kindId = kindId),
+                )
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topics/kind") {
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Deletes a topic; the server also answers 204 when it is already gone. */
+    suspend fun deleteTopic(id: String) {
+        call {
+            val response = authenticatedJson("DELETE", "/mobile/v1/topics/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Creates a topic kind; the server chooses its id. */
+    suspend fun createTopicKind(
+        name: String,
+        colorKey: String,
+    ): TopicKindDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/topic-kinds") {
+                    setBody(CreateTopicKindRequest(name = name, colorKey = colorKey))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Updates a topic kind's name, colour (optionally swapping with the current holder) or order. */
+    suspend fun updateTopicKind(
+        id: String,
+        request: UpdateTopicKindRequest,
+    ): List<TopicKindDto> =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topic-kinds/${id.encodeURLPathPart()}") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson<TopicKindsResponse>(response).topicKinds
+        }
+
+    /** Replaces the topic kind order; [ids] must list every kind exactly once. */
+    suspend fun reorderTopicKinds(ids: List<String>): List<TopicKindDto> =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topic-kinds/order") {
+                    setBody(ReorderTopicKindsRequest(ids = ids))
+                }
+            checkStatus(response)
+            readJson<TopicKindsResponse>(response).topicKinds
+        }
+
+    /** Deletes a topic kind; the server also answers 204 when it is already gone. */
+    suspend fun deleteTopicKind(id: String) {
+        call {
+            val response =
+                authenticatedJson("DELETE", "/mobile/v1/topic-kinds/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
     /** Pushes local annotation changes and pulls changes since the cursor. */
     suspend fun syncAnnotations(request: AnnotationsSyncRequest): AnnotationsSyncResponse =
         call {
@@ -513,6 +633,73 @@ class NostosApi(
             }
         }
 
+    /**
+     * Reads which natural voices the paired server offers for [language].
+     * A host without a server voice answers `available = false` with a reason.
+     */
+    suspend fun readAloudStatus(language: String?): ReadAloudStatusDto =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/read-aloud/status") {
+                    if (!language.isNullOrBlank()) parameter("language", language)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
+     * Renders [text] as one sentence of audio and returns the bytes as the
+     * server sent them. The text is never logged. A refusal keeps the server's
+     * stable code on [NostosError.ServerError.code], which the reader uses to
+     * choose its fallback notice.
+     */
+    suspend fun readAloudSpeech(
+        text: String,
+        voice: String? = null,
+        language: String? = null,
+    ): ByteArray =
+        call {
+            val token = tokenOrFail()
+            val body =
+                NostosJson.encodeToString(
+                    ReadAloudSpeechRequest.serializer(),
+                    ReadAloudSpeechRequest(text = text, voice = voice, language = language),
+                )
+            val response =
+                client.post(url("/mobile/v1/read-aloud/speech")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    contentType(ContentType.Application.Json)
+                    accept(ContentType.Any)
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            val status = response.status.value
+            if (status in 200..299) {
+                try {
+                    response.body<ByteArray>()
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Throwable) {
+                    if (isMalformed(failure)) throw NostosError.MalformedAnswer(failure)
+                    throw wrapFailure(failure)
+                }
+            } else {
+                val detail =
+                    try {
+                        val text = response.bodyAsChannel().toByteArray().decodeToString()
+                        runCatching { NostosJson.decodeFromString(ErrorResponse.serializer(), text) }.getOrNull()
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                throw NostosError.ServerError(
+                    status = status,
+                    detail = detail?.error?.takeIf { it.isNotBlank() },
+                    code = detail?.code?.takeIf { it.isNotBlank() },
+                )
+            }
+        }
+
     /** Reads the whole To read list. */
     suspend fun readingList(): ReadingListResponse =
         call {
@@ -562,6 +749,103 @@ class NostosApi(
         call {
             val response =
                 authenticatedJson("DELETE", "/mobile/v1/reading-list/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Links a To read entry to a library book, or unlinks it when [bookId] is null. */
+    suspend fun linkReadingListEntry(
+        id: String,
+        bookId: String?,
+    ): ReadingListEntryDto =
+        call {
+            val body =
+                NostosExplicitNullsJson.encodeToString(
+                    ReadingListLinkRequest.serializer(),
+                    ReadingListLinkRequest(bookId = bookId),
+                )
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/reading-list/${id.encodeURLPathPart()}/link") {
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Marks a To read entry as acquired: the server writes its reason note on [bookId] and removes the entry. */
+    suspend fun markReadingListAcquired(
+        id: String,
+        bookId: String,
+    ) {
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/reading-list/${id.encodeURLPathPart()}/acquired") {
+                    setBody(ReadingListAcquiredRequest(bookId = bookId))
+                }
+            checkStatus(response)
+        }
+    }
+
+    /** Reads the Writing Studio tree metadata (folders and documents, without content). */
+    suspend fun writings(): WritingsResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/writings")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads one document or folder with its content. */
+    suspend fun writing(id: String): WritingContentDto =
+        call {
+            val response = authenticatedGet("/mobile/v1/writings/${id.encodeURLPathPart()}")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Creates a folder or document. A client-made [CreateWritingRequest.id] makes a retry idempotent. */
+    suspend fun createWriting(request: CreateWritingRequest): WritingDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/writings") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads the notes kept in one document. */
+    suspend fun writingNotes(id: String): List<WritingNoteDto> =
+        call {
+            val response = authenticatedGet("/mobile/v1/writings/${id.encodeURLPathPart()}/notes")
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Keeps one note in a document. A repeat answers 200 with the same kept note. */
+    suspend fun attachWritingNote(
+        writingId: String,
+        noteId: String,
+    ): WritingNoteDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/writings/${writingId.encodeURLPathPart()}/notes") {
+                    setBody(AddWritingNoteRequest(noteId = noteId))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Removes one kept note from a document. A repeat answers 204. */
+    suspend fun detachWritingNote(
+        writingId: String,
+        noteId: String,
+    ) {
+        call {
+            val response =
+                authenticatedJson(
+                    "DELETE",
+                    "/mobile/v1/writings/${writingId.encodeURLPathPart()}/notes/${noteId.encodeURLPathPart()}",
+                ) {}
             checkStatus(response)
         }
     }
@@ -684,6 +968,14 @@ class NostosApi(
             readJson<WorkSuggestionsResponse>(response).books
         }
 
+    /** Looks up book metadata for [isbn] on the paired server. */
+    suspend fun lookupIsbn(isbn: String): IsbnLookupResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/books/lookup/${isbn.encodeURLPathPart()}")
+            checkStatus(response)
+            readJson(response)
+        }
+
     /** Creates or matches a server book from phone metadata. */
     suspend fun createBook(request: CreateBookRequest): CreateBookResponse =
         call {
@@ -695,14 +987,16 @@ class NostosApi(
             readJson(response)
         }
 
-    /** Starts a resumable file upload for a book. */
+    /** Starts a resumable file upload for a book; [replace] replaces an existing file. */
     suspend fun createBookUpload(
         bookId: String,
         request: UploadCreateRequest,
+        replace: Boolean = false,
     ): UploadStatusResponse =
         call {
+            val suffix = if (replace) "?replace=true" else ""
             val response =
-                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads") {
+                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads$suffix") {
                     setBody(request)
                 }
             checkStatus(response)
@@ -781,6 +1075,46 @@ class NostosApi(
             val response = authenticatedGet("/mobile/v1/assistant/status")
             checkStatus(response)
             readAssistantJson(response, AssistantStatusWire.serializer())
+        }
+
+    /**
+     * Uploads one recorded voice clip to the paired server's transcription
+     * route. The audio is sent as multipart `file` with its recording filename
+     * and content type; the server answers with the trimmed text.
+     */
+    suspend fun transcribeAssistantAudio(
+        audio: ByteArray,
+        fileName: String,
+        contentType: String,
+        language: String? = null,
+    ): AssistantTranscriptionResponseWire =
+        call {
+            val token = tokenOrFail()
+            val response =
+                client.post(url("/mobile/v1/assistant/transcribe")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Application.Json)
+                    setBody(
+                        MultiPartFormDataContent(
+                            formData {
+                                append(
+                                    key = "file",
+                                    value = audio,
+                                    headers =
+                                        Headers.build {
+                                            append(HttpHeaders.ContentType, contentType)
+                                            append(HttpHeaders.ContentDisposition, "filename=\"$fileName\"")
+                                        },
+                                )
+                                if (!language.isNullOrBlank()) {
+                                    append("language", language)
+                                }
+                            },
+                        ),
+                    )
+                }
+            checkStatus(response)
+            readAssistantJson(response, AssistantTranscriptionResponseWire.serializer())
         }
 
     /**

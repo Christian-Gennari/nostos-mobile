@@ -13,16 +13,42 @@ import page.nostos.app.ui.AppViewModelFactory
 fun CaptureHost(
     container: AppContainer,
     initialText: String? = null,
+    initialBookTitle: String? = null,
+    initialBookAuthor: String? = null,
+    initialBookIsbn: String? = null,
+    initialBookPublishedDate: String? = null,
+    acquireEntryId: String? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
     initialMode: String? = null,
     openScanner: Boolean = false,
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
 ) {
     val factory =
-        remember(container, initialText, initialMode, openScanner) {
+        remember(
+            container,
+            initialText,
+            initialBookTitle,
+            initialBookAuthor,
+            initialBookIsbn,
+            initialBookPublishedDate,
+            acquireEntryId,
+            initialBookId,
+            initialPage,
+            initialMode,
+            openScanner,
+        ) {
             AppViewModelFactory(
                 container,
                 captureInitialText = initialText,
+                captureBookTitle = initialBookTitle,
+                captureBookAuthor = initialBookAuthor,
+                captureBookIsbn = initialBookIsbn,
+                captureBookPublishedDate = initialBookPublishedDate,
+                captureAcquireEntryId = acquireEntryId,
+                captureInitialBookId = initialBookId,
+                captureInitialPage = initialPage,
                 captureInitialMode = initialMode,
                 captureOpenScanner = openScanner,
             )
@@ -57,5 +83,7 @@ fun CaptureHost(
         onSaveBook = viewModel::saveBook,
         onRetryPending = viewModel::retryPending,
         onSaved = onSaved,
+        onSharedFileStaged = viewModel::saveSharedFile,
+        onSharedFileFailed = viewModel::showBookFileFailed,
     )
 }

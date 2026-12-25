@@ -68,12 +68,15 @@ import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.TopicLabel
 import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.notes.BrainPlace
 import page.nostos.app.ui.screens.notes.BrainTopicSummary
 import page.nostos.app.ui.screens.notes.NoteDetailPane
 import page.nostos.app.ui.screens.notes.NoteEditorPage
 import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteRow
+import page.nostos.app.ui.screens.notes.NoteSelectionActions
+import page.nostos.app.ui.screens.notes.NoteSelectionBar
 import page.nostos.app.ui.screens.notes.NotesGroupHeader
 import page.nostos.app.ui.screens.notes.NotesGrouping
 import page.nostos.app.ui.screens.notes.NotesOrder
@@ -83,12 +86,17 @@ import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.notes.TopicKindDot
 import page.nostos.app.ui.screens.notes.UndoBar
+import page.nostos.app.ui.screens.notes.topicPickerItems
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.topicKindColor
+import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
+import page.nostos.shared.repository.Topic
 
 @Composable
 fun BrainScreen(
@@ -131,6 +139,18 @@ fun BrainScreen(
     onTriagePrevious: () -> Unit,
     onTriageExit: () -> Unit,
     modifier: Modifier = Modifier,
+    selection: NoteSelectionActions = NoteSelectionActions(),
+    onNoteDetailShown: (String?) -> Unit = {},
+    onCreateEditTopic: (String) -> Unit = {},
+    onRenameTopic: (String, String, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
+    onMergeTopic: (String, String, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
+    onDeleteTopic: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
+    onClearTopicFailure: (LibraryWriteKind, String) -> Unit = { _, _ -> },
+    onCreateKind: (String, String, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateKind: (String, String?, String?, Boolean, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onReorderKinds: (List<String>, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
+    onDeleteKind: (String, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
+    onSetTopicKinds: (List<String>, String?, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
 ) {
     val colors = NostosTheme.colors
     val expanded = isExpandedLayout()
@@ -157,6 +177,8 @@ fun BrainScreen(
             onRemoveTopic = onRemoveEditTopic,
             onSave = onSaveEdit,
             onCancel = onCancelEdit,
+            topicChoices = state.topicPickerItems(),
+            onCreateTopic = onCreateEditTopic,
             modifier = modifier,
         )
         return
@@ -175,6 +197,14 @@ fun BrainScreen(
         mapDepth = 1
         onPlaceSelect(BrainPlace.Map)
     }
+    var renameDialog by remember { mutableStateOf<BrainRenameDialogState?>(null) }
+    var mergePicker by remember { mutableStateOf<BrainMergePickerState?>(null) }
+    var mergeConfirm by remember { mutableStateOf<BrainMergeConfirmState?>(null) }
+    var deleteDialog by remember { mutableStateOf<BrainDeleteDialogState?>(null) }
+    val noteCountOf: (String) -> Int = { id -> state.allTopics.firstOrNull { it.topic.id == id }?.noteCount ?: 0 }
+    val askRename: (Topic) -> Unit = { topic -> renameDialog = BrainRenameDialogState(topic, topic.name) }
+    val askMerge: (Topic) -> Unit = { topic -> mergePicker = BrainMergePickerState(topic, noteCountOf(topic.id)) }
+    val askDelete: (Topic) -> Unit = { topic -> deleteDialog = BrainDeleteDialogState(topic) }
     val topicDetail: @Composable () -> Unit = {
         BrainTopicDetailView(
             state = state,
@@ -188,7 +218,11 @@ fun BrainScreen(
             onEditNote = onEditNote,
             onDeleteNote = onDeleteNote,
             onPlayClip = onPlayClip,
+            selection = selection,
             modifier = Modifier.fillMaxSize(),
+            onRenameTopic = askRename,
+            onMergeTopic = askMerge,
+            onDeleteTopic = askDelete,
         )
     }
     val editor: @Composable () -> Unit = {
@@ -203,6 +237,8 @@ fun BrainScreen(
                 onRemoveTopic = onRemoveEditTopic,
                 onSave = onSaveEdit,
                 onCancel = onCancelEdit,
+                topicChoices = state.topicPickerItems(),
+                onCreateTopic = onCreateEditTopic,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -214,9 +250,21 @@ fun BrainScreen(
             BrainHeader(onOpenCapture = onOpenCapture)
             BrainPlacesBar(state = state, onPlaceSelect = onPlaceSelect)
         }
+        if (state.topicFailures.isNotEmpty()) {
+            BrainWriteFailureNotice(
+                failures = state.topicFailures,
+                onDismiss = onClearTopicFailure,
+                modifier = Modifier.padding(horizontal = NostosSpacing.screen).padding(top = NostosSpacing.small),
+            )
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
-                expanded && state.place != BrainPlace.Map -> {
+                state.selectedTopicId != null &&
+                    (state.place == BrainPlace.Map || state.place == BrainPlace.Kinds) -> {
+                    topicDetail()
+                }
+
+                expanded && state.place != BrainPlace.Map && state.place != BrainPlace.Kinds -> {
                     BrainExpandedContent(
                         state = state,
                         onOrderSelect = onOrderSelect,
@@ -245,8 +293,15 @@ fun BrainScreen(
                         onTopicKindFilterSelect = onTopicKindFilterSelect,
                         onClearTopicFilters = onClearTopicFilters,
                         onStartTriage = onStartTriage,
+                        selection = selection,
+                        onNoteDetailShown = onNoteDetailShown,
                         topicDetail = topicDetail,
                         editor = editor,
+                        onSetTopicKind = onSetTopicKind,
+                        onRenameTopic = askRename,
+                        onMergeTopic = askMerge,
+                        onDeleteTopic = askDelete,
+                        onShowOnMap = { topic -> showOnMap(topic.id) },
                     )
                 }
 
@@ -275,6 +330,19 @@ fun BrainScreen(
                     )
                 }
 
+                state.place == BrainPlace.Kinds -> {
+                    BrainKindsScreen(
+                        state = state,
+                        onOpenTopic = onOpenTopic,
+                        onCreateKind = onCreateKind,
+                        onUpdateKind = onUpdateKind,
+                        onReorderKinds = onReorderKinds,
+                        onDeleteKind = onDeleteKind,
+                        onSetTopicKinds = onSetTopicKinds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
                 state.place == BrainPlace.Topics -> {
                     BrainTopicsList(
                         state = state,
@@ -283,6 +351,11 @@ fun BrainScreen(
                         onTopicKindFilterSelect = onTopicKindFilterSelect,
                         onClearTopicFilters = onClearTopicFilters,
                         onOpenTopic = onOpenTopic,
+                        onSetTopicKind = onSetTopicKind,
+                        onRenameTopic = askRename,
+                        onMergeTopic = askMerge,
+                        onDeleteTopic = askDelete,
+                        onShowOnMap = { topic -> showOnMap(topic.id) },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -304,6 +377,7 @@ fun BrainScreen(
                         onOpenCapture = onOpenCapture,
                         onRetry = onRetry,
                         onStartTriage = onStartTriage,
+                        selection = selection,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -313,11 +387,127 @@ fun BrainScreen(
             UndoBar(deleted = deleted, onUndo = onUndoDelete)
         }
     }
+    renameDialog?.let { dialog ->
+        BrainRenameTopicDialog(
+            state = dialog,
+            onNameChange = { value -> renameDialog = dialog.copy(name = value, errorRes = null) },
+            onConfirm = {
+                val trimmed = dialog.name.trim()
+                when {
+                    trimmed.isEmpty() -> {
+                        renameDialog = dialog.copy(errorRes = R.string.brain_topic_rename_required)
+                    }
+
+                    !isValidTopicNameInput(trimmed) -> {
+                        renameDialog = dialog.copy(errorRes = R.string.brain_topic_rename_invalid)
+                    }
+
+                    trimmed == dialog.topic.name -> {
+                        renameDialog = null
+                    }
+
+                    else -> {
+                        val existing =
+                            state.allTopics.firstOrNull { summary ->
+                                summary.topic.id != dialog.topic.id &&
+                                    topicNameKey(summary.topic.name) == topicNameKey(trimmed)
+                            }
+                        if (existing != null) {
+                            renameDialog = null
+                            mergeConfirm =
+                                BrainMergeConfirmState(
+                                    source = dialog.topic,
+                                    target = existing.topic,
+                                    sourceNoteCount = noteCountOf(dialog.topic.id),
+                                    fromRename = true,
+                                    renameDraft = dialog.name,
+                                )
+                        } else {
+                            val topicId = dialog.topic.id
+                            onRenameTopic(topicId, trimmed) { result ->
+                                renameDialog =
+                                    when (result) {
+                                        is LibraryWriteResult.Queued, is LibraryWriteResult.Applied -> {
+                                            null
+                                        }
+
+                                        is LibraryWriteResult.Invalid -> {
+                                            renameDialog
+                                                ?.takeIf { it.topic.id == topicId }
+                                                ?.copy(errorRes = R.string.brain_topic_rename_invalid)
+                                        }
+
+                                        else -> {
+                                            renameDialog
+                                                ?.takeIf { it.topic.id == topicId }
+                                                ?.copy(errorRes = R.string.brain_topic_rename_failed)
+                                        }
+                                    }
+                            }
+                        }
+                    }
+                }
+            },
+            onDismiss = { renameDialog = null },
+        )
+    }
+    mergePicker?.let { picker ->
+        BrainMergePickerSheet(
+            state = picker,
+            topics = state.allTopics,
+            onQueryChange = { value -> mergePicker = picker.copy(query = value) },
+            onSelect = { targetId -> mergePicker = picker.copy(targetId = targetId) },
+            onContinue = {
+                val target = state.allTopics.firstOrNull { it.topic.id == picker.targetId }?.topic
+                if (target != null) {
+                    mergePicker = null
+                    mergeConfirm = BrainMergeConfirmState(picker.source, target, picker.sourceNoteCount)
+                }
+            },
+            onDismiss = { mergePicker = null },
+        )
+    }
+    mergeConfirm?.let { confirm ->
+        BrainMergeConfirmDialog(
+            state = confirm,
+            onConfirm = {
+                mergeConfirm = null
+                onMergeTopic(confirm.source.id, confirm.target.id) { }
+            },
+            onDismiss = {
+                mergeConfirm = null
+                if (confirm.fromRename) {
+                    renameDialog = BrainRenameDialogState(confirm.source, confirm.renameDraft)
+                }
+            },
+        )
+    }
+    deleteDialog?.let { dialog ->
+        BrainDeleteTopicDialog(
+            state = dialog,
+            onConfirm = {
+                deleteDialog = null
+                onDeleteTopic(dialog.topic.id) { }
+            },
+            onDismiss = { deleteDialog = null },
+        )
+    }
 }
 
 @Composable
 private fun BrainHeader(onOpenCapture: () -> Unit) {
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val documentActions = LocalDocumentActions.current
+    val documents: @Composable () -> Unit = {
+        if (documentActions.showDocuments) {
+            NostosTopBarIconButton(
+                painter = painterResource(R.drawable.ic_file_text),
+                contentDescription = stringResource(R.string.documents_title),
+                onClick = documentActions.onOpenDocuments,
+                modifier = Modifier.testTag("brain-documents"),
+            )
+        }
+    }
     val capture: @Composable () -> Unit = {
         NostosTopBarIconButton(
             painter = painterResource(R.drawable.ic_plus),
@@ -340,6 +530,7 @@ private fun BrainHeader(onOpenCapture: () -> Unit) {
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                documents()
                 capture()
             }
         } else {
@@ -351,6 +542,7 @@ private fun BrainHeader(onOpenCapture: () -> Unit) {
                     text = stringResource(R.string.nav_notes),
                     modifier = Modifier.weight(1f),
                 )
+                documents()
                 capture()
             }
         }
@@ -419,6 +611,12 @@ private fun BrainPlacesBar(
                         label = stringResource(R.string.brain_place_map),
                         count = -1,
                     ),
+                    BrainPlaceSpec(
+                        place = BrainPlace.Kinds,
+                        iconRes = R.drawable.ic_kinds,
+                        label = stringResource(R.string.brain_place_kinds),
+                        count = -1,
+                    ),
                 )
             places.forEach { spec ->
                 NostosTab(
@@ -468,6 +666,7 @@ private fun BrainNotesList(
     modifier: Modifier = Modifier,
     selectedNoteId: String? = null,
     onSelectNote: ((NoteEntry) -> Unit)? = null,
+    selection: NoteSelectionActions = NoteSelectionActions(),
 ) {
     val colors = NostosTheme.colors
     var orderMenuOpen by remember { mutableStateOf(false) }
@@ -579,6 +778,13 @@ private fun BrainNotesList(
                         }
                     }
                 }
+                CompactToolbarIconButton(
+                    iconRes = R.drawable.ic_check_square,
+                    contentDescription = stringResource(R.string.notes_select_notes),
+                    active = state.selecting,
+                    onClick = selection.onToggleSelecting,
+                    modifier = Modifier.testTag("brain-select-toggle"),
+                )
             }
             if (nonDefaultOrder || selectedBookTitle != null) {
                 Row(
@@ -730,6 +936,7 @@ private fun BrainNotesList(
                             items = group.notes,
                             key = { entry -> "note-${group.key}-${entry.annotation.id}" },
                         ) { entry ->
+                            val checked = entry.annotation.id in state.selectedIds
                             NoteRow(
                                 entry = entry,
                                 topicIdsByName = state.topicIdsByName,
@@ -745,11 +952,27 @@ private fun BrainNotesList(
                                 onPlayClip = { onPlayClip(entry.annotation) },
                                 onEdit = { onEditNote(entry.annotation.id) },
                                 onDelete = { onDeleteNote(entry.annotation.id) },
+                                selectionMode = state.selecting,
+                                checked = checked,
+                                onToggleChecked = { selection.onSetSelected(entry.annotation.id, !checked) },
+                                onStartSelecting = { selection.onStartSelecting(entry.annotation.id) },
                             )
                         }
                     }
                 }
             }
+        }
+        if (state.selecting) {
+            NoteSelectionBar(
+                count = state.selectedIds.size,
+                totalCount =
+                    state.groups
+                        .flatMap { group -> group.notes.map { it.annotation.id } }
+                        .distinct()
+                        .size,
+                topics = state.topicPickerItems(),
+                actions = selection,
+            )
         }
     }
 }
@@ -762,11 +985,17 @@ private fun BrainTopicsList(
     onTopicKindFilterSelect: (String?) -> Unit,
     onClearTopicFilters: () -> Unit,
     onOpenTopic: (String) -> Unit,
+    onSetTopicKind: (String, String?) -> Unit,
+    onRenameTopic: (Topic) -> Unit,
+    onMergeTopic: (Topic) -> Unit,
+    onDeleteTopic: (Topic) -> Unit,
+    onShowOnMap: (Topic) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     var sortMenuOpen by remember { mutableStateOf(false) }
+    var kindPickerTopicId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize().background(colors.background).testTag("brain-topics-list"),
@@ -889,9 +1118,30 @@ private fun BrainTopicsList(
                 items = state.topics,
                 key = { summary -> "topic-${summary.topic.id}" },
             ) { summary ->
-                TopicRow(summary = summary, onClick = { onOpenTopic(summary.topic.id) })
+                TopicRow(
+                    summary = summary,
+                    canWriteTopics = state.canWriteTopics,
+                    onClick = { onOpenTopic(summary.topic.id) },
+                    onRename = { onRenameTopic(summary.topic) },
+                    onMerge = { onMergeTopic(summary.topic) },
+                    onKind = { kindPickerTopicId = summary.topic.id },
+                    onShowOnMap = { onShowOnMap(summary.topic) },
+                    onDelete = { onDeleteTopic(summary.topic) },
+                )
             }
         }
+    }
+    kindPickerTopicId?.let { topicId ->
+        val current = state.allTopics.firstOrNull { it.topic.id == topicId }
+        BrainKindPickerSheet(
+            kinds = state.topicKinds,
+            selectedKindId = current?.topic?.kindId,
+            onSelect = { kindId ->
+                onSetTopicKind(topicId, kindId)
+                kindPickerTopicId = null
+            },
+            onDismiss = { kindPickerTopicId = null },
+        )
     }
 }
 
@@ -948,67 +1198,90 @@ private fun CompactToolbarIconButton(
 @Composable
 private fun TopicRow(
     summary: BrainTopicSummary,
+    canWriteTopics: Boolean,
     onClick: () -> Unit,
+    onRename: () -> Unit,
+    onMerge: () -> Unit,
+    onKind: () -> Unit,
+    onShowOnMap: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     val topic = summary.topic
     val description = topic.description?.trim().orEmpty()
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clickable(
-                    role = Role.Button,
-                    onClick = {
-                        haptics.tapSelection()
-                        onClick()
-                    },
-                ).semantics { role = Role.Button }
-                .padding(vertical = NostosSpacing.medium),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (summary.kind != null) {
-                TopicKindDot(kind = summary.kind)
-                Spacer(Modifier.padding(end = NostosSpacing.xSmall))
-            }
-            Text(
-                text = topic.name,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = pluralStringResource(R.plurals.brain_topic_notes_count, summary.noteCount, summary.noteCount),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        }
-        if (summary.kind != null || description.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
-                verticalAlignment = Alignment.CenterVertically,
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clickable(
+                            role = Role.Button,
+                            onClick = {
+                                haptics.tapSelection()
+                                onClick()
+                            },
+                        ).semantics { role = Role.Button }
+                        .padding(vertical = NostosSpacing.medium),
             ) {
-                if (summary.kind != null) {
-                    TopicLabel(name = summary.kind.name)
-                    Spacer(Modifier.padding(end = NostosSpacing.xSmall))
-                }
-                if (description.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (summary.kind != null) {
+                        TopicKindDot(kind = summary.kind)
+                        Spacer(Modifier.padding(end = NostosSpacing.xSmall))
+                    }
                     Text(
-                        text = description,
+                        text = topic.name,
                         modifier = Modifier.weight(1f),
-                        style = NostosType.detailMuted,
-                        color = colors.muted,
-                        maxLines = 2,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.text,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    Text(
+                        text = pluralStringResource(R.plurals.brain_topic_notes_count, summary.noteCount, summary.noteCount),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
+                }
+                if (summary.kind != null || description.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (summary.kind != null) {
+                            TopicLabel(name = summary.kind.name)
+                            Spacer(Modifier.padding(end = NostosSpacing.xSmall))
+                        }
+                        if (description.isNotEmpty()) {
+                            Text(
+                                text = description,
+                                modifier = Modifier.weight(1f),
+                                style = NostosType.detailMuted,
+                                color = colors.muted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
+            BrainTopicMenuButton(
+                canWriteTopics = canWriteTopics,
+                tagPrefix = "brain-topic-row-menu-${topic.id}",
+                contentDescription = stringResource(R.string.brain_topic_row_actions, topic.name),
+                onRename = onRename,
+                onMerge = onMerge,
+                onKind = onKind,
+                onShowOnMap = onShowOnMap,
+                onDelete = onDelete,
+            )
         }
+        LineDivider()
     }
-    LineDivider()
 }
 
 @Composable
@@ -1040,8 +1313,15 @@ private fun BrainExpandedContent(
     onTopicKindFilterSelect: (String?) -> Unit,
     onClearTopicFilters: () -> Unit,
     onStartTriage: () -> Unit,
+    selection: NoteSelectionActions = NoteSelectionActions(),
+    onNoteDetailShown: (String?) -> Unit = {},
     topicDetail: @Composable () -> Unit,
     editor: @Composable () -> Unit,
+    onSetTopicKind: (String, String?) -> Unit,
+    onRenameTopic: (Topic) -> Unit,
+    onMergeTopic: (Topic) -> Unit,
+    onDeleteTopic: (Topic) -> Unit,
+    onShowOnMap: (Topic) -> Unit,
 ) {
     val colors = NostosTheme.colors
     if (state.place == BrainPlace.Topics || state.selectedTopicId != null) {
@@ -1055,6 +1335,11 @@ private fun BrainExpandedContent(
                     onTopicKindFilterSelect = onTopicKindFilterSelect,
                     onClearTopicFilters = onClearTopicFilters,
                     onOpenTopic = onOpenTopic,
+                    onSetTopicKind = onSetTopicKind,
+                    onRenameTopic = onRenameTopic,
+                    onMergeTopic = onMergeTopic,
+                    onDeleteTopic = onDeleteTopic,
+                    onShowOnMap = onShowOnMap,
                     modifier = Modifier.fillMaxSize(),
                 )
             },
@@ -1080,6 +1365,9 @@ private fun BrainExpandedContent(
     val allNotes = state.groups.flatMap { it.notes }
     val selectedEntry =
         allNotes.firstOrNull { it.annotation.id == selectedNoteId } ?: allNotes.firstOrNull()
+    LaunchedEffect(selectedEntry?.annotation?.id) {
+        onNoteDetailShown(selectedEntry?.annotation?.id)
+    }
     AdaptiveTwoPane(
         modifier = Modifier.fillMaxSize().background(colors.background),
         start = {
@@ -1099,6 +1387,7 @@ private fun BrainExpandedContent(
                 onOpenCapture = onOpenCapture,
                 onRetry = onRetry,
                 onStartTriage = onStartTriage,
+                selection = selection,
                 modifier = Modifier.fillMaxSize(),
                 selectedNoteId = selectedEntry?.annotation?.id,
                 onSelectNote = { entry -> selectedNoteId = entry.annotation.id },
@@ -1119,6 +1408,13 @@ private fun BrainExpandedContent(
                         onPlayClip = onPlayClip,
                         onEdit = { onEditNote(selectedEntry.annotation.id) },
                         onDelete = { onDeleteNote(selectedEntry.annotation.id) },
+                        relatedNotes = state.relatedNotes,
+                        moreFromBook = state.moreFromBook,
+                        onOpenRelated = { related -> onOpenNote(related.bookId, related.id) },
+                        onSeeAllFromBook = { bookId ->
+                            selectedNoteId = null
+                            onBookFilterSelect(bookId)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }

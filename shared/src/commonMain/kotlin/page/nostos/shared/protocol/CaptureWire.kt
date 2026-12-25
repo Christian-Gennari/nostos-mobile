@@ -81,6 +81,18 @@ data class ReadingListOrderRequest(
 )
 
 @Serializable
+data class ReadingListLinkRequest(
+    @SerialName("book_id")
+    val bookId: String? = null,
+)
+
+@Serializable
+data class ReadingListAcquiredRequest(
+    @SerialName("book_id")
+    val bookId: String = "",
+)
+
+@Serializable
 data class CreateBookRequest(
     val title: String? = null,
     val author: String? = null,

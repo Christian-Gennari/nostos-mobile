@@ -296,6 +296,71 @@ data class TopicsSyncResponse(
 )
 
 @Serializable
+data class TopicRenameRequest(
+    val name: String? = null,
+)
+
+@Serializable
+data class TopicMergeRequest(
+    @SerialName("target_id")
+    val targetId: String? = null,
+)
+
+@Serializable
+data class TopicDescriptionRequest(
+    val description: String? = null,
+)
+
+@Serializable
+data class SetTopicsKindRequest(
+    @SerialName("topic_ids")
+    val topicIds: List<String> = emptyList(),
+    @SerialName("kind_id")
+    val kindId: String? = null,
+)
+
+@Serializable
+data class TopicMutationResponse(
+    val topic: TopicDto = TopicDto(),
+    @SerialName("merged_into")
+    val mergedInto: String? = null,
+)
+
+@Serializable
+data class TopicsResponse(
+    val topics: List<TopicDto> = emptyList(),
+)
+
+@Serializable
+data class CreateTopicKindRequest(
+    val name: String = "",
+    @SerialName("color_key")
+    val colorKey: String = "",
+)
+
+@Serializable
+data class UpdateTopicKindRequest(
+    val name: String? = null,
+    @SerialName("color_key")
+    val colorKey: String? = null,
+    @SerialName("sort_order")
+    val sortOrder: Int? = null,
+    @SerialName("swap_color")
+    val swapColor: Boolean = false,
+)
+
+@Serializable
+data class ReorderTopicKindsRequest(
+    val ids: List<String> = emptyList(),
+)
+
+@Serializable
+data class TopicKindsResponse(
+    @SerialName("topic_kinds")
+    val topicKinds: List<TopicKindDto> = emptyList(),
+)
+
+@Serializable
 data class AnnotationDto(
     @SerialName("note_id")
     val noteId: String = "",
@@ -388,4 +453,38 @@ data class ProgressSyncResponse(
 @Serializable
 data class ErrorResponse(
     val error: String? = null,
+    /** Stable machine code on routes whose envelope carries one, such as read-aloud. */
+    val code: String? = null,
+)
+
+/** What the server can read a book in one language with (`GET /mobile/v1/read-aloud/status`). */
+@Serializable
+data class ReadAloudStatusDto(
+    val available: Boolean = false,
+    /** True when the host supplies and meters the voice (Cloud). */
+    val managed: Boolean = false,
+    @SerialName("default_voice")
+    val defaultVoice: String? = null,
+    /** Voices for the asked language, best match first. */
+    val voices: List<ReadAloudVoiceDto> = emptyList(),
+    @SerialName("max_characters")
+    val maxCharacters: Int = 0,
+    /** Why the natural voice is not available, as the server's stable code; null when it is. */
+    val reason: String? = null,
+)
+
+/** One natural voice the server can read with. [language] is a BCP 47 tag such as "en-GB". */
+@Serializable
+data class ReadAloudVoiceDto(
+    val id: String = "",
+    val name: String = "",
+    val language: String = "",
+)
+
+/** One sentence to render as audio (`POST /mobile/v1/read-aloud/speech`). */
+@Serializable
+data class ReadAloudSpeechRequest(
+    val text: String = "",
+    val voice: String? = null,
+    val language: String? = null,
 )

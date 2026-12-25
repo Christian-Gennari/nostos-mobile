@@ -26,19 +26,32 @@ import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
+import page.nostos.shared.protocol.TopicDto
+import page.nostos.shared.protocol.TopicKindDto
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
 import page.nostos.shared.protocol.UpdateCollectionRequest
+import page.nostos.shared.protocol.UpdateTopicKindRequest
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.CollectionPayloadOps
 import page.nostos.shared.repository.CoverPayloadActions
 import page.nostos.shared.repository.OpenBooks
+import page.nostos.shared.repository.TOPIC_KIND_ORDER_ENTITY_ID
+import page.nostos.shared.repository.TopicKindPayload
+import page.nostos.shared.repository.TopicKindUpdatePayload
 import page.nostos.shared.repository.decodeBookPatch
 import page.nostos.shared.repository.decodeCollectionPayload
 import page.nostos.shared.repository.decodeCoverPayload
+import page.nostos.shared.repository.decodeDescriptionPayload
+import page.nostos.shared.repository.decodeKindUpdatePayload
+import page.nostos.shared.repository.decodeMergePayload
+import page.nostos.shared.repository.decodeRenamePayload
+import page.nostos.shared.repository.decodeTopicKindPayload
 import page.nostos.shared.repository.definiteWriteRejectionStatus
 import page.nostos.shared.repository.encodeBookPatch
 import page.nostos.shared.repository.encodeCollectionPayload
+import page.nostos.shared.repository.encodeMergePayload
+import page.nostos.shared.repository.encodeTopicKindPayload
 import page.nostos.shared.repository.inferCoverContentType
 import page.nostos.shared.repository.toEditRequest
 import page.nostos.shared.repository.writeRejectionMessage
@@ -58,6 +71,7 @@ import page.nostos.shared.store.TopicKindEntity
 import page.nostos.shared.store.WriteFailureEntity
 import page.nostos.shared.store.annotationSearchText
 import page.nostos.shared.store.effectiveNowMillis
+import page.nostos.shared.store.normalizeTopicName
 import page.nostos.shared.store.replaceTopicIndex
 import page.nostos.shared.store.toEntity
 import page.nostos.shared.store.writeTransaction
@@ -481,6 +495,8 @@ class SyncEngine(
             tokenUsed = tokenStore.load() ?: throw NostosError.Unauthorised
             ensureAccount(session)
             val uploadedTopics = syncTopicsStep()
+            syncTopicKindsStep()
+            syncTopicWritesStep()
             val uploadedAnnotations = syncAnnotationsStep()
             val uploadedCollections = syncCollectionsStep()
             val uploadedProgress = syncProgressStep()
@@ -640,69 +656,61 @@ class SyncEngine(
     ) {
         val serverMillis = IsoTime.parseOrNull(response.cursor)
         db.writeTransaction {
-            if (response.topicKinds.isNotEmpty()) {
-                val existingKinds = db.topicKindDao().getAll().associateBy { it.id }
-                val changedKinds =
-                    response.topicKinds.mapNotNull { kind ->
-                        val entity =
-                            TopicKindEntity(
-                                id = kind.kindId,
-                                name = kind.name,
-                                normalizedName = kind.normalizedName,
-                                colorKey = kind.colorKey,
-                                sortOrder = kind.sortOrder,
-                            )
-                        if (existingKinds[entity.id] == entity) null else entity
-                    }
-                if (changedKinds.isNotEmpty()) db.topicKindDao().upsertAll(changedKinds)
-            }
+            if (response.topicKinds.isNotEmpty()) applyTopicKinds(response.topicKinds)
             for ((oldId, newId) in response.remappedIds) {
                 if (oldId == newId) continue
-                db.annotationDao().remapTopicEverywhere(oldId, newId)
-                if (db.topicDao().get(oldId) != null) {
-                    db.topicDao().deleteById(oldId)
-                    db.searchDao().deleteTopicFts(oldId)
-                    val pending = db.outboxDao().get(OutboxKinds.TOPIC, oldId)
-                    if (pending != null) {
-                        db.outboxDao().delete(OutboxKinds.TOPIC, oldId)
-                        if (pending.generation != sentGenerations[oldId] && db.topicDao().get(newId) == null) {
-                            db.outboxDao().upsert(pending.copy(entityId = newId))
-                        }
-                    }
-                }
+                adoptTopicId(oldId, newId, sentGenerations)
             }
             val responseIds = mutableSetOf<String>()
             for (dto in response.topics) {
                 val id = dto.topicId
                 responseIds.add(id)
                 val time = IsoTime.parseOrNull(dto.updatedAt) ?: serverMillis ?: localNow
+                val existing = db.topicDao().get(id)
+                val pendingTopic = db.outboxDao().get(OutboxKinds.TOPIC, id)
                 if (dto.deleted) {
-                    val existing = db.topicDao().get(id)
-                    val pending = db.outboxDao().get(OutboxKinds.TOPIC, id)
-                    if (existing != null || pending != null) {
+                    if (existing != null || pendingTopic != null || hasPendingTopicWrite(id)) {
                         db.topicDao().deleteById(id)
                         db.annotationDao().clearTopicLinks(id)
                         db.searchDao().deleteTopicFts(id)
-                        db.outboxDao().delete(OutboxKinds.TOPIC, id)
+                        clearAllTopicPending(id)
                     }
                     continue
                 }
-                val pending = db.outboxDao().get(OutboxKinds.TOPIC, id)
-                if (pending != null && pending.generation != sentGenerations[id]) {
+                if (pendingTopic != null && pendingTopic.generation != sentGenerations[id]) {
                     continue
                 }
+                if (hasPendingTopicDeleteOrMerge(id)) {
+                    // A local merge or delete waits to be sent; the server still
+                    // shows the old live row. Keep the local tombstone.
+                    continue
+                }
+                val pendingRename = db.outboxDao().get(OutboxKinds.TOPIC_RENAME, id) != null
+                val pendingDescription = db.outboxDao().get(OutboxKinds.TOPIC_DESCRIPTION, id) != null
+                val pendingKind = db.outboxDao().get(OutboxKinds.TOPIC_KIND, id) != null
                 val normalized = dto.normalizedName.ifBlank { dto.name.trim().uppercase() }
                 val description = dto.description?.trim()?.takeIf { it.isNotEmpty() }
-                val existing = db.topicDao().get(id)
-                if (
-                    existing != null &&
-                    existing.deletedAtMillis == null &&
-                    existing.serverUpdatedAtMillis != null &&
-                    existing.name == dto.name &&
-                    existing.normalizedName == normalized &&
-                    existing.description == description &&
-                    existing.kindId == dto.kindId &&
-                    existing.kindSource == dto.kindSource
+                val name = if (pendingRename && existing != null) existing.name else dto.name
+                val resolvedNormalized =
+                    if (pendingRename && existing != null) existing.normalizedName else normalized
+                val resolvedDescription =
+                    if (pendingDescription && existing != null) existing.description else description
+                val resolvedKindId =
+                    if (pendingKind && existing != null) existing.kindId else dto.kindId
+                val resolvedKindSource =
+                    if (pendingKind && existing != null) existing.kindSource else dto.kindSource
+                val resolvedUpdatedAt =
+                    if ((pendingRename || pendingDescription || pendingKind) && existing != null) {
+                        existing.updatedAtMillis
+                    } else {
+                        time
+                    }
+                if (existing != null && existing.deletedAtMillis == null && existing.serverUpdatedAtMillis != null &&
+                    existing.name == name &&
+                    existing.normalizedName == resolvedNormalized &&
+                    existing.description == resolvedDescription &&
+                    existing.kindId == resolvedKindId &&
+                    existing.kindSource == resolvedKindSource
                 ) {
                     // Unchanged rows (the server returns the full topic list) are
                     // not rewritten, so no list Flow emits for nothing.
@@ -711,12 +719,12 @@ class SyncEngine(
                 val entity =
                     TopicEntity(
                         id = id,
-                        name = dto.name,
-                        normalizedName = normalized,
-                        description = description,
-                        kindId = dto.kindId,
-                        kindSource = dto.kindSource,
-                        updatedAtMillis = time,
+                        name = name,
+                        normalizedName = resolvedNormalized,
+                        description = resolvedDescription,
+                        kindId = resolvedKindId,
+                        kindSource = resolvedKindSource,
+                        updatedAtMillis = resolvedUpdatedAt,
                         serverUpdatedAtMillis = time,
                         deletedAtMillis = null,
                     )
@@ -729,6 +737,7 @@ class SyncEngine(
                     db.annotationDao().clearTopicLinks(id)
                     db.searchDao().deleteTopicFts(id)
                 }
+                clearAllTopicPending(id)
             }
             for (entry in sent) {
                 db.outboxDao().deleteIfGeneration(OutboxKinds.TOPIC, entry.entityId, entry.generation)
@@ -739,6 +748,7 @@ class SyncEngine(
                 if (local.id in responseIds) continue
                 if (local.serverUpdatedAtMillis == null) continue
                 if (db.outboxDao().get(OutboxKinds.TOPIC, local.id) != null) continue
+                if (hasPendingTopicWrite(local.id)) continue
                 db.topicDao().deleteById(local.id)
                 db.annotationDao().clearTopicLinks(local.id)
                 db.searchDao().deleteTopicFts(local.id)
@@ -752,6 +762,735 @@ class SyncEngine(
                 requestStartedAtMillis = requestStartedAtMillis,
             )
         }
+    }
+
+    /** Applies the full topic kind list while keeping optimistic local kind edits. */
+    private suspend fun applyTopicKinds(kinds: List<TopicKindDto>) {
+        val pendingCreates =
+            db
+                .outboxDao()
+                .forKind(OutboxKinds.TOPIC_KIND_CREATE)
+                .map { it.entityId }
+                .toSet()
+        val pendingUpdates =
+            db
+                .outboxDao()
+                .forKind(OutboxKinds.TOPIC_KIND_UPDATE)
+                .map { it.entityId }
+                .toSet()
+        val pendingDeletes =
+            db
+                .outboxDao()
+                .forKind(OutboxKinds.TOPIC_KIND_DELETE)
+                .map { it.entityId }
+                .toSet()
+        val pendingOrder =
+            db.outboxDao().get(OutboxKinds.TOPIC_KIND_ORDER, TOPIC_KIND_ORDER_ENTITY_ID) != null
+        val existing = db.topicKindDao().getAll().associateBy { it.id }
+        val serverIds = kinds.map { it.kindId }.toSet()
+        for (dto in kinds) {
+            if (dto.kindId.isBlank()) continue
+            val id = dto.kindId
+            if (id in pendingDeletes) continue
+            if (id in pendingCreates || id in pendingUpdates) continue
+            val old = existing[id]
+            val candidate =
+                TopicKindEntity(
+                    id = id,
+                    name = dto.name,
+                    normalizedName = dto.normalizedName.ifBlank { normalizeTopicName(dto.name) },
+                    colorKey = dto.colorKey,
+                    sortOrder = if (pendingOrder && old != null) old.sortOrder else dto.sortOrder,
+                )
+            if (old != candidate) db.topicKindDao().upsert(candidate)
+        }
+        for (local in existing.values) {
+            if (local.id in serverIds) continue
+            if (local.id in pendingCreates) continue
+            if (local.id in pendingDeletes) continue
+            db.topicKindDao().delete(local.id)
+            if (local.id in pendingUpdates) {
+                db.outboxDao().delete(OutboxKinds.TOPIC_KIND_UPDATE, local.id)
+            }
+        }
+    }
+
+    /**
+     * The server matched a locally created topic to an existing one by folded
+     * name and returned `remapped_ids`. Move links, local edits and pending
+     * rows from the local id to the canonical one.
+     */
+    private suspend fun adoptTopicId(
+        oldId: String,
+        newId: String,
+        sentGenerations: Map<String, Long> = emptyMap(),
+    ) {
+        if (oldId == newId) return
+        db.annotationDao().copyTopicLinks(oldId, newId)
+        db.annotationDao().clearTopicLinks(oldId)
+        for (kind in listOf(
+            OutboxKinds.TOPIC,
+            OutboxKinds.TOPIC_RENAME,
+            OutboxKinds.TOPIC_MERGE,
+            OutboxKinds.TOPIC_DESCRIPTION,
+            OutboxKinds.TOPIC_KIND,
+            OutboxKinds.TOPIC_DELETE,
+        )) {
+            val row = db.outboxDao().get(kind, oldId) ?: continue
+            db.outboxDao().delete(kind, oldId)
+            if (kind == OutboxKinds.TOPIC && sentGenerations[oldId] == row.generation) {
+                continue
+            }
+            val payload =
+                if (kind == OutboxKinds.TOPIC_MERGE) {
+                    val merge = decodeMergePayload(row.payload) ?: continue
+                    val target = if (merge.targetId == oldId) newId else merge.targetId
+                    encodeMergePayload(merge.copy(targetId = target))
+                } else {
+                    row.payload
+                }
+            val existingNew = db.outboxDao().get(kind, newId)
+            if (existingNew == null) {
+                db.outboxDao().upsert(row.copy(entityId = newId, payload = payload))
+            } else {
+                val generation = maxOf(existingNew.generation, row.generation) + 1L
+                val chosen = if (row.generation >= existingNew.generation) row else existingNew
+                val chosenPayload = if (chosen === row) payload else existingNew.payload
+                db.outboxDao().upsert(chosen.copy(entityId = newId, generation = generation, payload = chosenPayload))
+            }
+        }
+        for (row in db.outboxDao().forKind(OutboxKinds.TOPIC_MERGE)) {
+            val payload = decodeMergePayload(row.payload) ?: continue
+            if (payload.targetId == oldId) {
+                db
+                    .outboxDao()
+                    .upsert(row.copy(payload = encodeMergePayload(payload.copy(targetId = newId))))
+            }
+        }
+        val oldTopic = db.topicDao().get(oldId)
+        val newTopic = db.topicDao().get(newId)
+        if (oldTopic != null) {
+            if (newTopic == null) {
+                db.topicDao().deleteById(oldId)
+                db.searchDao().deleteTopicFts(oldId)
+                db.topicDao().replaceTopicIndex(oldTopic.copy(id = newId), db.searchDao())
+            } else {
+                var merged = newTopic
+                if (db.outboxDao().get(OutboxKinds.TOPIC_RENAME, newId) != null) {
+                    merged = merged.copy(name = oldTopic.name, normalizedName = oldTopic.normalizedName)
+                }
+                if (db.outboxDao().get(OutboxKinds.TOPIC_DESCRIPTION, newId) != null) {
+                    merged = merged.copy(description = oldTopic.description)
+                }
+                if (db.outboxDao().get(OutboxKinds.TOPIC_KIND, newId) != null) {
+                    merged = merged.copy(kindId = oldTopic.kindId, kindSource = oldTopic.kindSource)
+                }
+                if (oldTopic.deletedAtMillis != null &&
+                    (
+                        db.outboxDao().get(OutboxKinds.TOPIC_DELETE, newId) != null ||
+                            db.outboxDao().get(OutboxKinds.TOPIC_MERGE, newId) != null
+                    )
+                ) {
+                    merged = merged.copy(deletedAtMillis = maxOf(merged.deletedAtMillis ?: 0L, oldTopic.deletedAtMillis))
+                }
+                db.topicDao().deleteById(oldId)
+                db.searchDao().deleteTopicFts(oldId)
+                db.topicDao().replaceTopicIndex(merged, db.searchDao())
+            }
+        }
+    }
+
+    private suspend fun hasPendingTopicWrite(id: String): Boolean = OutboxKinds.TOPIC_WRITE_KINDS.any { db.outboxDao().get(it, id) != null }
+
+    private suspend fun hasPendingTopicDeleteOrMerge(id: String): Boolean =
+        db.outboxDao().get(OutboxKinds.TOPIC_DELETE, id) != null ||
+            db.outboxDao().get(OutboxKinds.TOPIC_MERGE, id) != null
+
+    private suspend fun clearAllTopicPending(id: String) {
+        db.outboxDao().delete(OutboxKinds.TOPIC, id)
+        for (kind in OutboxKinds.TOPIC_WRITE_KINDS) db.outboxDao().delete(kind, id)
+    }
+
+    /** Writes one server topic route answer back to its local row, keeping newer pending edits. */
+    private suspend fun applyTopicMutationResponse(
+        id: String,
+        dto: TopicDto,
+        time: Long,
+    ) {
+        val existing = db.topicDao().get(id)
+        if (existing == null) {
+            if (dto.topicId.isBlank() || hasPendingTopicDeleteOrMerge(id)) return
+            val entity =
+                TopicEntity(
+                    id = id,
+                    name = dto.name,
+                    normalizedName = dto.normalizedName.ifBlank { normalizeTopicName(dto.name) },
+                    description = dto.description?.trim()?.takeIf { it.isNotEmpty() },
+                    kindId = dto.kindId,
+                    kindSource = dto.kindSource,
+                    updatedAtMillis = time,
+                    serverUpdatedAtMillis = time,
+                    deletedAtMillis = null,
+                )
+            db.topicDao().replaceTopicIndex(entity, db.searchDao())
+            return
+        }
+        val pendingRename = db.outboxDao().get(OutboxKinds.TOPIC_RENAME, id) != null
+        val pendingDescription = db.outboxDao().get(OutboxKinds.TOPIC_DESCRIPTION, id) != null
+        val pendingKind = db.outboxDao().get(OutboxKinds.TOPIC_KIND, id) != null
+        val keepTombstone = existing.deletedAtMillis != null && hasPendingTopicDeleteOrMerge(id)
+        val name = if (pendingRename) existing.name else dto.name.ifBlank { existing.name }
+        val normalized =
+            when {
+                pendingRename -> existing.normalizedName
+                dto.normalizedName.isNotBlank() -> dto.normalizedName
+                else -> normalizeTopicName(name)
+            }
+        val updated =
+            existing.copy(
+                name = name,
+                normalizedName = normalized,
+                description =
+                    if (pendingDescription) {
+                        existing.description
+                    } else {
+                        dto.description?.trim()?.takeIf { it.isNotEmpty() }
+                    },
+                kindId = if (pendingKind) existing.kindId else dto.kindId,
+                kindSource = if (pendingKind) existing.kindSource else dto.kindSource,
+                updatedAtMillis = if (pendingRename || pendingDescription || pendingKind) existing.updatedAtMillis else time,
+                serverUpdatedAtMillis = time,
+                deletedAtMillis = if (keepTombstone) existing.deletedAtMillis else null,
+            )
+        if (updated != existing) db.topicDao().replaceTopicIndex(updated, db.searchDao())
+    }
+
+    private suspend fun syncTopicKindsStep(): Int {
+        var uploaded = 0
+        var rejected = false
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND_UPDATE)) {
+            val entity = db.topicKindDao().get(entry.entityId)
+            if (entity == null) {
+                dropMalformedWrite(
+                    OutboxKinds.TOPIC_KIND_UPDATE,
+                    entry,
+                    "topic_kind_missing",
+                    failureKind = OutboxKinds.TOPIC_KIND_WRITE,
+                )
+                continue
+            }
+            val payload = decodeKindUpdatePayload(entry.payload) ?: TopicKindUpdatePayload()
+            try {
+                val kinds =
+                    api.updateTopicKind(
+                        entry.entityId,
+                        UpdateTopicKindRequest(
+                            name = entity.name,
+                            colorKey = entity.colorKey,
+                            swapColor = payload.swapColor,
+                        ),
+                    )
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_KIND_UPDATE, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC_KIND_WRITE, entry.entityId)
+                    applyTopicKinds(kinds)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_KIND_UPDATE,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC_KIND_WRITE,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND_CREATE)) {
+            val entity = db.topicKindDao().get(entry.entityId)
+            if (entity == null) {
+                dropMalformedWrite(
+                    OutboxKinds.TOPIC_KIND_CREATE,
+                    entry,
+                    "topic_kind_missing",
+                    failureKind = OutboxKinds.TOPIC_KIND_WRITE,
+                )
+                continue
+            }
+            try {
+                val created = api.createTopicKind(entity.name, entity.colorKey)
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_KIND_CREATE, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC_KIND_WRITE, entry.entityId)
+                    if (created.kindId.isNotBlank()) {
+                        adoptTopicKindId(entry.entityId, created)
+                    }
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_KIND_CREATE,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC_KIND_WRITE,
+                    )
+                    db.writeTransaction { cleanupRejectedKindCreate(entry.entityId) }
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND_DELETE)) {
+            try {
+                api.deleteTopicKind(entry.entityId)
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_KIND_DELETE, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC_KIND_WRITE, entry.entityId)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_KIND_DELETE,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC_KIND_WRITE,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND_ORDER)) {
+            val kinds =
+                db
+                    .topicKindDao()
+                    .getAll()
+                    .sortedWith(compareBy({ it.sortOrder }, { it.name.lowercase() }, { it.id }))
+            if (kinds.isEmpty()) {
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_KIND_ORDER, entry.entityId, entry.generation)
+                }
+                continue
+            }
+            try {
+                val returned = api.reorderTopicKinds(kinds.map { it.id })
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_KIND_ORDER, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC_KIND_WRITE, entry.entityId)
+                    applyTopicKinds(returned)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_KIND_ORDER,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC_KIND_WRITE,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+        if (rejected) refreshTopicsAfterWriteRejection()
+        return uploaded
+    }
+
+    /** Adopts the server id of a newly created kind everywhere the local id was used. */
+    private suspend fun adoptTopicKindId(
+        localId: String,
+        created: TopicKindDto,
+    ) {
+        val serverId = created.kindId
+        if (serverId.isBlank() || serverId == localId) return
+        val existing = db.topicKindDao().get(localId)
+        val pendingDelete = db.outboxDao().get(OutboxKinds.TOPIC_KIND_DELETE, localId) != null
+        if (pendingDelete) {
+            if (existing != null) db.topicKindDao().delete(localId)
+            db.outboxDao().delete(OutboxKinds.TOPIC_KIND_UPDATE, localId)
+            val deleteRow = db.outboxDao().get(OutboxKinds.TOPIC_KIND_DELETE, localId) ?: return
+            db.outboxDao().delete(OutboxKinds.TOPIC_KIND_DELETE, localId)
+            val existingDelete = db.outboxDao().get(OutboxKinds.TOPIC_KIND_DELETE, serverId)
+            if (existingDelete == null) {
+                db.outboxDao().upsert(deleteRow.copy(entityId = serverId))
+            } else {
+                db
+                    .outboxDao()
+                    .upsert(
+                        deleteRow.copy(
+                            entityId = serverId,
+                            generation = maxOf(existingDelete.generation, deleteRow.generation) + 1L,
+                        ),
+                    )
+            }
+            for (topic in db.topicDao().getAll()) {
+                if (topic.kindId == localId) db.topicDao().upsert(topic.copy(kindId = null, kindSource = null))
+            }
+            return
+        }
+        val newerCreate = db.outboxDao().get(OutboxKinds.TOPIC_KIND_CREATE, localId) != null
+        val pendingOrder =
+            db.outboxDao().get(OutboxKinds.TOPIC_KIND_ORDER, TOPIC_KIND_ORDER_ENTITY_ID) != null
+        val name = if (newerCreate && existing != null) existing.name else created.name.ifBlank { existing?.name.orEmpty() }
+        val normalized =
+            if (newerCreate && existing != null) {
+                existing.normalizedName
+            } else {
+                created.normalizedName.ifBlank { normalizeTopicName(name) }
+            }
+        val colorKey = if (newerCreate && existing != null) existing.colorKey else created.colorKey.ifBlank { existing?.colorKey.orEmpty() }
+        val sortOrder =
+            if (pendingOrder && existing != null) {
+                existing.sortOrder
+            } else {
+                created.sortOrder
+            }
+        if (existing != null) db.topicKindDao().delete(localId)
+        db
+            .topicKindDao()
+            .upsert(
+                TopicKindEntity(
+                    id = serverId,
+                    name = name,
+                    normalizedName = normalized,
+                    colorKey = colorKey,
+                    sortOrder = sortOrder,
+                ),
+            )
+        for (topic in db.topicDao().getAll()) {
+            if (topic.kindId == localId) db.topicDao().upsert(topic.copy(kindId = serverId))
+        }
+        for (row in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND)) {
+            val payload = decodeTopicKindPayload(row.payload) ?: continue
+            if (payload.kindId == localId) {
+                db
+                    .outboxDao()
+                    .upsert(row.copy(payload = encodeTopicKindPayload(payload.copy(kindId = serverId))))
+            }
+        }
+        for (kind in listOf(
+            OutboxKinds.TOPIC_KIND_UPDATE,
+            OutboxKinds.TOPIC_KIND_DELETE,
+            OutboxKinds.TOPIC_KIND_CREATE,
+        )) {
+            val row = db.outboxDao().get(kind, localId) ?: continue
+            db.outboxDao().delete(kind, localId)
+            if (kind == OutboxKinds.TOPIC_KIND_CREATE) continue
+            val existingNew = db.outboxDao().get(kind, serverId)
+            if (existingNew == null) {
+                db.outboxDao().upsert(row.copy(entityId = serverId))
+            } else {
+                val generation = maxOf(existingNew.generation, row.generation) + 1L
+                val chosen = if (row.generation >= existingNew.generation) row else existingNew
+                db.outboxDao().upsert(chosen.copy(entityId = serverId, generation = generation))
+            }
+        }
+    }
+
+    private suspend fun cleanupRejectedKindCreate(id: String) {
+        db.topicKindDao().delete(id)
+        for (topic in db.topicDao().getAll()) {
+            if (topic.kindId == id) db.topicDao().upsert(topic.copy(kindId = null, kindSource = null))
+        }
+        for (row in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND)) {
+            val payload = decodeTopicKindPayload(row.payload) ?: continue
+            if (payload.kindId == id) db.outboxDao().delete(OutboxKinds.TOPIC_KIND, row.entityId)
+        }
+        db.outboxDao().delete(OutboxKinds.TOPIC_KIND_UPDATE, id)
+        db.outboxDao().delete(OutboxKinds.TOPIC_KIND_CREATE, id)
+    }
+
+    private suspend fun syncTopicWritesStep(): Int {
+        var uploaded = 0
+        var rejected = false
+
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_RENAME)) {
+            val payload = decodeRenamePayload(entry.payload)
+            if (payload == null || payload.name.isBlank()) {
+                dropMalformedWrite(OutboxKinds.TOPIC_RENAME, entry, "invalid_topic_rename", failureKind = OutboxKinds.TOPIC)
+                continue
+            }
+            try {
+                val response = api.renameTopic(entry.entityId, payload.name)
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_RENAME, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC, entry.entityId)
+                    val time = IsoTime.parseOrNull(response.topic.updatedAt) ?: db.effectiveNowMillis(clock)
+                    val mergedInto = response.mergedInto?.takeIf { it.isNotBlank() && it != entry.entityId }
+                    if (mergedInto != null) {
+                        // The server found another topic with this name and merged us into it.
+                        adoptTopicId(entry.entityId, mergedInto)
+                        val source = db.topicDao().get(entry.entityId)
+                        if (source != null) {
+                            db.topicDao().deleteById(entry.entityId)
+                            db.searchDao().deleteTopicFts(entry.entityId)
+                        }
+                        db.annotationDao().clearTopicLinks(entry.entityId)
+                        applyTopicMutationResponse(mergedInto, response.topic, time)
+                    } else {
+                        applyTopicMutationResponse(entry.entityId, response.topic, time)
+                    }
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_RENAME,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+
+        // A merge chain must run in its queued order, with a source merged
+        // before a topic that another merge points at.
+        val mergeRows = db.outboxDao().forKind(OutboxKinds.TOPIC_MERGE)
+        for (entry in mergeRows) {
+            val payload = decodeMergePayload(entry.payload)
+            if (payload == null || payload.targetId.isBlank() || payload.targetId == entry.entityId) {
+                dropMalformedWrite(OutboxKinds.TOPIC_MERGE, entry, "invalid_topic_merge", failureKind = OutboxKinds.TOPIC)
+                continue
+            }
+            try {
+                val response = api.mergeTopic(entry.entityId, payload.targetId)
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_MERGE, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC, entry.entityId)
+                    val survivorId = response.topic.topicId.ifBlank { response.mergedInto ?: payload.targetId }
+                    if (survivorId != payload.targetId) adoptTopicId(payload.targetId, survivorId)
+                    db.topicDao().deleteById(entry.entityId)
+                    db.annotationDao().clearTopicLinks(entry.entityId)
+                    db.searchDao().deleteTopicFts(entry.entityId)
+                    for (kind in OutboxKinds.TOPIC_WRITE_KINDS) {
+                        db.outboxDao().delete(kind, entry.entityId)
+                    }
+                    val time = IsoTime.parseOrNull(response.topic.updatedAt) ?: db.effectiveNowMillis(clock)
+                    applyTopicMutationResponse(survivorId, response.topic, time)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_MERGE,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_DESCRIPTION)) {
+            if (entry.payload.isNullOrBlank()) {
+                dropMalformedWrite(
+                    OutboxKinds.TOPIC_DESCRIPTION,
+                    entry,
+                    "invalid_topic_description",
+                    failureKind = OutboxKinds.TOPIC,
+                )
+                continue
+            }
+            val payload = decodeDescriptionPayload(entry.payload)
+            if (payload == null) {
+                dropMalformedWrite(
+                    OutboxKinds.TOPIC_DESCRIPTION,
+                    entry,
+                    "invalid_topic_description",
+                    failureKind = OutboxKinds.TOPIC,
+                )
+                continue
+            }
+            try {
+                val response = api.setTopicDescription(entry.entityId, payload.description.orEmpty())
+                db.writeTransaction {
+                    db
+                        .outboxDao()
+                        .deleteIfGeneration(OutboxKinds.TOPIC_DESCRIPTION, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC, entry.entityId)
+                    val time = IsoTime.parseOrNull(response.topic.updatedAt) ?: db.effectiveNowMillis(clock)
+                    applyTopicMutationResponse(entry.entityId, response.topic, time)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_DESCRIPTION,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+
+        // Topic kind assignments are grouped by the kind they set so one
+        // setKind call becomes one server request.
+        val kindGroups = linkedMapOf<String?, MutableList<Pair<OutboxEntity, TopicKindPayload>>>()
+        val malformedKindRows = mutableListOf<OutboxEntity>()
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_KIND)) {
+            val payload = decodeTopicKindPayload(entry.payload)
+            if (payload == null || entry.payload.isNullOrBlank()) {
+                malformedKindRows += entry
+                continue
+            }
+            kindGroups.getOrPut(payload.kindId) { mutableListOf() } += entry to payload
+        }
+        for (entry in malformedKindRows) {
+            dropMalformedWrite(OutboxKinds.TOPIC_KIND, entry, "invalid_topic_kind", failureKind = OutboxKinds.TOPIC)
+        }
+        for ((kindId, group) in kindGroups) {
+            val live =
+                group.filter { (row, _) ->
+                    val topic = db.topicDao().get(row.entityId)
+                    if (topic == null || topic.deletedAtMillis != null) {
+                        db.writeTransaction {
+                            db.outboxDao().deleteIfGeneration(OutboxKinds.TOPIC_KIND, row.entityId, row.generation)
+                        }
+                        false
+                    } else {
+                        true
+                    }
+                }
+            if (live.isEmpty()) continue
+            val ids = live.map { it.first.entityId }.distinct()
+            try {
+                val response = api.setTopicsKind(ids, kindId)
+                db.writeTransaction {
+                    for ((row, _) in live) {
+                        db.outboxDao().deleteIfGeneration(OutboxKinds.TOPIC_KIND, row.entityId, row.generation)
+                        db.writeFailureDao().clear(OutboxKinds.TOPIC, row.entityId)
+                    }
+                    val fallbackNow = db.effectiveNowMillis(clock)
+                    for (dto in response.topics) {
+                        val time = IsoTime.parseOrNull(dto.updatedAt) ?: fallbackNow
+                        applyTopicMutationResponse(dto.topicId, dto, time)
+                    }
+                }
+                uploaded += live.size
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    for ((row, _) in live) {
+                        handleWriteRejection(
+                            OutboxKinds.TOPIC_KIND,
+                            row,
+                            status,
+                            error.writeRejectionMessage(),
+                            failureKind = OutboxKinds.TOPIC,
+                        )
+                    }
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+
+        for (entry in db.outboxDao().forKind(OutboxKinds.TOPIC_DELETE)) {
+            try {
+                api.deleteTopic(entry.entityId)
+                db.writeTransaction {
+                    val deleted =
+                        db.outboxDao().deleteIfGeneration(OutboxKinds.TOPIC_DELETE, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.TOPIC, entry.entityId)
+                    if (deleted > 0) {
+                        db.topicDao().deleteById(entry.entityId)
+                        db.annotationDao().clearTopicLinks(entry.entityId)
+                        db.searchDao().deleteTopicFts(entry.entityId)
+                        for (kind in OutboxKinds.TOPIC_WRITE_KINDS) {
+                            db.outboxDao().delete(kind, entry.entityId)
+                        }
+                    }
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(
+                        OutboxKinds.TOPIC_DELETE,
+                        entry,
+                        status,
+                        error.writeRejectionMessage(),
+                        failureKind = OutboxKinds.TOPIC,
+                    )
+                    rejected = true
+                } else {
+                    throw error
+                }
+            }
+        }
+        if (rejected) refreshTopicsAfterWriteRejection()
+        return uploaded
+    }
+
+    /** Pulls the server topic and kind lists back after a refused write so optimistic rows revert. */
+    private suspend fun refreshTopicsAfterWriteRejection() {
+        val request =
+            TopicsSyncRequest(
+                since = db.syncCursorDao().get(CURSOR_TOPICS),
+                kindsCursor = db.syncCursorDao().get(CURSOR_TOPIC_KINDS),
+                topicsUpserted = null,
+            )
+        val startedAt = clock.nowMillis()
+        val response = api.syncTopics(request)
+        val localNow = clock.nowMillis()
+        applyTopicsResponse(
+            response = response,
+            sent = emptyList(),
+            sentGenerations = emptyMap(),
+            sentDeletedIds = emptyList(),
+            requestStartedAtMillis = startedAt,
+            localNow = localNow,
+        )
     }
 
     private suspend fun syncAnnotationsStep(): Int {
@@ -1206,6 +1945,8 @@ class SyncEngine(
         entry: OutboxEntity,
         status: Int,
         message: String?,
+        failureKind: String = kind,
+        failureEntityId: String = entry.entityId,
     ) {
         val now = clock.nowMillis()
         db.writeTransaction {
@@ -1213,8 +1954,8 @@ class SyncEngine(
             if (deleted > 0) {
                 db.writeFailureDao().upsert(
                     WriteFailureEntity(
-                        kind = kind,
-                        entityId = entry.entityId,
+                        kind = failureKind,
+                        entityId = failureEntityId,
                         status = status,
                         message = message,
                         failedAtMillis = now,
@@ -1229,6 +1970,8 @@ class SyncEngine(
         kind: String,
         entry: OutboxEntity,
         message: String,
+        failureKind: String = kind,
+        failureEntityId: String = entry.entityId,
     ) {
         val now = clock.nowMillis()
         db.writeTransaction {
@@ -1236,8 +1979,8 @@ class SyncEngine(
             if (deleted > 0) {
                 db.writeFailureDao().upsert(
                     WriteFailureEntity(
-                        kind = kind,
-                        entityId = entry.entityId,
+                        kind = failureKind,
+                        entityId = failureEntityId,
                         status = 0,
                         message = message,
                         failedAtMillis = now,

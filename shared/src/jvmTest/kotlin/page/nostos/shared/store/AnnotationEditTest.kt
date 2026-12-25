@@ -82,4 +82,152 @@ class AnnotationEditTest {
                 db.close()
             }
         }
+
+    @Test
+    fun epubCfiSourceAnchorValueIsPlacedWithoutARangeCfi(): Unit =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            val annotations = AnnotationRepository(db, MutableClock())
+            try {
+                val id =
+                    annotations.save(
+                        AnnotationDraft(
+                            bookId = "book-1",
+                            kind = page.nostos.shared.repository.AnnotationKind.Passage,
+                            selectedText = "Across chapters",
+                            content = "",
+                            sourceAnchorKind = "epub_cfi",
+                            sourceAnchorValue = "epubcfi(/6/2!/4/2/1:0)",
+                            passageEnd = "epubcfi(/6/4!/4/2/1:4)",
+                        ),
+                    )
+                val saved = annotations.get(id)!!
+                assertEquals(page.nostos.shared.repository.PlacedState.Placed, saved.placedState)
+                assertEquals("epub_cfi", saved.sourceAnchorKind)
+                assertEquals("epubcfi(/6/2!/4/2/1:0)", saved.sourceAnchorValue)
+                assertEquals("epubcfi(/6/4!/4/2/1:4)", saved.passageEnd)
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun repinChangesOnlyTheAnchorAndQueuesSync() {
+        runBlocking {
+            val clock = MutableClock()
+            val db = newInMemoryDatabase()
+            val annotations = AnnotationRepository(db, clock)
+            val topics = TopicRepository(db, clock)
+            try {
+                val topicId = topics.save(TopicDraft(name = "Attention"))
+                val id =
+                    annotations.save(
+                        AnnotationDraft(
+                            bookId = "book-1",
+                            kind = page.nostos.shared.repository.AnnotationKind.Passage,
+                            selectedText = "Old words",
+                            content = "Keep this [[Attention]]",
+                            highlightColour = "amber",
+                            sourceAnchorKind = "unknown",
+                            topicIds = listOf(topicId),
+                        ),
+                    )
+                val before = annotations.get(id)!!
+                assertEquals(page.nostos.shared.repository.PlacedState.NotPlaced, before.placedState)
+                clock.advance(5_000)
+
+                assertTrue(
+                    annotations.repin(
+                        id = id,
+                        sourceAnchorKind = "pdf_page",
+                        sourceAnchorValue = "12",
+                        cfiRange = """{"pageNumber":12,"rects":[]}""",
+                        passageEnd = "14",
+                        selectedText = "New words",
+                        passageTitle = "Renamed passage",
+                    ),
+                )
+                val after = annotations.get(id)!!
+                assertEquals(before.content, after.content)
+                assertEquals(before.highlightColour, after.highlightColour)
+                assertEquals(before.kind, after.kind)
+                assertEquals(before.createdAtMillis, after.createdAtMillis)
+                assertEquals(listOf(topicId), after.topicIds)
+                assertEquals("New words", after.selectedText)
+                assertEquals("pdf_page", after.sourceAnchorKind)
+                assertEquals("12", after.sourceAnchorValue)
+                assertEquals("14", after.passageEnd)
+                assertEquals("""{"pageNumber":12,"rects":[]}""", after.cfiRange)
+                assertEquals("Renamed passage", after.passageTitle)
+                assertEquals(page.nostos.shared.repository.PlacedState.Placed, after.placedState)
+                assertEquals(before.updatedAtMillis + 5_000, after.updatedAtMillis)
+                assertEquals(1, db.outboxDao().forKind(OutboxKinds.ANNOTATION).size)
+
+                // Re-pinning without selectedText keeps the quote.
+                assertTrue(
+                    annotations.repin(
+                        id = id,
+                        sourceAnchorKind = "epub_cfi",
+                        sourceAnchorValue = "epubcfi(/6/2!/4/2/1:0)",
+                        cfiRange = "epubcfi(/6/2!/4/2,/1:0,/1:4)",
+                        passageEnd = "epubcfi(/6/2!/4/2/1:4)",
+                    ),
+                )
+                val epub = annotations.get(id)!!
+                assertEquals("New words", epub.selectedText)
+                assertEquals("epub_cfi", epub.sourceAnchorKind)
+                assertEquals("epubcfi(/6/2!/4/2/1:0)", epub.sourceAnchorValue)
+                assertEquals(page.nostos.shared.repository.PlacedState.Placed, epub.placedState)
+
+                // Audio repin to a timestamp keeps no clip bounds for a plain note,
+                // and computes bounds for an audio passage.
+                assertTrue(
+                    annotations.repin(
+                        id = id,
+                        sourceAnchorKind = "audio_timestamp",
+                        sourceAnchorValue = "120.5",
+                        cfiRange = "120.5",
+                        passageEnd = "150",
+                    ),
+                )
+                val audioPassage = annotations.get(id)!!
+                assertEquals(page.nostos.shared.repository.PlacedState.Placed, audioPassage.placedState)
+                assertEquals(120.5, audioPassage.clipStartSeconds)
+                assertEquals(150.0, audioPassage.clipEndSeconds)
+                assertEquals(page.nostos.shared.repository.AudioAnchorKind.CLIP, audioPassage.sourceAnchorKind)
+
+                // Invalid audio bounds or a missing/deleted note are refused.
+                assertTrue(
+                    !annotations.repin(
+                        id = id,
+                        sourceAnchorKind = "audio_timestamp",
+                        sourceAnchorValue = "200",
+                        cfiRange = "200",
+                        passageEnd = "150",
+                    ),
+                )
+                assertTrue(
+                    !annotations.repin(
+                        id = "missing",
+                        sourceAnchorKind = "pdf_page",
+                        sourceAnchorValue = "1",
+                        cfiRange = null,
+                        passageEnd = null,
+                    ),
+                )
+                assertTrue(annotations.delete(id))
+                assertTrue(
+                    !annotations.repin(
+                        id = id,
+                        sourceAnchorKind = "pdf_page",
+                        sourceAnchorValue = "1",
+                        cfiRange = null,
+                        passageEnd = null,
+                    ),
+                )
+            } finally {
+                db.close()
+            }
+        }
+    }
 }

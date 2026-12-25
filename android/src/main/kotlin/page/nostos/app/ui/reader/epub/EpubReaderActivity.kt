@@ -7,6 +7,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -36,6 +38,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -47,11 +50,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.HyperlinkNavigator
-import org.readium.r2.navigator.Selection
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.css.FontStyle
@@ -77,15 +80,19 @@ import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
+import page.nostos.app.ui.reader.EditionSwitchLauncher
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
+import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.reader.ReadingStartMath
+import page.nostos.app.ui.reader.nostosColors
 import page.nostos.app.ui.reader.pageTurnForVolumeKey
 import page.nostos.app.ui.reader.themeMode
 import page.nostos.app.ui.reader.toEpubPreferences
@@ -96,6 +103,7 @@ import page.nostos.app.ui.theme.RosePen
 import page.nostos.app.ui.theme.SagePen
 import page.nostos.app.ui.theme.isDark
 import page.nostos.app.ui.util.simpleHtmlToText
+import page.nostos.shared.readaloud.languageTagFromCatalogue
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.PlacedState
@@ -131,6 +139,12 @@ class EpubReaderActivity : FragmentActivity() {
     private var pendingProgressionChapter: Int = -1
     private var suppressSaves = false
     private var askContext by mutableStateOf<AskNostosContext?>(null)
+
+    private var readAloud: EpubReadAloud? = null
+    private var readAloudMoves = 0
+    private var awaitChapterHref: String? = null
+    private var awaitChapter: CompletableDeferred<Unit>? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private val assistantViewModel: AskNostosViewModel by lazy {
         val container = (application as NostosApplication).container
@@ -186,6 +200,32 @@ class EpubReaderActivity : FragmentActivity() {
                         openBook = { id -> container.progressRepository.openBook(id) },
                         closeBook = { id -> container.progressRepository.closeBook(id) },
                         scheduleSync = { container.scheduleSync() },
+                        passageMarkStore = SharedPrefsPassageMarkStore(applicationContext),
+                        repinAnnotation = {
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                            ->
+                            container.runInAppScope {
+                                container.annotationRepository.repin(
+                                    id = id,
+                                    sourceAnchorKind = sourceAnchorKind,
+                                    sourceAnchorValue = sourceAnchorValue,
+                                    cfiRange = cfiRange,
+                                    passageEnd = passageEnd,
+                                    selectedText = selectedText,
+                                    contextBefore = contextBefore,
+                                    contextAfter = contextAfter,
+                                    passageTitle = passageTitle,
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -237,8 +277,22 @@ class EpubReaderActivity : FragmentActivity() {
         )
         setContentView(root)
         val actions = buildActions()
+        val readAloudSession = (application as NostosApplication).container.readAloudSession
+        val readAloudActions =
+            ReadAloudActions(
+                onPause = readAloudSession::pause,
+                onResume = readAloudSession::resume,
+                onPrevious = readAloudSession::previous,
+                onNext = readAloudSession::next,
+                onRate = readAloudSession::setRate,
+                onStop = readAloudSession::stop,
+                onVoice = readAloudSession::setVoice,
+                onDismissNotice = readAloudSession::dismissNotice,
+                onReadAloud = readAloudSession::chooseReadAloud,
+            )
         overlay.setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val readAloudState by readAloudSession.state.collectAsStateWithLifecycle()
             val themeMode = state.preferences.theme.themeMode()
             val darkMode = state.preferences.theme.isDark
             val view = LocalView.current
@@ -260,6 +314,8 @@ class EpubReaderActivity : FragmentActivity() {
                     EpubReaderOverlay(
                         state = state,
                         actions = remember { actions },
+                        readAloudState = readAloudState,
+                        readAloudActions = readAloudActions,
                     )
                     askContext?.let { context ->
                         AskNostosHost(
@@ -337,6 +393,34 @@ class EpubReaderActivity : FragmentActivity() {
             onMarginsStep = viewModel::stepMargins,
             onVolumeKeysChange = viewModel::setVolumeKeysTurnPages,
             onSwitchToAudio = ::switchToAudio,
+            onMarkPassage = viewModel::markPassageFromSelection,
+            onPassageGoToMark = viewModel::goToPassageMark,
+            onPassageCancel = viewModel::cancelPassageMark,
+            onPassageTitleChange = viewModel::updatePassageTitle,
+            onPassageNoteChange = viewModel::updatePassageNote,
+            onPassageToggleTopic = viewModel::togglePassageTopic,
+            onPassageSave = viewModel::savePassageDraft,
+            onPassageDismiss = viewModel::dismissPassageDraft,
+            onRepinNote = viewModel::beginRepin,
+            onRepinCancel = viewModel::cancelRepin,
+            onSaveRepin = viewModel::saveRepinFromSelection,
+            onChooseEdition = { targetId ->
+                EditionSwitchLauncher.switchFromReader(
+                    activity = this,
+                    container = (application as NostosApplication).container,
+                    sourceBookId = viewModel.state.value.bookId,
+                    targetId = targetId,
+                )
+            },
+            onOpenEditionWhereLeft = { targetId ->
+                lifecycleScope.launch {
+                    EditionSwitchLauncher.openWhereLeftFromReader(
+                        activity = this@EpubReaderActivity,
+                        container = (application as NostosApplication).container,
+                        targetId = targetId,
+                    )
+                }
+            },
         )
 
     private fun switchToAudio(audioEditionId: String) {
@@ -364,7 +448,9 @@ class EpubReaderActivity : FragmentActivity() {
             state.footnoteText != null -> viewModel.dismissFootnote()
             state.annotationEditor != null -> viewModel.dismissAnnotationEditor()
             state.noteDraft != null -> viewModel.cancelNoteDraft()
+            state.passageDraft != null -> viewModel.dismissPassageDraft()
             state.selection != null -> viewModel.dismissSelection()
+            state.repin != null -> viewModel.cancelRepin()
             state.sheet != ReaderSheet.None -> viewModel.closeSheet()
             else -> finish()
         }
@@ -520,6 +606,14 @@ class EpubReaderActivity : FragmentActivity() {
                         }
                     }
                 }
+            val cursor = EpubReadAloud(createReadAloudHost(pub))
+            readAloud = cursor
+            (application as NostosApplication).container.readAloudSession.attach(
+                source = cursor,
+                title =
+                    viewModel.state.value.bookTitle
+                        .takeIf { it.isNotBlank() },
+            )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
@@ -569,7 +663,9 @@ class EpubReaderActivity : FragmentActivity() {
                 disablePageTurnsWhileScrolling = false,
                 selectionActionModeCallback =
                     NostosSelectionActionModeCallback(
-                        onSelectionModeStarted = { captureSelection() },
+                        onSelectionModeStarted = {
+                            captureSelection()
+                        },
                         onSelectionModeEnded = {
                             val state = viewModel.state.value
                             if (state.selection != null && !state.savingSelection) {
@@ -805,6 +901,13 @@ class EpubReaderActivity : FragmentActivity() {
                 }
             val percent = progressPercent(pub, locator)
             viewModel.onLocationChanged(cfi, percent, href)
+            val waiter = awaitChapter
+            if (waiter != null && awaitChapterHref == normalized) {
+                awaitChapter = null
+                awaitChapterHref = null
+                waiter.complete(Unit)
+            }
+            if (readAloudMoves == 0) readAloud?.notifyUserMoved()
         }
     }
 
@@ -826,7 +929,7 @@ class EpubReaderActivity : FragmentActivity() {
         spineBase: String,
     ): Boolean {
         val script =
-            EpubCfiBridge.selectAnchorScript(
+            EpubCfiBridge.locateAnchorScript(
                 spineBase = spineBase,
                 cfi = target.cfi,
                 text = target.quoteText,
@@ -835,17 +938,34 @@ class EpubReaderActivity : FragmentActivity() {
             )
         val json = parseJsonObject(nav.evaluateJavascript(script)) ?: return false
         if (!json.optBoolean("found")) return false
-        val selection =
-            try {
-                nav.currentSelection()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                null
-            } ?: return false
-        nav.go(selection.locator, animated = false)
-        nav.clearSelection()
+        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return false
+        nav.go(quoteLocator(link, json) ?: return false, animated = false)
         return true
+    }
+
+    /**
+     * A locator for words a script found in the chapter of [link]. The words
+     * keep the chapter's own line breaks: Readium's selection locator folds
+     * those into spaces, and then finds the words a little off.
+     */
+    private fun quoteLocator(
+        link: Link,
+        found: JSONObject,
+        title: String? = null,
+    ): Locator? {
+        val text = found.optString("text").takeIf { it.isNotBlank() } ?: return null
+        return Locator(
+            href = link.url(),
+            mediaType = link.mediaType ?: MediaType.XHTML,
+            title = title,
+            locations = Locator.Locations(),
+            text =
+                Locator.Text(
+                    before = found.optString("before").takeIf { it.isNotEmpty() },
+                    highlight = text,
+                    after = found.optString("after").takeIf { it.isNotEmpty() },
+                ),
+        )
     }
 
     private suspend fun reconcileDecorationsLocked(nav: EpubNavigatorFragment) {
@@ -883,22 +1003,8 @@ class EpubReaderActivity : FragmentActivity() {
                             after = annotation.contextAfter,
                         )
                     val json = parseJsonObject(nav.evaluateJavascript(script))
-                    val found = json?.optBoolean("found") == true
-                    val actualText = json?.optString("text")?.takeIf { it.isNotBlank() }
-                    if (found && actualText != null) {
-                        val locator =
-                            Locator(
-                                href = link.url(),
-                                mediaType = link.mediaType ?: MediaType.XHTML,
-                                title = chapterTitle,
-                                locations = Locator.Locations(),
-                                text =
-                                    Locator.Text(
-                                        before = json.optString("before").takeIf { it.isNotEmpty() },
-                                        highlight = actualText,
-                                        after = json.optString("after").takeIf { it.isNotEmpty() },
-                                    ),
-                            )
+                    val locator = json?.takeIf { it.optBoolean("found") }?.let { quoteLocator(link, it, chapterTitle) }
+                    if (locator != null) {
                         resolvedLocators[annotation.id] = locator
                         resolvedSignatures[annotation.id] = signature
                     } else {
@@ -1076,6 +1182,11 @@ class EpubReaderActivity : FragmentActivity() {
     override fun onDestroy() {
         locatorJob?.cancel()
         locatorJob = null
+        (application as NostosApplication).container.readAloudSession.detach(readAloud)
+        readAloud = null
+        awaitChapter = null
+        awaitChapterHref = null
+        mainHandler.removeCallbacksAndMessages(null)
         navigator?.removeInputListener(readerInputListener)
         navigator?.removeDecorationListener(highlightDecorationListener)
         navigator = null
@@ -1084,10 +1195,171 @@ class EpubReaderActivity : FragmentActivity() {
         super.onDestroy()
     }
 
+    private fun createReadAloudHost(pub: Publication): EpubReadAloudHost =
+        object : EpubReadAloudHost {
+            override fun language(): String? =
+                languageTagFromCatalogue(pub.metadata.languages.firstOrNull())
+                    ?: languageTagFromCatalogue(viewModel.state.value.bookLanguage)
+
+            override fun spineLength(): Int = publication?.readingOrder?.size ?: 0
+
+            override fun currentSpineIndex(): Int = currentChapterIndex
+
+            override suspend fun currentProse(): String? {
+                val nav = navigator ?: return null
+                val json = parseJsonObject(nav.evaluateJavascript(READ_ALOUD_PROSE_SCRIPT)) ?: return null
+                if (!json.optBoolean("found")) return null
+                return json.optString("text")
+            }
+
+            override suspend fun firstVisibleOffset(): Int? {
+                val nav = navigator ?: return null
+                val json = parseJsonObject(nav.evaluateJavascript(READ_ALOUD_VISIBLE_OFFSET_SCRIPT)) ?: return null
+                return if (json.optBoolean("found")) json.optInt("offset") else null
+            }
+
+            override suspend fun displaySection(index: Int): Boolean {
+                val nav = navigator ?: return false
+                val currentPub = publication ?: return false
+                val link = currentPub.readingOrder.getOrNull(index) ?: return false
+                val locator = currentPub.locatorFromLink(link) ?: return false
+                val wantedHref = EpubCfiBridge.normalizeHref(link.url().toString())
+                val waiter = CompletableDeferred<Unit>()
+                awaitChapterHref = wantedHref
+                awaitChapter = waiter
+                markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
+                nav.go(locator, animated = false)
+                val ready = withTimeoutOrNull(READ_ALOUD_CHAPTER_TIMEOUT_MILLIS) { waiter.await() } != null
+                if (awaitChapter === waiter) {
+                    awaitChapter = null
+                    awaitChapterHref = null
+                }
+                return ready
+            }
+
+            override suspend fun showSpan(
+                spineIndex: Int,
+                start: Int,
+                length: Int,
+                turnPage: Boolean,
+            ) {
+                val nav = navigator ?: return
+                if (spineIndex != currentChapterIndex) return
+                if (turnPage && !proseSpanVisible(nav, start, length)) {
+                    val target = readAloudSpanLocator(nav, start, length)
+                    if (target != null) {
+                        markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
+                        nav.go(target, animated = false)
+                        for (attempt in 0 until READ_ALOUD_PAGE_POLL_ATTEMPTS) {
+                            delay(READ_ALOUD_PAGE_POLL_MILLIS)
+                            if (proseSpanVisible(nav, start, length)) break
+                        }
+                    }
+                }
+                val locator = readAloudSpanLocator(nav, start, length)
+                if (locator == null) {
+                    clearReadAloudDecoration(nav)
+                    return
+                }
+                val accent =
+                    viewModel.state.value.preferences.theme
+                        .nostosColors()
+                        .accent
+                        .toArgb()
+                val fill =
+                    AndroidColor.argb(
+                        READ_ALOUD_FILL_ALPHA,
+                        AndroidColor.red(accent),
+                        AndroidColor.green(accent),
+                        AndroidColor.blue(accent),
+                    )
+                nav.applyDecorations(
+                    listOf(
+                        Decoration(
+                            id = "$READ_ALOUD_DECORATION_ID-fill",
+                            locator = locator,
+                            style = Decoration.Style.Highlight(tint = fill),
+                        ),
+                        Decoration(
+                            id = "$READ_ALOUD_DECORATION_ID-line",
+                            locator = locator,
+                            style = Decoration.Style.Underline(tint = accent),
+                        ),
+                    ),
+                    READ_ALOUD_GROUP,
+                )
+            }
+
+            override fun clearMark() {
+                lifecycleScope.launch {
+                    val nav = navigator ?: return@launch
+                    clearReadAloudDecoration(nav)
+                }
+            }
+        }
+
+    private suspend fun proseSpanVisible(
+        nav: EpubNavigatorFragment,
+        start: Int,
+        length: Int,
+    ): Boolean {
+        val json = parseJsonObject(nav.evaluateJavascript(readAloudSpanVisibleScript(start, length))) ?: return false
+        return json.optBoolean("visible")
+    }
+
+    /** Where the sentence is, for the mark and for turning the page. */
+    private suspend fun readAloudSpanLocator(
+        nav: EpubNavigatorFragment,
+        start: Int,
+        length: Int,
+    ): Locator? {
+        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return null
+        val json = parseJsonObject(nav.evaluateJavascript(readAloudSpanTextScript(start, length))) ?: return null
+        return quoteLocator(link, json)
+    }
+
+    private suspend fun clearReadAloudDecoration(nav: EpubNavigatorFragment) {
+        try {
+            nav.applyDecorations(emptyList(), READ_ALOUD_GROUP)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            // The old mark goes with the chapter.
+        }
+    }
+
+    private fun markReadAloudMove(settleMillis: Long) {
+        readAloudMoves++
+        mainHandler.postDelayed({ readAloudMoves = maxOf(0, readAloudMoves - 1) }, settleMillis)
+    }
+
+    private fun readAloudSpanVisibleScript(
+        start: Int,
+        length: Int,
+    ): String =
+        "(function(){ var N=window.NostosCfi; if(!N||!N.proseSpanVisible){ return {visible:false}; } return {visible: !!N.proseSpanVisible(document, $start, $length)}; })()"
+
+    private fun readAloudSpanTextScript(
+        start: Int,
+        length: Int,
+    ): String =
+        "(function(){ var N=window.NostosCfi; if(!N||!N.proseSpanText){ return null; } return N.proseSpanText(document, $start, $length); })()"
+
     private companion object {
         const val NAVIGATOR_TAG = "nostos-epub-navigator"
         const val HIGHLIGHT_GROUP = "nostos-highlights"
+        const val READ_ALOUD_GROUP = "nostos-read-aloud"
+        const val READ_ALOUD_DECORATION_ID = "nostos-read-aloud-sentence"
+        const val READ_ALOUD_FILL_ALPHA = 36
         const val SCRIPT_RETRY_MILLIS = 80L
         const val PROGRESSION_SETTLE_MILLIS = 80L
+        const val READ_ALOUD_MOVE_SETTLE_MILLIS = 400L
+        const val READ_ALOUD_CHAPTER_TIMEOUT_MILLIS = 5000L
+        const val READ_ALOUD_PAGE_POLL_ATTEMPTS = 15
+        const val READ_ALOUD_PAGE_POLL_MILLIS = 50L
+        const val READ_ALOUD_PROSE_SCRIPT =
+            "(function(){ var N=window.NostosCfi; if(!N||!N.normalizedProse){ return {found:false}; } return {found:true, text:N.normalizedProse(document)}; })()"
+        const val READ_ALOUD_VISIBLE_OFFSET_SCRIPT =
+            "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var selected = N.selectionProseOffset ? N.selectionProseOffset(document) : -1; if (selected >= 0) { window.getSelection().removeAllRanges(); } var offset = selected >= 0 ? selected : N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
     }
 }

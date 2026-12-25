@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -11,17 +12,27 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
+import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
+import page.nostos.shared.repository.RelatedNote
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.repository.TopicKind
+import page.nostos.shared.repository.TopicWritingUsage
 import java.util.Locale
 
 /** How the Notes tab groups its entries. */
@@ -44,6 +55,7 @@ enum class BrainPlace {
     Unsorted,
     Topics,
     Map,
+    Kinds,
 }
 
 /** How the topic list is sorted. */
@@ -85,6 +97,8 @@ data class BrainTopicDetail(
     val withTopicId: String? = null,
     val withTopicName: String? = null,
     val narrowedCount: Int = notes.size,
+    /** Documents that cite a note with the topic or naming it, newest edit first. */
+    val usedIn: List<TopicWritingUsage> = emptyList(),
 )
 
 /** One unsorted note in the Sort one by one flow. */
@@ -143,11 +157,17 @@ data class NoteEditDraft(
     val highlightColour: String? = null,
 )
 
-/** The deleted note waiting for an undo. */
+/** The deleted note or notes waiting for an undo. */
 data class DeletedNote(
-    val id: String,
+    val ids: List<String>,
     val restoreFailed: Boolean = false,
-)
+) {
+    constructor(id: String, restoreFailed: Boolean = false) : this(listOf(id), restoreFailed)
+
+    val id: String get() = ids.firstOrNull().orEmpty()
+
+    val count: Int get() = ids.size
+}
 
 /** One immutable state for the Brain tab. */
 data class NotesUiState(
@@ -180,6 +200,13 @@ data class NotesUiState(
     val triage: BrainTriageState? = null,
     val allEntries: List<NoteEntry> = emptyList(),
     val topicSaveError: Boolean = false,
+    val canWriteTopics: Boolean = false,
+    val canWriteKinds: Boolean = false,
+    val topicFailures: List<LibraryWriteFailure> = emptyList(),
+    val selecting: Boolean = false,
+    val selectedIds: Set<String> = emptySet(),
+    val relatedNotes: List<RelatedNote> = emptyList(),
+    val moreFromBook: List<RelatedNote> = emptyList(),
 )
 
 private data class NotesContent(
@@ -221,6 +248,22 @@ private data class DetailInput(
     val editing: NoteEditState?,
     val undo: DeletedNote?,
     val triage: TriageSession?,
+    val usedIn: List<TopicWritingUsage> = emptyList(),
+)
+
+private data class SelectionInput(
+    val selecting: Boolean,
+    val selectedIds: Set<String>,
+    val relatedNotes: List<RelatedNote>,
+    val moreFromBook: List<RelatedNote>,
+)
+
+private data class BrainFlags(
+    val hasError: Boolean,
+    val showLoading: Boolean,
+    val hasTopicError: Boolean,
+    val features: Set<String>,
+    val failures: List<LibraryWriteFailure>,
 )
 
 class NotesViewModel(
@@ -239,6 +282,15 @@ class NotesViewModel(
     private val saveTopic: suspend (TopicDraft) -> String = {
         throw IllegalStateException("Saving topics is not available")
     },
+    private val deleteNotes: suspend (List<String>) -> Boolean = { ids -> ids.all { deleteNote(it) } },
+    private val restoreNotes: suspend (List<String>) -> Boolean = { ids -> ids.all { restoreNote(it) } },
+    private val addTopicToNotes: suspend (noteIds: List<String>, topicId: String) -> Int = { _, _ -> 0 },
+    private val relatedNotes: suspend (String, Int) -> List<RelatedNote> = { _, _ -> emptyList() },
+    private val moreFromBook: suspend (String, Int) -> List<RelatedNote> = { _, _ -> emptyList() },
+    private val observeTopicWritings: (String) -> Flow<List<TopicWritingUsage>> = { flowOf(emptyList()) },
+    private val observeFeatures: () -> Flow<Set<String>> = { flowOf(emptySet()) },
+    private val observeTopicFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
+    private val writes: BrainWriteActions = BrainWriteActions(),
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val grouping =
@@ -264,6 +316,12 @@ class NotesViewModel(
     private val topicSaveError = MutableStateFlow(false)
     private val editing = MutableStateFlow(restoreEditing(savedState))
     private val undo = MutableStateFlow<DeletedNote?>(null)
+    private val selecting = MutableStateFlow(savedState.get<Boolean>(KEY_SELECTING) ?: false)
+    private val selected = MutableStateFlow(readSelection(savedState))
+    private val related = MutableStateFlow<List<RelatedNote>>(emptyList())
+    private val moreFromBookState = MutableStateFlow<List<RelatedNote>>(emptyList())
+    private val detailNoteId = MutableStateFlow<String?>(null)
+    private var detailJob: Job? = null
     private var observeJob: Job? = null
     private var undoTimer: Job? = null
 
@@ -277,6 +335,48 @@ class NotesViewModel(
         viewModelScope.launch {
             delay(LOADING_DELAY_MILLIS)
             if (content.value == null && !error.value) loadingVisible.value = true
+        }
+    }
+
+    /** Drops ticks from notes that a filter, a search or a sync took out of the list. */
+    private fun pruneSelection(snapshot: NotesUiState) {
+        if (!snapshot.loaded || selected.value.isEmpty()) return
+        val visible = visibleNoteIds(snapshot.groups, snapshot.topicDetail, snapshot.place)
+        val pruned = selected.value.filterTo(linkedSetOf()) { it in visible }
+        if (pruned.size != selected.value.size) {
+            selected.value = pruned
+            persistSelection()
+        }
+    }
+
+    private fun visibleNoteIds(
+        currentGroups: List<NoteGroup>,
+        currentTopicDetail: BrainTopicDetail?,
+        currentPlace: BrainPlace,
+    ): Set<String> =
+        when {
+            currentTopicDetail != null -> {
+                currentTopicDetail.notes.mapTo(linkedSetOf()) { it.annotation.id }
+            }
+
+            currentPlace == BrainPlace.Topics ||
+                currentPlace == BrainPlace.Map ||
+                currentPlace == BrainPlace.Kinds -> {
+                emptySet()
+            }
+
+            else -> {
+                currentGroups.flatMapTo(linkedSetOf()) { group -> group.notes.map { it.annotation.id } }
+            }
+        }
+
+    private fun persistSelection() {
+        savedState[KEY_SELECTING] = selecting.value
+        val ids = selected.value
+        if (ids.isEmpty()) {
+            savedState.remove<String>(KEY_SELECTED)
+        } else {
+            savedState[KEY_SELECTED] = ids.joinToString(",")
         }
     }
 
@@ -457,6 +557,11 @@ class NotesViewModel(
         currentWithTopicId: String?,
         currentTriageSession: TriageSession?,
         hasTopicSaveError: Boolean,
+        canWriteTopics: Boolean,
+        canWriteKinds: Boolean,
+        failures: List<LibraryWriteFailure>,
+        currentSelection: SelectionInput,
+        currentUsedIn: List<TopicWritingUsage>,
     ): NotesUiState {
         val allEntries = currentContent?.let { entriesFor(it) }.orEmpty()
         val needle = currentQuery.trim().lowercase(Locale.ROOT)
@@ -646,6 +751,7 @@ class NotesViewModel(
                         withTopicId = currentWithTopicId,
                         withTopicName = currentWithTopicId?.let { allTopicsById[it]?.topic?.name },
                         narrowedCount = sortedNotes.size,
+                        usedIn = currentUsedIn,
                     )
                 }
             }
@@ -710,6 +816,18 @@ class NotesViewModel(
             triage = triage,
             allEntries = allEntries,
             topicSaveError = hasTopicSaveError,
+            canWriteTopics = canWriteTopics,
+            canWriteKinds = canWriteKinds,
+            topicFailures = failures,
+            selecting = currentSelection.selecting,
+            selectedIds =
+                if (currentSelection.selectedIds.isEmpty()) {
+                    emptySet()
+                } else {
+                    currentSelection.selectedIds intersect visibleNoteIds(groups, topicDetail, currentPlace)
+                },
+            relatedNotes = currentSelection.relatedNotes,
+            moreFromBook = currentSelection.moreFromBook,
         )
     }
 
@@ -723,9 +841,25 @@ class NotesViewModel(
             TopicInput(filter, tQuery, tSort, tKind, selected)
         }
 
-    private val detailPart: Flow<DetailInput> =
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val topicWritings: Flow<List<TopicWritingUsage>> =
+        selectedTopicId.flatMapLatest { topicId ->
+            if (topicId == null) flowOf(emptyList()) else observeTopicWritings(topicId)
+        }
+
+    private val detailCore: Flow<DetailInput> =
         combine(focusTopicId, withTopicId, editing, undo, triageSession) { focus, with, edit, deleted, triage ->
             DetailInput(focus, with, edit, deleted, triage)
+        }
+
+    private val detailPart: Flow<DetailInput> =
+        combine(detailCore, topicWritings) { detail, usedIn ->
+            detail.copy(usedIn = usedIn)
+        }
+
+    private val selectionPart: Flow<SelectionInput> =
+        combine(selecting, selected, related, moreFromBookState) { isSelecting, selectedIds, relatedNotes, bookNotes ->
+            SelectionInput(isSelecting, selectedIds, relatedNotes, bookNotes)
         }
 
     val state: StateFlow<NotesUiState> =
@@ -733,10 +867,17 @@ class NotesViewModel(
             contentPart,
             topicPart,
             detailPart,
-            combine(error, loadingVisible, topicSaveError) { hasError, showLoading, hasTopicError ->
-                Triple(hasError, showLoading, hasTopicError)
+            selectionPart,
+            combine(
+                error,
+                loadingVisible,
+                topicSaveError,
+                observeFeatures(),
+                observeTopicFailures(),
+            ) { hasError, showLoading, hasTopicError, features, failures ->
+                BrainFlags(hasError, showLoading, hasTopicError, features, failures)
             },
-        ) { inputs, topicsInput, detailInput, flags ->
+        ) { inputs, topicsInput, detailInput, selectionInput, flags ->
             buildState(
                 currentContent = inputs.content,
                 currentQuery = inputs.query,
@@ -744,8 +885,8 @@ class NotesViewModel(
                 currentFocusTopicId = detailInput.focusTopicId,
                 currentEditing = detailInput.editing,
                 currentUndo = detailInput.undo,
-                hasError = flags.first,
-                showLoading = flags.second,
+                hasError = flags.hasError,
+                showLoading = flags.showLoading,
                 currentOrder = inputs.order,
                 currentPlace = inputs.place,
                 currentBookFilterId = topicsInput.bookFilterId,
@@ -755,9 +896,14 @@ class NotesViewModel(
                 currentSelectedTopicId = topicsInput.selectedTopicId,
                 currentWithTopicId = detailInput.withTopicId,
                 currentTriageSession = detailInput.triage,
-                hasTopicSaveError = flags.third,
+                hasTopicSaveError = flags.hasTopicError,
+                canWriteTopics = ServerFeatures.TOPICS_WRITE in flags.features,
+                canWriteKinds = ServerFeatures.TOPIC_KINDS_WRITE in flags.features,
+                failures = flags.failures,
+                currentSelection = selectionInput,
+                currentUsedIn = detailInput.usedIn,
             )
-        }.stateIn(
+        }.onEach(::pruneSelection).stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue =
@@ -773,6 +919,8 @@ class NotesViewModel(
                     topicSort = topicSort.value,
                     topicKindFilter = topicKindFilter.value,
                     selectedTopicId = selectedTopicId.value,
+                    selecting = selecting.value,
+                    selectedIds = selected.value,
                 ),
         )
 
@@ -881,17 +1029,23 @@ class NotesViewModel(
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         val description = text.trim().takeIf { it.isNotEmpty() }
         topicSaveError.value = false
+        val writeRoutes = state.value.canWriteTopics
         viewModelScope.launch {
             try {
-                saveTopic(
-                    TopicDraft(
-                        id = topic.id,
-                        name = topic.name,
-                        description = description,
-                        kindId = topic.kindId,
-                        kindSource = if (topic.kindId != null) topic.kindSource else null,
-                    ),
-                )
+                if (writeRoutes) {
+                    val result = runWrite { writes.setDescription(topicId, description) }
+                    topicSaveError.value = result !is LibraryWriteResult.Queued
+                } else {
+                    saveTopic(
+                        TopicDraft(
+                            id = topic.id,
+                            name = topic.name,
+                            description = description,
+                            kindId = topic.kindId,
+                            kindSource = if (topic.kindId != null) topic.kindSource else null,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
@@ -908,21 +1062,174 @@ class NotesViewModel(
         val currentContent = content.value ?: return
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         topicSaveError.value = false
+        val writeRoutes = state.value.canWriteTopics
         viewModelScope.launch {
             try {
-                saveTopic(
-                    TopicDraft(
-                        id = topic.id,
-                        name = topic.name,
-                        description = topic.description,
-                        kindId = kindId,
-                        kindSource = if (kindId != null) KIND_SOURCE_READER else null,
-                    ),
-                )
+                if (writeRoutes) {
+                    val result = runWrite { writes.setKind(listOf(topicId), kindId) }
+                    topicSaveError.value = result !is LibraryWriteResult.Queued
+                } else {
+                    saveTopic(
+                        TopicDraft(
+                            id = topic.id,
+                            name = topic.name,
+                            description = topic.description,
+                            kindId = kindId,
+                            kindSource = if (kindId != null) KIND_SOURCE_READER else null,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
                 topicSaveError.value = true
+            }
+        }
+    }
+
+    private suspend fun runWrite(block: suspend () -> LibraryWriteResult): LibraryWriteResult =
+        try {
+            block()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            LibraryWriteResult.Failed(NostosError.LocalFailure())
+        }
+
+    /** Moves an open topic page (and any note filter) to the topic that survived a merge. */
+    private fun followSurvivor(
+        sourceId: String,
+        survivorId: String,
+    ) {
+        if (sourceId == survivorId || survivorId.isEmpty()) return
+        if (selectedTopicId.value == sourceId) {
+            selectedTopicId.value = survivorId
+            savedState[KEY_SELECTED_TOPIC] = survivorId
+        }
+        if (focusTopicId.value == sourceId) {
+            focusTopicId.value = survivorId
+            savedState[KEY_FOCUS_TOPIC] = survivorId
+        }
+        if (withTopicId.value == sourceId) withTopicId.value = null
+    }
+
+    /** Renames a topic; a name another live topic already has merges the two and opens the survivor. */
+    fun renameTopic(
+        id: String,
+        name: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.renameTopic(id, name) }
+            if (result is LibraryWriteResult.Queued) followSurvivor(id, result.id)
+            onResult(result)
+        }
+    }
+
+    /** Merges topic [id] into [targetId] and opens the survivor when the source's page is open. */
+    fun mergeTopic(
+        id: String,
+        targetId: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.mergeTopic(id, targetId) }
+            if (result is LibraryWriteResult.Queued) followSurvivor(id, result.id)
+            onResult(result)
+        }
+    }
+
+    /** Deletes a topic; a deleted topic's page goes back. */
+    fun deleteTopic(
+        id: String,
+        onResult: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val deleted =
+                try {
+                    writes.deleteTopic(id)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (deleted) {
+                if (withTopicId.value == id) withTopicId.value = null
+                if (selectedTopicId.value == id || focusTopicId.value == id) closeTopicDetail()
+            }
+            onResult(deleted)
+        }
+    }
+
+    /** Assigns [kindId] to several topics at once, or clears their kind when null. */
+    fun setTopicKinds(
+        ids: List<String>,
+        kindId: String?,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.setKind(ids, kindId) })
+        }
+    }
+
+    /** Creates a topic kind; the repository picks a client id and queues it. */
+    fun createKind(
+        name: String,
+        colorKey: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.createKind(name, colorKey) })
+        }
+    }
+
+    /** Renames or recolours a topic kind, swapping colours when [swapColor] is set. */
+    fun updateKind(
+        id: String,
+        name: String?,
+        colorKey: String?,
+        swapColor: Boolean,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.updateKind(id, name, colorKey, swapColor) })
+        }
+    }
+
+    /** Saves the kinds' new order from the sorter's drag handle or move actions. */
+    fun reorderKinds(
+        ids: List<String>,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.reorderKinds(ids) })
+        }
+    }
+
+    /** Deletes a topic kind and clears the topics-list filter when it named that kind. */
+    fun deleteKind(
+        id: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.deleteKind(id) }
+            if (result is LibraryWriteResult.Queued && topicKindFilter.value == id) setTopicKindFilter(null)
+            onResult(result)
+        }
+    }
+
+    /** Dismisses one refused topic or kind write. */
+    fun clearTopicFailure(
+        kind: LibraryWriteKind,
+        entityId: String,
+    ) {
+        viewModelScope.launch {
+            try {
+                writes.clearFailure(kind, entityId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The notice stays until the next read if the local clear fails.
             }
         }
     }
@@ -1309,6 +1616,191 @@ class NotesViewModel(
         return entriesFor(currentContent).firstOrNull { it.annotation.id == id }
     }
 
+    /** Starts or leaves selection mode from the list toolbar. */
+    fun toggleSelecting() {
+        if (selecting.value) {
+            leaveSelection()
+        } else {
+            selecting.value = true
+            selected.value = emptySet()
+            persistSelection()
+        }
+    }
+
+    /** Enters selection mode with one note ticked (long press or row menu). */
+    fun startSelecting(noteId: String) {
+        selecting.value = true
+        selected.value = setOf(noteId)
+        persistSelection()
+    }
+
+    fun setSelected(
+        noteId: String,
+        on: Boolean,
+    ) {
+        val next = selected.value.toMutableSet()
+        if (on) next.add(noteId) else next.remove(noteId)
+        selected.value = next
+        persistSelection()
+    }
+
+    /** Ticks every note currently shown in the list. */
+    fun selectAll() {
+        val current = state.value
+        selected.value = visibleNoteIds(current.groups, current.topicDetail, current.place)
+        persistSelection()
+    }
+
+    fun leaveSelection() {
+        if (!selecting.value && selected.value.isEmpty()) return
+        selecting.value = false
+        selected.value = emptySet()
+        persistSelection()
+    }
+
+    /** Adds an existing live topic to every selected note that lacks it. */
+    fun addTopicToSelection(topicId: String) {
+        val ids = state.value.selectedIds.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                addTopicToNotes(ids, topicId)
+                topicSaveError.value = false
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                topicSaveError.value = true
+            }
+        }
+    }
+
+    /** Creates a topic by name, then adds it to every selected note that lacks it. */
+    fun createTopicForSelection(name: String) {
+        val trimmed = name.trim()
+        val ids = state.value.selectedIds.toList()
+        if (trimmed.isEmpty() || ids.isEmpty()) return
+        viewModelScope.launch {
+            val topicId =
+                try {
+                    saveTopic(TopicDraft(name = trimmed))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            if (topicId == null) {
+                topicSaveError.value = true
+                return@launch
+            }
+            try {
+                addTopicToNotes(ids, topicId)
+                topicSaveError.value = false
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                topicSaveError.value = true
+            }
+        }
+    }
+
+    /** Deletes every selected note in one batch, with one undo for the batch. */
+    fun deleteSelected() {
+        val ids = state.value.selectedIds.toList()
+        if (ids.isEmpty()) return
+        viewModelScope.launch {
+            val deleted =
+                try {
+                    deleteNotes(ids)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (!deleted) return@launch
+            if (editing.value?.id in ids) {
+                editing.value = null
+                clearEditSavedState()
+            }
+            if (detailNoteId.value in ids) showNoteContext(null)
+            selecting.value = false
+            selected.value = emptySet()
+            persistSelection()
+            undo.value = DeletedNote(ids)
+            undoTimer?.cancel()
+            undoTimer =
+                viewModelScope.launch {
+                    delay(UNDO_MILLIS)
+                    if (undo.value?.ids == ids) undo.value = null
+                }
+        }
+    }
+
+    /** Loads the related notes and same-book peers of the open note. */
+    fun showNoteContext(noteId: String?) {
+        if (detailNoteId.value == noteId) return
+        detailNoteId.value = noteId
+        detailJob?.cancel()
+        related.value = emptyList()
+        moreFromBookState.value = emptyList()
+        if (noteId == null) return
+        detailJob =
+            viewModelScope.launch {
+                val relatedList =
+                    try {
+                        relatedNotes(noteId, AnnotationRepository.RELATED_LIMIT)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                val bookList =
+                    try {
+                        moreFromBook(noteId, AnnotationRepository.RELATED_LIMIT)
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                if (detailNoteId.value == noteId) {
+                    related.value = relatedList
+                    moreFromBookState.value = bookList
+                }
+            }
+    }
+
+    /** Creates a topic by name while editing a note and adds it as a chip. */
+    fun createEditTopic(name: String) {
+        val trimmed = name.trim()
+        val current = editing.value ?: return
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val id =
+                try {
+                    saveTopic(TopicDraft(name = trimmed))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            if (id == null) {
+                val latest = editing.value ?: return@launch
+                if (latest.id == current.id) editing.value = latest.copy(failed = true)
+                return@launch
+            }
+            val latest = editing.value ?: return@launch
+            if (latest.id != current.id) return@launch
+            if (latest.topics.any { it.id == id }) return@launch
+            val topics = latest.topics + NoteTopic(id = id, name = trimmed)
+            saveEditingDraft(
+                latest.copy(
+                    topics = topics,
+                    failed = false,
+                    topicSuggestions = suggestionsFor(content.value, latest.text, topics),
+                ),
+            )
+        }
+    }
+
     fun delete(id: String) {
         viewModelScope.launch {
             val deleted =
@@ -1324,12 +1816,18 @@ class NotesViewModel(
                 editing.value = null
                 clearEditSavedState()
             }
+            if (detailNoteId.value == id) showNoteContext(null)
+            if (id in selected.value) {
+                selected.value = selected.value - id
+                if (selected.value.isEmpty() && selecting.value) selecting.value = false
+                persistSelection()
+            }
             undo.value = DeletedNote(id)
             undoTimer?.cancel()
             undoTimer =
                 viewModelScope.launch {
                     delay(UNDO_MILLIS)
-                    if (undo.value?.id == id) undo.value = null
+                    if (undo.value?.ids == listOf(id)) undo.value = null
                 }
         }
     }
@@ -1341,20 +1839,24 @@ class NotesViewModel(
         viewModelScope.launch {
             val restored =
                 try {
-                    restoreNote(deleted.id)
+                    if (deleted.ids.size == 1) {
+                        restoreNote(deleted.id)
+                    } else {
+                        restoreNotes(deleted.ids)
+                    }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Throwable) {
                     false
                 }
             if (restored) {
-                if (undo.value?.id == deleted.id) undo.value = null
-            } else if (undo.value?.id == deleted.id) {
-                undo.value = DeletedNote(id = deleted.id, restoreFailed = true)
+                if (undo.value?.ids == deleted.ids) undo.value = null
+            } else if (undo.value?.ids == deleted.ids) {
+                undo.value = deleted.copy(restoreFailed = true)
                 undoTimer =
                     viewModelScope.launch {
                         delay(UNDO_MILLIS)
-                        if (undo.value?.id == deleted.id && undo.value?.restoreFailed == true) undo.value = null
+                        if (undo.value?.ids == deleted.ids && undo.value?.restoreFailed == true) undo.value = null
                     }
             }
         }
@@ -1386,6 +1888,8 @@ class NotesViewModel(
         const val KEY_TOPIC_SORT = "brain_topic_sort"
         const val KEY_TOPIC_KIND_FILTER = "brain_topic_kind_filter"
         const val KEY_SELECTED_TOPIC = "brain_selected_topic"
+        const val KEY_SELECTING = "notes_selecting"
+        const val KEY_SELECTED = "notes_selected"
         const val NO_KIND_FILTER = "none"
         const val KIND_SOURCE_READER = "reader"
         const val FLAT_GROUP_KEY = "notes:flat"
@@ -1397,6 +1901,14 @@ class NotesViewModel(
         const val TRIAGE_TOPIC_LIMIT = 24
         private const val TOPIC_FIELD_SEPARATOR = '\u001F'
         private const val TOPIC_ROW_SEPARATOR = '\n'
+
+        private fun readSelection(savedState: SavedStateHandle): Set<String> =
+            savedState
+                .get<String>(KEY_SELECTED)
+                .orEmpty()
+                .split(",")
+                .filter { it.isNotEmpty() }
+                .toSet()
 
         private fun encodeEditTopics(topics: List<NoteTopic>): String =
             topics.joinToString(TOPIC_ROW_SEPARATOR.toString()) { topic ->

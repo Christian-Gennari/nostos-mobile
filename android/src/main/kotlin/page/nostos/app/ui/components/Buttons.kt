@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +76,9 @@ private fun NostosButtonImpl(
     style: NostosButtonStyle = NostosButtonStyle.Primary,
     compact: Boolean = false,
     leadingIcon: Painter? = null,
+    trailingIcon: Painter? = null,
+    contentDescription: String? = null,
+    shape: Shape = RoundedCornerShape(NostosSizes.corner),
     contentPadding: PaddingValues,
     leadingIconSpacing: Dp = NostosSpacing.small,
     maxLines: Int = Int.MAX_VALUE,
@@ -89,7 +93,6 @@ private fun NostosButtonImpl(
             targetValue = if (pressed && enabled && !reducedMotion) PRESSED_SCALE else 1f,
             label = "nostosButtonScale",
         )
-    val shape = RoundedCornerShape(NostosSizes.corner)
     val containerColor: Color
     val contentColor: Color
     var border: BorderStroke? = null
@@ -138,7 +141,9 @@ private fun NostosButtonImpl(
                     interactionSource = interactionSource,
                     indication = null,
                     onClick = onClick,
-                ),
+                ).semantics {
+                    if (contentDescription != null) this.contentDescription = contentDescription
+                },
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -176,6 +181,14 @@ private fun NostosButtonImpl(
                 softWrap = softWrap,
                 overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
+            if (trailingIcon != null) {
+                Icon(
+                    painter = trailingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(NostosSizes.iconSmall),
+                    tint = contentColor,
+                )
+            }
         }
     }
 }
@@ -188,6 +201,8 @@ fun NostosButton(
     enabled: Boolean = true,
     style: NostosButtonStyle = NostosButtonStyle.Primary,
     leadingIcon: Painter? = null,
+    trailingIcon: Painter? = null,
+    contentDescription: String? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = NostosSpacing.large, vertical = NostosSpacing.medium),
     leadingIconSpacing: Dp = NostosSpacing.small,
     maxLines: Int = Int.MAX_VALUE,
@@ -201,6 +216,8 @@ fun NostosButton(
         style = style,
         compact = false,
         leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        contentDescription = contentDescription,
         contentPadding = contentPadding,
         leadingIconSpacing = leadingIconSpacing,
         maxLines = maxLines,
@@ -216,6 +233,11 @@ fun NostosCompactButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     style: NostosButtonStyle = NostosButtonStyle.Primary,
+    leadingIcon: Painter? = null,
+    trailingIcon: Painter? = null,
+    contentDescription: String? = null,
+    shape: Shape = RoundedCornerShape(NostosSizes.corner),
+    maxLines: Int = 1,
 ) {
     NostosButtonImpl(
         text = text,
@@ -224,11 +246,16 @@ fun NostosCompactButton(
         enabled = enabled,
         style = style,
         compact = true,
+        leadingIcon = leadingIcon,
+        trailingIcon = trailingIcon,
+        contentDescription = contentDescription,
+        shape = shape,
         contentPadding =
             PaddingValues(
                 horizontal = NostosSizes.buttonCompactPaddingHorizontal,
                 vertical = NostosSpacing.small,
             ),
+        maxLines = maxLines,
     )
 }
 

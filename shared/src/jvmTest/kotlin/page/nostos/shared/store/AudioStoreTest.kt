@@ -246,6 +246,45 @@ class AudioStoreTest {
         }
 
     @Test
+    fun plainAudioTimestampNoteSavesWithoutClipBoundsAndSyncsAsATimestamp() =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val bookId = "019b6f3e-4444-7000-8000-000000000705"
+            server.addBook(FakeBook(id = bookId, type = "audiobook", title = "Notes", format = "m4b", hasFile = true))
+            server.setBookFile(bookId, ByteArray(10) { 4 })
+            val device = createTestDevice(server, clock)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+
+            val noteId =
+                device.annotations.save(
+                    AnnotationDraft(
+                        bookId = bookId,
+                        kind = page.nostos.shared.repository.AnnotationKind.Note,
+                        content = "Remember this at 6:40",
+                        cfiRange = "400",
+                        sourceAnchorKind = AudioAnchorKind.TIMESTAMP,
+                        sourceAnchorValue = "400",
+                    ),
+                )
+            val saved = device.annotations.get(noteId)!!
+            assertEquals("400", saved.sourceAnchorValue)
+            assertEquals(AudioAnchorKind.TIMESTAMP, saved.sourceAnchorKind)
+            assertNull(saved.clipStartSeconds)
+            assertNull(saved.clipEndSeconds)
+            assertFalse(saved.isAudioClip)
+            assertEquals("note", saved.kind.wire)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            val remote = server.notesSnapshot().single()
+            assertEquals("audio_timestamp", remote.sourceAnchorKind)
+            assertEquals("400", remote.sourceAnchorValue)
+            assertNull(remote.clipStartSeconds)
+            assertNull(remote.clipEndSeconds)
+            assertEquals("note", remote.kind)
+            device.close()
+        }
+
+    @Test
     fun localTracksResolveDownloadedFilesAndAuthenticatedStreamUrls(): Unit =
         runBlocking {
             val db = newInMemoryDatabase()

@@ -13,6 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import page.nostos.app.LaunchState
 import page.nostos.app.data.AppLanguage
+import page.nostos.app.data.NOSTOS_FEEDBACK_URL
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.auth.AccountState
@@ -271,5 +272,36 @@ class SettingsViewModelTest {
                 assertTrue(it.error is NostosError.LocalFailure)
                 assertEquals("Something went wrong on this phone", it.error.message)
             }
+        }
+
+    @Test
+    fun webSettingsLinksFollowThePairedServerKind(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            val cloudLinks = viewModel.state.value.webSettings
+            assertTrue(cloudLinks.any { it.section == WebSettingsSection.Account })
+            assertTrue(cloudLinks.none { it.section == WebSettingsSection.AiConnections })
+            assertTrue(cloudLinks.none { it.section == WebSettingsSection.ExternalMedia })
+            assertEquals(
+                "https://app.nostos.page/settings/library",
+                cloudLinks.first { it.section == WebSettingsSection.BackupsAndData }.url,
+            )
+            assertEquals(NOSTOS_FEEDBACK_URL, viewModel.state.value.feedbackUrl)
+
+            fixture.account.value = fixture.account.value?.copy(origin = "https://nostos.example.com")
+            runCurrent()
+            val selfHosted = viewModel.state.value.webSettings
+            assertTrue(selfHosted.none { it.section == WebSettingsSection.Account })
+            assertTrue(selfHosted.any { it.section == WebSettingsSection.AiConnections })
+            assertTrue(selfHosted.any { it.section == WebSettingsSection.ExternalMedia })
+            assertTrue(
+                selfHosted.all {
+                    it.url.startsWith("https://nostos.example.com/settings")
+                },
+            )
+            assertNull(viewModel.state.value.feedbackUrl)
         }
 }

@@ -1,11 +1,16 @@
 package page.nostos.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -55,13 +60,70 @@ fun NostosMenu(
     }
 }
 
-/** A 48 dp menu row with 14 sp text and optional check, icon and danger states. */
+/** A small section label at the top of a menu group. */
+@Composable
+fun NostosMenuLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Text(
+        text = text,
+        modifier =
+            modifier.padding(
+                start = NostosSpacing.medium,
+                end = NostosSpacing.medium,
+                top = NostosSpacing.small,
+                bottom = NostosSpacing.xSmall,
+            ),
+        style = NostosType.menuLabel,
+        color = colors.lightText,
+    )
+}
+
+/** A quiet explanatory line inside a menu, such as an allowance or availability note. */
+@Composable
+fun NostosMenuNote(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    Text(
+        text = text,
+        modifier =
+            modifier
+                .widthIn(max = NostosSizes.menuNoteMaxWidth)
+                .padding(
+                    horizontal = NostosSpacing.medium,
+                    vertical = NostosSpacing.xSmall,
+                ),
+        style = NostosType.detailMuted,
+        color = colors.muted,
+    )
+}
+
+/** A hairline between groups in a menu. */
+@Composable
+fun NostosMenuSeparator(modifier: Modifier = Modifier) {
+    val colors = NostosTheme.colors
+    Box(
+        modifier =
+            modifier
+                .padding(vertical = NostosSpacing.xSmall)
+                .fillMaxWidth()
+                .height(NostosSpacing.hairline)
+                .background(colors.border),
+    )
+}
+
+/** A 48 dp menu row with 14 sp text and optional hint, check, icon and danger states. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NostosMenuItem(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    hint: String? = null,
     painter: Painter? = null,
     selected: Boolean? = null,
     danger: Boolean = false,
@@ -78,11 +140,20 @@ fun NostosMenuItem(
         }
     DropdownMenuItem(
         text = {
-            Text(
-                text = text,
-                style = NostosType.menuItem,
-                color = if (enabled) itemColor else disabledColor,
-            )
+            Column {
+                Text(
+                    text = text,
+                    style = NostosType.menuItem,
+                    color = if (enabled) itemColor else disabledColor,
+                )
+                if (hint != null) {
+                    Text(
+                        text = hint,
+                        style = NostosType.detailMuted,
+                        color = if (enabled) colors.muted else disabledColor,
+                    )
+                }
+            }
         },
         onClick = onClick,
         modifier =

@@ -35,6 +35,12 @@ interface PdfWebController {
 
     fun setSinglePage(enabled: Boolean)
 
+    fun setRotation(degrees: Int)
+
+    fun setZoom(zoom: PdfZoom)
+
+    fun setPageInverted(enabled: Boolean)
+
     fun clearSelection()
 
     fun zoomIn()
@@ -44,6 +50,15 @@ interface PdfWebController {
     fun fitWidth()
 
     fun reload()
+
+    fun getPageText(pageNumber: Int)
+
+    fun showReadAloudMark(
+        pageNumber: Int,
+        rectsJson: String,
+    )
+
+    fun clearReadAloudMark()
 }
 
 private class WebViewPdfController(
@@ -69,6 +84,24 @@ private class WebViewPdfController(
         call("setSinglePage($enabled)")
     }
 
+    override fun setRotation(degrees: Int) {
+        call("setRotation(${PdfViewPreferences.normaliseRotation(degrees)})")
+    }
+
+    override fun setZoom(zoom: PdfZoom) {
+        val argument =
+            when (zoom) {
+                PdfZoom.FitWidth -> JSONObject.quote(PdfZoom.JS_FIT_WIDTH)
+                PdfZoom.WholePage -> JSONObject.quote(PdfZoom.JS_WHOLE_PAGE)
+                is PdfZoom.Percent -> zoom.value.toString()
+            }
+        call("setZoom($argument)")
+    }
+
+    override fun setPageInverted(enabled: Boolean) {
+        call("setPageInverted($enabled)")
+    }
+
     override fun clearSelection() {
         call("clearSelection()")
     }
@@ -87,6 +120,21 @@ private class WebViewPdfController(
 
     override fun reload() {
         webView.reload()
+    }
+
+    override fun getPageText(pageNumber: Int) {
+        call("getPageText($pageNumber)")
+    }
+
+    override fun showReadAloudMark(
+        pageNumber: Int,
+        rectsJson: String,
+    ) {
+        call("showReadAloudMark($pageNumber, ${JSONObject.quote(rectsJson)})")
+    }
+
+    override fun clearReadAloudMark() {
+        call("clearReadAloudMark()")
     }
 
     private fun call(method: String) {

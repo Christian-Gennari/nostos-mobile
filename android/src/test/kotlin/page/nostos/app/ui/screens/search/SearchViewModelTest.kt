@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import page.nostos.app.R
 import page.nostos.app.testing.InMemoryRecentSearchStore
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
@@ -249,4 +250,205 @@ class SearchViewModelTest {
                     .map { it.title },
             )
         }
+
+    @Test
+    fun parsesScopePrefixesAndShowsOnlyTheScopedKind(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val queries = mutableListOf<String>()
+            val viewModel =
+                SearchViewModel(
+                    search = { query ->
+                        queries += query
+                        resultsFor(query)
+                    },
+                    observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    recentStore = InMemoryRecentSearchStore(),
+                    savedState = SavedStateHandle(),
+                    observeAllTopics = { MutableStateFlow(SampleData.topics) },
+                    observeCollections = { MutableStateFlow(SampleData.collections) },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(ParsedSearchQuery(SearchScope.All, "med"), parseSearchQuery("  med  "))
+            assertEquals(ParsedSearchQuery(SearchScope.Commands, "theme"), parseSearchQuery("> theme"))
+            assertEquals(ParsedSearchQuery(SearchScope.Topics, ""), parseSearchQuery("#"))
+            assertEquals(ParsedSearchQuery(SearchScope.Books, "med"), parseSearchQuery("@med"))
+
+            viewModel.updateQuery("> theme")
+            runCurrent()
+            assertTrue(queries.isEmpty())
+            assertEquals(SearchScope.Commands, viewModel.state.value.scope)
+            assertEquals("theme", viewModel.state.value.term)
+            assertTrue(viewModel.state.value.searched)
+            assertTrue(
+                viewModel.state.value.books
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.notes
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.topics
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.collections
+                    .isEmpty(),
+            )
+
+            viewModel.updateQuery("# attention")
+            runCurrent()
+            assertEquals(listOf("attention"), queries)
+            assertEquals(SearchScope.Topics, viewModel.state.value.scope)
+            assertEquals(
+                listOf("Attention"),
+                viewModel.state.value.topics
+                    .map { it.name },
+            )
+            assertTrue(
+                viewModel.state.value.books
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.notes
+                    .isEmpty(),
+            )
+
+            viewModel.updateQuery("@ med")
+            runCurrent()
+            assertEquals(listOf("attention", "med"), queries)
+            assertEquals(SearchScope.Books, viewModel.state.value.scope)
+            assertEquals(
+                listOf("Meditations"),
+                viewModel.state.value.books
+                    .map { it.title },
+            )
+            assertTrue(
+                viewModel.state.value.topics
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.notes
+                    .isEmpty(),
+            )
+
+            viewModel.updateQuery("@")
+            runCurrent()
+            assertEquals(SearchScope.Books, viewModel.state.value.scope)
+            assertEquals(
+                8,
+                viewModel.state.value.books.size
+                    .coerceAtMost(8),
+            )
+            assertEquals(SampleData.summaries.take(8), viewModel.state.value.books)
+            assertTrue(
+                viewModel.state.value.topics
+                    .isEmpty(),
+            )
+
+            viewModel.updateQuery("#")
+            runCurrent()
+            assertEquals(SearchScope.Topics, viewModel.state.value.scope)
+            assertEquals(SampleData.topics.take(8), viewModel.state.value.topics)
+            assertTrue(
+                viewModel.state.value.books
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.isEmpty
+                    .not(),
+            )
+        }
+
+    @Test
+    fun collectionsAppearOnlyInAllScopeWhenTypedAndRecordSearchesUseTheTerm(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel =
+                SearchViewModel(
+                    search = { query ->
+                        if (query == "classics") {
+                            SearchResults(emptyList(), emptyList(), emptyList())
+                        } else {
+                            resultsFor(query)
+                        }
+                    },
+                    observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    recentStore = InMemoryRecentSearchStore(),
+                    savedState = SavedStateHandle(),
+                    observeAllTopics = { MutableStateFlow(SampleData.topics) },
+                    observeCollections = { MutableStateFlow(SampleData.collections) },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.updateQuery("classics")
+            runCurrent()
+            assertEquals(
+                listOf("Classics"),
+                viewModel.state.value.collections
+                    .map { it.name },
+            )
+            assertTrue(
+                viewModel.state.value.isEmpty
+                    .not(),
+            )
+
+            viewModel.updateQuery("# classics")
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.collections
+                    .isEmpty(),
+            )
+
+            viewModel.updateQuery("> classics")
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.collections
+                    .isEmpty(),
+            )
+
+            viewModel.updateQuery("  Classics  ")
+            runCurrent()
+            viewModel.recordSearch()
+            runCurrent()
+            assertEquals(listOf("Classics"), viewModel.state.value.recentSearches)
+
+            viewModel.updateQuery("@ classics")
+            runCurrent()
+            viewModel.recordSearch()
+            runCurrent()
+            assertEquals(listOf("classics"), viewModel.state.value.recentSearches)
+
+            viewModel.updateQuery("> classics")
+            runCurrent()
+            viewModel.recordSearch()
+            runCurrent()
+            assertEquals(listOf("classics"), viewModel.state.value.recentSearches)
+        }
+
+    @Test
+    fun commandMatchingUsesLabelSubtitleAndKeywordsWithDiacriticFolding() {
+        val commands =
+            listOf(
+                SearchCommandEntry(
+                    id = SearchCommandId.SwitchTheme,
+                    label = "Byt till mörkt tema",
+                    sub = "Utseende",
+                    keywords = "mörkt ljust läge",
+                    iconRes = R.drawable.ic_moon,
+                ),
+                SearchCommandEntry(
+                    id = SearchCommandId.GoSettings,
+                    label = "Inställningar",
+                    sub = "Bibliotek och assistent",
+                    keywords = "gå preferenser",
+                    iconRes = R.drawable.ic_settings,
+                ),
+            )
+        assertEquals(commands, matchSearchCommands("", commands))
+        assertEquals(listOf(SearchCommandId.SwitchTheme), matchSearchCommands("morkt", commands).map { it.id })
+        assertEquals(listOf(SearchCommandId.GoSettings), matchSearchCommands("install", commands).map { it.id })
+        assertEquals(listOf(SearchCommandId.GoSettings), matchSearchCommands("preferenser", commands).map { it.id })
+        assertTrue(matchSearchCommands("zzzz", commands).isEmpty())
+    }
 }

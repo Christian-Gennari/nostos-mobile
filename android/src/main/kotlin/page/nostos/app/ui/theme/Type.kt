@@ -205,6 +205,14 @@ object NostosType {
             fontSize = 14.sp,
             lineHeight = 18.sp,
         )
+    val menuLabel: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            letterSpacing = 0.06.em,
+        )
     val emptyMessage: TextStyle =
         TextStyle(
             fontFamily = HankenGroteskFontFamily,
