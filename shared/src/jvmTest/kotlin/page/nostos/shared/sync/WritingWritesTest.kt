@@ -313,7 +313,12 @@ class WritingWritesTest {
                 // The server does not know the note yet: nothing is sent, refused or lost.
                 assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
                 assertTrue(harness.server.keptNotesSnapshot(writingId).isEmpty())
-                assertTrue(harness.repository.observeFailures().first().isEmpty())
+                assertTrue(
+                    harness.repository
+                        .observeFailures()
+                        .first()
+                        .isEmpty(),
+                )
                 assertEquals(setOf(noteB), harness.repository.keptNoteIds(writingId))
 
                 assertIs<SyncResult.Success>(harness.device.engine.syncNow())

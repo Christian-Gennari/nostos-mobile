@@ -718,71 +718,71 @@ private fun AppNavHost(
                                 )
                             }
 
-                                composable<DocumentsRoute> {
-                                    val viewModel: DocumentsViewModel = viewModel(factory = factory)
-                                    val state by viewModel.state.collectAsStateWithLifecycle()
-                                    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-                                        viewModel.refresh()
-                                    }
-                                    DocumentsScreen(
-                                        state = state,
-                                        onBack = { navController.popBackStack() },
-                                        onRetry = viewModel::retry,
-                                        onQueryChange = viewModel::updateQuery,
-                                        onClearQuery = viewModel::clearQuery,
-                                        onOpenFolder = viewModel::openFolder,
-                                        onOpenDocument = { id ->
-                                            navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
-                                        },
-                                        onFolderUp = { viewModel.goUp() },
-                                        onDismissFailure = viewModel::dismissFailure,
-                                    )
+                            composable<DocumentsRoute> {
+                                val viewModel: DocumentsViewModel = viewModel(factory = factory)
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                    viewModel.refresh()
                                 }
+                                DocumentsScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::retry,
+                                    onQueryChange = viewModel::updateQuery,
+                                    onClearQuery = viewModel::clearQuery,
+                                    onOpenFolder = viewModel::openFolder,
+                                    onOpenDocument = { id ->
+                                        navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+                                    },
+                                    onFolderUp = { viewModel.goUp() },
+                                    onDismissFailure = viewModel::dismissFailure,
+                                )
+                            }
 
-                                composable<DocumentRoute> { entry ->
-                                    val route = entry.toRoute<DocumentRoute>()
-                                    val documentFactory =
-                                        remember(container, route.writingId) {
-                                            AppViewModelFactory(container, documentWritingId = route.writingId)
-                                        }
-                                    val viewModel: DocumentViewModel =
-                                        viewModel(key = "document:${route.writingId}", factory = documentFactory)
-                                    val state by viewModel.state.collectAsStateWithLifecycle()
-                                    val origin = container.currentSessionOrigin()
-                                    DocumentScreen(
-                                        state = state,
-                                        onBack = { navController.popBackStack() },
-                                        onRetry = viewModel::refresh,
-                                        onRemoveNote = viewModel::removeNote,
-                                        onDismissFailure = viewModel::dismissFailure,
-                                        onOpenNote = { note -> navController.navigate(BookRoute(note.bookId, note.noteId)) },
-                                        onOpenCitation = { citation ->
-                                            scope.launch {
-                                                val note =
-                                                    citation.noteId?.let { id ->
-                                                        runCatching { container.annotationRepository.get(id) }.getOrNull()
-                                                    }
-                                                if (note != null) {
-                                                    navController.navigate(BookRoute(note.bookId, note.id))
-                                                } else if (
-                                                    runCatching { container.libraryRepository.book(citation.bookId) }.getOrNull() != null
-                                                ) {
-                                                    navController.navigate(BookRoute(citation.bookId))
+                            composable<DocumentRoute> { entry ->
+                                val route = entry.toRoute<DocumentRoute>()
+                                val documentFactory =
+                                    remember(container, route.writingId) {
+                                        AppViewModelFactory(container, documentWritingId = route.writingId)
+                                    }
+                                val viewModel: DocumentViewModel =
+                                    viewModel(key = "document:${route.writingId}", factory = documentFactory)
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                val origin = container.currentSessionOrigin()
+                                DocumentScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::refresh,
+                                    onRemoveNote = viewModel::removeNote,
+                                    onDismissFailure = viewModel::dismissFailure,
+                                    onOpenNote = { note -> navController.navigate(BookRoute(note.bookId, note.noteId)) },
+                                    onOpenCitation = { citation ->
+                                        scope.launch {
+                                            val note =
+                                                citation.noteId?.let { id ->
+                                                    runCatching { container.annotationRepository.get(id) }.getOrNull()
                                                 }
+                                            if (note != null) {
+                                                navController.navigate(BookRoute(note.bookId, note.id))
+                                            } else if (
+                                                runCatching { container.libraryRepository.book(citation.bookId) }.getOrNull() != null
+                                            ) {
+                                                navController.navigate(BookRoute(citation.bookId))
+                                            }
+                                        }
+                                    },
+                                    onOpenLink = { url -> openDocumentWebPage(context, url) },
+                                    onContinueInWeb =
+                                        origin?.let { base ->
+                                            {
+                                                openDocumentWebPage(
+                                                    context,
+                                                    writingStudioUrl(base, route.writingId),
+                                                )
                                             }
                                         },
-                                        onOpenLink = { url -> openDocumentWebPage(context, url) },
-                                        onContinueInWeb =
-                                            origin?.let { base ->
-                                                {
-                                                    openDocumentWebPage(
-                                                        context,
-                                                        writingStudioUrl(base, route.writingId),
-                                                    )
-                                                }
-                                            },
-                                    )
-                                }
+                                )
+                            }
 
                             composable<ToReadRoute> {
                                 val viewModel: ToReadViewModel = viewModel(factory = factory)
@@ -1061,15 +1061,15 @@ private fun AppNavHost(
                                             onCreateTopic = viewModel::createTopicForSelection,
                                             onDeleteSelected = viewModel::deleteSelected,
                                             onLeaveSelection = viewModel::leaveSelection,
-                                                onKeepInDocument =
-                                                    if (writingsSupported) {
-                                                        {
-                                                            val ids = state.selectedIds
-                                                            if (ids.isNotEmpty()) pickerIdsCsv = ids.joinToString(",")
-                                                        }
-                                                    } else {
-                                                        null
-                                                    },
+                                            onKeepInDocument =
+                                                if (writingsSupported) {
+                                                    {
+                                                        val ids = state.selectedIds
+                                                        if (ids.isNotEmpty()) pickerIdsCsv = ids.joinToString(",")
+                                                    }
+                                                } else {
+                                                    null
+                                                },
                                         ),
                                     onNoteDetailShown = viewModel::showNoteContext,
                                     onCreateEditTopic = viewModel::createEditTopic,
