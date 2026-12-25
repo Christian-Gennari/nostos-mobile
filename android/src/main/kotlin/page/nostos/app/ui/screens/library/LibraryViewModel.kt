@@ -182,6 +182,10 @@ class LibraryViewModel(
     private val applyReadingStatusForWork: suspend (String, ReadingStatus) -> Unit = { _, _ -> },
     private val loadEditions: suspend (String) -> List<Book> = { emptyList() },
     private val deleteBook: suspend (String) -> Unit = {},
+    private val addBooksToCollection: suspend (List<String>, String) -> Unit = { _, _ -> },
+    private val removeBooksFromCollection: suspend (List<String>, String) -> Unit = { _, _ -> },
+    private val applyReadingStatusBatch: suspend (List<String>, ReadingStatus) -> Unit = { _, _ -> },
+    private val deleteBooks: suspend (List<String>) -> Unit = {},
 ) : ViewModel() {
     private val initialChoices = choicesStore.load()
     private val choices = MutableStateFlow(initialChoices)
@@ -399,10 +403,16 @@ class LibraryViewModel(
         rawState
             .onEach { ui ->
                 if (!ui.loaded) return@onEach
+                val visibleIds = ui.books.mapTo(HashSet()) { it.id }
                 val current = overlay.value
-                val prunedSelected = if (ui.selecting) ui.selectedIds else emptySet()
-                val quickId = ui.quickActions?.book?.id
-                val pickerId = ui.bookCollections?.bookId
+                val prunedSelected =
+                    if (current.selecting) {
+                        current.selectedIds.filterTo(LinkedHashSet()) { it in visibleIds }
+                    } else {
+                        emptySet()
+                    }
+                val quickId = current.quickActionsBookId?.takeIf { it in visibleIds }
+                val pickerId = current.bookCollectionsBookId?.takeIf { it in visibleIds }
                 if (current.selectedIds != prunedSelected ||
                     current.quickActionsBookId != quickId ||
                     current.bookCollectionsBookId != pickerId
@@ -672,6 +682,17 @@ class LibraryViewModel(
         updateOverlay { it.copy(finishPrompt = null) }
     }
 
+    fun enterSelection() {
+        updateOverlay {
+            it.copy(
+                selecting = true,
+                selectedIds = emptySet(),
+                quickActionsBookId = null,
+                bookCollectionsBookId = null,
+            )
+        }
+    }
+
     fun startSelection(bookId: String) {
         updateOverlay {
             it.copy(
@@ -681,6 +702,61 @@ class LibraryViewModel(
                 bookCollectionsBookId = null,
             )
         }
+    }
+
+    fun leaveSelection() {
+        updateOverlay { it.copy(selecting = false, selectedIds = emptySet()) }
+    }
+
+    fun toggleSelection(bookId: String) {
+        if (!overlay.value.selecting) return
+        updateOverlay { current ->
+            val next = current.selectedIds.toMutableSet()
+            if (!next.add(bookId)) next.remove(bookId)
+            current.copy(selectedIds = next)
+        }
+    }
+
+    fun selectAll() {
+        if (!overlay.value.selecting) return
+        val allIds = state.value.books.mapTo(LinkedHashSet()) { it.id }
+        updateOverlay { it.copy(selectedIds = allIds) }
+    }
+
+    fun addSelectionToCollection(collectionId: String) {
+        val ids = state.value.selectedIds.toList()
+        if (ids.isEmpty()) return
+        updateOverlay { it.copy(selectedIds = emptySet()) }
+        viewModelScope.launch { addBooksToCollection(ids, collectionId) }
+    }
+
+    fun removeSelectionFromCollection() {
+        val collectionId = choices.value.filter.collectionId ?: return
+        val ids = state.value.selectedIds.toList()
+        if (ids.isEmpty()) return
+        updateOverlay { it.copy(selectedIds = emptySet()) }
+        viewModelScope.launch { removeBooksFromCollection(ids, collectionId) }
+    }
+
+    fun markSelectionFinished() {
+        val selected = state.value.selectedIds
+        if (selected.isEmpty()) return
+        val pending =
+            state.value.books
+                .filter { it.id in selected && it.readingStatus != ReadingStatus.Finished }
+                .map { it.id }
+        if (pending.isEmpty()) return
+        updateOverlay { it.copy(selectedIds = emptySet()) }
+        viewModelScope.launch { applyReadingStatusBatch(pending, ReadingStatus.Finished) }
+    }
+
+    fun requestDeleteSelection() {
+        val ids =
+            state.value.books
+                .map { it.id }
+                .filter { it in state.value.selectedIds }
+        if (ids.isEmpty()) return
+        updateOverlay { it.copy(dialog = LibraryDialogState.DeleteSelection(ids)) }
     }
 
     fun requestDeleteBook(bookId: String) {
@@ -706,7 +782,8 @@ class LibraryViewModel(
             }
 
             is LibraryDialogState.DeleteSelection -> {
-                // Filled in with Select mode.
+                updateOverlay { it.copy(selectedIds = emptySet()) }
+                viewModelScope.launch { deleteBooks(dialog.bookIds) }
             }
 
             is LibraryDialogState.DeleteCollection -> {

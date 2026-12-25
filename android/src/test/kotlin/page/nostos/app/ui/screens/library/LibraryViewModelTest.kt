@@ -41,6 +41,7 @@ class LibraryViewModelTest {
         var collections: List<Collection> = SampleData.collections,
         var count: Int = books.size,
         var counts: LibraryCounts = LibraryCounts(),
+        var booksFlow: MutableStateFlow<List<BookSummary>>? = null,
     ) {
         val requests = mutableListOf<Pair<LibraryFilter, LibrarySort>>()
 
@@ -49,7 +50,7 @@ class LibraryViewModelTest {
             sort: LibrarySort,
         ): Flow<List<BookSummary>> {
             requests += filter to sort
-            return flowOf(books)
+            return booksFlow ?: flowOf(books)
         }
 
         fun observeCollections(): Flow<List<Collection>> = flowOf(collections)
@@ -76,6 +77,10 @@ class LibraryViewModelTest {
         applyReadingStatusForWork: suspend (String, ReadingStatus) -> Unit = { _, _ -> },
         loadEditions: suspend (String) -> List<Book> = { emptyList() },
         deleteBook: suspend (String) -> Unit = {},
+        addBooksToCollection: suspend (List<String>, String) -> Unit = { _, _ -> },
+        removeBooksFromCollection: suspend (List<String>, String) -> Unit = { _, _ -> },
+        applyReadingStatusBatch: suspend (List<String>, ReadingStatus) -> Unit = { _, _ -> },
+        deleteBooks: suspend (List<String>) -> Unit = {},
     ): LibraryViewModel =
         LibraryViewModel(
             observeLibrary = fake::observeLibrary,
@@ -97,6 +102,10 @@ class LibraryViewModelTest {
             applyReadingStatusForWork = applyReadingStatusForWork,
             loadEditions = loadEditions,
             deleteBook = deleteBook,
+            addBooksToCollection = addBooksToCollection,
+            removeBooksFromCollection = removeBooksFromCollection,
+            applyReadingStatusBatch = applyReadingStatusBatch,
+            deleteBooks = deleteBooks,
         )
 
     @Test
@@ -620,5 +629,174 @@ class LibraryViewModelTest {
             assertFalse(viewModel.state.value.canEditBooks)
             assertFalse(viewModel.state.value.canDeleteBooks)
             assertFalse(viewModel.state.value.canManageCollections)
+        }
+
+    @Test
+    fun selectionTogglesSelectsAllAddsRemovesMarksFinishedAndDeletes(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val addCalls = mutableListOf<Pair<List<String>, String>>()
+            val removeCalls = mutableListOf<Pair<List<String>, String>>()
+            val batchStatusCalls = mutableListOf<Pair<List<String>, ReadingStatus>>()
+            val deleteCalls = mutableListOf<List<String>>()
+            val fake = FakeLibrary()
+            val savedState = SavedStateHandle()
+            val viewModel =
+                createViewModel(
+                    fake = fake,
+                    savedState = savedState,
+                    addBooksToCollection = { ids, collectionId -> addCalls += ids to collectionId },
+                    removeBooksFromCollection = { ids, collectionId -> removeCalls += ids to collectionId },
+                    applyReadingStatusBatch = { ids, status -> batchStatusCalls += ids to status },
+                    deleteBooks = { ids -> deleteCalls += ids },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.enterSelection()
+            runCurrent()
+            assertTrue(viewModel.state.value.selecting)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+
+            viewModel.toggleSelection(SampleData.MOBY_ID)
+            viewModel.toggleSelection(SampleData.MIDDLEMARCH_ID)
+            runCurrent()
+            assertEquals(setOf(SampleData.MOBY_ID, SampleData.MIDDLEMARCH_ID), viewModel.state.value.selectedIds)
+            viewModel.toggleSelection(SampleData.MOBY_ID)
+            runCurrent()
+            assertEquals(setOf(SampleData.MIDDLEMARCH_ID), viewModel.state.value.selectedIds)
+
+            viewModel.selectAll()
+            runCurrent()
+            assertEquals(fake.books.map { it.id }.toSet(), viewModel.state.value.selectedIds)
+
+            viewModel.leaveSelection()
+            viewModel.enterSelection()
+            viewModel.toggleSelection(SampleData.MOBY_ID)
+            viewModel.toggleSelection(SampleData.MIDDLEMARCH_ID)
+            runCurrent()
+            viewModel.addSelectionToCollection(SampleData.COLLECTION_CLASSICS)
+            runCurrent()
+            assertEquals(1, addCalls.size)
+            assertEquals(SampleData.COLLECTION_CLASSICS, addCalls.single().second)
+            assertEquals(setOf(SampleData.MOBY_ID, SampleData.MIDDLEMARCH_ID), addCalls.single().first.toSet())
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+            assertTrue(viewModel.state.value.selecting)
+
+            viewModel.toggleCollection(SampleData.COLLECTION_CLASSICS)
+            viewModel.selectAll()
+            viewModel.toggleSelection(SampleData.MOBY_ID)
+            runCurrent()
+            viewModel.removeSelectionFromCollection()
+            runCurrent()
+            assertEquals(1, removeCalls.size)
+            assertEquals(SampleData.COLLECTION_CLASSICS, removeCalls.single().second)
+            assertTrue(SampleData.MIDDLEMARCH_ID in removeCalls.single().first)
+            assertTrue(SampleData.MOBY_ID !in removeCalls.single().first)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+
+            viewModel.toggleCollection(SampleData.COLLECTION_CLASSICS)
+            viewModel.selectAll()
+            runCurrent()
+            viewModel.markSelectionFinished()
+            runCurrent()
+            assertEquals(1, batchStatusCalls.size)
+            assertEquals(ReadingStatus.Finished, batchStatusCalls.single().second)
+            assertTrue(SampleData.FRANKENSTEIN_ID !in batchStatusCalls.single().first)
+            assertTrue(SampleData.MIDDLEMARCH_ID in batchStatusCalls.single().first)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+
+            viewModel.selectAll()
+            runCurrent()
+            viewModel.requestDeleteSelection()
+            runCurrent()
+            val dialog = viewModel.state.value.dialog
+            assertTrue(dialog is LibraryDialogState.DeleteSelection)
+            assertEquals(fake.books.size, (dialog as LibraryDialogState.DeleteSelection).bookIds.size)
+            viewModel.dismissDialog()
+            runCurrent()
+            assertNull(viewModel.state.value.dialog)
+            assertTrue(deleteCalls.isEmpty())
+
+            viewModel.requestDeleteSelection()
+            viewModel.confirmDialog()
+            runCurrent()
+            assertNull(viewModel.state.value.dialog)
+            assertEquals(1, deleteCalls.size)
+            assertEquals(fake.books.map { it.id }.toSet(), deleteCalls.single().toSet())
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+
+            viewModel.leaveSelection()
+            runCurrent()
+            assertFalse(viewModel.state.value.selecting)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+            assertEquals(false, savedState.get<Boolean>(LibraryViewModel.KEY_SELECTING))
+        }
+
+    @Test
+    fun selectionSurvivesRotationAndDropsBooksThatLeaveTheList(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val booksFlow = MutableStateFlow(SampleData.summaries)
+            val fake = FakeLibrary(count = SampleData.summaries.size, booksFlow = booksFlow)
+            val savedState = SavedStateHandle()
+            val first =
+                createViewModel(
+                    fake = fake,
+                    savedState = savedState,
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { first.state.collect {} }
+            runCurrent()
+            first.enterSelection()
+            first.toggleSelection(SampleData.MOBY_ID)
+            first.toggleSelection(SampleData.MIDDLEMARCH_ID)
+            runCurrent()
+            assertEquals(setOf(SampleData.MOBY_ID, SampleData.MIDDLEMARCH_ID), first.state.value.selectedIds)
+            assertEquals(
+                setOf(SampleData.MOBY_ID, SampleData.MIDDLEMARCH_ID),
+                savedState.get<ArrayList<String>>(LibraryViewModel.KEY_SELECTED_IDS)?.toSet(),
+            )
+
+            val restored =
+                createViewModel(
+                    fake = fake,
+                    savedState = savedState,
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { restored.state.collect {} }
+            runCurrent()
+            assertTrue(restored.state.value.selecting)
+            assertEquals(setOf(SampleData.MOBY_ID, SampleData.MIDDLEMARCH_ID), restored.state.value.selectedIds)
+
+            // Search hides Middlemarch: it leaves the selection for good.
+            restored.updateQuery("moby")
+            runCurrent()
+            assertEquals(setOf(SampleData.MOBY_ID), restored.state.value.selectedIds)
+            restored.updateQuery("")
+            runCurrent()
+            assertEquals(setOf(SampleData.MOBY_ID), restored.state.value.selectedIds)
+
+            // Removing a book from the library list drops it too.
+            booksFlow.value = SampleData.summaries.filter { it.id != SampleData.MOBY_ID }
+            runCurrent()
+            assertTrue(
+                restored.state.value.selectedIds
+                    .isEmpty(),
+            )
         }
 }

@@ -312,6 +312,22 @@
     <string name="library_delete_book_body">Det går inte att ångra. Bokfilen, anteckningarna och all lässtatus tas bort permanent från biblioteket.</string>
     <string name="library_delete_book_confirm">Ta bort permanent</string>
     <string name="library_collections_empty">Inga samlingar än</string>
+    <plurals name="library_selection_count">
+        <item quantity="one">%1$d vald</item>
+        <item quantity="other">%1$d valda</item>
+    </plurals>
+    <string name="library_select_all">Välj alla</string>
+    <string name="library_selection_add_collection">Lägg till i samling…</string>
+    <string name="library_selection_remove_collection">Ta bort från samling</string>
+    <string name="library_selection_mark_finished">Markera som läst</string>
+    <string name="library_selection_delete">Ta bort</string>
+    <string name="library_selection_close">Stäng</string>
+    <string name="library_more_actions">Fler åtgärder</string>
+    <plurals name="library_delete_selection_title">
+        <item quantity="one">Ta bort %1$d bok?</item>
+        <item quantity="other">Ta bort %1$d böcker?</item>
+    </plurals>
+    <string name="library_delete_selection_body">Det går inte att ångra. Bokfilerna, anteckningarna och all lässtatus tas bort permanent från biblioteket.</string>
 
     <string name="notes_clear_search">Rensa sökningen</string>
     <string name="notes_deleted">Anteckningen togs bort</string>

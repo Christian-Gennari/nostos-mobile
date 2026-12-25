@@ -89,62 +89,114 @@ class BookEditRepository(
             if (rating !in 0..5) return LibraryWriteResult.Invalid("Edition rating must be between 0 and 5")
         }
         return db.writeTransaction {
-            val book = db.bookDao().get(bookId) ?: return@writeTransaction LibraryWriteResult.Invalid("Unknown book")
-            if (db.outboxDao().get(OutboxKinds.BOOK_DELETE, bookId) != null) {
-                return@writeTransaction LibraryWriteResult.Invalid("Book is being deleted")
+            editBookLocked(bookId, patch, db.effectiveNowMillis(clock))
+        }
+    }
+
+    private suspend fun editBookLocked(
+        bookId: String,
+        patch: BookPatch,
+        now: Long,
+    ): LibraryWriteResult {
+        val book = db.bookDao().get(bookId) ?: return LibraryWriteResult.Invalid("Unknown book")
+        if (db.outboxDao().get(OutboxKinds.BOOK_DELETE, bookId) != null) {
+            return LibraryWriteResult.Invalid("Book is being deleted")
+        }
+        val existingPatch = decodeBookPatch(db.outboxDao().get(OutboxKinds.BOOK_EDIT, bookId)?.payload)
+        val merged = (existingPatch ?: BookPatch()).merge(patch)
+        val editions =
+            if (book.workId.isBlank()) {
+                listOf(book)
+            } else {
+                db.bookDao().getByWorkId(book.workId).ifEmpty { listOf(book) }
             }
-            val now = db.effectiveNowMillis(clock)
-            val existingPatch = decodeBookPatch(db.outboxDao().get(OutboxKinds.BOOK_EDIT, bookId)?.payload)
-            val merged = (existingPatch ?: BookPatch()).merge(patch)
-            val editions =
-                if (book.workId.isBlank()) {
-                    listOf(book)
+        val touchesWork = patch.rating != null || patch.favourite != null || patch.personalReview != null
+        val updated = mutableListOf<BookEntity>()
+        for (edition in editions) {
+            val next =
+                if (edition.id == bookId) {
+                    val withAll = edition.withBookPatch(patch, now)
+                    if (touchesWork) withAll.withWorkPatch(patch) else withAll
+                } else if (touchesWork) {
+                    edition.withWorkPatch(patch)
                 } else {
-                    db.bookDao().getByWorkId(book.workId).ifEmpty { listOf(book) }
+                    edition
                 }
-            val touchesWork = patch.rating != null || patch.favourite != null || patch.personalReview != null
-            val updated = mutableListOf<BookEntity>()
-            for (edition in editions) {
-                val next =
-                    if (edition.id == bookId) {
-                        val withAll = edition.withBookPatch(patch, now)
-                        if (touchesWork) withAll.withWorkPatch(patch) else withAll
-                    } else if (touchesWork) {
-                        edition.withWorkPatch(patch)
-                    } else {
-                        edition
-                    }
-                if (next != edition) updated += next
+            if (next != edition) updated += next
+        }
+        for (entity in updated) {
+            db.bookDao().upsert(entity)
+            if (entity.id == bookId) {
+                db.searchDao().deleteBookFts(bookId)
+                db
+                    .searchDao()
+                    .insertBookFts(
+                        bookId,
+                        bookSearchText(
+                            entity.title,
+                            entity.author,
+                            entity.subtitle,
+                            entity.series,
+                            entity.description,
+                        ),
+                    )
             }
-            for (entity in updated) {
-                db.bookDao().upsert(entity)
-                if (entity.id == bookId) {
-                    db.searchDao().deleteBookFts(bookId)
-                    db
-                        .searchDao()
-                        .insertBookFts(
-                            bookId,
-                            bookSearchText(
-                                entity.title,
-                                entity.author,
-                                entity.subtitle,
-                                entity.series,
-                                entity.description,
-                            ),
-                        )
-                }
+        }
+        val collectionIds = patch.collectionIds
+        if (collectionIds != null) {
+            val distinct = collectionIds.distinct()
+            db.bookCollectionDao().deleteForBook(bookId)
+            if (distinct.isNotEmpty()) {
+                db.bookCollectionDao().insertAll(distinct.map { BookCollectionEntity(bookId, it) })
             }
-            val collectionIds = patch.collectionIds
-            if (collectionIds != null) {
-                val distinct = collectionIds.distinct()
-                db.bookCollectionDao().deleteForBook(bookId)
-                if (distinct.isNotEmpty()) {
-                    db.bookCollectionDao().insertAll(distinct.map { BookCollectionEntity(bookId, it) })
-                }
+        }
+        db.outboxDao().enqueue(OutboxKinds.BOOK_EDIT, bookId, now, encodeBookPatch(merged))
+        db.writeFailureDao().clear(OutboxKinds.BOOK_EDIT, bookId)
+        return LibraryWriteResult.Queued(bookId)
+    }
+
+    /**
+     * Adds [collectionId] to every listed book's membership and queues one
+     * merged edit per changed book, all in one transaction.
+     */
+    suspend fun addBooksToCollection(
+        bookIds: List<String>,
+        collectionId: String,
+    ): LibraryWriteResult =
+        updateBooksCollection(bookIds) { current ->
+            if (collectionId in current) current else current + collectionId
+        }
+
+    /**
+     * Removes [collectionId] from every listed book's membership and queues one
+     * merged edit per changed book, all in one transaction.
+     */
+    suspend fun removeBooksFromCollection(
+        bookIds: List<String>,
+        collectionId: String,
+    ): LibraryWriteResult =
+        updateBooksCollection(bookIds) { current -> current.filter { it != collectionId } }
+
+    private suspend fun updateBooksCollection(
+        bookIds: List<String>,
+        transform: (List<String>) -> List<String>,
+    ): LibraryWriteResult {
+        if (!features.supports(ServerFeatures.BOOK_EDIT)) {
+            return LibraryWriteResult.Unsupported(ServerFeatures.BOOK_EDIT)
+        }
+        return db.writeTransaction {
+            val now = db.effectiveNowMillis(clock)
+            var changed = 0
+            for (bookId in bookIds.distinct()) {
+                val book = db.bookDao().get(bookId) ?: continue
+                if (db.outboxDao().get(OutboxKinds.BOOK_DELETE, bookId) != null) continue
+                val current = db.bookCollectionDao().collectionsOf(bookId).distinct()
+                val updated = transform(current).distinct()
+                if (updated == current) continue
+                val result = editBookLocked(bookId, BookPatch(collectionIds = updated), now)
+                if (result is LibraryWriteResult.Queued) changed++
             }
-            db.outboxDao().enqueue(OutboxKinds.BOOK_EDIT, bookId, now, encodeBookPatch(merged))
-            db.writeFailureDao().clear(OutboxKinds.BOOK_EDIT, bookId)
-            LibraryWriteResult.Queued(bookId)
+            if (changed == 0) LibraryWriteResult.Invalid("Nothing to change") else LibraryWriteResult.Queued("")
         }
     }
 
@@ -238,39 +290,49 @@ class BookEditRepository(
     }
 
     /**
-     * Deletes the book row, its downloaded files and tracks, search row,
+     * Deletes one book row, its downloaded files and tracks, search row,
      * progress row and queued writes locally, and queues the server delete.
      */
-    suspend fun deleteBook(bookId: String): LibraryWriteResult {
+    suspend fun deleteBook(bookId: String): LibraryWriteResult = deleteBooks(listOf(bookId))
+
+    /**
+     * Deletes every listed book locally and queues one server delete each, all
+     * in one transaction. Files are removed after the transaction commits.
+     */
+    suspend fun deleteBooks(bookIds: List<String>): LibraryWriteResult {
         if (!features.supports(ServerFeatures.BOOK_DELETE)) {
             return LibraryWriteResult.Unsupported(ServerFeatures.BOOK_DELETE)
         }
+        val ids = bookIds.distinct()
+        if (ids.isEmpty()) return LibraryWriteResult.Invalid("Unknown book")
         val pathsToDelete = mutableListOf<String>()
         val result =
             db.writeTransaction {
-                val existing = db.bookDao().get(bookId)
-                val pendingDelete = db.outboxDao().get(OutboxKinds.BOOK_DELETE, bookId)
-                if (existing == null && pendingDelete == null) {
-                    return@writeTransaction LibraryWriteResult.Invalid("Unknown book")
-                }
-                val localFile = db.localFileDao().get(bookId)
-                val tracks = db.localTrackDao().getForBook(bookId)
-                pathsToDelete +=
-                    listOfNotNull(localFile?.localPath, localFile?.partialPath) +
-                    tracks.flatMap { track -> listOfNotNull(track.localPath, track.partialPath) }
-                db.localFileDao().delete(bookId)
-                db.localTrackDao().deleteForBook(bookId)
-                db.bookDao().deleteById(bookId)
-                db.bookCollectionDao().deleteForBook(bookId)
-                db.searchDao().deleteBookFts(bookId)
-                db.progressDao().delete(bookId)
-                db.outboxDao().delete(OutboxKinds.PROGRESS, bookId)
-                db.outboxDao().delete(OutboxKinds.BOOK_EDIT, bookId)
-                db.outboxDao().delete(OutboxKinds.COVER, bookId)
-                db.writeFailureDao().clearFor(bookId)
                 val now = db.effectiveNowMillis(clock)
-                db.outboxDao().enqueue(OutboxKinds.BOOK_DELETE, bookId, now)
-                LibraryWriteResult.Queued(bookId)
+                var queued = 0
+                for (bookId in ids) {
+                    val existing = db.bookDao().get(bookId)
+                    val pendingDelete = db.outboxDao().get(OutboxKinds.BOOK_DELETE, bookId)
+                    if (existing == null && pendingDelete == null) continue
+                    val localFile = db.localFileDao().get(bookId)
+                    val tracks = db.localTrackDao().getForBook(bookId)
+                    pathsToDelete +=
+                        listOfNotNull(localFile?.localPath, localFile?.partialPath) +
+                        tracks.flatMap { track -> listOfNotNull(track.localPath, track.partialPath) }
+                    db.localFileDao().delete(bookId)
+                    db.localTrackDao().deleteForBook(bookId)
+                    db.bookDao().deleteById(bookId)
+                    db.bookCollectionDao().deleteForBook(bookId)
+                    db.searchDao().deleteBookFts(bookId)
+                    db.progressDao().delete(bookId)
+                    db.outboxDao().delete(OutboxKinds.PROGRESS, bookId)
+                    db.outboxDao().delete(OutboxKinds.BOOK_EDIT, bookId)
+                    db.outboxDao().delete(OutboxKinds.COVER, bookId)
+                    db.writeFailureDao().clearFor(bookId)
+                    db.outboxDao().enqueue(OutboxKinds.BOOK_DELETE, bookId, now)
+                    queued++
+                }
+                if (queued == 0) LibraryWriteResult.Invalid("Unknown book") else LibraryWriteResult.Queued("")
             }
         if (result is LibraryWriteResult.Queued) {
             for (path in pathsToDelete) deleteFilePath(path)

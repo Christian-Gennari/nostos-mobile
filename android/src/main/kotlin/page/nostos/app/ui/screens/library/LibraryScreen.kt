@@ -29,6 +29,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -74,8 +76,11 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.LocalCoverSharedTransition
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCheckbox
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTopBarIconButton
@@ -139,10 +144,19 @@ fun LibraryScreen(
     onFinishAllEditions: () -> Unit = {},
     onFinishOnlyEdition: () -> Unit = {},
     onDismissFinishPrompt: () -> Unit = {},
+    onEnterSelection: () -> Unit = {},
+    onToggleSelection: (String) -> Unit = {},
+    onLeaveSelection: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onAddSelectionToCollection: (String) -> Unit = {},
+    onRemoveSelectionFromCollection: () -> Unit = {},
+    onMarkSelectionFinished: () -> Unit = {},
+    onDeleteSelection: () -> Unit = {},
     onDismissDialog: () -> Unit = {},
     onConfirmDialog: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    BackHandler(enabled = state.selecting) { onLeaveSelection() }
     BoxWithConstraints(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
@@ -155,103 +169,130 @@ fun LibraryScreen(
         val density = LocalDensity.current
         val largeText = density.fontScale >= NostosSizes.LARGE_TEXT_SCALE
         val narrowScreen = maxWidth < NostosSizes.minThreeColumnWidth
-        // At 150% text and more a grid cannot show full titles; rows keep every word readable.
-        if (state.view == LibraryView.List || largeText) {
-            LazyColumn(
-                modifier = contentModifier,
-                contentPadding =
-                    PaddingValues(
-                        start = NostosSpacing.screen,
-                        end = NostosSpacing.screen,
-                        top = NostosSpacing.xLarge,
-                        bottom = NostosSpacing.xScreen,
-                    ),
-                verticalArrangement = Arrangement.Top,
-            ) {
-                item(key = "library-header") {
-                    LibraryHeader(
-                        state = state,
-                        largeText = largeText,
-                        onQueryChange = onQueryChange,
-                        onToggleView = onToggleView,
-                        onToggleOptions = onToggleOptions,
-                        onDownloadedToggle = onDownloadedToggle,
-                        onStatusToggle = onStatusToggle,
-                        onTypeToggle = onTypeToggle,
-                        onCollectionToggle = onCollectionToggle,
-                        onClearFilters = onClearFilters,
-                        onOpenDownloads = onOpenDownloads,
-                        onDownloadCollection = onDownloadCollection,
-                        onRemoveCollectionDownloads = onRemoveCollectionDownloads,
-                        onOpenToRead = onOpenToRead,
-                        onFavouritesToggle = onFavouritesToggle,
-                        onUnsortedToggle = onUnsortedToggle,
-                        onFormatToggle = onFormatToggle,
-                    )
-                }
-                libraryContentRows(
-                    state,
-                    onRetry,
-                    onSync,
-                    onClearSearchAndFilters,
-                    bookContent = { book ->
-                        LibraryListRow(
-                            book = book,
-                            showDivider = true,
-                            largeText = largeText,
-                            onClick = { onOpenBook(book.id) },
-                            onQuickActions = { onQuickActions(book.id) },
+        Column(modifier = contentModifier) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                // At 150% text and more a grid cannot show full titles; rows keep every word readable.
+                if (state.view == LibraryView.List || largeText) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding =
+                            PaddingValues(
+                                start = NostosSpacing.screen,
+                                end = NostosSpacing.screen,
+                                top = NostosSpacing.xLarge,
+                                bottom = NostosSpacing.xScreen,
+                            ),
+                        verticalArrangement = Arrangement.Top,
+                    ) {
+                        item(key = "library-header") {
+                            LibraryHeader(
+                                state = state,
+                                largeText = largeText,
+                                onQueryChange = onQueryChange,
+                                onToggleView = onToggleView,
+                                onToggleOptions = onToggleOptions,
+                                onDownloadedToggle = onDownloadedToggle,
+                                onStatusToggle = onStatusToggle,
+                                onTypeToggle = onTypeToggle,
+                                onCollectionToggle = onCollectionToggle,
+                                onClearFilters = onClearFilters,
+                                onOpenDownloads = onOpenDownloads,
+                                onDownloadCollection = onDownloadCollection,
+                                onRemoveCollectionDownloads = onRemoveCollectionDownloads,
+                                onOpenToRead = onOpenToRead,
+                                onFavouritesToggle = onFavouritesToggle,
+                                onUnsortedToggle = onUnsortedToggle,
+                                onFormatToggle = onFormatToggle,
+                                onEnterSelection = onEnterSelection,
+                            )
+                        }
+                        libraryContentRows(
+                            state,
+                            onRetry,
+                            onSync,
+                            onClearSearchAndFilters,
+                            bookContent = { book ->
+                                LibraryListRow(
+                                    book = book,
+                                    showDivider = true,
+                                    largeText = largeText,
+                                    selecting = state.selecting,
+                                    selected = book.id in state.selectedIds,
+                                    onClick = { onOpenBook(book.id) },
+                                    onQuickActions = { onQuickActions(book.id) },
+                                    onToggleSelection = { onToggleSelection(book.id) },
+                                )
+                            },
                         )
-                    },
-                )
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(if (narrowScreen) 2 else 3),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding =
+                            PaddingValues(
+                                start = NostosSpacing.screen,
+                                end = NostosSpacing.screen,
+                                top = NostosSpacing.xLarge,
+                                bottom = NostosSpacing.xScreen,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(NostosSizes.gridGap),
+                        verticalArrangement = Arrangement.spacedBy(NostosSizes.gridRowGap),
+                    ) {
+                        item(key = "library-header", span = { GridItemSpan(maxLineSpan) }) {
+                            LibraryHeader(
+                                state = state,
+                                largeText = largeText,
+                                onQueryChange = onQueryChange,
+                                onToggleView = onToggleView,
+                                onToggleOptions = onToggleOptions,
+                                onDownloadedToggle = onDownloadedToggle,
+                                onStatusToggle = onStatusToggle,
+                                onTypeToggle = onTypeToggle,
+                                onCollectionToggle = onCollectionToggle,
+                                onClearFilters = onClearFilters,
+                                onOpenDownloads = onOpenDownloads,
+                                onDownloadCollection = onDownloadCollection,
+                                onRemoveCollectionDownloads = onRemoveCollectionDownloads,
+                                onOpenToRead = onOpenToRead,
+                                onFavouritesToggle = onFavouritesToggle,
+                                onUnsortedToggle = onUnsortedToggle,
+                                onFormatToggle = onFormatToggle,
+                                onEnterSelection = onEnterSelection,
+                            )
+                        }
+                        libraryGridContent(
+                            state,
+                            onRetry,
+                            onSync,
+                            onClearSearchAndFilters,
+                            bookContent = { book ->
+                                LibraryGridTile(
+                                    book = book,
+                                    selecting = state.selecting,
+                                    selected = book.id in state.selectedIds,
+                                    onClick = { onOpenBook(book.id) },
+                                    onQuickActions = { onQuickActions(book.id) },
+                                    onToggleSelection = { onToggleSelection(book.id) },
+                                )
+                            },
+                        )
+                    }
+                }
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(if (narrowScreen) 2 else 3),
-                modifier = contentModifier,
-                contentPadding =
-                    PaddingValues(
-                        start = NostosSpacing.screen,
-                        end = NostosSpacing.screen,
-                        top = NostosSpacing.xLarge,
-                        bottom = NostosSpacing.xScreen,
-                    ),
-                horizontalArrangement = Arrangement.spacedBy(NostosSizes.gridGap),
-                verticalArrangement = Arrangement.spacedBy(NostosSizes.gridRowGap),
-            ) {
-                item(key = "library-header", span = { GridItemSpan(maxLineSpan) }) {
-                    LibraryHeader(
-                        state = state,
-                        largeText = largeText,
-                        onQueryChange = onQueryChange,
-                        onToggleView = onToggleView,
-                        onToggleOptions = onToggleOptions,
-                        onDownloadedToggle = onDownloadedToggle,
-                        onStatusToggle = onStatusToggle,
-                        onTypeToggle = onTypeToggle,
-                        onCollectionToggle = onCollectionToggle,
-                        onClearFilters = onClearFilters,
-                        onOpenDownloads = onOpenDownloads,
-                        onDownloadCollection = onDownloadCollection,
-                        onRemoveCollectionDownloads = onRemoveCollectionDownloads,
-                        onOpenToRead = onOpenToRead,
-                        onFavouritesToggle = onFavouritesToggle,
-                        onUnsortedToggle = onUnsortedToggle,
-                        onFormatToggle = onFormatToggle,
-                    )
-                }
-                libraryGridContent(
-                    state,
-                    onRetry,
-                    onSync,
-                    onClearSearchAndFilters,
-                    bookContent = { book ->
-                        LibraryGridTile(
-                            book = book,
-                            onClick = { onOpenBook(book.id) },
-                            onQuickActions = { onQuickActions(book.id) },
-                        )
-                    },
+            if (state.selecting) {
+                LibrarySelectionBar(
+                    selectedCount = state.selectedIds.size,
+                    collections = state.collections,
+                    inCollection = state.filter.collectionId != null,
+                    canEditBooks = state.canEditBooks,
+                    canDeleteBooks = state.canDeleteBooks,
+                    onSelectAll = onSelectAll,
+                    onAddToCollection = onAddSelectionToCollection,
+                    onRemoveFromCollection = onRemoveSelectionFromCollection,
+                    onMarkFinished = onMarkSelectionFinished,
+                    onDelete = onDeleteSelection,
+                    onLeave = onLeaveSelection,
                 )
             }
         }
@@ -307,6 +348,14 @@ fun LibraryScreen(
     when (val dialog = state.dialog) {
         is LibraryDialogState.DeleteBook -> {
             LibraryDeleteBookDialog(
+                dialog = dialog,
+                onConfirm = onConfirmDialog,
+                onDismiss = onDismissDialog,
+            )
+        }
+
+        is LibraryDialogState.DeleteSelection -> {
+            LibraryDeleteSelectionDialog(
                 dialog = dialog,
                 onConfirm = onConfirmDialog,
                 onDismiss = onDismissDialog,
@@ -477,6 +526,7 @@ private fun LibraryHeader(
     onFavouritesToggle: () -> Unit,
     onUnsortedToggle: () -> Unit,
     onFormatToggle: (String) -> Unit,
+    onEnterSelection: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -494,7 +544,7 @@ private fun LibraryHeader(
                         ).size.width
                         .toDp()
                 }
-            val iconsWidth = NostosSizes.touchTarget * 4
+            val iconsWidth = NostosSizes.touchTarget * 6
             val stacked = largeText || titleWidth + iconsWidth > maxWidth
             if (stacked) {
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -510,6 +560,7 @@ private fun LibraryHeader(
                             onToggleOptions = onToggleOptions,
                             onOpenDownloads = onOpenDownloads,
                             onOpenToRead = onOpenToRead,
+                            onEnterSelection = onEnterSelection,
                         )
                     }
                 }
@@ -528,6 +579,7 @@ private fun LibraryHeader(
                         onToggleOptions = onToggleOptions,
                         onOpenDownloads = onOpenDownloads,
                         onOpenToRead = onOpenToRead,
+                        onEnterSelection = onEnterSelection,
                     )
                 }
             }
@@ -698,8 +750,10 @@ private fun LibraryHeaderIcons(
     onToggleOptions: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenToRead: () -> Unit,
+    onEnterSelection: () -> Unit,
 ) {
     val haptics = rememberNostosHaptics()
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     NostosTopBarIconButton(
         painter = painterResource(R.drawable.ic_bookmark),
         contentDescription = stringResource(R.string.toread_open),
@@ -734,6 +788,27 @@ private fun LibraryHeaderIcons(
         contentDescription = stringResource(R.string.library_open_downloads),
         onClick = onOpenDownloads,
     )
+    Box {
+        NostosTopBarIconButton(
+            painter = painterResource(R.drawable.ic_more_vertical),
+            contentDescription = stringResource(R.string.library_more_actions),
+            onClick = { menuOpen = true },
+            modifier = Modifier.testTag("library-toolbar-menu"),
+        )
+        NostosMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            NostosMenuItem(
+                text = stringResource(R.string.library_quick_select),
+                onClick = {
+                    menuOpen = false
+                    onEnterSelection()
+                },
+                modifier = Modifier.testTag("library-toolbar-select"),
+            )
+        }
+    }
 }
 
 @Composable
@@ -1120,14 +1195,25 @@ private fun CollectionRow(
 private fun LibraryGridTile(
     book: BookSummary,
     onClick: () -> Unit,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
     onQuickActions: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val openLabel = stringResource(R.string.library_open_book, book.title)
     val actionsLabel = stringResource(R.string.library_book_actions, book.title)
     val haptics = rememberNostosHaptics()
-    Column(
-        modifier =
+    val itemModifier =
+        if (selecting) {
+            Modifier
+                .fillMaxWidth()
+                .toggleable(
+                    value = selected,
+                    role = Role.Checkbox,
+                    onValueChange = { onToggleSelection() },
+                )
+        } else {
             Modifier
                 .fillMaxWidth()
                 .combinedClickable(
@@ -1138,7 +1224,14 @@ private fun LibraryGridTile(
                         haptics.confirmAction()
                         onQuickActions()
                     },
-                ).semantics(mergeDescendants = true) {
+                )
+        }
+    Column(
+        modifier =
+            itemModifier.semantics(mergeDescendants = true) {
+                if (selecting) {
+                    role = Role.Checkbox
+                } else {
                     role = Role.Button
                     customActions =
                         listOf(
@@ -1147,17 +1240,33 @@ private fun LibraryGridTile(
                                 true
                             },
                         )
-                },
+                }
+            },
     ) {
-        BookCover(
-            bookId = book.id,
-            coverVersion = book.coverVersion,
-            title = book.title,
-            author = book.author,
-            modifier = Modifier.fillMaxWidth(),
-            contentDescription = coverDescription(book.title, book.author),
-            sharedKey = "cover-${book.id}",
-        )
+        Box {
+            BookCover(
+                bookId = book.id,
+                coverVersion = book.coverVersion,
+                title = book.title,
+                author = book.author,
+                modifier = Modifier.fillMaxWidth(),
+                contentDescription = coverDescription(book.title, book.author),
+                sharedKey = "cover-${book.id}",
+            )
+            if (selecting) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopStart)
+                            .padding(NostosSpacing.small)
+                            .background(colors.surface, CircleShape)
+                            .padding(NostosSpacing.xSmall)
+                            .testTag("library-tick-${book.id}"),
+                ) {
+                    NostosCheckbox(checked = selected, onCheckedChange = null)
+                }
+            }
+        }
         Text(
             text = book.title,
             modifier = Modifier.padding(top = NostosSpacing.small),
@@ -1243,12 +1352,46 @@ private fun LibraryListRow(
     showDivider: Boolean,
     largeText: Boolean,
     onClick: () -> Unit,
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelection: () -> Unit = {},
     onQuickActions: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val openLabel = stringResource(R.string.library_open_book, book.title)
     val actionsLabel = stringResource(R.string.library_book_actions, book.title)
     val haptics = rememberNostosHaptics()
+    val rowModifier =
+        if (selecting) {
+            Modifier
+                .heightIn(min = NostosSizes.touchTarget)
+                .toggleable(
+                    value = selected,
+                    role = Role.Checkbox,
+                    onValueChange = { onToggleSelection() },
+                )
+        } else {
+            Modifier
+                .heightIn(min = NostosSizes.touchTarget)
+                .combinedClickable(
+                    onClickLabel = openLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                    onLongClick = {
+                        haptics.confirmAction()
+                        onQuickActions()
+                    },
+                ).semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    customActions =
+                        listOf(
+                            CustomAccessibilityAction(actionsLabel) {
+                                onQuickActions()
+                                true
+                            },
+                        )
+                }
+        }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
@@ -1258,27 +1401,20 @@ private fun LibraryListRow(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .heightIn(min = NostosSizes.touchTarget)
-                        .combinedClickable(
-                            onClickLabel = openLabel,
-                            role = Role.Button,
-                            onClick = onClick,
-                            onLongClick = {
-                                haptics.confirmAction()
-                                onQuickActions()
-                            },
-                        ).semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            customActions =
-                                listOf(
-                                    CustomAccessibilityAction(actionsLabel) {
-                                        onQuickActions()
-                                        true
-                                    },
-                                )
-                        }.padding(vertical = NostosSizes.listRowVertical),
+                        .then(rowModifier)
+                        .padding(vertical = NostosSizes.listRowVertical),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selecting) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .padding(end = NostosSpacing.small)
+                                .testTag("library-tick-${book.id}"),
+                    ) {
+                        NostosCheckbox(checked = selected, onCheckedChange = null)
+                    }
+                }
                 BookCover(
                     bookId = book.id,
                     coverVersion = book.coverVersion,

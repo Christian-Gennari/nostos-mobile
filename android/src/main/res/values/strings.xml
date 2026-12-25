@@ -312,6 +312,22 @@
     <string name="library_delete_book_body">This action cannot be undone. The book file, annotations, and all reading progress will be permanently deleted from your library.</string>
     <string name="library_delete_book_confirm">Delete permanently</string>
     <string name="library_collections_empty">No collections yet</string>
+    <plurals name="library_selection_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <string name="library_select_all">Select all</string>
+    <string name="library_selection_add_collection">Add to collection…</string>
+    <string name="library_selection_remove_collection">Remove from collection</string>
+    <string name="library_selection_mark_finished">Mark finished</string>
+    <string name="library_selection_delete">Delete</string>
+    <string name="library_selection_close">Close</string>
+    <string name="library_more_actions">More actions</string>
+    <plurals name="library_delete_selection_title">
+        <item quantity="one">Delete %1$d book?</item>
+        <item quantity="other">Delete %1$d books?</item>
+    </plurals>
+    <string name="library_delete_selection_body">This action cannot be undone. The book files, annotations, and all reading progress will be permanently deleted from your library.</string>
 
     <string name="notes_clear_search">Clear search</string>
     <string name="notes_deleted">Note deleted</string>

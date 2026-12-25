@@ -166,6 +166,43 @@ class ProgressHelpersTest {
             device.close()
         }
 
+    @Test
+    fun batchReadingStatusFinishesManyBooksOnceEach(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val thirdId = "019b6f3e-4444-7000-8000-000000000024"
+            server.addBook(FakeBook(id = bookId, title = "One"))
+            server.addBook(FakeBook(id = otherId, title = "Two"))
+            server.addBook(FakeBook(id = thirdId, title = "Three"))
+            val device = createTestDevice(server, clock)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+
+            device.progress.save(bookId, "epubcfi(/6/2)", 30.0, ReadingStatus.Reading)
+            device.progress.setReadingStatus(emptyList(), ReadingStatus.Unread)
+            assertEquals(ReadingStatus.Reading, device.progress.get(bookId)!!.readingStatus)
+
+            device.progress.setReadingStatus(listOf(bookId, otherId, thirdId, otherId), ReadingStatus.Finished)
+            for (id in listOf(bookId, otherId, thirdId)) {
+                val state = device.progress.get(id)!!
+                assertEquals(ReadingStatus.Finished, state.readingStatus)
+                assertEquals(100.0, state.percent)
+                assertNotNull(device.library.book(id)!!.finishedAtMillis)
+            }
+            assertEquals(
+                3,
+                device.database
+                    .outboxDao()
+                    .forKind(OutboxKinds.PROGRESS)
+                    .size,
+            )
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            for (id in listOf(bookId, otherId, thirdId)) {
+                assertEquals("finished", serverBookStatus(device, id))
+            }
+            device.close()
+        }
+
     private suspend fun serverBookStatus(
         device: page.nostos.shared.support.TestDevice,
         bookId: String,
