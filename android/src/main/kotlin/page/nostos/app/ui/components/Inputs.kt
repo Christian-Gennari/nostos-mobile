@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -250,14 +251,21 @@ private fun NostosField(
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     var textValue by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
-    if (textValue.text != value) {
-        textValue = TextFieldValue(text = value, selection = TextRange(value.length))
+    // Keeps the cursor when the owner's text arrives a frame late, as BasicTextField does.
+    val shownValue = textValue.copy(text = value)
+    SideEffect {
+        if (shownValue.selection != textValue.selection || shownValue.composition != textValue.composition) {
+            textValue = shownValue
+        }
     }
+    var lastText by remember(value) { mutableStateOf(value) }
     NostosFieldImpl(
-        value = textValue,
+        value = shownValue,
         onValueChange = { updated ->
             textValue = updated
-            onValueChange(updated.text)
+            val changed = lastText != updated.text
+            lastText = updated.text
+            if (changed) onValueChange(updated.text)
         },
         label = label,
         modifier = modifier,
