@@ -92,6 +92,7 @@ import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.reader.HighlightPen
 import page.nostos.app.ui.reader.PenSelectorRow
+import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -512,6 +513,7 @@ internal fun NoteDetailPane(
     onSeeAllFromBook: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    val documentActions = LocalDocumentActions.current
     val haptics = rememberNostosHaptics()
     val annotation = entry.annotation
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
@@ -633,6 +635,15 @@ internal fun NoteDetailPane(
                 onClick = onEdit,
                 style = NostosButtonStyle.Outline,
             )
+            documentActions.onKeepNotes?.let { keep ->
+                Spacer(Modifier.height(NostosSpacing.small))
+                NostosButton(
+                    text = stringResource(R.string.documents_keep_action),
+                    onClick = { keep(listOf(annotation.id)) },
+                    style = NostosButtonStyle.Outline,
+                    modifier = Modifier.testTag("note-keep-in-document"),
+                )
+            }
             if (onDelete != null) {
                 Spacer(Modifier.height(NostosSpacing.small))
                 NostosButton(
@@ -995,6 +1006,7 @@ internal fun NoteRow(
     onStartSelecting: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
+    val documentActions = LocalDocumentActions.current
     val annotation = entry.annotation
     val context = LocalContext.current
     val haptics = rememberNostosHaptics()
@@ -1147,6 +1159,16 @@ internal fun NoteRow(
                                 onEdit()
                             },
                         )
+                        documentActions.onKeepNotes?.let { keep ->
+                            NostosMenuItem(
+                                text = stringResource(R.string.documents_keep_action),
+                                onClick = {
+                                    menuOpen = false
+                                    keep(listOf(annotation.id))
+                                },
+                                modifier = Modifier.testTag("note-keep-in-document-${annotation.id}"),
+                            )
+                        }
                         NostosMenuItem(
                             text = stringResource(R.string.notes_copy),
                             onClick = {

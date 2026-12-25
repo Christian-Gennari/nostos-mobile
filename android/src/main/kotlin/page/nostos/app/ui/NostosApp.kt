@@ -110,6 +110,8 @@ import page.nostos.app.ui.screens.document.DocumentViewModel
 import page.nostos.app.ui.screens.document.openDocumentWebPage
 import page.nostos.app.ui.screens.document.writingStudioUrl
 import page.nostos.app.ui.screens.documents.DocumentActions
+import page.nostos.app.ui.screens.documents.DocumentPickerHost
+import page.nostos.app.ui.screens.documents.DocumentPickerViewModel
 import page.nostos.app.ui.screens.documents.DocumentsScreen
 import page.nostos.app.ui.screens.documents.DocumentsViewModel
 import page.nostos.app.ui.screens.documents.LocalDocumentActions
@@ -259,6 +261,7 @@ private fun AppNavHost(
         viewModel(factory = remember(container) { AskNostosViewModel.factory(container) })
     var askOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var pickerIdsCsv by rememberSaveable { mutableStateOf("") }
     var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
     var signOutBusy by remember { mutableStateOf(false) }
     val accountProfile =
@@ -430,6 +433,14 @@ private fun AppNavHost(
             onOpenDocument = { id ->
                 navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
             },
+            onKeepNotes =
+                if (writingsSupported) {
+                    { noteIds ->
+                        if (noteIds.isNotEmpty()) pickerIdsCsv = noteIds.joinToString(",")
+                    }
+                } else {
+                    null
+                },
         )
     SharedTransitionLayout {
         val sharedTransitionScope = this
@@ -998,6 +1009,15 @@ private fun AppNavHost(
                                                 onCreateTopic = viewModel::createTopicForSelection,
                                                 onDeleteSelected = viewModel::deleteSelected,
                                                 onLeaveSelection = viewModel::leaveSelection,
+                                                onKeepInDocument =
+                                                    if (writingsSupported) {
+                                                        {
+                                                            val ids = state.selectedIds
+                                                            if (ids.isNotEmpty()) pickerIdsCsv = ids.joinToString(",")
+                                                        }
+                                                    } else {
+                                                        null
+                                                    },
                                             ),
                                         onNoteDetailShown = viewModel::showNoteContext,
                                         onCreateEditTopic = viewModel::createEditTopic,
@@ -1104,6 +1124,23 @@ private fun AppNavHost(
                     }
                 }
             }
+        }
+        if (pickerIdsCsv.isNotEmpty()) {
+            val ids = remember(pickerIdsCsv) { pickerIdsCsv.split(',').filter { it.isNotBlank() } }
+            val pickerFactory =
+                remember(container, ids) {
+                    AppViewModelFactory(container, pickerNoteIds = ids)
+                }
+            val pickerViewModel: DocumentPickerViewModel =
+                viewModel(key = "document-picker:$pickerIdsCsv", factory = pickerFactory)
+            DocumentPickerHost(
+                viewModel = pickerViewModel,
+                onDismiss = { pickerIdsCsv = "" },
+                onOpenDocument = { id ->
+                    pickerIdsCsv = ""
+                    navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
+                },
+            )
         }
         if (askOpen) {
             AskNostosHost(

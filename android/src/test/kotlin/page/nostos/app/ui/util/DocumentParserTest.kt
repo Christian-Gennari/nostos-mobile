@@ -22,21 +22,21 @@ class DocumentParserTest {
     fun parsesTipTapHtmlIntoBlocks() {
         val html =
             """
-                      <h1>Title</h1>
-                      <p>Hello <strong>bold</strong> and <em>italic</em><br>next line with <a href="https://nostos.test/page">site</a>
-                      and <a href="nostos:cite/$bookId?p=4&amp;as=quote&amp;src=$noteId">(Plato, p. 4)</a>.</p>
-                      <h2>Section</h2>
-                      <ul><li>First</li><li>Second <code>code</code></li></ul>
-                      <ol start="3"><li>Third</li></ol>
-                      <blockquote><p>Quoted words</p></blockquote>
-                      <pre><code>line one
-                      ${"  "}line two</code></pre>
-                      <table>
-                        <thead><tr><th>Name</th><th>Note</th></tr></thead>
-                        <tbody><tr><td>Plato</td><td>Phaedrus</td></tr></tbody>
-                      </table>
-                      <img src="https://nostos.test/img.png" alt="Diagram">
-                      <hr>
+            <h1>Title</h1>
+            <p>Hello <strong>bold</strong> and <em>italic</em><br>next line with <a href="https://nostos.test/page">site</a>
+            and <a href="nostos:cite/$bookId?p=4&amp;as=quote&amp;src=$noteId">(Plato, p. 4)</a>.</p>
+            <h2>Section</h2>
+            <ul><li>First</li><li>Second <code>code</code></li></ul>
+            <ol start="3"><li>Third</li></ol>
+            <blockquote><p>Quoted words</p></blockquote>
+            <pre><code>line one
+            ${"  "}line two</code></pre>
+            <table>
+              <thead><tr><th>Name</th><th>Note</th></tr></thead>
+              <tbody><tr><td>Plato</td><td>Phaedrus</td></tr></tbody>
+            </table>
+            <img src="https://nostos.test/img.png" alt="Diagram">
+            <hr>
             """.trimIndent()
         val blocks = parseDocument(html)
         val heading1 = blocks.filterIsInstance<DocumentBlock.Heading>().first()

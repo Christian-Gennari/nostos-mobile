@@ -80,6 +80,7 @@ object NostosSizes {
     val noticePadding = NostosSpacing.large
     const val NOTICE_DANGER_FILL_ALPHA = 0.07f
     const val NOTICE_DANGER_BORDER_ALPHA = 0.22f
+    val documentPickerMaxHeight = 680.dp
 
     // Dock.
     val navBarHeight = 60.dp
