@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -79,6 +81,7 @@ internal fun readingStatusLabel(status: ReadingStatus): String =
         },
     )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookStatusSection(
     state: BookUiState,
@@ -87,36 +90,39 @@ internal fun BookStatusSection(
     modifier: Modifier = Modifier,
 ) {
     val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
-    Column(modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
+    val finishedAt = book.finishedAtMillis
+    FlowRow(
+        modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.medium),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         BookStatusControl(
             status = book.readingStatus,
             percent = percent,
             onSelect = actions.onRequestReadingStatus,
         )
-        Spacer(Modifier.height(NostosSpacing.small))
         if (book.type == BookType.Physical) {
             PaperPageStepper(
                 bookId = book.id,
                 page = state.paperPage,
                 count = state.paperPageCount,
-                percent = percent,
                 onStep = actions.onStepPaperPage,
                 onCommit = actions.onCommitPaperPage,
                 onOpenEditDetails = actions.onOpenEditDetails,
             )
         }
-        val finishedAt = book.finishedAtMillis
         if (finishedAt != null && state.supportsBookEdit) {
             FinishedDateControl(
                 bookId = book.id,
                 finishedAtMillis = finishedAt,
+                showLabel = book.readingStatus != ReadingStatus.Finished,
                 onSetFinishedDate = actions.onSetFinishedDate,
             )
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookStatusControl(
     status: ReadingStatus,
@@ -124,35 +130,31 @@ internal fun BookStatusControl(
     onSelect: (ReadingStatus) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = NostosTheme.colors
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = modifier) {
-        Box {
-            NostosCompactButton(
-                text = readingStatusLabel(status),
-                onClick = { menuOpen = true },
-                style = NostosButtonStyle.Outline,
-                modifier = Modifier.testTag("book-status-control"),
-            )
-            NostosMenu(
-                expanded = menuOpen,
-                onDismissRequest = { menuOpen = false },
-            ) {
-                BookStatusMenuItems(
-                    current = status,
-                    onSelect = { selected ->
-                        menuOpen = false
-                        onSelect(selected)
-                    },
-                )
-            }
-        }
-        if (status == ReadingStatus.Reading && percent > 0) {
-            Text(
-                text = stringResource(R.string.book_progress_read, percent),
-                modifier = Modifier.padding(top = NostosSpacing.xSmall, start = NostosSpacing.xSmall),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
+    val label = readingStatusLabel(status)
+    Box(modifier = modifier) {
+        NostosCompactButton(
+            text =
+                if (status == ReadingStatus.Reading && percent > 0) {
+                    stringResource(R.string.book_meta_join, label, stringResource(R.string.reader_percent, percent))
+                } else {
+                    label
+                },
+            onClick = { menuOpen = true },
+            style = NostosButtonStyle.Outline,
+            trailingIcon = painterResource(R.drawable.ic_caret_down),
+            modifier = Modifier.testTag("book-status-control"),
+        )
+        NostosMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            BookStatusMenuItems(
+                current = status,
+                onSelect = { selected ->
+                    menuOpen = false
+                    onSelect(selected)
+                },
             )
         }
     }
@@ -183,7 +185,6 @@ internal fun PaperPageStepper(
     bookId: String,
     page: Int?,
     count: Int?,
-    percent: Int,
     onStep: (Int) -> Unit,
     onCommit: (String) -> Unit,
     onOpenEditDetails: () -> Unit,
@@ -211,9 +212,9 @@ internal fun PaperPageStepper(
             onCommit(typed)
         }
     }
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(modifier = modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.offset(x = -NostosSizes.starInset),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
         ) {
@@ -230,12 +231,12 @@ internal fun PaperPageStepper(
                 },
                 modifier =
                     Modifier
-                        .weight(1f)
+                        .width(NostosSizes.pageInputWidth)
                         .onFocusChanged { focusState ->
                             if (hadFocus && !focusState.isFocused) commit()
                             hadFocus = focusState.isFocused
                         }.testTag("book-page-field"),
-                label = stringResource(R.string.book_page_label),
+                contentDescription = stringResource(R.string.book_page_stepper_label),
                 placeholder = stringResource(R.string.book_page_placeholder),
                 keyboardOptions =
                     KeyboardOptions(
@@ -251,27 +252,20 @@ internal fun PaperPageStepper(
                     ),
                 singleLine = true,
             )
+            if (count != null) {
+                Text(
+                    text = stringResource(R.string.book_page_of, count),
+                    modifier = Modifier.padding(start = NostosSpacing.xSmall),
+                    style = NostosType.detailMuted,
+                    color = colors.muted,
+                )
+            }
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_plus),
                 contentDescription = stringResource(R.string.book_page_next),
                 onClick = { onStep(1) },
                 enabled = !(page != null && count != null && page >= count),
             )
-        }
-        if (count != null) {
-            Text(
-                text = stringResource(R.string.book_page_of, count),
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-            if (percent > 0) {
-                Text(
-                    text = stringResource(R.string.book_progress_read, percent),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
         }
         if (page != null && count == null) {
             Text(
@@ -292,6 +286,7 @@ internal fun PaperPageStepper(
 internal fun FinishedDateControl(
     bookId: String,
     finishedAtMillis: Long,
+    showLabel: Boolean,
     onSetFinishedDate: (Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -319,11 +314,13 @@ internal fun FinishedDateControl(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
     ) {
-        Text(
-            text = stringResource(R.string.library_status_finished),
-            style = NostosType.detailMuted,
-            color = colors.muted,
-        )
+        if (showLabel) {
+            Text(
+                text = stringResource(R.string.book_finished_on),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+        }
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,

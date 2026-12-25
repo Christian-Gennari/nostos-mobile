@@ -347,6 +347,7 @@ private fun BookTopBar(
             (
                 state.supportsBookEdit ||
                     state.supportsEditionsWrite ||
+                    state.supportsCoverWrite ||
                     state.supportsBookDelete ||
                     book.type != BookType.Physical
             )
@@ -433,6 +434,22 @@ private fun BookTopBar(
                                 },
                             )
                         }
+                        if (state.supportsCoverWrite) {
+                            NostosMenuItem(
+                                text =
+                                    stringResource(
+                                        if (book.coverVersion != null) {
+                                            R.string.book_cover_change
+                                        } else {
+                                            R.string.book_cover_upload
+                                        },
+                                    ),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onChangeCover()
+                                },
+                            )
+                        }
                         if (book.type != BookType.Physical) {
                             val replace = book.hasFile
                             NostosMenuItem(
@@ -444,6 +461,16 @@ private fun BookTopBar(
                                     menuOpen = false
                                     if (replace) actions.onRequestReplaceFile() else actions.onPickBookFile()
                                 },
+                            )
+                        }
+                        if (state.supportsCoverWrite && book.coverVersion != null) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_cover_remove),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onRequestRemoveCover()
+                                },
+                                danger = true,
                             )
                         }
                         if (state.supportsBookDelete) {
@@ -656,24 +683,6 @@ private fun BookHeader(
                 }
             }
         }
-        if (state.supportsCoverWrite) {
-            NostosActionRow(modifier = Modifier.padding(top = NostosSpacing.small)) {
-                NostosTextAction(
-                    text =
-                        stringResource(
-                            if (book.coverVersion != null) R.string.book_cover_change else R.string.book_cover_upload,
-                        ),
-                    onClick = actions.onChangeCover,
-                )
-                if (book.coverVersion != null) {
-                    NostosTextAction(
-                        text = stringResource(R.string.book_cover_remove),
-                        onClick = actions.onRequestRemoveCover,
-                        danger = true,
-                    )
-                }
-            }
-        }
         BookVerdictSection(
             state = state,
             book = book,
@@ -798,6 +807,8 @@ private fun BookAction(
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     val book = detail.book
+    // A paper book has no file to read, so the page stepper is its only action.
+    if (book.type == BookType.Physical && state.primaryAction == BookPrimaryAction.None) return
     var confirmRemoveOpen by rememberSaveable(book.id) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
@@ -836,29 +847,6 @@ private fun BookAction(
                         ),
                     onClick = { onListen(book.id) },
                     leadingIcon = painterResource(R.drawable.ic_headphones),
-                )
-                val listenLine =
-                    when {
-                        book.readingStatus == ReadingStatus.Finished -> {
-                            stringResource(R.string.library_status_finished)
-                        }
-
-                        !started -> {
-                            stringResource(R.string.home_progress_not_started)
-                        }
-
-                        else -> {
-                            stringResource(
-                                R.string.book_listen_progress,
-                                book.progressPercent.roundToInt().coerceIn(0, 100),
-                            )
-                        }
-                    }
-                Text(
-                    text = listenLine,
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
                 )
                 if (book.hasFile) {
                     Spacer(Modifier.height(NostosSpacing.medium))
@@ -904,13 +892,6 @@ private fun BookAction(
         if (state.primaryAction == BookPrimaryAction.Download && state.isDownloadIdle()) {
             Text(
                 text = stringResource(R.string.book_download_hint),
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        } else if (state.primaryAction == BookPrimaryAction.Read) {
-            Text(
-                text = readProgressText(book),
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 style = NostosType.detailMuted,
                 color = colors.lightText,
@@ -1093,18 +1074,6 @@ private fun BookDownloadBlock(
 @Composable
 private fun BookDownloadActionsRow(content: @Composable () -> Unit) {
     NostosActionRow(content = content)
-}
-
-@Composable
-private fun readProgressText(book: Book): String {
-    if (book.readingStatus == ReadingStatus.Finished) {
-        return stringResource(R.string.library_status_finished)
-    }
-    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
-    if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
-        return stringResource(R.string.home_progress_not_started)
-    }
-    return stringResource(R.string.book_progress_read, percent)
 }
 
 private fun downloadFailureText(failure: DownloadFailure): Int =

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -147,29 +148,17 @@ internal fun BookVerdictSection(
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            if (book.rating > 0) {
-                Text(
-                    text = ratingLabel,
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-            }
             BookStarRating(
                 rating = book.rating,
                 onRate = actions.onRate,
                 contentDescription = ratingLabel,
+                modifier = Modifier.offset(x = -NostosSizes.starInset),
             )
-            if (book.rating > 0) {
-                Text(
-                    text = stringResource(R.string.book_rating_value, book.rating.coerceIn(0, 5)),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.text,
-                )
-            }
             if (book.personalReview.isNullOrBlank() && state.reviewEditor == null) {
                 NostosTextAction(
                     text = stringResource(R.string.book_write_review),
                     onClick = actions.onOpenReview,
+                    modifier = Modifier.offset(x = -NostosSpacing.medium),
                 )
             }
         }
@@ -204,6 +193,7 @@ internal fun BookVerdictSection(
                     rating = book.editionRating,
                     onRate = actions.onRateEdition,
                     contentDescription = groupDescription,
+                    modifier = Modifier.offset(x = -NostosSizes.starInset),
                 )
             }
         }

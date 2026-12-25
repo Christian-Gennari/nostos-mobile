@@ -1086,7 +1086,6 @@
     <string name="book_page_stepper_label">Current page</string>
     <string name="book_page_previous">Previous page</string>
     <string name="book_page_next">Next page</string>
-    <string name="book_page_label">page</string>
     <string name="book_page_of">of %1$d</string>
     <string name="book_page_placeholder">–</string>
     <string name="book_page_hint">Add a page count in Book details to see how far.</string>

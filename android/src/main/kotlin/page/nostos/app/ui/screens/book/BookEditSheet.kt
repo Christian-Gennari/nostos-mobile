@@ -366,11 +366,10 @@ private fun EditCoverHeader(
     val colors = NostosTheme.colors
     val format = editionFormatLabel(draft.type, book.format)
     val publisher = draft.publisher.trim()
-    FlowRow(
+    Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.large),
-        verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-        itemVerticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         BookCover(
             bookId = book.id,
@@ -380,7 +379,7 @@ private fun EditCoverHeader(
             modifier = Modifier.width(NostosSizes.coverCompactWidth),
             contentDescription = null,
         )
-        Column(modifier = Modifier.weight(1f, fill = false)) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text =
                     if (publisher.isNotEmpty()) {
@@ -388,26 +387,30 @@ private fun EditCoverHeader(
                     } else {
                         format
                     },
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
+                style = NostosType.detailMuted,
+                color = colors.muted,
             )
-            Spacer(Modifier.height(NostosSpacing.xSmall))
-            NostosCompactButton(
-                text = stringResource(R.string.book_edit_change_cover),
-                onClick = onChangeCover,
-                style = NostosButtonStyle.Outline,
-            )
-        }
-        if (draft.type != BookType.Audiobook) {
-            NostosCompactButton(
-                text =
-                    stringResource(
-                        if (lookupBusy) R.string.capture_lookup_busy else R.string.book_edit_fill_isbn,
-                    ),
-                onClick = onFillIsbn,
-                enabled = !lookupBusy,
-                style = NostosButtonStyle.Outline,
-            )
+            FlowRow(
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                NostosCompactButton(
+                    text = stringResource(R.string.book_edit_change_cover),
+                    onClick = onChangeCover,
+                    style = NostosButtonStyle.Outline,
+                )
+                if (draft.type != BookType.Audiobook) {
+                    NostosCompactButton(
+                        text =
+                            stringResource(
+                                if (lookupBusy) R.string.capture_lookup_busy else R.string.book_edit_fill_isbn,
+                            ),
+                        onClick = onFillIsbn,
+                        enabled = !lookupBusy,
+                        style = NostosButtonStyle.Outline,
+                    )
+                }
+            }
         }
     }
 }

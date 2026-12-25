@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -228,12 +229,14 @@ class BookPageSurfacesTest {
             }
         composeRule.runOnIdle { state = state(detail = physical) }
         composeRule.onNodeWithText(strings.getString(R.string.book_page_of, 300)).performScrollTo().assertExists()
-        composeRule.onAllNodesWithText(strings.getString(R.string.book_progress_read, 3)).onFirst().assertExists()
+        composeRule
+            .onNodeWithTag("book-status-control")
+            .assertTextContains("${strings.getString(R.string.library_status_reading)} · 3%")
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_page_next)).performClick()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_page_previous)).performClick()
         assertTrue(calls.contains("step:1"))
         assertTrue(calls.contains("step:-1"))
-        val pageField = composeRule.onNodeWithContentDescription(strings.getString(R.string.book_page_label))
+        val pageField = composeRule.onNodeWithContentDescription(strings.getString(R.string.book_page_stepper_label))
         pageField.performTextClearance()
         pageField.performTextInput("42")
         pageField.performImeAction()
@@ -278,10 +281,14 @@ class BookPageSurfacesTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.book_rating_value, 4)).assertExists()
         val ratingNode = composeRule.onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
         ratingNode.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        ratingNode.assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.StateDescription,
+                strings.getString(R.string.book_rating_value, 4),
+            ),
+        )
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_rating_star, 4)).performClick()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_rating_star, 2)).performClick()
         assertEquals(listOf("rate:4", "rate:2"), calls.filter { it.startsWith("rate:") })
@@ -621,7 +628,9 @@ class BookPageSurfacesTest {
                 )
             }
         }
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_cover_change)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_cover_remove)).performClick()
         assertTrue(calls.contains("changeCover"))
         assertTrue(calls.contains("requestRemoveCover"))
@@ -727,8 +736,8 @@ class BookPageSurfacesTest {
         composeRule.onNodeWithTag("book-status-control").assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.book_write_review)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes)).assertDoesNotExist()
-        composeRule.onNodeWithText(strings.getString(R.string.book_cover_change)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.book_cover_change)).assertDoesNotExist()
         composeRule.onNodeWithText(strings.getString(R.string.book_menu_edit_details)).assertDoesNotExist()
         composeRule.onNodeWithText(strings.getString(R.string.book_menu_editions)).assertDoesNotExist()
         composeRule.onNodeWithText(strings.getString(R.string.book_menu_delete)).assertDoesNotExist()

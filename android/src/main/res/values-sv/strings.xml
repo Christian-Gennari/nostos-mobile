@@ -1086,7 +1086,6 @@
     <string name="book_page_stepper_label">Nuvarande sida</string>
     <string name="book_page_previous">Föregående sida</string>
     <string name="book_page_next">Nästa sida</string>
-    <string name="book_page_label">sida</string>
     <string name="book_page_of">av %1$d</string>
     <string name="book_page_placeholder">–</string>
     <string name="book_page_hint">Lägg till ett sidantal i Bokdetaljer för att se hur långt du kommit.</string>
