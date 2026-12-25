@@ -140,6 +140,7 @@ internal interface BookDao {
                 SELECT 1 FROM book_collections bc
                 WHERE bc.bookId = b.id AND bc.collectionId = :collectionId))
           AND (:type IS NULL OR b.type = :type)
+          AND (:type IS NULL OR :type != 'ebook' OR LOWER(COALESCE(b.format, '')) != 'pdf')
           AND (:status IS NULL OR b.readingStatus = :status)
           AND (:downloaded IS NULL
                 OR (:downloaded = 1 AND EXISTS (
@@ -221,7 +222,9 @@ internal interface BookDao {
             (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
                 WHERE type = 'ebook' AND LOWER(COALESCE(format, '')) != 'pdf') AS ebooks,
             (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
-                WHERE LOWER(COALESCE(format, '')) = 'pdf') AS pdfs
+                WHERE LOWER(COALESCE(format, '')) = 'pdf') AS pdfs,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE type = 'physical') AS physical
         """,
     )
     fun observeCounts(): Flow<LibraryCountsRow>
@@ -279,6 +282,9 @@ internal interface BookCollectionDao {
     @Query("SELECT collectionId FROM book_collections WHERE bookId = :bookId")
     suspend fun collectionsOf(bookId: String): List<String>
 
+    @Query("SELECT collectionId FROM book_collections WHERE bookId = :bookId ORDER BY collectionId ASC")
+    fun observeCollectionIds(bookId: String): Flow<List<String>>
+
     @Query("DELETE FROM book_collections WHERE bookId IN (:bookIds)")
     suspend fun deleteForBooks(bookIds: List<String>)
 
@@ -307,6 +313,17 @@ internal interface BookCollectionDao {
         """,
     )
     fun observeDownloadedLinks(): Flow<List<BookCollectionLinkRow>>
+
+    @Query(
+        """
+        SELECT bc.collectionId AS collectionId,
+               COUNT(DISTINCT CASE WHEN b.workId != '' THEN b.workId ELSE b.id END) AS workCount
+        FROM book_collections bc
+        JOIN books b ON b.id = bc.bookId
+        GROUP BY bc.collectionId
+        """,
+    )
+    fun observeWorkCounts(): Flow<List<CollectionWorkCountRow>>
 }
 
 @Dao

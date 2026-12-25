@@ -1,13 +1,19 @@
 package page.nostos.app.ui
 
+import androidx.core.net.toUri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
+import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.NetworkStatus
+import page.nostos.app.data.displayNameOf
 import page.nostos.app.data.localCoverFile
+import page.nostos.app.data.stageSharedFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
@@ -30,6 +36,8 @@ import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ServerFeatures
+import java.io.File
+import java.io.IOException
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -47,6 +55,7 @@ class AppViewModelFactory(
     private val captureInitialBookId: String? = null,
     private val captureInitialPage: String? = null,
     private val captureInitialMode: String? = null,
+    private val captureOpenScanner: Boolean = false,
 ) : ViewModelProvider.Factory {
     private fun notesViewModel(
         savedState: SavedStateHandle,
@@ -208,6 +217,7 @@ class AppViewModelFactory(
                         },
                         observeCollections = { container.libraryRepository.observeCollections() },
                         observeBookCount = { container.libraryRepository.observeBookCount() },
+                        observeCounts = { container.libraryRepository.observeCounts() },
                         choicesStore = container.libraryChoicesStore,
                         savedState = savedState,
                         onSync = { container.requestSync() },
@@ -216,6 +226,65 @@ class AppViewModelFactory(
                         },
                         onRemoveCollectionDownloads = { collectionId ->
                             container.removeCollectionDownloads(collectionId)
+                        },
+                        observeCanEditBooks = {
+                            container.serverFeatures.observeSupports(ServerFeatures.BOOK_EDIT)
+                        },
+                        observeCanDeleteBooks = {
+                            container.serverFeatures.observeSupports(ServerFeatures.BOOK_DELETE)
+                        },
+                        observeCanManageCollections = {
+                            container.serverFeatures.observeSupports(ServerFeatures.COLLECTIONS_WRITE)
+                        },
+                        observeBookCollectionIds = { bookId ->
+                            container.libraryRepository.observeBookCollectionIds(bookId)
+                        },
+                        editBook = { bookId, patch ->
+                            container.bookEditRepository.editBook(bookId, patch)
+                        },
+                        setBookCollections = { bookId, collectionIds ->
+                            container.bookEditRepository.setCollections(bookId, collectionIds)
+                        },
+                        applyReadingStatus = { bookId, status ->
+                            container.progressRepository.setReadingStatus(bookId, status)
+                        },
+                        applyReadingStatusForWork = { bookId, status ->
+                            container.progressRepository.setReadingStatusForWork(bookId, status)
+                        },
+                        loadEditions = { bookId -> container.libraryRepository.editions(bookId) },
+                        deleteBook = { bookId -> container.bookEditRepository.deleteBook(bookId) },
+                        addBooksToCollection = { bookIds, collectionId ->
+                            container.bookEditRepository.addBooksToCollection(bookIds, collectionId)
+                        },
+                        removeBooksFromCollection = { bookIds, collectionId ->
+                            container.bookEditRepository.removeBooksFromCollection(bookIds, collectionId)
+                        },
+                        applyReadingStatusBatch = { bookIds, status ->
+                            container.progressRepository.setReadingStatus(bookIds, status)
+                        },
+                        deleteBooks = { bookIds -> container.bookEditRepository.deleteBooks(bookIds) },
+                        createCollection = { name, parentId ->
+                            container.bookEditRepository.createCollection(name, parentId)
+                        },
+                        updateCollection = { id, name, parentId ->
+                            container.bookEditRepository.updateCollection(id, name, parentId)
+                        },
+                        deleteCollection = { id -> container.bookEditRepository.deleteCollection(id) },
+                        addFileBook = { uriText -> addFileBook(container, uriText) },
+                        observeFailures = { container.bookEditRepository.observeFailures() },
+                        resolveFailureName = { failure ->
+                            when (failure.kind) {
+                                LibraryWriteKind.Collection -> {
+                                    container.libraryRepository.collection(failure.entityId)?.name
+                                }
+
+                                else -> {
+                                    container.libraryRepository.book(failure.entityId)?.title
+                                }
+                            }
+                        },
+                        clearWriteFailure = { kind, entityId ->
+                            container.bookEditRepository.clearFailure(kind, entityId)
                         },
                     )
                 }
@@ -555,6 +624,7 @@ class AppViewModelFactory(
                         initialBookId = captureInitialBookId,
                         initialPage = captureInitialPage,
                         initialMode = captureInitialMode,
+                        openScannerOnStart = captureOpenScanner,
                     )
                 }
 
@@ -592,5 +662,54 @@ class AppViewModelFactory(
             }
         @Suppress("UNCHECKED_CAST")
         return viewModel as T
+    }
+
+    /** False when the file cannot be read, is not a book, or cannot be stored. */
+    private suspend fun addFileBook(
+        container: AppContainer,
+        uriText: String,
+    ): Boolean {
+        val context = container.applicationContext
+        val uri = uriText.toUri()
+        val staged =
+            withContext(Dispatchers.IO) {
+                try {
+                    stageSharedFile(context, uri, displayNameOf(context.contentResolver, uri))
+                } catch (_: IOException) {
+                    null
+                } catch (_: SecurityException) {
+                    null
+                }
+            } ?: return false
+        val metadata =
+            withContext(Dispatchers.IO) {
+                BookMetadataReader.read(File(staged.stagingPath), staged.kind)
+            }
+        val title =
+            metadata.title?.takeIf { it.isNotBlank() } ?: BookMetadataReader.titleFromFileName(staged.fileName)
+        val author = metadata.author?.takeIf { it.isNotBlank() }
+        val localId =
+            runCatching {
+                container.runInAppScope {
+                    container.captureRepository.addSharedFileBook(
+                        title = title,
+                        author = author,
+                        format = staged.kind.format,
+                        mediaType = staged.kind.mediaType,
+                        localFilePath = staged.stagingPath,
+                        fileName = staged.fileName,
+                        contentType = staged.kind.contentType,
+                        totalBytes = staged.totalBytes,
+                        sha256 = staged.sha256,
+                    )
+                }
+            }.getOrNull()
+        if (localId == null) {
+            withContext(Dispatchers.IO) { File(staged.stagingPath).delete() }
+            return false
+        }
+        container.enqueueBookUpload(localId)
+        container.requestCaptureSync()
+        return true
     }
 }

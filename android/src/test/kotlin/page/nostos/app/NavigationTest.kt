@@ -307,6 +307,12 @@ class NavigationTest {
         composeRule.setContent { NostosApp(container) }
         waitForText(strings.getString(R.string.home_continue))
 
+        // A book opened from Home closes when Home is tapped.
+        composeRule.onNodeWithText(strings.getString(R.string.home_continue)).performClick()
+        waitForText(strings.getString(R.string.book_action_download))
+        composeRule.onNodeWithText(strings.getString(R.string.nav_home)).performClick()
+        waitForText(strings.getString(R.string.home_continue))
+
         composeRule.onNodeWithText(strings.getString(R.string.nav_library)).performClick()
         waitForText(strings.getString(R.string.library_search_placeholder))
         waitForText("Middlemarch")

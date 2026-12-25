@@ -13,6 +13,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.SharedFileKind
+import page.nostos.app.data.classifySharedFile
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -91,5 +92,21 @@ class ShareAndCaptureManifestTest {
         } finally {
             file.delete()
         }
+    }
+
+    @Test
+    fun classifySharedFileRecognizesEpubPdfAndAudioTypes() {
+        assertEquals(SharedFileKind.Epub, classifySharedFile("application/epub+zip", "book.epub"))
+        assertEquals(SharedFileKind.Epub, classifySharedFile("application/octet-stream", "book.EPUB"))
+        assertEquals(SharedFileKind.Pdf, classifySharedFile("application/pdf", "paper.pdf"))
+        assertEquals(SharedFileKind.Pdf, classifySharedFile(null, "paper.pdf"))
+        assertEquals(SharedFileKind.Mp3, classifySharedFile("audio/mpeg", "novel.mp3"))
+        assertEquals(SharedFileKind.Mp3, classifySharedFile("application/octet-stream", "novel.mp3"))
+        assertEquals(SharedFileKind.M4a, classifySharedFile("audio/mp4", "novel.m4a"))
+        assertEquals(SharedFileKind.M4a, classifySharedFile("audio/x-m4a", null))
+        assertEquals(SharedFileKind.M4b, classifySharedFile("audio/mp4", "novel.m4b"))
+        assertEquals(SharedFileKind.M4b, classifySharedFile("audio/x-m4b", null))
+        assertEquals(SharedFileKind.M4b, classifySharedFile("application/octet-stream", "novel.m4b"))
+        assertEquals(null, classifySharedFile("image/png", "cover.png"))
     }
 }

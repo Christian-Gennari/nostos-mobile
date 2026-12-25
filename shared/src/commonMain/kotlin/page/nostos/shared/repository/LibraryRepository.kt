@@ -98,18 +98,25 @@ class LibraryRepository(
     fun observeBookCount(): Flow<Int> = db.bookDao().observeCount()
 
     /** Counts of distinct works per reading state, favourite, collection state and type. */
-    fun observeCounts(): Flow<LibraryCounts> = db.bookDao().observeCounts().map { it.toCounts() }
+    fun observeCounts(): Flow<LibraryCounts> =
+        combine(
+            db.bookDao().observeCounts(),
+            db.bookCollectionDao().observeWorkCounts(),
+        ) { row, collectionRows ->
+            row.toCounts(collectionRows.associate { it.collectionId to it.workCount })
+        }
 
     /** One snapshot of the library counts. */
-    suspend fun counts(): LibraryCounts =
-        db
-            .bookDao()
-            .observeCounts()
-            .first()
-            .toCounts()
+    suspend fun counts(): LibraryCounts = observeCounts().first()
 
     /** All collections, ordered by name. */
     fun observeCollections(): Flow<List<Collection>> = db.collectionDao().observeAll().map { rows -> rows.map { it.toCollection() } }
+
+    /** The collection ids one book is directly in. */
+    fun observeBookCollectionIds(bookId: String): Flow<List<String>> = db.bookCollectionDao().observeCollectionIds(bookId)
+
+    /** One collection's record, or null when it is not on this phone. */
+    suspend fun collection(collectionId: String): Collection? = db.collectionDao().get(collectionId)?.toCollection()
 
     /** Book detail with its other editions (same work id) and its collections. */
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -250,7 +257,7 @@ private data class CollapsedWork(
     val maxFinishedAtMillis: Long?,
 )
 
-private fun LibraryCountsRow.toCounts(): LibraryCounts =
+private fun LibraryCountsRow.toCounts(collectionCounts: Map<String, Int>): LibraryCounts =
     LibraryCounts(
         all = allCount,
         notStarted = notStarted,
@@ -261,6 +268,8 @@ private fun LibraryCountsRow.toCounts(): LibraryCounts =
         audiobooks = audiobooks,
         ebooks = ebooks,
         pdfs = pdfs,
+        physical = physical,
+        collections = collectionCounts,
     )
 
 /** The shared key of editions of one work; a blank work id leaves the edition alone. */

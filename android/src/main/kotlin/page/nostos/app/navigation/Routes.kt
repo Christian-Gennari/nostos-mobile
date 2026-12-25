@@ -57,6 +57,7 @@ data class CaptureRoute(
     val initialBookId: String? = null,
     val initialPage: String? = null,
     val initialMode: String? = null,
+    val openScanner: Boolean = false,
 )
 
 @Serializable

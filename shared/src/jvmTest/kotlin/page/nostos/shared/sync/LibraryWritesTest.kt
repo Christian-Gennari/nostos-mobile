@@ -7,6 +7,7 @@ import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.BookPatch
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.EditionSuggestionsResult
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
@@ -1023,7 +1024,91 @@ class LibraryWritesTest {
             assertEquals(2, counts.audiobooks)
             assertEquals(1, counts.ebooks)
             assertEquals(1, counts.pdfs)
+            assertEquals(1, counts.physical)
+            assertEquals(2, counts.collections["019b6f3e-6666-7000-8000-000000000001"])
             assertEquals(counts, device.library.counts())
+            assertEquals(
+                listOf(alpha.id),
+                device.library
+                    .observeLibrary(LibraryFilter(type = BookType.Ebook), limit = 10)
+                    .first()
+                    .map { it.id },
+            )
+            device.close()
+        }
+
+    @Test
+    fun batchCollectionAndDeleteMethodsWriteEachBookInOneCall(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val c1 = "019b6f3e-6666-7000-8000-000000000001"
+            val c2 = "019b6f3e-6666-7000-8000-000000000002"
+            server.addCollection(FakeCollection(c1, "One"))
+            server.addCollection(FakeCollection(c2, "Two"))
+            server.addBook(FakeBook(id = bookA, title = "Alpha"))
+            server.addBook(FakeBook(id = bookB, title = "Beta"))
+            server.addBook(FakeBook(id = bookC, title = "Gamma"))
+            val device = createTestDevice(server, clock)
+            syncOk(device)
+
+            assertIs<LibraryWriteResult.Queued>(device.bookEdit.addBooksToCollection(listOf(bookA, bookB, bookA), c1))
+            assertEquals(listOf(c1), device.library.observeBookCollectionIds(bookA).first())
+            assertEquals(listOf(c1), device.library.observeBookCollectionIds(bookB).first())
+            assertEquals(
+                2,
+                device.database
+                    .outboxDao()
+                    .forKind(OutboxKinds.BOOK_EDIT)
+                    .size,
+            )
+            assertIs<LibraryWriteResult.Invalid>(device.bookEdit.addBooksToCollection(listOf(bookA, bookB), c1))
+            syncOk(device)
+            assertEquals(
+                setOf(c1),
+                server
+                    .booksSnapshot()
+                    .first { it.id == bookA }
+                    .collectionIds
+                    .toSet(),
+            )
+            assertEquals(
+                setOf(c1),
+                server
+                    .booksSnapshot()
+                    .first { it.id == bookB }
+                    .collectionIds
+                    .toSet(),
+            )
+
+            assertIs<LibraryWriteResult.Queued>(device.bookEdit.removeBooksFromCollection(listOf(bookA, bookB), c1))
+            assertEquals(emptyList<String>(), device.library.observeBookCollectionIds(bookA).first())
+            assertEquals(emptyList<String>(), device.library.observeBookCollectionIds(bookB).first())
+            syncOk(device)
+            assertTrue(
+                server
+                    .booksSnapshot()
+                    .first { it.id == bookA }
+                    .collectionIds
+                    .isEmpty(),
+            )
+
+            assertIs<LibraryWriteResult.Queued>(device.bookEdit.addBooksToCollection(listOf(bookA, bookB), c2))
+            assertIs<LibraryWriteResult.Queued>(device.bookEdit.deleteBooks(listOf(bookA, bookB, bookA)))
+            assertNull(device.library.book(bookA))
+            assertNull(device.library.book(bookB))
+            assertNotNull(device.library.book(bookC))
+            assertEquals(
+                2,
+                device.database
+                    .outboxDao()
+                    .forKind(OutboxKinds.BOOK_DELETE)
+                    .size,
+            )
+            syncOk(device)
+            assertTrue(server.bookIds().none { it == bookA || it == bookB })
+            assertTrue(server.bookIds().any { it == bookC })
+            assertIs<LibraryWriteResult.Invalid>(device.bookEdit.deleteBooks(listOf(bookA)))
             device.close()
         }
 }

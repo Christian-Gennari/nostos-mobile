@@ -85,6 +85,7 @@ import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.capture.CaptureHost
+import page.nostos.app.ui.capture.CaptureMode
 import page.nostos.app.ui.components.AccountDockProfile
 import page.nostos.app.ui.components.AccountMenuSheet
 import page.nostos.app.ui.components.AccountSignOutDialog
@@ -675,6 +676,63 @@ private fun AppNavHost(
                                                 onDownloadCollection = viewModel::downloadCollection,
                                                 onRemoveCollectionDownloads = viewModel::removeCollectionDownloads,
                                                 onOpenToRead = { navController.navigate(ToReadRoute) },
+                                                onFavouritesToggle = viewModel::toggleFavourites,
+                                                onUnsortedToggle = viewModel::toggleUnsorted,
+                                                onFormatToggle = viewModel::toggleFormat,
+                                                onQuickActions = viewModel::openQuickActions,
+                                                onDismissQuickActions = viewModel::dismissQuickActions,
+                                                onOpenQuickActionsCollections = viewModel::openBookCollections,
+                                                onFavouriteChange = viewModel::setFavourite,
+                                                onRatingChange = viewModel::setRating,
+                                                onStatusSelect = viewModel::setReadingStatus,
+                                                onSelectBook = viewModel::startSelection,
+                                                onDeleteBook = viewModel::requestDeleteBook,
+                                                onDismissBookCollections = viewModel::dismissBookCollections,
+                                                onToggleBookCollection = viewModel::toggleBookCollection,
+                                                onFinishAllEditions = viewModel::confirmFinishAllEditions,
+                                                onFinishOnlyEdition = viewModel::confirmFinishOnlyEdition,
+                                                onDismissFinishPrompt = viewModel::dismissFinishPrompt,
+                                                onEnterSelection = viewModel::enterSelection,
+                                                onToggleSelection = viewModel::toggleSelection,
+                                                onLeaveSelection = viewModel::leaveSelection,
+                                                onSelectAll = viewModel::selectAll,
+                                                onAddSelectionToCollection = viewModel::addSelectionToCollection,
+                                                onRemoveSelectionFromCollection = viewModel::removeSelectionFromCollection,
+                                                onMarkSelectionFinished = viewModel::markSelectionFinished,
+                                                onDeleteSelection = viewModel::requestDeleteSelection,
+                                                onManageCollections = viewModel::openCollectionsSheet,
+                                                onCloseCollectionsSheet = viewModel::closeCollectionsSheet,
+                                                onNewCollection = { viewModel.startCreateCollection() },
+                                                onAddCollectionInside = { id ->
+                                                    viewModel.startCreateCollection(id)
+                                                },
+                                                onRenameCollection = viewModel::startRenameCollection,
+                                                onMoveCollection = viewModel::startMoveCollection,
+                                                onDeleteCollection = viewModel::requestDeleteCollection,
+                                                onCollectionEditorNameChange = viewModel::updateCollectionEditorName,
+                                                onConfirmCollectionEditor = viewModel::confirmCollectionEditor,
+                                                onDismissCollectionEditor = viewModel::dismissCollectionEditor,
+                                                onDismissCollectionMove = viewModel::dismissCollectionMove,
+                                                onSelectCollectionMove = viewModel::confirmMoveCollection,
+                                                onDismissCollectionError = viewModel::dismissCollectionError,
+                                                onChooseFile = { uri -> viewModel.addChosenFile(uri.toString()) },
+                                                onCreatePaperBook = {
+                                                    navController.navigate(
+                                                        CaptureRoute(initialMode = CaptureMode.Book.name),
+                                                    )
+                                                },
+                                                onScanIsbn = {
+                                                    navController.navigate(
+                                                        CaptureRoute(
+                                                            initialMode = CaptureMode.Book.name,
+                                                            openScanner = true,
+                                                        ),
+                                                    )
+                                                },
+                                                onDismissFailure = viewModel::dismissFailure,
+                                                onDismissFileAddFailure = viewModel::dismissFileAddFailure,
+                                                onDismissDialog = viewModel::dismissDialog,
+                                                onConfirmDialog = viewModel::confirmDialog,
                                                 modifier = paneModifier,
                                             )
                                         },
@@ -853,6 +911,7 @@ private fun AppNavHost(
                                     initialBookId = route.initialBookId,
                                     initialPage = route.initialPage,
                                     initialMode = route.initialMode,
+                                    openScanner = route.openScanner,
                                     onBack = { navController.popBackStack() },
                                     onSaved =
                                         if (route.acquireEntryId != null) {
@@ -1565,6 +1624,11 @@ private data class AskRouteBook(
 )
 
 private fun NavController.navigateToTopLevel(destination: TopLevelDestination) {
+    // Navigating to Home would restore whatever was opened on top of it, so a
+    // book opened from Home would stay on screen. Go back to Home instead.
+    if (destination == TopLevelDestination.Home && popBackStack<HomeRoute>(inclusive = false, saveState = true)) {
+        return
+    }
     navigate(destination.route) {
         popUpTo<HomeRoute> {
             saveState = true

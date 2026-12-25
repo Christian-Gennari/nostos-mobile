@@ -132,6 +132,7 @@ class CaptureViewModel(
     initialBookId: String? = null,
     initialPage: String? = null,
     initialMode: String? = null,
+    openScannerOnStart: Boolean = false,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
@@ -145,6 +146,7 @@ class CaptureViewModel(
                 noteBookId =
                     initialBookId?.takeIf { it.isNotBlank() }
                         ?: savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
+                scannerOpen = openScannerOnStart,
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
                 notePage = initialPage?.takeIf { it.isNotBlank() } ?: savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
                 photoBookId = initialBookId?.takeIf { it.isNotBlank() },

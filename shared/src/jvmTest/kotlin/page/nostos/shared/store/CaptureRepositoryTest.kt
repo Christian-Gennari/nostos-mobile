@@ -366,6 +366,49 @@ class CaptureRepositoryTest {
         }
 
     @Test
+    fun sharedAudioFileCreatesAnAudiobook(): Unit =
+        runBlocking {
+            val directory =
+                kotlin.io.path
+                    .createTempDirectory("nostos-upload")
+                    .toFile()
+            val staged = File(directory, "novel.mp3")
+            val bytes = ByteArray(2048) { index -> (index % 251).toByte() }
+            staged.writeBytes(bytes)
+            val harness = Harness()
+            try {
+                val localId =
+                    harness.captures.addSharedFileBook(
+                        title = "Novel Audio",
+                        author = "A Reader",
+                        format = "mp3",
+                        mediaType = "audiobook",
+                        localFilePath = staged.absolutePath,
+                        fileName = "novel.mp3",
+                        contentType = "audio/mpeg",
+                        totalBytes = bytes.size.toLong(),
+                        sha256 = sha256HexOfFile(staged.absolutePath),
+                    )
+                val pending = assertNotNull(harness.captures.pendingBook(localId))
+                assertEquals(page.nostos.shared.repository.BookType.Audiobook, pending.type)
+                assertEquals(
+                    page.nostos.shared.repository.BookType.Audiobook,
+                    harness.device.library
+                        .book(localId)
+                        ?.type,
+                )
+                val outcome = harness.sync.uploadPendingBook(localId, harness.device.api)
+                assertEquals(CaptureStepOutcome.Done, outcome.outcome)
+                val serverBook = harness.server.booksSnapshot().first { it.title == "Novel Audio" }
+                assertEquals("audiobook", serverBook.type)
+                assertTrue(serverBook.hasFile)
+            } finally {
+                harness.close()
+                directory.deleteRecursively()
+            }
+        }
+
+    @Test
     fun sharedFileUploadResumesAfterAnInterruption(): Unit =
         runBlocking {
             val directory =
