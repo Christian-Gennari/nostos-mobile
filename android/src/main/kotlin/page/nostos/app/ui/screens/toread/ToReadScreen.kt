@@ -52,6 +52,7 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
@@ -100,6 +101,10 @@ fun ToReadScreen(
     onDismissSuggestion: (String, String) -> Unit = { _, _ -> },
     onUnlink: (String) -> Unit = {},
     onDismissFailure: (String) -> Unit = {},
+    onOpenAcquire: (String) -> Unit = {},
+    onCloseAcquire: () -> Unit = {},
+    onAcquireBook: (String) -> Unit = {},
+    onAddBookForAcquire: (ToReadAcquireState) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
@@ -205,11 +210,14 @@ fun ToReadScreen(
                                     canMoveUp = index > 0,
                                     canMoveDown = index < state.nextUp.lastIndex,
                                     canUnlink = state.linkWritesSupported,
+                                    canAcquire = state.linkWritesSupported,
+                                    prominent = index == 0,
                                     onOpen = { onOpenEntry(entry) },
                                     onEdit = { onEdit(entry.entry.id) },
                                     onLinkSuggested = { bookId -> onLinkSuggested(entry.entry.id, bookId) },
                                     onDismissSuggestion = { bookId -> onDismissSuggestion(entry.entry.id, bookId) },
                                     onUnlink = { onUnlink(entry.entry.id) },
+                                    onAcquire = { onOpenAcquire(entry.entry.id) },
                                     onToggleNextUp = { next -> onToggleNextUp(entry.entry.id, next) },
                                     onMoveUp = { onMoveUp(entry.entry.id) },
                                     onMoveDown = { onMoveDown(entry.entry.id) },
@@ -234,11 +242,14 @@ fun ToReadScreen(
                                     canMoveUp = false,
                                     canMoveDown = false,
                                     canUnlink = state.linkWritesSupported,
+                                    canAcquire = state.linkWritesSupported,
+                                    prominent = false,
                                     onOpen = { onOpenEntry(entry) },
                                     onEdit = { onEdit(entry.entry.id) },
                                     onLinkSuggested = { bookId -> onLinkSuggested(entry.entry.id, bookId) },
                                     onDismissSuggestion = { bookId -> onDismissSuggestion(entry.entry.id, bookId) },
                                     onUnlink = { onUnlink(entry.entry.id) },
+                                    onAcquire = { onOpenAcquire(entry.entry.id) },
                                     onToggleNextUp = { next -> onToggleNextUp(entry.entry.id, next) },
                                     onMoveUp = {},
                                     onMoveDown = {},
@@ -269,6 +280,14 @@ fun ToReadScreen(
             onNextUpChange = onNextUpChange,
             onSelectBook = onSelectBook,
             onUnlink = { editing.id?.let(onUnlink) },
+        )
+    }
+    state.acquire?.let { acquire ->
+        ToReadAcquireSheet(
+            acquire = acquire,
+            onClose = onCloseAcquire,
+            onChooseBook = onAcquireBook,
+            onAddBook = onAddBookForAcquire,
         )
     }
 }
@@ -334,11 +353,14 @@ private fun ToReadRow(
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     canUnlink: Boolean,
+    canAcquire: Boolean,
+    prominent: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onLinkSuggested: (String) -> Unit,
     onDismissSuggestion: (String) -> Unit,
     onUnlink: () -> Unit,
+    onAcquire: () -> Unit,
     onToggleNextUp: (Boolean) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -449,6 +471,18 @@ private fun ToReadRow(
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
+                if (linkedId == null && canAcquire) {
+                    NostosCompactButton(
+                        text = stringResource(R.string.toread_acquire_action),
+                        onClick = onAcquire,
+                        style =
+                            if (prominent) {
+                                NostosButtonStyle.Primary
+                            } else {
+                                NostosButtonStyle.Outline
+                            },
+                    )
+                }
                 NostosChip(
                     label = stringResource(R.string.toread_next_up_toggle),
                     selected = item.isNextUp,

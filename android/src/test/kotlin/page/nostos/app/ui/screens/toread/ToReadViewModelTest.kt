@@ -53,6 +53,7 @@ class ToReadViewModelTest {
         val restored = mutableListOf<String>()
         val dismissed = mutableListOf<Pair<String, String>>()
         val unlinked = mutableListOf<String>()
+        val acquired = mutableListOf<Pair<String, String>>()
         val clearedFailures = mutableListOf<String>()
         val failures = MutableStateFlow(emptyList<LibraryWriteFailure>())
         val linkSupported = MutableStateFlow(true)
@@ -61,6 +62,7 @@ class ToReadViewModelTest {
         var deleteResult = true
         var restoreResult = true
         var unlinkResult: LibraryWriteResult = LibraryWriteResult.Queued("a")
+        var acquireResult: LibraryWriteResult = LibraryWriteResult.Queued("s")
 
         fun create(): ToReadViewModel =
             ToReadViewModel(
@@ -96,6 +98,10 @@ class ToReadViewModelTest {
                 unlinkEntry = { id ->
                     unlinked += id
                     unlinkResult
+                },
+                markAcquired = { entryId, bookId ->
+                    acquired += entryId to bookId
+                    acquireResult
                 },
                 clearFailure = { entityId -> clearedFailures += entityId },
                 onLocalChange = { changes += 1 },
@@ -329,6 +335,80 @@ class ToReadViewModelTest {
             viewModel.dismissFailure("a")
             runCurrent()
             assertEquals(listOf("a"), fixture.clearedFailures)
+        }
+
+    @Test
+    fun acquireOrdersLinkedAndSuggestedBooksFirstThenMarksAcquired(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val suggested =
+                ReadingListSuggestedBook(
+                    id = SampleData.summaries[2].id,
+                    title = SampleData.summaries[2].title,
+                    author = SampleData.summaries[2].author,
+                )
+            val linked = SampleData.summaries[1]
+            fixture.entries.value =
+                listOf(
+                    ReadingListEntry(
+                        id = "s",
+                        title = "Wanted",
+                        author = "Writer",
+                        isbn = "9780143127741",
+                        publishedDate = "2020",
+                        linkedBookId = linked.id,
+                        suggestedBooks = listOf(suggested),
+                    ),
+                )
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAcquire("s")
+            runCurrent()
+            val acquire = viewModel.state.value.acquire
+            assertNotNull(acquire)
+            assertEquals("s", acquire!!.entryId)
+            assertEquals("Wanted", acquire.title)
+            assertEquals("9780143127741", acquire.isbn)
+            assertEquals("2020", acquire.publishedDate)
+            assertEquals(linked.id, acquire.choices.first().id)
+            assertEquals(suggested.id, acquire.choices[1].id)
+            assertEquals(SampleData.summaries.size, acquire.choices.size)
+            assertEquals(
+                SampleData.summaries.size,
+                acquire.choices
+                    .map { it.id }
+                    .toSet()
+                    .size,
+            )
+
+            viewModel.acquireWithBook(suggested.id)
+            runCurrent()
+            assertEquals(listOf("s" to suggested.id), fixture.acquired)
+            assertNull(viewModel.state.value.acquire)
+            assertEquals(1, fixture.changes)
+        }
+
+    @Test
+    fun acquireFailureKeepsSheetOpenWithNotice(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.entries.value = listOf(ReadingListEntry(id = "s", title = "Wanted"))
+            fixture.acquireResult = LibraryWriteResult.Invalid("Unknown reading list entry")
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAcquire("s")
+            viewModel.acquireWithBook(SampleData.summaries.first().id)
+            runCurrent()
+            val acquire = viewModel.state.value.acquire
+            assertNotNull(acquire)
+            assertFalse(acquire!!.busy)
+            assertTrue(acquire.failed)
+            assertEquals(0, fixture.changes)
+            viewModel.closeAcquire()
+            runCurrent()
+            assertNull(viewModel.state.value.acquire)
         }
 
     @Test

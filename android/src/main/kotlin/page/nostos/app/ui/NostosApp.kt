@@ -690,6 +690,21 @@ private fun AppNavHost(
                                     onDismissSuggestion = viewModel::dismissSuggestion,
                                     onUnlink = viewModel::unlink,
                                     onDismissFailure = viewModel::dismissFailure,
+                                    onOpenAcquire = viewModel::openAcquire,
+                                    onCloseAcquire = viewModel::closeAcquire,
+                                    onAcquireBook = viewModel::acquireWithBook,
+                                    onAddBookForAcquire = { acquire ->
+                                        viewModel.closeAcquire()
+                                        navController.navigate(
+                                            CaptureRoute(
+                                                bookTitle = acquire.title,
+                                                bookAuthor = acquire.author,
+                                                bookIsbn = acquire.isbn,
+                                                bookPublishedDate = acquire.publishedDate,
+                                                acquireEntryId = acquire.entryId,
+                                            ),
+                                        )
+                                    },
                                 )
                             }
 
@@ -698,7 +713,18 @@ private fun AppNavHost(
                                 CaptureHost(
                                     container = container,
                                     initialText = route.initialText,
+                                    initialBookTitle = route.bookTitle,
+                                    initialBookAuthor = route.bookAuthor,
+                                    initialBookIsbn = route.bookIsbn,
+                                    initialBookPublishedDate = route.bookPublishedDate,
+                                    acquireEntryId = route.acquireEntryId,
                                     onBack = { navController.popBackStack() },
+                                    onSaved =
+                                        if (route.acquireEntryId != null) {
+                                            { navController.popBackStack() }
+                                        } else {
+                                            {}
+                                        },
                                 )
                             }
 

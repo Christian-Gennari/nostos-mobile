@@ -710,7 +710,9 @@
     <string name="capture_save_quote">Save quote</string>
     <string name="capture_topic_suggestions">Topic suggestions</string>
     <string name="capture_book_heading">Add a paper book</string>
-    <string name="capture_book_help">Save a paper book, or scan its ISBN barcode. It works offline.</string>
+    <string name="capture_book_help">Save a paper book, scan its ISBN barcode, or choose an EPUB or PDF file. It works offline.</string>
+    <string name="capture_choose_file">Choose a file</string>
+    <string name="capture_file_failed">The file could not be opened. Choose an EPUB or PDF file.</string>
     <string name="capture_scan_help">Point the camera at the ISBN barcode on the back of the book.</string>
     <string name="capture_scan_open">Scan ISBN barcode</string>
     <string name="capture_scan_close">Enter ISBN by hand</string>
@@ -789,6 +791,14 @@
     <string name="toread_unlink">Unlink</string>
     <string name="toread_failure_dismiss">Dismiss</string>
     <string name="toread_write_refused">The server refused this change.</string>
+    <string name="toread_acquire_action">I got this book</string>
+    <string name="toread_acquire_title">I got this book</string>
+    <string name="toread_notes_becomes_note">It moves onto the book as a note when you add it to your library.</string>
+    <string name="toread_acquire_from_library">From your library</string>
+    <string name="toread_acquire_no_books">No books in your library yet.</string>
+    <string name="toread_acquire_no_match">No matching books in your library.</string>
+    <string name="toread_acquire_add_book">Add a paper book or file</string>
+    <string name="toread_acquire_failed">The book could not be added to your list. Try again.</string>
     <string name="settings_theme_true_black">True black</string>
     <string name="reader_theme_true_black">True black</string>
     <string name="state_not_selected">Not selected</string>

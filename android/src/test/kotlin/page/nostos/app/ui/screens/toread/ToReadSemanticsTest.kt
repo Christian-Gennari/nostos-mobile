@@ -170,6 +170,10 @@ class ToReadSemanticsTest {
         state: () -> ToReadUiState,
         onUnlink: (String) -> Unit = {},
         onDismissFailure: (String) -> Unit = {},
+        onOpenAcquire: (String) -> Unit = {},
+        onCloseAcquire: () -> Unit = {},
+        onAcquireBook: (String) -> Unit = {},
+        onAddBookForAcquire: (ToReadAcquireState) -> Unit = {},
     ) {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.Light) {
@@ -196,10 +200,38 @@ class ToReadSemanticsTest {
                     onUndoDelete = {},
                     onUnlink = onUnlink,
                     onDismissFailure = onDismissFailure,
+                    onOpenAcquire = onOpenAcquire,
+                    onCloseAcquire = onCloseAcquire,
+                    onAcquireBook = onAcquireBook,
+                    onAddBookForAcquire = onAddBookForAcquire,
                 )
             }
         }
     }
+
+    private fun unownedState(
+        linkWritesSupported: Boolean = true,
+        acquire: ToReadAcquireState? = null,
+    ): ToReadUiState =
+        ToReadUiState(
+            loaded = true,
+            someday =
+                listOf(
+                    ToReadEntry(
+                        entry =
+                            ReadingListEntry(
+                                id = "wish",
+                                title = "Wanted Classic",
+                                author = "A Writer",
+                                isbn = "9780143127741",
+                            ),
+                        book = null,
+                    ),
+                ),
+            books = SampleData.summaries,
+            acquire = acquire,
+            linkWritesSupported = linkWritesSupported,
+        )
 
     @Test
     fun entryMenuOffersUnlinkOnlyWhenLinkedAndSupported() {
@@ -280,6 +312,76 @@ class ToReadSemanticsTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.toread_unlink)).assertDoesNotExist()
+    }
+
+    @Test
+    fun gotThisBookActionOpensOnlyWhenLinkWritesAreSupported() {
+        var state by mutableStateOf(unownedState())
+        var opened: String? = null
+        setPlainScreen(state = { state }, onOpenAcquire = { opened = it })
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_acquire_action))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals("wish", opened)
+
+        composeRule.runOnIdle { state = unownedState(linkWritesSupported = false) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_acquire_action)).assertDoesNotExist()
+    }
+
+    @Test
+    fun acquireSheetShowsLibraryChoicesAndAddBookAction() {
+        val acquire =
+            ToReadAcquireState(
+                entryId = "wish",
+                title = "Wanted Classic",
+                author = "A Writer",
+                isbn = "9780143127741",
+                choices =
+                    listOf(
+                        ToReadAcquireChoice(
+                            id = SampleData.MIDDLEMARCH_ID,
+                            title = "Middlemarch",
+                            author = "George Eliot",
+                        ),
+                        ToReadAcquireChoice(
+                            id = SampleData.MOBY_ID,
+                            title = "Moby-Dick",
+                            author = "Herman Melville",
+                        ),
+                    ),
+            )
+        var closed = 0
+        var chosen: String? = null
+        var added: ToReadAcquireState? = null
+        setPlainScreen(
+            state = { unownedState(acquire = acquire) },
+            onCloseAcquire = { closed += 1 },
+            onAcquireBook = { chosen = it },
+            onAddBookForAcquire = { added = it },
+        )
+        composeRule
+            .onAllNodesWithText(strings.getString(R.string.toread_acquire_title))
+            .onFirst()
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_notes_becomes_note))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_acquire_from_library))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Middlemarch").assertIsDisplayed()
+        composeRule.onNodeWithText("George Eliot").assertIsDisplayed()
+        composeRule.onNodeWithText("Middlemarch").performClick()
+        assertEquals(SampleData.MIDDLEMARCH_ID, chosen)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_acquire_add_book))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals("wish", added?.entryId)
+        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
+        assertEquals(1, closed)
     }
 
     @Test

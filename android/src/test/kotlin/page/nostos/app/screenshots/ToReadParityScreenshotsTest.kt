@@ -17,6 +17,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
+import page.nostos.app.ui.screens.toread.ToReadAcquireChoice
+import page.nostos.app.ui.screens.toread.ToReadAcquireState
 import page.nostos.app.ui.screens.toread.ToReadEditState
 import page.nostos.app.ui.screens.toread.ToReadEntry
 import page.nostos.app.ui.screens.toread.ToReadScreen
@@ -38,6 +40,7 @@ class ToReadParityScreenshotsTest {
         Suggestions,
         EditUnlink,
         Failure,
+        Acquire,
     }
 
     private var preview by mutableStateOf(Preview.Suggestions)
@@ -119,6 +122,32 @@ class ToReadParityScreenshotsTest {
                 ),
         )
 
+    private val acquireState =
+        suggestionsState.copy(
+            acquire =
+                ToReadAcquireState(
+                    entryId = "wish-2",
+                    title = "Invisible Cities",
+                    author = "Italo Calvino",
+                    isbn = "9780143127741",
+                    choices =
+                        listOf(
+                            ToReadAcquireChoice(
+                                id = middlemarch.id,
+                                title = middlemarch.title,
+                                author = middlemarch.author,
+                                coverVersion = middlemarch.coverVersion,
+                            ),
+                            ToReadAcquireChoice(
+                                id = SampleData.MOBY_ID,
+                                title = "Moby-Dick",
+                                author = "Herman Melville",
+                                coverVersion = SampleData.summaries[1].coverVersion,
+                            ),
+                        ),
+                ),
+        )
+
     @Composable
     private fun toReadScreen(state: ToReadUiState) {
         ToReadScreen(
@@ -166,6 +195,7 @@ class ToReadParityScreenshotsTest {
                     Preview.Suggestions -> toReadScreen(suggestionsState)
                     Preview.EditUnlink -> toReadScreen(editUnlinkState)
                     Preview.Failure -> toReadScreen(failureState)
+                    Preview.Acquire -> toReadScreen(acquireState)
                 }
             }
         }
@@ -181,5 +211,10 @@ class ToReadParityScreenshotsTest {
         composeRule.runOnIdle { preview = Preview.Failure }
         capture("toread-failure-light.png", ThemeMode.Light)
         capture("toread-failure-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle { preview = Preview.Acquire }
+        capture("toread-acquire-light.png", ThemeMode.Light)
+        capture("toread-acquire-dark.png", ThemeMode.Dark)
+        capture("toread-acquire-200-light.png", ThemeMode.Light, scale = 2f)
     }
 }
