@@ -69,27 +69,39 @@ fun rememberReducedMotion(): Boolean {
 }
 
 /** Motion durations for quiet screen changes; zero when motion is reduced. */
-const val SCREEN_FADE_IN_MILLIS = 200
-const val SCREEN_FADE_OUT_MILLIS = 160
-private const val SCREEN_SLIDE_MILLIS = 220
+private const val SCREEN_FADE_OUT_MILLIS = 80
+private const val SCREEN_FADE_IN_MILLIS = 160
+private const val SCREEN_SLIDE_MILLIS = SCREEN_FADE_OUT_MILLIS + SCREEN_FADE_IN_MILLIS
 
 /** A page travels a short part of the width, so the move reads as depth and not as a swipe. */
 private const val SCREEN_SLIDE_DIVISOR = 10
 
 /**
  * Screen transitions: forward pages come in from the end side, back returns the page to it.
+ * One page fades out before the other fades in, so a held back gesture never shows two texts
+ * on top of each other.
  * The predictive back gesture seeks the same pop pair, so the page is fully faded when it is
  * removed. NavHost's own default shrinks the page and then drops it in one frame.
  */
 object ScreenMotion {
     fun enter(reduced: Boolean): EnterTransition =
-        if (reduced) EnterTransition.None else fadeIn(tween(SCREEN_FADE_IN_MILLIS)) + slideIn(fromEnd = true)
+        if (reduced) {
+            EnterTransition.None
+        } else {
+            fadeIn(tween(SCREEN_FADE_IN_MILLIS, delayMillis = SCREEN_FADE_OUT_MILLIS)) +
+                slideIn(fromEnd = true)
+        }
 
     fun exit(reduced: Boolean): ExitTransition =
         if (reduced) ExitTransition.None else fadeOut(tween(SCREEN_FADE_OUT_MILLIS)) + slideOut(toEnd = false)
 
     fun popEnter(reduced: Boolean): EnterTransition =
-        if (reduced) EnterTransition.None else fadeIn(tween(SCREEN_FADE_IN_MILLIS)) + slideIn(fromEnd = false)
+        if (reduced) {
+            EnterTransition.None
+        } else {
+            fadeIn(tween(SCREEN_FADE_IN_MILLIS, delayMillis = SCREEN_FADE_OUT_MILLIS)) +
+                slideIn(fromEnd = false)
+        }
 
     fun popExit(reduced: Boolean): ExitTransition =
         if (reduced) ExitTransition.None else fadeOut(tween(SCREEN_FADE_OUT_MILLIS)) + slideOut(toEnd = true)
