@@ -944,4 +944,46 @@
     <string name="audio_clip_delete">Delete</string>
     <string name="audio_clip_delete_confirm_title">Delete this clip?</string>
     <string name="audio_clip_delete_confirm_body">This removes the clip and its note from your library.</string>
+
+    <!-- Note selection, related notes and topic picker -->
+    <string name="notes_select_action">Select</string>
+    <string name="notes_select_notes">Select notes</string>
+    <string name="notes_selection_close">Close selection</string>
+    <string name="notes_selection_select_all">Select all</string>
+    <string name="notes_selection_add_topic">Add topic…</string>
+    <string name="notes_selection_add_topic_title">Add a topic to the selected notes</string>
+    <string name="notes_topic_picker_title">Add a topic</string>
+    <string name="notes_selection_delete_body">Deleted notes are removed from their book and from every topic. This cannot be undone.</string>
+    <plurals name="notes_selection_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="notes_selection_delete_title">
+        <item quantity="one">Delete this note?</item>
+        <item quantity="other">Delete %1$d notes?</item>
+    </plurals>
+    <plurals name="notes_selection_delete_confirm">
+        <item quantity="one">Delete note</item>
+        <item quantity="other">Delete notes</item>
+    </plurals>
+    <plurals name="notes_deleted_many">
+        <item quantity="one">%1$d note deleted</item>
+        <item quantity="other">%1$d notes deleted</item>
+    </plurals>
+    <plurals name="notes_restore_failed_many">
+        <item quantity="one">%1$d note could not be restored. It is no longer on this phone.</item>
+        <item quantity="other">%1$d notes could not be restored. They are no longer on this phone.</item>
+    </plurals>
+    <string name="notes_related_title">Related notes</string>
+    <string name="notes_related_count">· %1$d</string>
+    <string name="notes_related_sharing">sharing %1$s</string>
+    <string name="notes_related_meta">%1$s · %2$s</string>
+    <string name="notes_related_empty">A note with no words yet.</string>
+    <string name="notes_more_from_book">More from this book</string>
+    <string name="notes_more_from_book_see_all">See all</string>
+    <string name="topic_picker_close">Close</string>
+    <string name="topic_picker_placeholder">Find or create a topic…</string>
+    <string name="topic_picker_create">Create “%1$s”</string>
+    <string name="topic_picker_empty">No topics yet. Type a name to create one.</string>
+    <string name="topic_picker_no_match">No topics match.</string>
 </resources>

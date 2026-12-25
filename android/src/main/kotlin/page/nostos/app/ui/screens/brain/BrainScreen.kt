@@ -74,6 +74,8 @@ import page.nostos.app.ui.screens.notes.NoteDetailPane
 import page.nostos.app.ui.screens.notes.NoteEditorPage
 import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteRow
+import page.nostos.app.ui.screens.notes.NoteSelectionActions
+import page.nostos.app.ui.screens.notes.NoteSelectionBar
 import page.nostos.app.ui.screens.notes.NotesGroupHeader
 import page.nostos.app.ui.screens.notes.NotesGrouping
 import page.nostos.app.ui.screens.notes.NotesOrder
@@ -83,6 +85,7 @@ import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.notes.TopicKindDot
 import page.nostos.app.ui.screens.notes.UndoBar
+import page.nostos.app.ui.screens.notes.topicPickerItems
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -131,6 +134,9 @@ fun BrainScreen(
     onTriagePrevious: () -> Unit,
     onTriageExit: () -> Unit,
     modifier: Modifier = Modifier,
+    selection: NoteSelectionActions = NoteSelectionActions(),
+    onNoteDetailShown: (String?) -> Unit = {},
+    onCreateEditTopic: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val expanded = isExpandedLayout()
@@ -157,6 +163,8 @@ fun BrainScreen(
             onRemoveTopic = onRemoveEditTopic,
             onSave = onSaveEdit,
             onCancel = onCancelEdit,
+            topicChoices = state.topicPickerItems(),
+            onCreateTopic = onCreateEditTopic,
             modifier = modifier,
         )
         return
@@ -188,6 +196,7 @@ fun BrainScreen(
             onEditNote = onEditNote,
             onDeleteNote = onDeleteNote,
             onPlayClip = onPlayClip,
+            selection = selection,
             modifier = Modifier.fillMaxSize(),
         )
     }
@@ -203,6 +212,8 @@ fun BrainScreen(
                 onRemoveTopic = onRemoveEditTopic,
                 onSave = onSaveEdit,
                 onCancel = onCancelEdit,
+                topicChoices = state.topicPickerItems(),
+                onCreateTopic = onCreateEditTopic,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -245,6 +256,8 @@ fun BrainScreen(
                         onTopicKindFilterSelect = onTopicKindFilterSelect,
                         onClearTopicFilters = onClearTopicFilters,
                         onStartTriage = onStartTriage,
+                        selection = selection,
+                        onNoteDetailShown = onNoteDetailShown,
                         topicDetail = topicDetail,
                         editor = editor,
                     )
@@ -304,6 +317,7 @@ fun BrainScreen(
                         onOpenCapture = onOpenCapture,
                         onRetry = onRetry,
                         onStartTriage = onStartTriage,
+                        selection = selection,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -468,6 +482,7 @@ private fun BrainNotesList(
     modifier: Modifier = Modifier,
     selectedNoteId: String? = null,
     onSelectNote: ((NoteEntry) -> Unit)? = null,
+    selection: NoteSelectionActions = NoteSelectionActions(),
 ) {
     val colors = NostosTheme.colors
     var orderMenuOpen by remember { mutableStateOf(false) }
@@ -579,6 +594,13 @@ private fun BrainNotesList(
                         }
                     }
                 }
+                CompactToolbarIconButton(
+                    iconRes = R.drawable.ic_check_square,
+                    contentDescription = stringResource(R.string.notes_select_notes),
+                    active = state.selecting,
+                    onClick = selection.onToggleSelecting,
+                    modifier = Modifier.testTag("brain-select-toggle"),
+                )
             }
             if (nonDefaultOrder || selectedBookTitle != null) {
                 Row(
@@ -730,6 +752,7 @@ private fun BrainNotesList(
                             items = group.notes,
                             key = { entry -> "note-${group.key}-${entry.annotation.id}" },
                         ) { entry ->
+                            val checked = entry.annotation.id in state.selectedIds
                             NoteRow(
                                 entry = entry,
                                 topicIdsByName = state.topicIdsByName,
@@ -745,11 +768,27 @@ private fun BrainNotesList(
                                 onPlayClip = { onPlayClip(entry.annotation) },
                                 onEdit = { onEditNote(entry.annotation.id) },
                                 onDelete = { onDeleteNote(entry.annotation.id) },
+                                selectionMode = state.selecting,
+                                checked = checked,
+                                onToggleChecked = { selection.onSetSelected(entry.annotation.id, !checked) },
+                                onStartSelecting = { selection.onStartSelecting(entry.annotation.id) },
                             )
                         }
                     }
                 }
             }
+        }
+        if (state.selecting) {
+            NoteSelectionBar(
+                count = state.selectedIds.size,
+                totalCount =
+                    state.groups
+                        .flatMap { group -> group.notes.map { it.annotation.id } }
+                        .distinct()
+                        .size,
+                topics = state.topicPickerItems(),
+                actions = selection,
+            )
         }
     }
 }
@@ -1040,6 +1079,8 @@ private fun BrainExpandedContent(
     onTopicKindFilterSelect: (String?) -> Unit,
     onClearTopicFilters: () -> Unit,
     onStartTriage: () -> Unit,
+    selection: NoteSelectionActions = NoteSelectionActions(),
+    onNoteDetailShown: (String?) -> Unit = {},
     topicDetail: @Composable () -> Unit,
     editor: @Composable () -> Unit,
 ) {
@@ -1080,6 +1121,9 @@ private fun BrainExpandedContent(
     val allNotes = state.groups.flatMap { it.notes }
     val selectedEntry =
         allNotes.firstOrNull { it.annotation.id == selectedNoteId } ?: allNotes.firstOrNull()
+    LaunchedEffect(selectedEntry?.annotation?.id) {
+        onNoteDetailShown(selectedEntry?.annotation?.id)
+    }
     AdaptiveTwoPane(
         modifier = Modifier.fillMaxSize().background(colors.background),
         start = {
@@ -1099,6 +1143,7 @@ private fun BrainExpandedContent(
                 onOpenCapture = onOpenCapture,
                 onRetry = onRetry,
                 onStartTriage = onStartTriage,
+                selection = selection,
                 modifier = Modifier.fillMaxSize(),
                 selectedNoteId = selectedEntry?.annotation?.id,
                 onSelectNote = { entry -> selectedNoteId = entry.annotation.id },
@@ -1119,6 +1164,13 @@ private fun BrainExpandedContent(
                         onPlayClip = onPlayClip,
                         onEdit = { onEditNote(selectedEntry.annotation.id) },
                         onDelete = { onDeleteNote(selectedEntry.annotation.id) },
+                        relatedNotes = state.relatedNotes,
+                        moreFromBook = state.moreFromBook,
+                        onOpenRelated = { related -> onOpenNote(related.bookId, related.id) },
+                        onSeeAllFromBook = { bookId ->
+                            selectedNoteId = null
+                            onBookFilterSelect(bookId)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
