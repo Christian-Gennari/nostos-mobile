@@ -758,6 +758,7 @@
 
   var PROSE_BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,figcaption,dt,dd,aside';
   var PROSE_IGNORED_SELECTOR = 'script,style,nav,svg,math';
+  var SPAN_CONTEXT_LENGTH = 200;
 
   function normalizeSourceText(value) {
     return String(value || '')
@@ -949,17 +950,18 @@
             }
           }
         }
-        if (nodeVisible) {
-          for (var raw = 0; raw < text.length; raw++) {
-            var ch = text[raw];
-            if (/\s/.test(ch)) {
-              pendingSpace = true;
-              continue;
-            }
-            if (pendingSpace && normOffset > 0) {
-              normOffset++;
-              pendingSpace = false;
-            }
+        // Text before the page counts too, or the offset would point too early.
+        for (var raw = 0; raw < text.length; raw++) {
+          var ch = text[raw];
+          if (/\s/.test(ch)) {
+            pendingSpace = true;
+            continue;
+          }
+          if (pendingSpace && normOffset > 0) {
+            normOffset++;
+            pendingSpace = false;
+          }
+          if (nodeVisible) {
             var charRange = doc.createRange();
             charRange.setStart(node, raw);
             charRange.setEnd(node, raw + 1);
@@ -969,8 +971,8 @@
                 return resourceOffset + normOffset;
               }
             }
-            normOffset++;
           }
+          normOffset++;
         }
         node = walker.nextNode();
       }
@@ -1044,27 +1046,23 @@
     return proseOffsetAtPoint(doc, range.startContainer, range.startOffset);
   }
 
-  /** Selects a prose span so Readium can report its locator; returns whether it is on screen. */
-  function selectProseSpan(doc, startOffset, length) {
+  /** The span's own characters with some context, line breaks included, or null. */
+  function proseSpanText(doc, startOffset, length) {
     var range = proseRangeForSpan(doc, startOffset, length);
     if (!range) {
-      return { found: false, visible: false };
+      return null;
     }
-    var viewport = proseViewport(doc);
-    var rects = range.getClientRects();
-    var visible = false;
-    for (var i = 0; i < rects.length; i++) {
-      if (rectIntersectsViewport(rects[i], viewport)) {
-        visible = true;
-        break;
-      }
-    }
-    var selection = doc.defaultView ? doc.defaultView.getSelection() : null;
-    if (selection) {
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
-    return { found: true, visible: visible };
+    var before = doc.createRange();
+    before.selectNodeContents(doc.body);
+    before.setEnd(range.startContainer, range.startOffset);
+    var after = doc.createRange();
+    after.selectNodeContents(doc.body);
+    after.setStart(range.endContainer, range.endOffset);
+    return {
+      text: range.toString(),
+      before: before.toString().slice(-SPAN_CONTEXT_LENGTH),
+      after: after.toString().slice(0, SPAN_CONTEXT_LENGTH)
+    };
   }
 
   return {
@@ -1077,6 +1075,6 @@
     proseSpanVisible: proseSpanVisible,
     firstVisibleProseOffset: firstVisibleProseOffset,
     selectionProseOffset: selectionProseOffset,
-    selectProseSpan: selectProseSpan
+    proseSpanText: proseSpanText
   };
 });

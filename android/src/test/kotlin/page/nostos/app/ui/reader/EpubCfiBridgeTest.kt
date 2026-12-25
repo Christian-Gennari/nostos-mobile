@@ -83,17 +83,21 @@ class EpubCfiBridgeTest {
         assertTrue(resolve.contains("\"A \\\"quote\\\"\""))
         assertTrue(resolve.contains("norm"))
 
-        val select =
-            EpubCfiBridge.selectAnchorScript(
+        val locate =
+            EpubCfiBridge.locateAnchorScript(
                 spineBase = "/6/6",
                 cfi = "epubcfi(/6/6!/4/2:0)",
                 text = null,
                 before = null,
                 after = null,
             )
-        assertTrue(select.contains("addRange"))
-        assertTrue(select.contains("expand"))
-        assertTrue(select.contains("isReadiumInjected"))
+        // A selection left on the page would swallow the reader's first tap.
+        assertFalse(locate.contains("addRange"))
+        assertTrue(locate.contains("expand"))
+        assertTrue(locate.contains("isReadiumInjected"))
+        // One backslash: a doubled one never matches white space.
+        assertTrue(resolve.contains("replace(/\\s+/g"))
+        assertTrue(locate.contains("replace(/\\s+/g"))
 
         val point = EpubCfiBridge.pointCfiScript("/6/8")
         assertTrue(point.contains("TreeWalker"))

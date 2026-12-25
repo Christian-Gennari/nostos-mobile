@@ -55,7 +55,6 @@ import org.json.JSONObject
 import org.readium.r2.navigator.DecorableNavigator
 import org.readium.r2.navigator.Decoration
 import org.readium.r2.navigator.HyperlinkNavigator
-import org.readium.r2.navigator.Selection
 import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.css.FontStyle
@@ -143,7 +142,6 @@ class EpubReaderActivity : FragmentActivity() {
 
     private var readAloud: EpubReadAloud? = null
     private var readAloudMoves = 0
-    private var ignoringReadAloudSelection = false
     private var awaitChapterHref: String? = null
     private var awaitChapter: CompletableDeferred<Unit>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -666,11 +664,11 @@ class EpubReaderActivity : FragmentActivity() {
                 selectionActionModeCallback =
                     NostosSelectionActionModeCallback(
                         onSelectionModeStarted = {
-                            if (!ignoringReadAloudSelection) captureSelection()
+                            captureSelection()
                         },
                         onSelectionModeEnded = {
                             val state = viewModel.state.value
-                            if (!ignoringReadAloudSelection && state.selection != null && !state.savingSelection) {
+                            if (state.selection != null && !state.savingSelection) {
                                 viewModel.dismissSelection()
                             }
                         },
@@ -931,7 +929,7 @@ class EpubReaderActivity : FragmentActivity() {
         spineBase: String,
     ): Boolean {
         val script =
-            EpubCfiBridge.selectAnchorScript(
+            EpubCfiBridge.locateAnchorScript(
                 spineBase = spineBase,
                 cfi = target.cfi,
                 text = target.quoteText,
@@ -940,17 +938,34 @@ class EpubReaderActivity : FragmentActivity() {
             )
         val json = parseJsonObject(nav.evaluateJavascript(script)) ?: return false
         if (!json.optBoolean("found")) return false
-        val selection =
-            try {
-                nav.currentSelection()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                null
-            } ?: return false
-        nav.go(selection.locator, animated = false)
-        nav.clearSelection()
+        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return false
+        nav.go(quoteLocator(link, json) ?: return false, animated = false)
         return true
+    }
+
+    /**
+     * A locator for words a script found in the chapter of [link]. The words
+     * keep the chapter's own line breaks: Readium's selection locator folds
+     * those into spaces, and then finds the words a little off.
+     */
+    private fun quoteLocator(
+        link: Link,
+        found: JSONObject,
+        title: String? = null,
+    ): Locator? {
+        val text = found.optString("text").takeIf { it.isNotBlank() } ?: return null
+        return Locator(
+            href = link.url(),
+            mediaType = link.mediaType ?: MediaType.XHTML,
+            title = title,
+            locations = Locator.Locations(),
+            text =
+                Locator.Text(
+                    before = found.optString("before").takeIf { it.isNotEmpty() },
+                    highlight = text,
+                    after = found.optString("after").takeIf { it.isNotEmpty() },
+                ),
+        )
     }
 
     private suspend fun reconcileDecorationsLocked(nav: EpubNavigatorFragment) {
@@ -988,22 +1003,8 @@ class EpubReaderActivity : FragmentActivity() {
                             after = annotation.contextAfter,
                         )
                     val json = parseJsonObject(nav.evaluateJavascript(script))
-                    val found = json?.optBoolean("found") == true
-                    val actualText = json?.optString("text")?.takeIf { it.isNotBlank() }
-                    if (found && actualText != null) {
-                        val locator =
-                            Locator(
-                                href = link.url(),
-                                mediaType = link.mediaType ?: MediaType.XHTML,
-                                title = chapterTitle,
-                                locations = Locator.Locations(),
-                                text =
-                                    Locator.Text(
-                                        before = json.optString("before").takeIf { it.isNotEmpty() },
-                                        highlight = actualText,
-                                        after = json.optString("after").takeIf { it.isNotEmpty() },
-                                    ),
-                            )
+                    val locator = json?.takeIf { it.optBoolean("found") }?.let { quoteLocator(link, it, chapterTitle) }
+                    if (locator != null) {
                         resolvedLocators[annotation.id] = locator
                         resolvedSignatures[annotation.id] = signature
                     } else {
@@ -1245,18 +1246,18 @@ class EpubReaderActivity : FragmentActivity() {
                 val nav = navigator ?: return
                 if (spineIndex != currentChapterIndex) return
                 if (turnPage && !proseSpanVisible(nav, start, length)) {
-                    val selection = selectProseSpanForReadAloud(nav, start, length)
-                    if (selection != null) {
+                    val target = readAloudSpanLocator(nav, start, length)
+                    if (target != null) {
                         markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
-                        nav.go(selection.locator, animated = false)
+                        nav.go(target, animated = false)
                         for (attempt in 0 until READ_ALOUD_PAGE_POLL_ATTEMPTS) {
                             delay(READ_ALOUD_PAGE_POLL_MILLIS)
                             if (proseSpanVisible(nav, start, length)) break
                         }
                     }
                 }
-                val selection = selectProseSpanForReadAloud(nav, start, length)
-                if (selection == null) {
+                val locator = readAloudSpanLocator(nav, start, length)
+                if (locator == null) {
                     clearReadAloudDecoration(nav)
                     return
                 }
@@ -1276,12 +1277,12 @@ class EpubReaderActivity : FragmentActivity() {
                     listOf(
                         Decoration(
                             id = "$READ_ALOUD_DECORATION_ID-fill",
-                            locator = selection.locator,
+                            locator = locator,
                             style = Decoration.Style.Highlight(tint = fill),
                         ),
                         Decoration(
                             id = "$READ_ALOUD_DECORATION_ID-line",
-                            locator = selection.locator,
+                            locator = locator,
                             style = Decoration.Style.Underline(tint = accent),
                         ),
                     ),
@@ -1292,13 +1293,6 @@ class EpubReaderActivity : FragmentActivity() {
             override fun clearMark() {
                 lifecycleScope.launch {
                     val nav = navigator ?: return@launch
-                    ignoringReadAloudSelection = true
-                    try {
-                        nav.clearSelection()
-                    } catch (_: Throwable) {
-                        // Nothing was selected.
-                    }
-                    ignoringReadAloudSelection = false
                     clearReadAloudDecoration(nav)
                 }
             }
@@ -1313,30 +1307,15 @@ class EpubReaderActivity : FragmentActivity() {
         return json.optBoolean("visible")
     }
 
-    private suspend fun selectProseSpanForReadAloud(
+    /** Where the sentence is, for the mark and for turning the page. */
+    private suspend fun readAloudSpanLocator(
         nav: EpubNavigatorFragment,
         start: Int,
         length: Int,
-    ): Selection? {
-        ignoringReadAloudSelection = true
-        try {
-            val json = parseJsonObject(nav.evaluateJavascript(selectReadAloudSpanScript(start, length))) ?: return null
-            if (!json.optBoolean("found")) return null
-            return try {
-                nav.currentSelection()
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Throwable) {
-                null
-            }
-        } finally {
-            try {
-                nav.clearSelection()
-            } catch (_: Throwable) {
-                // No selection was made.
-            }
-            ignoringReadAloudSelection = false
-        }
+    ): Locator? {
+        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return null
+        val json = parseJsonObject(nav.evaluateJavascript(readAloudSpanTextScript(start, length))) ?: return null
+        return quoteLocator(link, json)
     }
 
     private suspend fun clearReadAloudDecoration(nav: EpubNavigatorFragment) {
@@ -1360,11 +1339,11 @@ class EpubReaderActivity : FragmentActivity() {
     ): String =
         "(function(){ var N=window.NostosCfi; if(!N||!N.proseSpanVisible){ return {visible:false}; } return {visible: !!N.proseSpanVisible(document, $start, $length)}; })()"
 
-    private fun selectReadAloudSpanScript(
+    private fun readAloudSpanTextScript(
         start: Int,
         length: Int,
     ): String =
-        "(function(){ var N=window.NostosCfi; if(!N||!N.selectProseSpan){ return {found:false}; } return N.selectProseSpan(document, $start, $length); })()"
+        "(function(){ var N=window.NostosCfi; if(!N||!N.proseSpanText){ return null; } return N.proseSpanText(document, $start, $length); })()"
 
     private companion object {
         const val NAVIGATOR_TAG = "nostos-epub-navigator"
@@ -1381,6 +1360,6 @@ class EpubReaderActivity : FragmentActivity() {
         const val READ_ALOUD_PROSE_SCRIPT =
             "(function(){ var N=window.NostosCfi; if(!N||!N.normalizedProse){ return {found:false}; } return {found:true, text:N.normalizedProse(document)}; })()"
         const val READ_ALOUD_VISIBLE_OFFSET_SCRIPT =
-            "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var selected = N.selectionProseOffset ? N.selectionProseOffset(document) : -1; var offset = selected >= 0 ? selected : N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
+            "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var selected = N.selectionProseOffset ? N.selectionProseOffset(document) : -1; if (selected >= 0) { window.getSelection().removeAllRanges(); } var offset = selected >= 0 ? selected : N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
     }
 }
