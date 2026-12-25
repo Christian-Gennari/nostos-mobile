@@ -2446,8 +2446,9 @@ class FakeNostosServer(
     }
 
     private fun isbnLookupRoute(rawIsbn: String): FakeResponse {
-        val key = isbnLookupKey(rawIsbn)
-            ?: return errorJson(400, "Enter a valid ISBN-10 or ISBN-13.")
+        val key =
+            isbnLookupKey(rawIsbn)
+                ?: return errorJson(400, "Enter a valid ISBN-10 or ISBN-13.")
         if (isbnLookupUnavailable) {
             return errorJson(503, "Book metadata services are temporarily unavailable. Please try again.")
         }
