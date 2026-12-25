@@ -171,6 +171,7 @@ class BookEditRepository(
     /**
      * Queues a new cover from a local image file. The row gets a local
      * cache-busting cover version until the server confirms the upload.
+     * [localPath] must be a private copy: it is deleted after the upload.
      */
     suspend fun setCover(
         bookId: String,

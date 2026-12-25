@@ -414,7 +414,8 @@ class LibraryWritesTest {
             val device = createTestDevice(server, clock)
             syncOk(device)
 
-            val imageFile = tempFile("cover.png", byteArrayOf(9, 8, 7, 6))
+            val imageBytes = byteArrayOf(9, 8, 7, 6)
+            val imageFile = tempFile("cover.png", imageBytes)
             assertIs<LibraryWriteResult.Queued>(device.bookEdit.setCover(bookA, imageFile.absolutePath))
             assertTrue(
                 device.library
@@ -423,7 +424,8 @@ class LibraryWritesTest {
                     .startsWith("local-cover:"),
             )
             syncOk(device)
-            assertContentEquals(imageFile.readBytes(), server.coverOf(bookA))
+            assertContentEquals(imageBytes, server.coverOf(bookA))
+            assertFalse(imageFile.exists(), "the private copy is removed after the upload")
             val serverVersion = server.booksSnapshot().first { it.id == bookA }.coverVersion
             assertNotNull(serverVersion)
             assertEquals(serverVersion, device.library.book(bookA)!!.coverVersion)
@@ -655,6 +657,95 @@ class LibraryWritesTest {
             assertTrue(server.requestLog.none { it.method == "POST" && it.path == "/mobile/v1/collections" })
             assertTrue(server.requestLog.any { it.method == "DELETE" && it.path == "/mobile/v1/collections/${temp.id}" })
             assertEquals(0, device.database.outboxDao().count())
+            device.close()
+        }
+
+    @Test
+    fun aCollectionThatAlreadyExistsOnTheServerTakesOverTheLocalOne(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            server.addBook(FakeBook(id = bookA, workId = work1, title = "Book"))
+            val device = createTestDevice(server, clock)
+            syncOk(device)
+
+            val serverId = "019b6f3e-6666-7000-8000-000000000031"
+            server.addCollection(FakeCollection(serverId, "Classics"))
+            val localId = assertIs<LibraryWriteResult.Queued>(device.bookEdit.createCollection("Classics")).id
+            val childId = assertIs<LibraryWriteResult.Queued>(device.bookEdit.createCollection("Greek", localId)).id
+            device.bookEdit.setCollections(bookA, listOf(localId, childId))
+            server.forcedError = { request ->
+                if (request.method == "POST" &&
+                    request.path == "/mobile/v1/collections" &&
+                    request.body
+                        ?.decodeToString()
+                        .orEmpty()
+                        .contains(localId) &&
+                    !request.body
+                        ?.decodeToString()
+                        .orEmpty()
+                        .contains("parent_id\":\"")
+                ) {
+                    FakeResponse(
+                        status = 201,
+                        headers = mapOf("Content-Type" to "application/json"),
+                        body = """{"id":"$serverId","name":"Classics","parent_id":null}""".encodeToByteArray(),
+                    )
+                } else {
+                    null
+                }
+            }
+            syncOk(device)
+
+            assertEquals(0, device.database.outboxDao().count())
+            val collections =
+                device.library
+                    .observeCollections()
+                    .first()
+                    .associateBy { it.id }
+            assertEquals(setOf(serverId, childId), collections.keys)
+            assertEquals(serverId, collections.getValue(childId).parentId)
+            assertEquals(
+                setOf(serverId, childId),
+                device.database
+                    .bookCollectionDao()
+                    .collectionsOf(bookA)
+                    .toSet(),
+            )
+            assertTrue(
+                device.bookEdit
+                    .observeFailures()
+                    .first()
+                    .isEmpty(),
+            )
+            device.close()
+        }
+
+    @Test
+    fun aRenamedWaitingParentIsStillSentBeforeItsChild(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val device = createTestDevice(server, clock)
+            syncOk(device)
+
+            val parentId = assertIs<LibraryWriteResult.Queued>(device.bookEdit.createCollection("Parent")).id
+            clock.advance(1_000)
+            val childId = assertIs<LibraryWriteResult.Queued>(device.bookEdit.createCollection("Child", parentId)).id
+            clock.advance(1_000)
+            device.bookEdit.updateCollection(parentId, "Renamed", null)
+            syncOk(device)
+
+            assertTrue(
+                device.bookEdit
+                    .observeFailures()
+                    .first()
+                    .isEmpty(),
+            )
+            assertEquals(
+                mapOf(parentId to "Renamed", childId to "Child"),
+                server.collectionsSnapshot().associate { it.id to it.name },
+            )
             device.close()
         }
 

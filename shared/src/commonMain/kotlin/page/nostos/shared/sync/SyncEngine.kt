@@ -37,6 +37,7 @@ import page.nostos.shared.repository.decodeBookPatch
 import page.nostos.shared.repository.decodeCollectionPayload
 import page.nostos.shared.repository.decodeCoverPayload
 import page.nostos.shared.repository.definiteWriteRejectionStatus
+import page.nostos.shared.repository.encodeBookPatch
 import page.nostos.shared.repository.encodeCollectionPayload
 import page.nostos.shared.repository.inferCoverContentType
 import page.nostos.shared.repository.toEditRequest
@@ -45,6 +46,7 @@ import page.nostos.shared.store.AccountStates
 import page.nostos.shared.store.AnnotationEntity
 import page.nostos.shared.store.AnnotationFtsEntity
 import page.nostos.shared.store.AnnotationTopicEntity
+import page.nostos.shared.store.BookCollectionEntity
 import page.nostos.shared.store.CollectionEntity
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.OutboxEntity
@@ -61,6 +63,7 @@ import page.nostos.shared.store.toEntity
 import page.nostos.shared.store.writeTransaction
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
+import page.nostos.shared.util.deleteFilePath
 import page.nostos.shared.util.readFileBytes
 import kotlin.random.Random
 
@@ -976,7 +979,12 @@ class SyncEngine(
     }
 
     private suspend fun syncCollectionsStep(): Int {
-        val queued = db.outboxDao().forKind(OutboxKinds.COLLECTION)
+        // Parents first: a rename moves a waiting parent behind its new child in the queue.
+        val parentOf = db.collectionDao().getAll().associate { it.id to it.parentId }
+        val queued =
+            db.outboxDao().forKind(OutboxKinds.COLLECTION).sortedBy { entry ->
+                generateSequence(parentOf[entry.entityId]) { parentOf[it] }.take(parentOf.size).count()
+            }
         var uploaded = 0
         for (entry in queued) {
             val op = decodeCollectionPayload(entry.payload)?.op ?: CollectionPayloadOps.UPDATE
@@ -1004,11 +1012,15 @@ class SyncEngine(
                     }
                 db.writeTransaction {
                     db.outboxDao().deleteIfGeneration(OutboxKinds.COLLECTION, entry.entityId, entry.generation)
-                    val current = db.outboxDao().get(OutboxKinds.COLLECTION, entry.entityId)
+                    if (dto.id.isNotBlank() && dto.id != entry.entityId) {
+                        adoptServerCollection(entry.entityId, dto.id)
+                    }
+                    val savedId = dto.id.ifBlank { entry.entityId }
+                    val current = db.outboxDao().get(OutboxKinds.COLLECTION, savedId)
                     if (current == null) {
                         db.collectionDao().upsert(
                             CollectionEntity(
-                                id = dto.id.ifBlank { entry.entityId },
+                                id = savedId,
                                 name = dto.name.ifBlank { entity.name },
                                 parentId = dto.parentId,
                             ),
@@ -1036,6 +1048,42 @@ class SyncEngine(
             }
         }
         return uploaded
+    }
+
+    /**
+     * The server already had a collection with this name and place, so it
+     * answered with that one. Everything local that names our id moves to it.
+     */
+    private suspend fun adoptServerCollection(
+        localId: String,
+        serverId: String,
+    ) {
+        val bookIds = db.bookCollectionDao().bookIdsForCollections(listOf(localId))
+        db.bookCollectionDao().insertAll(bookIds.map { BookCollectionEntity(it, serverId) })
+        db.bookCollectionDao().deleteForCollection(localId)
+        for (child in db.collectionDao().getAll().filter { it.parentId == localId }) {
+            db.collectionDao().upsert(child.copy(parentId = serverId))
+        }
+        for (row in db.outboxDao().forKind(OutboxKinds.BOOK_EDIT)) {
+            val patch = decodeBookPatch(row.payload) ?: continue
+            val ids = patch.collectionIds ?: continue
+            if (localId !in ids) continue
+            val moved = ids.map { if (it == localId) serverId else it }.distinct()
+            db.outboxDao().upsert(row.copy(payload = encodeBookPatch(patch.copy(collectionIds = moved))))
+        }
+        val newer = db.outboxDao().get(OutboxKinds.COLLECTION, localId)
+        if (newer != null) {
+            val op =
+                if (decodeCollectionPayload(newer.payload)?.op == CollectionPayloadOps.DELETE) {
+                    CollectionPayloadOps.DELETE
+                } else {
+                    CollectionPayloadOps.UPDATE
+                }
+            db.collectionDao().get(localId)?.let { db.collectionDao().upsert(it.copy(id = serverId)) }
+            db.outboxDao().delete(OutboxKinds.COLLECTION, localId)
+            db.outboxDao().upsert(newer.copy(entityId = serverId, payload = encodeCollectionPayload(op)))
+        }
+        db.collectionDao().delete(localId)
     }
 
     private suspend fun syncBookEditsStep(): Int {
@@ -1096,6 +1144,7 @@ class SyncEngine(
                     db.outboxDao().deleteIfGeneration(OutboxKinds.COVER, entry.entityId, entry.generation)
                     db.writeFailureDao().clear(OutboxKinds.COVER, entry.entityId)
                 }
+                payload.path?.let { deleteFilePath(it) }
                 uploaded++
             } catch (error: NostosError) {
                 val status = error.definiteWriteRejectionStatus()
