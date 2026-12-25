@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -339,7 +340,7 @@ private fun voiceMenuLabel(
             else -> null
         }
     }
-    val locale = Locale.getDefault()
+    val locale = LocalConfiguration.current.locales[0]
     val languageName: (String) -> String = { tag ->
         val localeTag = Locale.forLanguageTag(tag)
         val display =

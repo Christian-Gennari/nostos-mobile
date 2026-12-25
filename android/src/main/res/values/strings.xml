@@ -1096,7 +1096,6 @@
     <string name="reader_more_listen_hint">Read-aloud voice</string>
     <string name="reader_more_stop_read_aloud">Stop reading aloud</string>
     <string name="reader_more_switch_section">Switch edition</string>
-    <string name="reader_more_continue_other_edition">Continue in another edition</string>
     <string name="reader_more_switch_audio_hint">Stop audio · pick up at this spot</string>
     <string name="reader_more_switch_pdf_hint">Leave PDF · pick up at this page</string>
     <string name="reader_more_switch_ebook_hint">Leave ebook · pick up at this page</string>
