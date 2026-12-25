@@ -296,6 +296,71 @@ data class TopicsSyncResponse(
 )
 
 @Serializable
+data class TopicRenameRequest(
+    val name: String? = null,
+)
+
+@Serializable
+data class TopicMergeRequest(
+    @SerialName("target_id")
+    val targetId: String? = null,
+)
+
+@Serializable
+data class TopicDescriptionRequest(
+    val description: String? = null,
+)
+
+@Serializable
+data class SetTopicsKindRequest(
+    @SerialName("topic_ids")
+    val topicIds: List<String> = emptyList(),
+    @SerialName("kind_id")
+    val kindId: String? = null,
+)
+
+@Serializable
+data class TopicMutationResponse(
+    val topic: TopicDto = TopicDto(),
+    @SerialName("merged_into")
+    val mergedInto: String? = null,
+)
+
+@Serializable
+data class TopicsResponse(
+    val topics: List<TopicDto> = emptyList(),
+)
+
+@Serializable
+data class CreateTopicKindRequest(
+    val name: String = "",
+    @SerialName("color_key")
+    val colorKey: String = "",
+)
+
+@Serializable
+data class UpdateTopicKindRequest(
+    val name: String? = null,
+    @SerialName("color_key")
+    val colorKey: String? = null,
+    @SerialName("sort_order")
+    val sortOrder: Int? = null,
+    @SerialName("swap_color")
+    val swapColor: Boolean = false,
+)
+
+@Serializable
+data class ReorderTopicKindsRequest(
+    val ids: List<String> = emptyList(),
+)
+
+@Serializable
+data class TopicKindsResponse(
+    @SerialName("topic_kinds")
+    val topicKinds: List<TopicKindDto> = emptyList(),
+)
+
+@Serializable
 data class AnnotationDto(
     @SerialName("note_id")
     val noteId: String = "",

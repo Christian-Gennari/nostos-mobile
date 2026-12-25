@@ -4,6 +4,7 @@ import androidx.room.ConstructedBy
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.RoomDatabaseConstructor
+import androidx.room.migration.Migration
 import androidx.room.useWriterConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -17,11 +18,13 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
     entities = [
         ReadingListItemEntity::class,
         ReadingListOutboxEntity::class,
+        ReadingListDismissedSuggestionEntity::class,
+        ReadingListFailureEntity::class,
         PendingBookUploadEntity::class,
         CaptureAnnotationMetaEntity::class,
         CaptureStateEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 @ConstructedBy(CaptureDatabaseConstructor::class)
@@ -30,6 +33,10 @@ abstract class CaptureDatabase : RoomDatabase() {
 
     internal abstract fun readingListOutboxDao(): ReadingListOutboxDao
 
+    internal abstract fun readingListDismissedSuggestionDao(): ReadingListDismissedSuggestionDao
+
+    internal abstract fun readingListFailureDao(): ReadingListFailureDao
+
     internal abstract fun pendingBookDao(): PendingBookDao
 
     internal abstract fun captureMetaDao(): CaptureMetaDao
@@ -37,8 +44,36 @@ abstract class CaptureDatabase : RoomDatabase() {
     internal abstract fun captureStateDao(): CaptureStateDao
 
     companion object {
-        const val VERSION: Int = 1
+        const val VERSION: Int = 2
         const val DATABASE_NAME: String = "nostos-capture.db"
+
+        /** Adds stored reading-list suggestions, local dismissals and write refusals. */
+        val MIGRATION_1_2: Migration =
+            object : Migration(1, 2) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "ALTER TABLE `reading_list_items` ADD COLUMN `suggestedBooksJson` TEXT",
+                            "ALTER TABLE `reading_list_outbox` ADD COLUMN `payload` TEXT",
+                            "CREATE TABLE IF NOT EXISTS `reading_list_dismissed_suggestions` (" +
+                                "`entryId` TEXT NOT NULL, `bookId` TEXT NOT NULL, " +
+                                "`dismissedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`entryId`, `bookId`))",
+                            "CREATE INDEX IF NOT EXISTS `index_reading_list_dismissed_suggestions_entryId` " +
+                                "ON `reading_list_dismissed_suggestions` (`entryId`)",
+                            "CREATE TABLE IF NOT EXISTS `reading_list_failures` (" +
+                                "`kind` TEXT NOT NULL, `entityId` TEXT NOT NULL, " +
+                                "`status` INTEGER NOT NULL, `message` TEXT, " +
+                                "`failedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`kind`, `entityId`))",
+                            "CREATE INDEX IF NOT EXISTS `index_reading_list_failures_entityId` " +
+                                "ON `reading_list_failures` (`entityId`)",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
     }
 }
 
@@ -50,7 +85,9 @@ expect object CaptureDatabaseConstructor : RoomDatabaseConstructor<CaptureDataba
 
 internal fun RoomDatabase.Builder<CaptureDatabase>.configureCaptureDatabase(
     driver: SQLiteDriver = BundledSQLiteDriver(),
-): RoomDatabase.Builder<CaptureDatabase> = setDriver(driver)
+): RoomDatabase.Builder<CaptureDatabase> =
+    setDriver(driver)
+        .addMigrations(*CaptureDatabase.MIGRATIONS)
 
 /** Runs [block] in one immediate write transaction; a failure rolls everything back. */
 internal suspend fun <T> CaptureDatabase.writeTransaction(block: suspend () -> T): T =

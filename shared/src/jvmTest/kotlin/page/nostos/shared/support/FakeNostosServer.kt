@@ -27,6 +27,7 @@ import page.nostos.shared.protocol.CollectionsResponse
 import page.nostos.shared.protocol.CreateBookRequest
 import page.nostos.shared.protocol.CreateBookResponse
 import page.nostos.shared.protocol.CreateCollectionRequest
+import page.nostos.shared.protocol.CreateTopicKindRequest
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
 import page.nostos.shared.protocol.LibraryRevisionResponse
@@ -36,15 +37,27 @@ import page.nostos.shared.protocol.PairStartResponse
 import page.nostos.shared.protocol.ProgressEntryDto
 import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
+import page.nostos.shared.protocol.ReadingListAcquiredRequest
 import page.nostos.shared.protocol.ReadingListEntryDto
+import page.nostos.shared.protocol.ReadingListLinkRequest
 import page.nostos.shared.protocol.ReadingListOrderRequest
 import page.nostos.shared.protocol.ReadingListResponse
+import page.nostos.shared.protocol.ReadingListSuggestedBookDto
+import page.nostos.shared.protocol.ReorderTopicKindsRequest
 import page.nostos.shared.protocol.SaveReadingListRequest
+import page.nostos.shared.protocol.SetTopicsKindRequest
+import page.nostos.shared.protocol.TopicDescriptionRequest
 import page.nostos.shared.protocol.TopicDto
 import page.nostos.shared.protocol.TopicKindDto
+import page.nostos.shared.protocol.TopicKindsResponse
+import page.nostos.shared.protocol.TopicMergeRequest
+import page.nostos.shared.protocol.TopicMutationResponse
+import page.nostos.shared.protocol.TopicRenameRequest
+import page.nostos.shared.protocol.TopicsResponse
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
 import page.nostos.shared.protocol.UpdateCollectionRequest
+import page.nostos.shared.protocol.UpdateTopicKindRequest
 import page.nostos.shared.protocol.UploadCompleteResponse
 import page.nostos.shared.protocol.UploadCreateRequest
 import page.nostos.shared.protocol.UploadStatusResponse
@@ -154,9 +167,9 @@ data class FakeTopicTombstone(
 
 data class FakeTopicKind(
     val id: String,
-    val name: String,
-    val colorKey: String,
-    val sortOrder: Int,
+    var name: String,
+    var colorKey: String,
+    var sortOrder: Int,
 )
 
 data class FakeNote(
@@ -218,6 +231,9 @@ data class FakeReadingListEntry(
     var nextPosition: Int? = null,
     var createdAt: Long = 0L,
     var bookId: String? = null,
+    var linkedBookId: String? = null,
+    var autoLinkSuppressed: Boolean = false,
+    var suggestedBooks: List<ReadingListSuggestedBookDto> = emptyList(),
 )
 
 data class FakeUploadSession(
@@ -254,8 +270,10 @@ class FakeNostosServer(
     private val readingList = linkedMapOf<String, FakeReadingListEntry>()
     private val uploads = mutableMapOf<String, FakeUploadSession>()
 
-    private val topicKinds =
-        listOf(
+    private val topicKinds = defaultTopicKinds()
+
+    private fun defaultTopicKinds(): MutableList<FakeTopicKind> =
+        mutableListOf(
             FakeTopicKind("11111111-0000-0000-0000-000000000001", "Person", "kind-1", 1),
             FakeTopicKind("11111111-0000-0000-0000-000000000002", "Idea", "kind-2", 2),
             FakeTopicKind("11111111-0000-0000-0000-000000000003", "Place", "kind-3", 3),
@@ -285,6 +303,10 @@ class FakeNostosServer(
             "cover_write",
             "collections_write",
             "editions_write",
+            "topics_write",
+            "topic_kinds_write",
+            "reading_list_link",
+            "assistant_voice",
         )
 
     /** The opaque account id `/mobile/v1/account` answers for this server. */
@@ -334,6 +356,8 @@ class FakeNostosServer(
         collections.clear()
         topics.clear()
         topicTombstones.clear()
+        topicKinds.clear()
+        topicKinds.addAll(defaultTopicKinds())
         notes.clear()
         noteTombstones.clear()
         pairings.clear()
@@ -478,6 +502,8 @@ class FakeNostosServer(
     fun topicsSnapshot(): List<FakeTopic> = topics.values.toList()
 
     fun topicTombstonesSnapshot(): List<FakeTopicTombstone> = topicTombstones.values.toList()
+
+    fun topicKindsSnapshot(): List<FakeTopicKind> = topicKinds.toList()
 
     fun collectionsSnapshot(): List<FakeCollection> = collections.values.toList()
 
@@ -636,6 +662,42 @@ class FakeNostosServer(
                 topicsSync(request)
             }
 
+            method == "PUT" && path == "/mobile/v1/topics/kind" -> {
+                setTopicsKindRoute(request)
+            }
+
+            method == "PUT" && path.matches(Regex("/mobile/v1/topics/[^/]+/description")) -> {
+                setTopicDescriptionRoute(request, path.removePrefix("/mobile/v1/topics/").substringBefore("/description"))
+            }
+
+            method == "PUT" && path.matches(Regex("/mobile/v1/topics/[^/]+")) -> {
+                renameTopicRoute(request, path.removePrefix("/mobile/v1/topics/"))
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/topics/[^/]+/merge")) -> {
+                mergeTopicRoute(request, path.removePrefix("/mobile/v1/topics/").substringBefore("/merge"))
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/topics/[^/]+")) -> {
+                deleteTopicRoute(path.removePrefix("/mobile/v1/topics/"))
+            }
+
+            method == "POST" && path == "/mobile/v1/topic-kinds" -> {
+                createTopicKindRoute(request)
+            }
+
+            method == "PUT" && path == "/mobile/v1/topic-kinds/order" -> {
+                reorderTopicKindsRoute(request)
+            }
+
+            method == "PUT" && path.matches(Regex("/mobile/v1/topic-kinds/[^/]+")) -> {
+                updateTopicKindRoute(request, path.removePrefix("/mobile/v1/topic-kinds/"))
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/topic-kinds/[^/]+")) -> {
+                deleteTopicKindRoute(path.removePrefix("/mobile/v1/topic-kinds/"))
+            }
+
             method == "POST" && path == "/mobile/v1/annotations/sync" -> {
                 annotationsSync(request)
             }
@@ -654,6 +716,14 @@ class FakeNostosServer(
 
             method == "PUT" && path == "/mobile/v1/reading-list/order" -> {
                 readingListOrder(request)
+            }
+
+            method == "PUT" && path.matches(Regex("/mobile/v1/reading-list/[^/]+/link")) -> {
+                readingListLinkRoute(request, path.removePrefix("/mobile/v1/reading-list/").substringBefore("/link"))
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/reading-list/[^/]+/acquired")) -> {
+                readingListAcquiredRoute(request, path.removePrefix("/mobile/v1/reading-list/").substringBefore("/acquired"))
             }
 
             method == "PATCH" && path.matches(Regex("/mobile/v1/reading-list/[^/]+")) -> {
@@ -769,6 +839,9 @@ class FakeNostosServer(
                 method == "POST" &&
                     (
                         path == "/mobile/v1/topics/sync" ||
+                            path.matches(Regex("/mobile/v1/topics/[^/]+/merge")) ||
+                            path.matches(Regex("/mobile/v1/reading-list/[^/]+/acquired")) ||
+                            path == "/mobile/v1/topic-kinds" ||
                             path == "/mobile/v1/annotations/sync" ||
                             path == "/mobile/v1/progress/sync" ||
                             path == "/mobile/v1/reading-list" ||
@@ -784,6 +857,12 @@ class FakeNostosServer(
                 method == "PUT" &&
                     (
                         path == "/mobile/v1/reading-list/order" ||
+                            path.matches(Regex("/mobile/v1/reading-list/[^/]+/link")) ||
+                            path == "/mobile/v1/topics/kind" ||
+                            path.matches(Regex("/mobile/v1/topics/[^/]+/description")) ||
+                            path.matches(Regex("/mobile/v1/topics/[^/]+")) ||
+                            path == "/mobile/v1/topic-kinds/order" ||
+                            path.matches(Regex("/mobile/v1/topic-kinds/[^/]+")) ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/cover")) ||
                             path.matches(Regex("/mobile/v1/collections/[^/]+"))
                     )
@@ -803,7 +882,9 @@ class FakeNostosServer(
                             path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/cover")) ||
                             path.matches(Regex("/mobile/v1/books/[^/]+")) ||
-                            path.matches(Regex("/mobile/v1/collections/[^/]+"))
+                            path.matches(Regex("/mobile/v1/collections/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/topics/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/topic-kinds/[^/]+"))
                     )
             )
 
@@ -1103,18 +1184,307 @@ class FakeNostosServer(
                     )
             }
         val kinds =
-            topicKinds.map {
-                TopicKindDto(
-                    kindId = it.id,
-                    name = it.name,
-                    normalizedName = normalizeTopic(it.name),
-                    colorKey = it.colorKey,
-                    sortOrder = it.sortOrder,
-                )
-            }
+            topicKinds
+                .sortedWith(compareBy({ it.sortOrder }, { it.name }, { it.id }))
+                .map {
+                    TopicKindDto(
+                        kindId = it.id,
+                        name = it.name,
+                        normalizedName = normalizeTopic(it.name),
+                        colorKey = it.colorKey,
+                        sortOrder = it.sortOrder,
+                    )
+                }
         val cursor = IsoTime.formatUtc(now)
         val response = TopicsSyncResponse(kinds, topicDtos, remapped, cursor, cursor)
         return json(200, response, TopicsSyncResponse.serializer())
+    }
+
+    private fun topicDto(topic: FakeTopic): TopicDto =
+        TopicDto(
+            topicId = topic.id,
+            name = topic.name,
+            normalizedName = topic.normalizedName,
+            description = topic.description,
+            kindId = topic.kindId,
+            kindSource = topic.kindSource,
+            updatedAt = IsoTime.formatUtc(now()),
+            deleted = false,
+        )
+
+    private fun topicKindDto(kind: FakeTopicKind): TopicKindDto =
+        TopicKindDto(
+            kindId = kind.id,
+            name = kind.name,
+            normalizedName = normalizeTopic(kind.name),
+            colorKey = kind.colorKey,
+            sortOrder = kind.sortOrder,
+        )
+
+    private fun rewriteNotesLinked(
+        topicId: String,
+        transform: (String) -> String,
+    ) {
+        for (note in notes.values) {
+            if (topicId !in note.topicIds) continue
+            val updated = transform(note.content)
+            if (updated != note.content) {
+                note.content = updated
+                note.updatedAt = now()
+            }
+        }
+    }
+
+    private fun mergeDescriptionsForFake(
+        target: String?,
+        source: String?,
+    ): String? {
+        val kept = target?.trim()?.takeIf { it.isNotEmpty() }
+        val added = source?.trim()?.takeIf { it.isNotEmpty() }
+        val merged =
+            when {
+                kept == null -> added
+                added == null -> kept
+                else -> "$kept\n\n$added"
+            } ?: return null
+        if (merged.length <= 4000) return merged
+        var length = 4000
+        if (merged[length - 1].isHighSurrogate()) length--
+        return merged.substring(0, length).trimEnd()
+    }
+
+    private fun mergeTopicInto(
+        source: FakeTopic,
+        target: FakeTopic,
+    ) {
+        val sourceName = source.name
+        rewriteNotesLinked(source.id) { content ->
+            page.nostos.shared.store.TopicReferences
+                .rename(content, sourceName, target.name)
+        }
+        for (note in notes.values) {
+            if (source.id in note.topicIds) {
+                note.topicIds.remove(source.id)
+                note.topicIds.add(target.id)
+            }
+        }
+        target.description = mergeDescriptionsForFake(target.description, source.description)
+        if (target.kindId == null && source.kindId != null) {
+            target.kindId = source.kindId
+            target.kindSource = source.kindSource
+        }
+        topics.remove(source.id)
+        topicTombstones[source.id] = FakeTopicTombstone(source.id, source.name, now())
+    }
+
+    private fun renameTopicRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        if (normalizeGuidOrNull(id) == null) return errorJson(400, "invalid topic id")
+        val body = decode(request, TopicRenameRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val trimmed = body.name?.trim().orEmpty()
+        if (trimmed.isEmpty()) return errorJson(400, "Topic name cannot be empty.")
+        if (!isValidTopicName(trimmed)) return errorJson(400, "Invalid topic name.")
+        val source = topics[id] ?: return errorJson(404, "topic not found")
+        val normalized = normalizeTopic(trimmed)
+        val target = topics.values.firstOrNull { it.id != id && it.normalizedName == normalized }
+        if (target != null) {
+            mergeTopicInto(source, target)
+            return json(
+                200,
+                TopicMutationResponse(topicDto(target), mergedInto = target.id),
+                TopicMutationResponse.serializer(),
+            )
+        }
+        val oldName = source.name
+        source.name = trimmed
+        source.normalizedName = normalized
+        rewriteNotesLinked(id) { content ->
+            page.nostos.shared.store.TopicReferences
+                .rename(content, oldName, trimmed)
+        }
+        return json(200, TopicMutationResponse(topicDto(source), mergedInto = null), TopicMutationResponse.serializer())
+    }
+
+    private fun mergeTopicRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        if (normalizeGuidOrNull(id) == null) return errorJson(400, "invalid topic id")
+        val body = decode(request, TopicMergeRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val targetId = normalizeGuidOrNull(body.targetId) ?: return errorJson(400, "target_id is required")
+        if (targetId == id) return errorJson(400, "A topic cannot be merged into itself.")
+        val source = topics[id] ?: return errorJson(404, "topic not found")
+        val target = topics[targetId] ?: return errorJson(404, "topic not found")
+        mergeTopicInto(source, target)
+        return json(
+            200,
+            TopicMutationResponse(topicDto(target), mergedInto = target.id),
+            TopicMutationResponse.serializer(),
+        )
+    }
+
+    private fun setTopicDescriptionRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        if (normalizeGuidOrNull(id) == null) return errorJson(400, "invalid topic id")
+        val body = decode(request, TopicDescriptionRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val description = body.description?.trim()?.takeIf { it.isNotEmpty() }
+        if (description != null && description.length > 4000) {
+            return errorJson(400, "A topic's description is at most 4000 characters.")
+        }
+        val topic = topics[id] ?: return errorJson(404, "topic not found")
+        topic.description = description
+        return json(200, TopicMutationResponse(topicDto(topic), mergedInto = null), TopicMutationResponse.serializer())
+    }
+
+    private fun setTopicsKindRoute(request: FakeRequest): FakeResponse {
+        val body = decode(request, SetTopicsKindRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val ids = body.topicIds.distinct()
+        if (ids.isEmpty()) return errorJson(400, "At least one topic id is required.")
+        if (ids.size > 500) return errorJson(400, "At most 500 topics can be updated in a single request.")
+        val kindId = body.kindId?.trim()?.takeIf { it.isNotEmpty() }
+        if (kindId != null && topicKinds.none { it.id == kindId }) {
+            return errorJson(404, "Topic kind not found.")
+        }
+        val found = ids.mapNotNull { topics[it] }
+        if (found.size != ids.size) return errorJson(404, "One or more topics were not found.")
+        for (topic in found) {
+            topic.kindId = kindId
+            topic.kindSource = if (kindId != null) "reader" else null
+        }
+        return json(
+            200,
+            TopicsResponse(found.map(::topicDto)),
+            TopicsResponse.serializer(),
+        )
+    }
+
+    private fun deleteTopicRoute(id: String): FakeResponse {
+        if (normalizeGuidOrNull(id) == null) return errorJson(400, "invalid topic id")
+        val topic = topics[id]
+        if (topic != null) {
+            val name = topic.name
+            rewriteNotesLinked(id) { content ->
+                page.nostos.shared.store.TopicReferences
+                    .remove(content, name)
+            }
+            for (note in notes.values) note.topicIds.remove(id)
+            topics.remove(id)
+            topicTombstones[id] = FakeTopicTombstone(id, name, now())
+        }
+        return FakeResponse(204)
+    }
+
+    private fun isValidKindColor(colorKey: String): Boolean = colorKey.matches(Regex("kind-(?:[1-9]|1[0-2])"))
+
+    private fun createTopicKindRoute(request: FakeRequest): FakeResponse {
+        val body = decode(request, CreateTopicKindRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val name = body.name.trim()
+        if (name.isEmpty()) return errorJson(400, "Topic kind name cannot be empty.")
+        if (name.length > 100) return errorJson(400, "Topic kind name is at most 100 characters.")
+        val color = body.colorKey.trim()
+        if (!isValidKindColor(color)) return errorJson(400, "ColorKey must be one of kind-1 through kind-12.")
+        if (topicKinds.size >= 12) return errorJson(422, "At most 12 topic kinds are allowed.")
+        val normalized = normalizeTopic(name)
+        if (topicKinds.any { normalizeTopic(it.name) == normalized }) {
+            return errorJson(409, "A topic kind with this name already exists.")
+        }
+        if (topicKinds.any { it.colorKey == color }) {
+            return errorJson(409, "This color is already used by another topic kind.")
+        }
+        val kind =
+            FakeTopicKind(
+                id = UuidV7.newId(now()),
+                name = name,
+                colorKey = color,
+                sortOrder = (topicKinds.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+            )
+        topicKinds.add(kind)
+        return json(201, topicKindDto(kind), TopicKindDto.serializer())
+    }
+
+    private fun sortedTopicKindDtos(): List<TopicKindDto> =
+        topicKinds
+            .sortedWith(compareBy({ it.sortOrder }, { it.name }, { it.id }))
+            .map(::topicKindDto)
+
+    private fun updateTopicKindRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        if (normalizeGuidOrNull(id) == null) return errorJson(400, "invalid topic kind id")
+        val body = decode(request, UpdateTopicKindRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val kind = topicKinds.firstOrNull { it.id == id } ?: return errorJson(404, "topic kind not found")
+        val nextName =
+            body.name?.let { raw ->
+                val trimmed = raw.trim()
+                if (trimmed.isEmpty()) return errorJson(400, "Topic kind name cannot be empty.")
+                if (trimmed.length > 100) return errorJson(400, "Topic kind name is at most 100 characters.")
+                val normalized = normalizeTopic(trimmed)
+                if (topicKinds.any { it.id != id && normalizeTopic(it.name) == normalized }) {
+                    return errorJson(409, "A topic kind with this name already exists.")
+                }
+                trimmed
+            }
+        val nextColor =
+            body.colorKey?.let { raw ->
+                val trimmed = raw.trim()
+                if (!isValidKindColor(trimmed)) {
+                    return errorJson(400, "ColorKey must be one of kind-1 through kind-12.")
+                }
+                trimmed
+            }
+        if (nextColor != null && nextColor != kind.colorKey) {
+            val other = topicKinds.firstOrNull { it.id != id && it.colorKey == nextColor }
+            if (other != null) {
+                if (!body.swapColor) {
+                    return errorJson(409, "This color is already used by another topic kind.")
+                }
+                val oldColor = kind.colorKey
+                other.colorKey = oldColor
+                kind.colorKey = nextColor
+            } else {
+                kind.colorKey = nextColor
+            }
+        }
+        if (nextName != null) kind.name = nextName
+        body.sortOrder?.let { kind.sortOrder = it }
+        return json(
+            200,
+            TopicKindsResponse(sortedTopicKindDtos()),
+            TopicKindsResponse.serializer(),
+        )
+    }
+
+    private fun reorderTopicKindsRoute(request: FakeRequest): FakeResponse {
+        val body = decode(request, ReorderTopicKindsRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val ids = body.ids
+        val existingIds = topicKinds.map { it.id }.toSet()
+        val valid =
+            ids.size == ids.distinct().size &&
+                ids.size == existingIds.size &&
+                ids.all { it in existingIds }
+        if (!valid) return errorJson(409, "The order must list every topic kind exactly once.")
+        ids.forEachIndexed { index, id ->
+            topicKinds.first { it.id == id }.sortOrder = index + 1
+        }
+        val ordered = ids.map { id -> topicKindDto(topicKinds.first { it.id == id }) }
+        return json(200, TopicKindsResponse(ordered), TopicKindsResponse.serializer())
+    }
+
+    private fun deleteTopicKindRoute(id: String): FakeResponse {
+        if (normalizeGuidOrNull(id) == null) return errorJson(400, "invalid topic kind id")
+        topicKinds.removeAll { it.id == id }
+        for (topic in topics.values) {
+            if (topic.kindId == id) {
+                topic.kindId = null
+                topic.kindSource = null
+            }
+        }
+        return FakeResponse(204)
     }
 
     private fun removeTopicFromNotes(topic: FakeTopic) {
@@ -1884,8 +2254,9 @@ class FakeNostosServer(
             nextPosition = entry.nextPosition,
             isNextUp = entry.nextPosition != null,
             createdAt = IsoTime.formatUtc(entry.createdAt),
-            bookId = entry.bookId,
-            linkedBookId = entry.bookId,
+            bookId = entry.bookId ?: entry.linkedBookId,
+            linkedBookId = entry.linkedBookId,
+            suggestedBooks = entry.suggestedBooks,
         )
 
     private fun readingListSorted(): List<FakeReadingListEntry> =
@@ -1930,6 +2301,7 @@ class FakeNostosServer(
                 nextPosition = next,
                 createdAt = now(),
                 bookId = linked,
+                linkedBookId = linked,
             )
         readingList[id] = entry
         return json(201, readingListDto(entry), ReadingListEntryDto.serializer())
@@ -1949,6 +2321,8 @@ class FakeNostosServer(
         body.bookId?.takeIf { it.isNotBlank() }?.let {
             if (!books.containsKey(it)) return errorJson(404, "Book not found.")
             entry.bookId = it
+            entry.linkedBookId = it
+            entry.autoLinkSuppressed = false
         }
         entry.title = title
         entry.author = body.author?.trim()?.takeIf { it.isNotEmpty() }
@@ -1992,6 +2366,55 @@ class FakeNostosServer(
 
     private fun readingListDelete(id: String): FakeResponse {
         if (readingList.remove(id) == null) return errorJson(404, "Reading list entry not found.")
+        return FakeResponse(204)
+    }
+
+    private fun readingListLinkRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        val body = decode(request, ReadingListLinkRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val entry = readingList[id] ?: return errorJson(404, "Reading list entry not found.")
+        val bookId = body.bookId?.trim()?.takeIf { it.isNotEmpty() }
+        if (bookId == null) {
+            entry.bookId = null
+            entry.linkedBookId = null
+            entry.autoLinkSuppressed = true
+        } else {
+            if (!books.containsKey(bookId)) return errorJson(404, "Book not found.")
+            entry.bookId = bookId
+            entry.linkedBookId = bookId
+            entry.autoLinkSuppressed = false
+        }
+        return json(200, readingListDto(entry), ReadingListEntryDto.serializer())
+    }
+
+    private fun readingListAcquiredRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        val body = decode(request, ReadingListAcquiredRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val bookId = body.bookId.trim()
+        if (bookId.isEmpty()) return errorJson(400, "book_id is required")
+        val entry = readingList[id] ?: return FakeResponse(204)
+        if (!books.containsKey(bookId)) return errorJson(404, "Book not found.")
+        val why = entry.notes?.trim().orEmpty()
+        val from = entry.recommendedBy?.trim().orEmpty()
+        val parts = mutableListOf<String>()
+        if (why.isNotEmpty()) parts += "Why I wanted to read this: $why"
+        if (from.isNotEmpty()) parts += "Recommended by: $from"
+        if (parts.isNotEmpty()) {
+            val noteId = UuidV7.newId(now())
+            notes[noteId] =
+                FakeNote(
+                    id = noteId,
+                    bookId = bookId,
+                    content = parts.joinToString("\n\n"),
+                    createdAt = now(),
+                    updatedAt = now(),
+                )
+        }
+        readingList.remove(id)
         return FakeResponse(204)
     }
 

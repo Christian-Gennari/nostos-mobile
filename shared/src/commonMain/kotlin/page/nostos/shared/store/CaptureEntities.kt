@@ -29,8 +29,36 @@ internal data class ReadingListItemEntity(
     val nextPosition: Int? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
-    /** Set while a local delete waits for its undo window and to be sent. */
+    /** Set while a local delete or acquire hides the row until the server confirms it. */
     val deletedAtMillis: Long? = null,
+    /** JSON array of the server's `suggested_books` for this entry. */
+    val suggestedBooksJson: String? = null,
+)
+
+/** One suggestion a person dismissed on this phone; kept until suggestions change. */
+@Entity(
+    tableName = "reading_list_dismissed_suggestions",
+    primaryKeys = ["entryId", "bookId"],
+    indices = [Index("entryId")],
+)
+internal data class ReadingListDismissedSuggestionEntity(
+    val entryId: String,
+    val bookId: String,
+    val dismissedAtMillis: Long,
+)
+
+/** The last definite refusal of one queued To read link or acquire write. */
+@Entity(
+    tableName = "reading_list_failures",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("entityId")],
+)
+internal data class ReadingListFailureEntity(
+    val kind: String,
+    val entityId: String,
+    val status: Int,
+    val message: String? = null,
+    val failedAtMillis: Long,
 )
 
 @Entity(
@@ -45,6 +73,8 @@ internal data class ReadingListOutboxEntity(
     /** Incremented by every edit so a response never clears a newer edit. */
     val generation: Long,
     val queuedAtMillis: Long,
+    /** Small JSON payload for link and acquired writes; null for older kinds. */
+    val payload: String? = null,
 )
 
 /**
@@ -110,6 +140,8 @@ internal object ReadingListOutboxKinds {
     const val ITEM = "ITEM"
     const val DELETE = "DELETE"
     const val ORDER = "ORDER"
+    const val LINK = "LINK"
+    const val ACQUIRED = "ACQUIRED"
 
     const val ORDER_ENTITY_ID = "next_up"
 }

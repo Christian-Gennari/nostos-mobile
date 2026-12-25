@@ -342,6 +342,123 @@ class NostosApi(
             readJson(response)
         }
 
+    /** Renames a topic; the server may merge it into an existing topic with the same folded name. */
+    suspend fun renameTopic(
+        id: String,
+        name: String,
+    ): TopicMutationResponse =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topics/${id.encodeURLPathPart()}") {
+                    setBody(TopicRenameRequest(name = name))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Merges topic [id] into [targetId]. */
+    suspend fun mergeTopic(
+        id: String,
+        targetId: String,
+    ): TopicMutationResponse =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/topics/${id.encodeURLPathPart()}/merge") {
+                    setBody(TopicMergeRequest(targetId = targetId))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Sets or clears one topic's description; an empty string clears it. */
+    suspend fun setTopicDescription(
+        id: String,
+        description: String,
+    ): TopicMutationResponse =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topics/${id.encodeURLPathPart()}/description") {
+                    setBody(TopicDescriptionRequest(description = description))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Sets or clears the kind of the given topics. */
+    suspend fun setTopicsKind(
+        topicIds: List<String>,
+        kindId: String?,
+    ): TopicsResponse =
+        call {
+            val body =
+                NostosExplicitNullsJson.encodeToString(
+                    SetTopicsKindRequest.serializer(),
+                    SetTopicsKindRequest(topicIds = topicIds, kindId = kindId),
+                )
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topics/kind") {
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Deletes a topic; the server also answers 204 when it is already gone. */
+    suspend fun deleteTopic(id: String) {
+        call {
+            val response = authenticatedJson("DELETE", "/mobile/v1/topics/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Creates a topic kind; the server chooses its id. */
+    suspend fun createTopicKind(
+        name: String,
+        colorKey: String,
+    ): TopicKindDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/topic-kinds") {
+                    setBody(CreateTopicKindRequest(name = name, colorKey = colorKey))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Updates a topic kind's name, colour (optionally swapping with the current holder) or order. */
+    suspend fun updateTopicKind(
+        id: String,
+        request: UpdateTopicKindRequest,
+    ): List<TopicKindDto> =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topic-kinds/${id.encodeURLPathPart()}") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson<TopicKindsResponse>(response).topicKinds
+        }
+
+    /** Replaces the topic kind order; [ids] must list every kind exactly once. */
+    suspend fun reorderTopicKinds(ids: List<String>): List<TopicKindDto> =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/topic-kinds/order") {
+                    setBody(ReorderTopicKindsRequest(ids = ids))
+                }
+            checkStatus(response)
+            readJson<TopicKindsResponse>(response).topicKinds
+        }
+
+    /** Deletes a topic kind; the server also answers 204 when it is already gone. */
+    suspend fun deleteTopicKind(id: String) {
+        call {
+            val response =
+                authenticatedJson("DELETE", "/mobile/v1/topic-kinds/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
     /** Pushes local annotation changes and pulls changes since the cursor. */
     suspend fun syncAnnotations(request: AnnotationsSyncRequest): AnnotationsSyncResponse =
         call {
@@ -562,6 +679,39 @@ class NostosApi(
         call {
             val response =
                 authenticatedJson("DELETE", "/mobile/v1/reading-list/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Links a To read entry to a library book, or unlinks it when [bookId] is null. */
+    suspend fun linkReadingListEntry(
+        id: String,
+        bookId: String?,
+    ): ReadingListEntryDto =
+        call {
+            val body =
+                NostosExplicitNullsJson.encodeToString(
+                    ReadingListLinkRequest.serializer(),
+                    ReadingListLinkRequest(bookId = bookId),
+                )
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/reading-list/${id.encodeURLPathPart()}/link") {
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Marks a To read entry as acquired: the server writes its reason note on [bookId] and removes the entry. */
+    suspend fun markReadingListAcquired(
+        id: String,
+        bookId: String,
+    ) {
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/reading-list/${id.encodeURLPathPart()}/acquired") {
+                    setBody(ReadingListAcquiredRequest(bookId = bookId))
+                }
             checkStatus(response)
         }
     }

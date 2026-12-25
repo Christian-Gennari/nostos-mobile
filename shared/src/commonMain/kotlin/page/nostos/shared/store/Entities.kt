@@ -348,12 +348,44 @@ internal object AccountStates {
 
 internal object OutboxKinds {
     const val TOPIC = "TOPIC"
+    const val TOPIC_RENAME = "TOPIC_RENAME"
+    const val TOPIC_MERGE = "TOPIC_MERGE"
+    const val TOPIC_DESCRIPTION = "TOPIC_DESCRIPTION"
+    const val TOPIC_KIND = "TOPIC_KIND"
+    const val TOPIC_DELETE = "TOPIC_DELETE"
+    const val TOPIC_KIND_CREATE = "TOPIC_KIND_CREATE"
+    const val TOPIC_KIND_UPDATE = "TOPIC_KIND_UPDATE"
+    const val TOPIC_KIND_DELETE = "TOPIC_KIND_DELETE"
+    const val TOPIC_KIND_ORDER = "TOPIC_KIND_ORDER"
     const val ANNOTATION = "ANNOTATION"
     const val PROGRESS = "PROGRESS"
     const val COLLECTION = "COLLECTION"
     const val BOOK_EDIT = "BOOK_EDIT"
     const val COVER = "COVER"
     const val BOOK_DELETE = "BOOK_DELETE"
+
+    /** Failure wire for topic kind writes, kept apart from the topic assignment outbox kind. */
+    const val TOPIC_KIND_WRITE = "TOPIC_KIND_WRITE"
+
+    /** Failure wire for To read link and acquired writes. */
+    const val READING_LIST_WRITE = "READING_LIST_WRITE"
+
+    val TOPIC_WRITE_KINDS: Set<String> =
+        setOf(
+            TOPIC_RENAME,
+            TOPIC_MERGE,
+            TOPIC_DESCRIPTION,
+            TOPIC_KIND,
+            TOPIC_DELETE,
+        )
+
+    val TOPIC_KIND_WRITE_KINDS: Set<String> =
+        setOf(
+            TOPIC_KIND_CREATE,
+            TOPIC_KIND_UPDATE,
+            TOPIC_KIND_DELETE,
+            TOPIC_KIND_ORDER,
+        )
 }
 
 internal object LocalFileStates {

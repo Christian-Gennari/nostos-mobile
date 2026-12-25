@@ -1,5 +1,31 @@
 package page.nostos.shared.repository
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import page.nostos.shared.protocol.NostosJson
+
+/** One close library match the server offers for an unowned To read entry. */
+@Serializable
+data class ReadingListSuggestedBook(
+    val id: String,
+    val title: String,
+    val author: String? = null,
+    val coverUrl: String? = null,
+    val coverVersion: String? = null,
+)
+
+internal fun encodeSuggestedBooks(books: List<ReadingListSuggestedBook>): String? =
+    books.takeIf { it.isNotEmpty() }?.let {
+        NostosJson.encodeToString(ListSerializer(ReadingListSuggestedBook.serializer()), it)
+    }
+
+internal fun decodeSuggestedBooks(json: String?): List<ReadingListSuggestedBook> {
+    val text = json?.takeIf { it.isNotBlank() } ?: return emptyList()
+    return runCatching {
+        NostosJson.decodeFromString(ListSerializer(ReadingListSuggestedBook.serializer()), text)
+    }.getOrDefault(emptyList())
+}
+
 /** One live To read list entry as the screens read it. */
 data class ReadingListEntry(
     val id: String,
@@ -19,8 +45,16 @@ data class ReadingListEntry(
     val coverVersion: String? = null,
     val pendingSync: Boolean = false,
     val serverId: String? = null,
+    /** Other library books the server offers as close matches for this wish. */
+    val suggestedBooks: List<ReadingListSuggestedBook> = emptyList(),
+    /** Suggestion book ids this phone has dismissed locally. */
+    val dismissedSuggestionBookIds: Set<String> = emptySet(),
 ) {
     val hasLinkedBook: Boolean get() = !bookId.isNullOrBlank()
+
+    /** Suggestions with locally dismissed ones hidden. */
+    val visibleSuggestedBooks: List<ReadingListSuggestedBook>
+        get() = suggestedBooks.filter { it.id !in dismissedSuggestionBookIds }
 }
 
 /** An add or edit of one To read list entry. */

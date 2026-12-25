@@ -450,7 +450,7 @@ class AppContainer(
                 originProvider = { sessionStore.state.value?.origin },
                 okHttpClient = okHttpClient,
             )
-        readingListRepository = ReadingListRepository(captureDatabase, clock)
+        readingListRepository = ReadingListRepository(captureDatabase, clock, serverFeatures = serverFeatures)
         captureRepository =
             CaptureRepository(
                 mainDb = database,

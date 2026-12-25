@@ -88,6 +88,65 @@ network error keeps the row. A definite rejection (400, 404, 409, 422) drops
 the row without blocking the queue, exposes the refusal to the screen and
 makes the next snapshot restore the server's version.
 
+## Topic, kind and To read writes
+
+`topics_write` adds the topic edit routes. All return `{ "topic": <topic>,
+"merged_into": <id or null> }` except the bulk kind assignment and delete:
+
+- `PUT /topics/{id}` `{name}` renames a topic. A name another topic already has
+  (folded) merges into that topic and returns its id in `merged_into`. Rename,
+  merge and delete rewrite `[[Name]]` references in note text on the server,
+  and the next `/annotations/sync` pull carries the changed notes; a merged or
+  deleted topic also reaches other phones as deleted in `/topics/sync`.
+- `POST /topics/{id}/merge` `{target_id}` merges one topic into another. A
+  topic cannot merge into itself.
+- `PUT /topics/{id}/description` `{description}` sets or clears (`""`) the
+  reader's words about a topic.
+- `PUT /topics/kind` `{topic_ids: [...], kind_id: <id or null>}` assigns or
+  clears one kind for the listed topics and answers `{topics: [...]}`.
+- `DELETE /topics/{id}` answers 204, also when the topic is already gone, and
+  turns its note references into plain words.
+
+`topic_kinds_write` adds `POST /topic-kinds` `{name, color_key}` -> 201 kind
+(the server chooses the id), `PUT /topic-kinds/{id}` `{name?, color_key?,
+sort_order?, swap_color?}` and `PUT /topic-kinds/order` `{ids}` -> `{topic_kinds:
+[...]}`, and `DELETE /topic-kinds/{id}` -> 204 also when gone. `swap_color`
+exchanges colours with the kind that currently holds the requested one.
+
+The app applies topic and kind writes optimistically in Room and queues outbox
+rows in the same transaction. Rename, merge and delete rewrite local note text
+with the server's `TopicReferences` rules, move links and merge descriptions
+and missing kinds, but never queue those rewritten notes as note edits: the
+server rewrites its own copies and the next annotations pull brings them. An
+unsent local note edit keeps its outbox row and is rewritten in place. A rename
+to an existing folded name becomes a merge. Sending order is new topics via
+`/topics/sync`, renames, merges, descriptions, kind assignments, deletes, then
+annotations; kind creates, updates, deletes and reorder run before topic kind
+assignments. Every chain is idempotent, including create then rename offline,
+rename then merge, merge into a topic that exists only on the phone, delete
+after rename and a create whose id `remapped_ids` maps to an existing topic.
+The app adopts a remapped topic id in its local row, note links, pending writes
+and merge targets. A created kind adopts the server id it returns in topics,
+pending assignment rows and the kind order. A definite refusal drops the row,
+records the refusal for the screen and lets the next topic pull restore the
+server's version.
+
+The `reading_list_link` feature adds two To read routes:
+
+- `PUT /reading-list/{id}/link` `{book_id: <id or null>}` links the entry to a
+  library book, or unlinks it when `book_id` is null (which also suppresses
+  automatic ISBN/title matching). It returns the updated entry.
+- `POST /reading-list/{id}/acquired` `{book_id}` records the entry's reason and
+  recommender as a note on the book and removes the entry; it answers 204,
+  also when the entry is already gone.
+
+The app unlinks optimistically and marks an entry acquired by removing it
+locally at once, through `CaptureDatabase`'s outbox: pending creates and edits
+are sent before link and acquired rows, link and acquired routes send before
+deletes and order, and a definite refusal is recorded and reverted by the next
+list pull. Reading list entries keep the server's `suggested_books`; locally
+dismissed suggestions are kept as local records until cleared.
+
 ## Rules
 
 1. Within `v1`, changes only add. A field is never removed or given a new meaning.

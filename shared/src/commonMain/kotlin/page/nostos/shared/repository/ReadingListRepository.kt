@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import page.nostos.shared.store.CaptureDatabase
+import page.nostos.shared.store.OutboxKinds
+import page.nostos.shared.store.ReadingListDismissedSuggestionEntity
+import page.nostos.shared.store.ReadingListFailureEntity
 import page.nostos.shared.store.ReadingListItemEntity
 import page.nostos.shared.store.ReadingListOutboxEntity
 import page.nostos.shared.store.ReadingListOutboxKinds
@@ -21,32 +24,72 @@ class ReadingListRepository(
     private val db: CaptureDatabase,
     private val clock: LocalClock = LocalClock.System,
     private val random: Random = Random.Default,
+    /** When given, link and acquired writes require `reading_list_link`. */
+    private val serverFeatures: ServerFeatures? = null,
 ) {
     companion object {
         /** How long a local delete waits before it is pushed, so Undo still works. */
         const val UNDO_WINDOW_MILLIS = 10_000L
     }
 
+    private suspend fun supports(feature: String): Boolean = serverFeatures?.supports(feature) ?: true
+
     /** Live entries: Next up in shelf order first, then Someday newest first. */
     fun observeAll(): Flow<List<ReadingListEntry>> =
         combine(
             db.readingListDao().observeLive(),
             db.readingListOutboxDao().observePendingEntityIds(),
-        ) { rows, pendingIds ->
+            db.readingListDismissedSuggestionDao().observeAll(),
+        ) { rows, pendingIds, dismissed ->
             val pending = pendingIds.toSet()
-            rows.map { row -> row.toModel(pendingSync = row.id in pending) }
+            val dismissedByEntry = dismissed.groupBy({ it.entryId }, { it.bookId })
+            rows.map { row ->
+                row.toModel(
+                    pendingSync = row.id in pending,
+                    dismissedSuggestionBookIds = dismissedByEntry[row.id].orEmpty().toSet(),
+                )
+            }
         }
 
     /** Number of queued To read changes waiting to sync. */
     fun observePendingCount(): Flow<Int> = db.readingListOutboxDao().observeCount()
 
-    /** One live entry, or null when it does not exist or is awaiting delete. */
+    /** Refused queued link or acquired writes, newest first, until dismissed. */
+    fun observeFailures(): Flow<List<LibraryWriteFailure>> =
+        db.readingListFailureDao().observeAll().map { rows -> rows.map { it.toModel() } }
+
+    /** Refused queued link or acquired writes for one entry. */
+    fun observeFailuresFor(entityId: String): Flow<List<LibraryWriteFailure>> =
+        db.readingListFailureDao().observeFor(entityId).map { rows -> rows.map { it.toModel() } }
+
+    /** Dismisses one stored refusal. */
+    suspend fun clearFailure(
+        kind: LibraryWriteKind,
+        entityId: String,
+    ) {
+        db.writeTransaction { db.readingListFailureDao().clear(kind.wire, entityId) }
+    }
+
+    /** Dismisses every stored refusal for one entry. */
+    suspend fun clearFailuresFor(entityId: String) {
+        db.writeTransaction { db.readingListFailureDao().clearFor(entityId) }
+    }
+
+    /** One live entry, or null when it does not exist or is awaiting delete/acquire. */
     suspend fun get(id: String): ReadingListEntry? =
         db.readingListDao().getLive(id)?.let { row ->
             val pending =
                 db.readingListOutboxDao().get(ReadingListOutboxKinds.ITEM, id) != null ||
-                    db.readingListOutboxDao().get(ReadingListOutboxKinds.DELETE, id) != null
-            row.toModel(pendingSync = pending)
+                    db.readingListOutboxDao().get(ReadingListOutboxKinds.DELETE, id) != null ||
+                    db.readingListOutboxDao().get(ReadingListOutboxKinds.LINK, id) != null ||
+                    db.readingListOutboxDao().get(ReadingListOutboxKinds.ACQUIRED, id) != null
+            val dismissed =
+                db
+                    .readingListDismissedSuggestionDao()
+                    .forEntry(id)
+                    .map { it.bookId }
+                    .toSet()
+            row.toModel(pendingSync = pending, dismissedSuggestionBookIds = dismissed)
         }
 
     /**
@@ -89,8 +132,12 @@ class ReadingListRepository(
                     createdAtMillis = existing?.createdAtMillis ?: now,
                     updatedAtMillis = now,
                     deletedAtMillis = null,
+                    suggestedBooksJson = existing?.suggestedBooksJson,
                 )
             db.readingListDao().upsert(entity)
+            if (requestedBook != null) {
+                db.readingListOutboxDao().delete(ReadingListOutboxKinds.LINK, id)
+            }
             enqueue(ReadingListOutboxKinds.ITEM, id, now)
             // A new row only touches the order when it starts on the shelf; an
             // edit only when it adds or removes the row from the shelf.
@@ -155,6 +202,127 @@ class ReadingListRepository(
         }
 
     /**
+     * Unlinks the entry from its library book (`book_id: null`) and queues the
+     * link route. The server also stops suggesting automatic matches.
+     */
+    suspend fun unlink(id: String): LibraryWriteResult {
+        if (!supports(ServerFeatures.READING_LIST_LINK)) {
+            return LibraryWriteResult.Unsupported(ServerFeatures.READING_LIST_LINK)
+        }
+        return db.writeTransaction {
+            val existing =
+                db.readingListDao().getLive(id)
+                    ?: return@writeTransaction LibraryWriteResult.Invalid("Unknown reading list entry")
+            val now = clock.nowMillis()
+            db.readingListDao().upsert(
+                existing.copy(
+                    bookId = null,
+                    linkedBookId = null,
+                    coverUrl = null,
+                    coverVersion = null,
+                    updatedAtMillis = now,
+                ),
+            )
+            enqueue(
+                ReadingListOutboxKinds.LINK,
+                id,
+                now,
+                encodeReadingListLinkPayload(ReadingListLinkPayload(bookId = null)),
+            )
+            db.readingListFailureDao().clear(OutboxKinds.READING_LIST_WRITE, id)
+            LibraryWriteResult.Queued(id)
+        }
+    }
+
+    /**
+     * Marks a To read entry as acquired: it disappears locally at once and
+     * queues the acquired route, which writes the reason note on [bookId] and
+     * removes the entry on the server.
+     */
+    suspend fun markAcquired(
+        entryId: String,
+        bookId: String,
+    ): LibraryWriteResult {
+        if (!supports(ServerFeatures.READING_LIST_LINK)) {
+            return LibraryWriteResult.Unsupported(ServerFeatures.READING_LIST_LINK)
+        }
+        val targetBook = bookId.trim()
+        if (targetBook.isEmpty()) return LibraryWriteResult.Invalid("A book is required")
+        return db.writeTransaction {
+            val existing =
+                db.readingListDao().getLive(entryId)
+                    ?: return@writeTransaction LibraryWriteResult.Invalid("Unknown reading list entry")
+            val now = clock.nowMillis()
+            db.readingListDao().upsert(
+                existing.copy(
+                    deletedAtMillis = now,
+                    updatedAtMillis = now,
+                ),
+            )
+            db.readingListOutboxDao().delete(ReadingListOutboxKinds.LINK, entryId)
+            db.readingListOutboxDao().delete(ReadingListOutboxKinds.DELETE, entryId)
+            enqueue(
+                ReadingListOutboxKinds.ACQUIRED,
+                entryId,
+                now,
+                encodeReadingListAcquiredPayload(ReadingListAcquiredPayload(bookId = targetBook)),
+            )
+            if (existing.nextPosition != null) {
+                normalizeShelf(now)
+                enqueueOrder(now)
+            }
+            db.readingListFailureDao().clear(OutboxKinds.READING_LIST_WRITE, entryId)
+            LibraryWriteResult.Queued(entryId)
+        }
+    }
+
+    /** Hides one suggested library book on this phone until dismissed suggestions are cleared. */
+    suspend fun dismissSuggestion(
+        entryId: String,
+        bookId: String,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.readingListDao().getLive(entryId) ?: return@writeTransaction false
+            val current = decodeSuggestedBooks(existing.suggestedBooksJson)
+            if (current.none { it.id == bookId }) return@writeTransaction false
+            db.readingListDismissedSuggestionDao().upsert(
+                ReadingListDismissedSuggestionEntity(
+                    entryId = entryId,
+                    bookId = bookId,
+                    dismissedAtMillis = clock.nowMillis(),
+                ),
+            )
+            true
+        }
+
+    /** Hides every current suggestion of the entry on this phone. */
+    suspend fun dismissSuggestions(entryId: String): Boolean =
+        db.writeTransaction {
+            val existing = db.readingListDao().getLive(entryId) ?: return@writeTransaction false
+            val current = decodeSuggestedBooks(existing.suggestedBooksJson)
+            if (current.isEmpty()) return@writeTransaction true
+            val now = clock.nowMillis()
+            db.readingListDismissedSuggestionDao().upsertAll(
+                current.map {
+                    ReadingListDismissedSuggestionEntity(
+                        entryId = entryId,
+                        bookId = it.id,
+                        dismissedAtMillis = now,
+                    )
+                },
+            )
+            true
+        }
+
+    /** Shows dismissed suggestions for the entry again. */
+    suspend fun clearDismissedSuggestions(entryId: String): Boolean =
+        db.writeTransaction {
+            if (db.readingListDao().getLive(entryId) == null) return@writeTransaction false
+            db.readingListDismissedSuggestionDao().deleteForEntry(entryId)
+            true
+        }
+
+    /**
      * Deletes an entry with a tombstone, queueing the server delete after the
      * undo window. Returns false when the entry does not exist.
      */
@@ -163,6 +331,7 @@ class ReadingListRepository(
             val existing = db.readingListDao().getLive(id) ?: return@writeTransaction false
             val now = clock.nowMillis()
             db.readingListDao().upsert(existing.copy(deletedAtMillis = now, updatedAtMillis = now))
+            db.readingListOutboxDao().delete(ReadingListOutboxKinds.LINK, id)
             enqueue(ReadingListOutboxKinds.DELETE, id, now)
             if (existing.nextPosition != null) {
                 normalizeShelf(now)
@@ -176,6 +345,9 @@ class ReadingListRepository(
         db.writeTransaction {
             val existing = db.readingListDao().get(id) ?: return@writeTransaction false
             if (existing.deletedAtMillis == null) return@writeTransaction false
+            if (db.readingListOutboxDao().get(ReadingListOutboxKinds.ACQUIRED, id) != null) {
+                return@writeTransaction false
+            }
             val now = clock.nowMillis()
             db.readingListDao().upsert(existing.copy(deletedAtMillis = null, updatedAtMillis = now))
             db.readingListOutboxDao().delete(ReadingListOutboxKinds.DELETE, id)
@@ -207,16 +379,19 @@ class ReadingListRepository(
         kind: String,
         entityId: String,
         now: Long,
+        payload: String? = null,
     ) {
-        val existing = db.readingListOutboxDao().get(kind, entityId)
+        val updated =
+            db.readingListOutboxDao().get(kind, entityId)
         db
             .readingListOutboxDao()
             .upsert(
                 ReadingListOutboxEntity(
                     kind = kind,
                     entityId = entityId,
-                    generation = (existing?.generation ?: 0L) + 1L,
+                    generation = (updated?.generation ?: 0L) + 1L,
                     queuedAtMillis = now,
+                    payload = payload,
                 ),
             )
     }
@@ -231,7 +406,10 @@ class ReadingListRepository(
 
 private fun String?.clean(): String? = this?.trim()?.takeIf { it.isNotEmpty() }
 
-internal fun ReadingListItemEntity.toModel(pendingSync: Boolean = false): ReadingListEntry =
+internal fun ReadingListItemEntity.toModel(
+    pendingSync: Boolean = false,
+    dismissedSuggestionBookIds: Set<String> = emptySet(),
+): ReadingListEntry =
     ReadingListEntry(
         id = id,
         title = title,
@@ -249,4 +427,15 @@ internal fun ReadingListItemEntity.toModel(pendingSync: Boolean = false): Readin
         coverVersion = coverVersion,
         pendingSync = pendingSync,
         serverId = serverId,
+        suggestedBooks = decodeSuggestedBooks(suggestedBooksJson),
+        dismissedSuggestionBookIds = dismissedSuggestionBookIds,
+    )
+
+private fun ReadingListFailureEntity.toModel(): LibraryWriteFailure =
+    LibraryWriteFailure(
+        kind = LibraryWriteKind.fromWire(kind) ?: LibraryWriteKind.ReadingList,
+        entityId = entityId,
+        status = status,
+        message = message,
+        failedAtMillis = failedAtMillis,
     )
