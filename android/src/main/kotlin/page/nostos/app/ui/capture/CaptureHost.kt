@@ -18,11 +18,25 @@ fun CaptureHost(
     initialBookIsbn: String? = null,
     initialBookPublishedDate: String? = null,
     acquireEntryId: String? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
+    initialMode: String? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
 ) {
     val factory =
-        remember(container, initialText, initialBookTitle, initialBookAuthor, initialBookIsbn, initialBookPublishedDate, acquireEntryId) {
+        remember(
+            container,
+            initialText,
+            initialBookTitle,
+            initialBookAuthor,
+            initialBookIsbn,
+            initialBookPublishedDate,
+            acquireEntryId,
+            initialBookId,
+            initialPage,
+            initialMode,
+        ) {
             AppViewModelFactory(
                 container,
                 captureInitialText = initialText,
@@ -31,6 +45,9 @@ fun CaptureHost(
                 captureBookIsbn = initialBookIsbn,
                 captureBookPublishedDate = initialBookPublishedDate,
                 captureAcquireEntryId = acquireEntryId,
+                captureInitialBookId = initialBookId,
+                captureInitialPage = initialPage,
+                captureInitialMode = initialMode,
             )
         }
     val viewModel: CaptureViewModel = viewModel(factory = factory)

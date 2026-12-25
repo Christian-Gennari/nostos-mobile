@@ -129,6 +129,9 @@ class CaptureViewModel(
     private val initialBookPublishedDate: String? = null,
     private val acquireEntryId: String? = null,
     private val onAcquireBook: (suspend (String, String) -> Unit)? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
+    initialMode: String? = null,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
@@ -137,11 +140,15 @@ class CaptureViewModel(
                     if (!initialBookTitle.isNullOrBlank() || !initialBookIsbn.isNullOrBlank()) {
                         CaptureMode.Book
                     } else {
-                        CaptureMode.Note
+                        captureModeFrom(initialMode)
                     },
-                noteBookId = savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
+                noteBookId =
+                    initialBookId?.takeIf { it.isNotBlank() }
+                        ?: savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
-                notePage = savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
+                notePage = initialPage?.takeIf { it.isNotBlank() } ?: savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
+                photoBookId = initialBookId?.takeIf { it.isNotBlank() },
+                photoPage = initialPage?.takeIf { it.isNotBlank() }.orEmpty(),
                 bookTitle = savedState.get<String>(KEY_BOOK_TITLE) ?: initialBookTitle.orEmpty(),
                 bookAuthor = savedState.get<String>(KEY_BOOK_AUTHOR) ?: initialBookAuthor.orEmpty(),
                 bookIsbn = savedState.get<String>(KEY_BOOK_ISBN) ?: initialBookIsbn.orEmpty(),
@@ -629,6 +636,13 @@ class CaptureViewModel(
     }
 
     companion object {
+        private fun captureModeFrom(value: String?): CaptureMode =
+            when (value?.trim()?.lowercase()) {
+                "photo", "photo_quote" -> CaptureMode.Photo
+                "book" -> CaptureMode.Book
+                else -> CaptureMode.Note
+            }
+
         private const val KEY_NOTE_TEXT = "capture_note_text"
         private const val KEY_NOTE_BOOK_ID = "capture_note_book_id"
         private const val KEY_NOTE_PAGE = "capture_note_page"

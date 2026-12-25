@@ -7,9 +7,11 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import page.nostos.app.AppContainer
 import page.nostos.app.data.NetworkStatus
+import page.nostos.app.data.localCoverFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
+import page.nostos.app.ui.screens.book.BookPageActions
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
@@ -22,6 +24,7 @@ import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ServerFeatures
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
@@ -35,7 +38,68 @@ class AppViewModelFactory(
     private val captureBookIsbn: String? = null,
     private val captureBookPublishedDate: String? = null,
     private val captureAcquireEntryId: String? = null,
+    private val captureInitialBookId: String? = null,
+    private val captureInitialPage: String? = null,
+    private val captureInitialMode: String? = null,
 ) : ViewModelProvider.Factory {
+    private fun notesViewModel(
+        savedState: SavedStateHandle,
+        initialTopicId: String? = null,
+    ): NotesViewModel =
+        NotesViewModel(
+            observeAnnotations = { container.annotationRepository.observeRecent(limit = 5_000) },
+            observeBooks = { container.libraryRepository.observeLibrary() },
+            observeTopics = { container.topicRepository.observeAll() },
+            saveNoteText = { id, content ->
+                container.runInAppScope {
+                    container.annotationRepository.updateContent(id, content)
+                }
+            },
+            deleteNote = { id ->
+                container.runInAppScope {
+                    container.annotationRepository.delete(id)
+                }
+            },
+            restoreNote = { id ->
+                container.runInAppScope {
+                    container.annotationRepository.restore(id)
+                }
+            },
+            savedState = savedState,
+            initialTopicId = initialTopicId,
+            observeTopicKinds = { container.topicRepository.observeKinds() },
+            saveNote = { draft ->
+                container.runInAppScope {
+                    container.annotationRepository.updateNote(
+                        id = draft.id,
+                        content = draft.content,
+                        topicIds = draft.topicIds,
+                        highlightColour = draft.highlightColour,
+                    )
+                }
+            },
+            saveTopic = { draft ->
+                container.runInAppScope { container.topicRepository.save(draft) }
+            },
+            deleteNotes = { ids ->
+                container.runInAppScope { container.annotationRepository.deleteAll(ids) }
+            },
+            restoreNotes = { ids ->
+                container.runInAppScope { container.annotationRepository.restoreAll(ids) }
+            },
+            addTopicToNotes = { ids, topicId ->
+                container.runInAppScope {
+                    container.annotationRepository.addTopicToNotes(ids, topicId)
+                }
+            },
+            relatedNotes = { noteId, limit ->
+                container.annotationRepository.relatedNotes(noteId, limit)
+            },
+            moreFromBook = { noteId, limit ->
+                container.annotationRepository.moreFromBook(noteId, limit)
+            },
+        )
+
     override fun <T : ViewModel> create(
         modelClass: Class<T>,
         extras: CreationExtras,
@@ -116,6 +180,59 @@ class AppViewModelFactory(
                     val route =
                         bookRoute
                             ?: error("BookViewModel needs a BookRoute from navigation")
+                    val actions =
+                        BookPageActions(
+                            editBook = { id, patch ->
+                                container.runInAppScope { container.bookEditRepository.editBook(id, patch) }
+                            },
+                            setFinishedAt = { id, millis ->
+                                container.runInAppScope { container.bookEditRepository.setFinishedAt(id, millis) }
+                            },
+                            setCover = { id, path ->
+                                container.runInAppScope {
+                                    container.bookEditRepository.setCover(id, path, contentType = "image/jpeg")
+                                }
+                            },
+                            removeCover = { id ->
+                                container.runInAppScope {
+                                    val result = container.bookEditRepository.removeCover(id)
+                                    if (result is LibraryWriteResult.Queued) {
+                                        runCatching { localCoverFile(container.applicationContext, id).delete() }
+                                    }
+                                    result
+                                }
+                            },
+                            deleteBook = { id ->
+                                container.runInAppScope { container.bookEditRepository.deleteBook(id) }
+                            },
+                            setReadingStatus = { ids, status ->
+                                container.runInAppScope { container.progressRepository.setReadingStatus(ids, status) }
+                            },
+                            setPaperPage = { id, page ->
+                                container.runInAppScope { container.progressRepository.setPaperPage(id, page) }
+                            },
+                            createCollection = { name, parentId ->
+                                container.runInAppScope {
+                                    container.bookEditRepository.createCollection(name, parentId)
+                                }
+                            },
+                            suggestEditions = { id -> container.bookEditRepository.editionSuggestions(id) },
+                            linkEditions = { id, targetId ->
+                                container.runInAppScope { container.bookEditRepository.linkEditions(id, targetId) }
+                            },
+                            unlinkEdition = { id ->
+                                container.runInAppScope { container.bookEditRepository.unlinkEdition(id) }
+                            },
+                            clearFailure = { kind, entityId ->
+                                container.runInAppScope {
+                                    container.bookEditRepository.clearFailure(kind, entityId)
+                                }
+                            },
+                            startReplaceFile = { id, staged -> container.startBookFileReplace(id, staged) },
+                            retryReplaceFile = { id -> container.retryBookUpload(id) },
+                            observeFileUpload = { id -> container.observeBookFileUpload(id) },
+                            lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
+                        )
                     BookViewModel(
                         bookId = route.bookId,
                         highlightId = route.highlightId,
@@ -128,6 +245,12 @@ class AppViewModelFactory(
                         onCancelDownload = { container.cancelDownload(route.bookId) },
                         onRemoveDownload = { container.removeDownload(route.bookId) },
                         onDownloadOnMobileData = { container.requestDownloadOnMobileData(route.bookId) },
+                        actions = actions,
+                        observeCollections = { container.libraryRepository.observeCollections() },
+                        observeFailures = { bookId -> container.bookEditRepository.observeFailuresFor(bookId) },
+                        observeFeatures = { container.serverFeatures.observe() },
+                        observeLibrary = { container.libraryRepository.observeLibrary() },
+                        notesEditor = notesViewModel(savedState),
                     )
                 }
 
@@ -209,59 +332,7 @@ class AppViewModelFactory(
                 }
 
                 modelClass.isAssignableFrom(NotesViewModel::class.java) -> {
-                    NotesViewModel(
-                        observeAnnotations = { container.annotationRepository.observeRecent(limit = 5_000) },
-                        observeBooks = { container.libraryRepository.observeLibrary() },
-                        observeTopics = { container.topicRepository.observeAll() },
-                        saveNoteText = { id, content ->
-                            container.runInAppScope {
-                                container.annotationRepository.updateContent(id, content)
-                            }
-                        },
-                        deleteNote = { id ->
-                            container.runInAppScope {
-                                container.annotationRepository.delete(id)
-                            }
-                        },
-                        restoreNote = { id ->
-                            container.runInAppScope {
-                                container.annotationRepository.restore(id)
-                            }
-                        },
-                        savedState = savedState,
-                        initialTopicId = notesTopicId,
-                        observeTopicKinds = { container.topicRepository.observeKinds() },
-                        saveNote = { draft ->
-                            container.runInAppScope {
-                                container.annotationRepository.updateNote(
-                                    id = draft.id,
-                                    content = draft.content,
-                                    topicIds = draft.topicIds,
-                                    highlightColour = draft.highlightColour,
-                                )
-                            }
-                        },
-                        saveTopic = { draft ->
-                            container.runInAppScope { container.topicRepository.save(draft) }
-                        },
-                        deleteNotes = { ids ->
-                            container.runInAppScope { container.annotationRepository.deleteAll(ids) }
-                        },
-                        restoreNotes = { ids ->
-                            container.runInAppScope { container.annotationRepository.restoreAll(ids) }
-                        },
-                        addTopicToNotes = { ids, topicId ->
-                            container.runInAppScope {
-                                container.annotationRepository.addTopicToNotes(ids, topicId)
-                            }
-                        },
-                        relatedNotes = { noteId, limit ->
-                            container.annotationRepository.relatedNotes(noteId, limit)
-                        },
-                        moreFromBook = { noteId, limit ->
-                            container.annotationRepository.moreFromBook(noteId, limit)
-                        },
-                    )
+                    notesViewModel(savedState, notesTopicId)
                 }
 
                 modelClass.isAssignableFrom(ToReadViewModel::class.java) -> {
@@ -381,6 +452,9 @@ class AppViewModelFactory(
                                 container.readingListRepository.markAcquired(entryId, localId)
                             }
                         },
+                        initialBookId = captureInitialBookId,
+                        initialPage = captureInitialPage,
+                        initialMode = captureInitialMode,
                     )
                 }
 

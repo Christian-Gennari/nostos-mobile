@@ -46,6 +46,9 @@ data class CaptureRoute(
     val bookIsbn: String? = null,
     val bookPublishedDate: String? = null,
     val acquireEntryId: String? = null,
+    val initialBookId: String? = null,
+    val initialPage: String? = null,
+    val initialMode: String? = null,
 )
 
 @Serializable

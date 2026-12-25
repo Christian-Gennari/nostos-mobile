@@ -75,6 +75,7 @@ private fun NostosButtonImpl(
     style: NostosButtonStyle = NostosButtonStyle.Primary,
     compact: Boolean = false,
     leadingIcon: Painter? = null,
+    trailingIcon: Painter? = null,
     contentPadding: PaddingValues,
     leadingIconSpacing: Dp = NostosSpacing.small,
     maxLines: Int = Int.MAX_VALUE,
@@ -176,6 +177,14 @@ private fun NostosButtonImpl(
                 softWrap = softWrap,
                 overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
             )
+            if (trailingIcon != null) {
+                Icon(
+                    painter = trailingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(NostosSizes.iconSmall),
+                    tint = contentColor,
+                )
+            }
         }
     }
 }
@@ -216,6 +225,7 @@ fun NostosCompactButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     style: NostosButtonStyle = NostosButtonStyle.Primary,
+    trailingIcon: Painter? = null,
 ) {
     NostosButtonImpl(
         text = text,
@@ -224,6 +234,7 @@ fun NostosCompactButton(
         enabled = enabled,
         style = style,
         compact = true,
+        trailingIcon = trailingIcon,
         contentPadding =
             PaddingValues(
                 horizontal = NostosSizes.buttonCompactPaddingHorizontal,

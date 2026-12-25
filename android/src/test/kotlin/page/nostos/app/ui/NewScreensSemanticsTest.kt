@@ -360,8 +360,10 @@ class NewScreensSemanticsTest {
             .assert(buttonMatcher())
             .performClick()
         assertEquals(1, downloads)
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.book_rating_value, 4)).assertExists()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
+            .performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.book_rating_value, 4)))
         composeRule.onNodeWithText(strings.getString(R.string.book_detail_language)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("English").assertExists()
         composeRule.onNodeWithText("EPUB").assertExists()
@@ -385,7 +387,10 @@ class NewScreensSemanticsTest {
         composeRule.waitForIdle()
         scrollToTop()
         composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).assert(buttonMatcher())
-        composeRule.onNodeWithText(strings.getString(R.string.book_detail_rating)).assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
+            .performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.book_rating_none)))
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes))
             .assertDoesNotExist()

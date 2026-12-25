@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +48,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
@@ -62,6 +65,9 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
+import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuietNotice
@@ -73,6 +79,8 @@ import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.screens.notes.NoteEditorPage
+import page.nostos.app.ui.screens.notes.UndoBar
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -114,16 +122,41 @@ fun BookScreen(
     onPlayClip: (Annotation) -> Unit = {},
     onRepin: (Annotation) -> Unit = {},
     showBack: Boolean = true,
+    actions: BookPageUiActions = BookPageUiActions(),
 ) {
     val colors = NostosTheme.colors
+    val book = state.detail?.book
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val book = state.detail?.book
         when {
+            state.noteEditing != null && book != null -> {
+                NoteEditorPage(
+                    editing = state.noteEditing,
+                    onTextChange = actions.onNoteTextChange,
+                    onColourChange = actions.onNoteColourChange,
+                    onTopicSuggestion = actions.onNoteTopicSuggestion,
+                    onAddTopic = actions.onNoteAddTopic,
+                    onRemoveTopic = actions.onNoteRemoveTopic,
+                    onSave = actions.onSaveNoteEdit,
+                    onCancel = actions.onCancelNoteEdit,
+                )
+            }
+
+            state.edit != null && book != null -> {
+                BookEditScreen(
+                    edit = state.edit,
+                    book = book,
+                    collections = state.collections,
+                    coverVersion = book.coverVersion,
+                    supportsCollectionsWrite = state.supportsCollectionsWrite,
+                    actions = actions,
+                )
+            }
+
             state.error -> {
-                BookStateColumn(onBack = onBack, book = book, showBack = showBack) {
+                BookStateColumn(state = state, onBack = onBack, showBack = showBack) {
                     Column(
                         modifier =
                             Modifier
@@ -146,7 +179,7 @@ fun BookScreen(
             }
 
             !state.loaded -> {
-                BookStateColumn(onBack = onBack, book = book, showBack = showBack) {
+                BookStateColumn(state = state, onBack = onBack, showBack = showBack) {
                     if (state.loading) {
                         Text(
                             text = stringResource(R.string.book_loading),
@@ -163,7 +196,7 @@ fun BookScreen(
             }
 
             state.missing || state.detail == null -> {
-                BookStateColumn(onBack = onBack, book = book, showBack = showBack) {
+                BookStateColumn(state = state, onBack = onBack, showBack = showBack) {
                     Column(
                         modifier =
                             Modifier
@@ -207,8 +240,54 @@ fun BookScreen(
                     onOpenBook = onOpenBook,
                     onOpenTopic = onOpenTopic,
                     showBack = showBack,
+                    actions = actions,
                 )
             }
+        }
+        if (state.noteUndo != null && state.noteEditing == null) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .widthIn(max = adaptiveContentMaxWidth())
+                        .fillMaxWidth(),
+            ) {
+                UndoBar(deleted = state.noteUndo, onUndo = actions.onUndoNoteDelete)
+            }
+        }
+    }
+    if (state.pendingReset) {
+        ResetProgressDialog(
+            otherEditionCount = state.detail?.editions?.size ?: 0,
+            onConfirm = actions.onConfirmReset,
+            onDismiss = actions.onDismissReset,
+        )
+    }
+    state.finishPrompt?.let { prompt ->
+        FinishEditionsDialog(
+            prompt = prompt,
+            onConfirmAll = actions.onConfirmFinishAll,
+            onOnlyThis = actions.onFinishOnly,
+            onDismiss = actions.onCancelFinishPrompt,
+        )
+    }
+    if (state.noteEditing == null && state.edit == null) {
+        BookConfirmDialogs(state = state, book = book, actions = actions)
+        if (state.reviewEditor != null) {
+            BookReviewSheet(editor = state.reviewEditor, actions = actions)
+        }
+        if (state.editions != null && book != null) {
+            BookEditionsSheet(
+                state = state.editions,
+                book = book,
+                editions = state.detail.editions,
+                libraryBooks = state.libraryBooks,
+                actions = actions,
+                onSwitchEdition = { editionId ->
+                    actions.onCloseEditions()
+                    onOpenBook(editionId)
+                },
+            )
         }
     }
 }
@@ -225,8 +304,8 @@ private data class BookDownloadActions(
 
 @Composable
 private fun BookStateColumn(
+    state: BookUiState,
     onBack: () -> Unit,
-    book: Book?,
     showBack: Boolean,
     content: @Composable () -> Unit,
 ) {
@@ -237,20 +316,41 @@ private fun BookStateColumn(
                 .fillMaxWidth()
                 .fillMaxSize(),
     ) {
-        BookTopBar(book = book, onBack = onBack, showTitle = false, showBack = showBack)
+        BookTopBar(
+            state = state,
+            onBack = onBack,
+            showTitle = false,
+            showBack = showBack,
+            showMenu = false,
+            actions = BookPageUiActions(),
+        )
         content()
     }
 }
 
 @Composable
 private fun BookTopBar(
-    book: Book?,
+    state: BookUiState,
     onBack: () -> Unit,
     showTitle: Boolean,
     showBack: Boolean,
+    showMenu: Boolean,
+    actions: BookPageUiActions,
 ) {
     val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val book = state.detail?.book
+    var menuOpen by rememberSaveable(book?.id) { mutableStateOf(false) }
+    val hasMenuItems =
+        book != null &&
+            (
+                state.supportsBookEdit ||
+                    state.supportsEditionsWrite ||
+                    state.supportsCoverWrite ||
+                    state.supportsBookDelete ||
+                    book.type != BookType.Physical
+            )
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
@@ -279,13 +379,112 @@ private fun BookTopBar(
             } else {
                 Spacer(Modifier.weight(1f))
             }
-            if (book?.favourite == true) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_heart_filled),
-                    contentDescription = stringResource(R.string.book_favourite_yes),
-                    modifier = Modifier.size(NostosSizes.iconSmall),
-                    tint = colors.text,
+            if (book != null && state.supportsBookEdit) {
+                val favourite = book.favourite
+                NostosIconButton(
+                    painter =
+                        painterResource(
+                            if (favourite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
+                        ),
+                    contentDescription =
+                        stringResource(
+                            if (favourite) R.string.book_favourite_yes else R.string.book_favourite_add,
+                        ),
+                    onClick = {
+                        haptics.tapSelection()
+                        actions.onToggleFavourite()
+                    },
+                    modifier =
+                        Modifier.semantics {
+                            selected = favourite
+                        },
+                    tint = if (favourite) colors.text else colors.muted,
+                    stateDescription =
+                        stringResource(
+                            if (favourite) R.string.settings_selected else R.string.state_not_selected,
+                        ),
                 )
+            }
+            if (showMenu && book != null && hasMenuItems) {
+                Box {
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_more_vertical),
+                        contentDescription = stringResource(R.string.book_more_actions),
+                        onClick = { menuOpen = true },
+                    )
+                    NostosMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                    ) {
+                        if (state.supportsBookEdit) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_menu_edit_details),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onOpenEditDetails()
+                                },
+                            )
+                        }
+                        if (state.supportsEditionsWrite) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_menu_editions),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onOpenEditions()
+                                },
+                            )
+                        }
+                        if (state.supportsCoverWrite) {
+                            NostosMenuItem(
+                                text =
+                                    stringResource(
+                                        if (book.coverVersion != null) {
+                                            R.string.book_cover_change
+                                        } else {
+                                            R.string.book_cover_upload
+                                        },
+                                    ),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onChangeCover()
+                                },
+                            )
+                        }
+                        if (book.type != BookType.Physical) {
+                            val replace = book.hasFile
+                            NostosMenuItem(
+                                text =
+                                    stringResource(
+                                        if (replace) R.string.book_menu_replace_file else R.string.book_menu_upload_file,
+                                    ),
+                                onClick = {
+                                    menuOpen = false
+                                    if (replace) actions.onRequestReplaceFile() else actions.onPickBookFile()
+                                },
+                            )
+                        }
+                        if (state.supportsCoverWrite && book.coverVersion != null) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_cover_remove),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onRequestRemoveCover()
+                                },
+                                danger = true,
+                            )
+                        }
+                        if (state.supportsBookDelete) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_menu_delete),
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onRequestDelete()
+                                },
+                                danger = true,
+                            )
+                        }
+                    }
+                }
             }
         }
         if (showTitle) {
@@ -308,19 +507,17 @@ private fun BookContent(
     onOpenBook: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
     showBack: Boolean,
+    actions: BookPageUiActions,
 ) {
-    val listState = rememberLazyListState()
+    val scrollState = rememberScrollState()
     val density = LocalDensity.current
     val coverGoneThreshold =
         with(density) {
             (NostosSizes.bookCoverWidth / NostosSizes.COVER_ASPECT + NostosSpacing.small).roundToPx()
         }
     val coverScrolledAway by
-        remember(listState, coverGoneThreshold) {
-            derivedStateOf {
-                listState.firstVisibleItemIndex > 0 ||
-                    (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset > coverGoneThreshold)
-            }
+        remember(scrollState, coverGoneThreshold) {
+            derivedStateOf { scrollState.value > coverGoneThreshold }
         }
     val highlightIndex =
         if (state.highlightId != null) {
@@ -328,9 +525,11 @@ private fun BookContent(
         } else {
             -1
         }
+    val highlightRequester = remember { BringIntoViewRequester() }
     LaunchedEffect(state.loaded, state.highlightId, state.annotations.size) {
         if (state.loaded && highlightIndex >= 0) {
-            listState.scrollToItem(2 + highlightIndex)
+            withFrameNanos { }
+            highlightRequester.bringIntoView()
         }
     }
     Column(
@@ -341,47 +540,72 @@ private fun BookContent(
                 .fillMaxSize(),
     ) {
         BookTopBar(
-            book = detail.book,
+            state = state,
             onBack = onBack,
             showTitle = coverScrolledAway,
             showBack = showBack,
+            showMenu = true,
+            actions = actions,
         )
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding =
-                PaddingValues(
-                    start = NostosSpacing.screen,
-                    end = NostosSpacing.screen,
-                    top = NostosSpacing.xSmall,
-                    bottom = NostosSpacing.xScreen,
-                ),
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(top = NostosSpacing.xSmall, bottom = NostosSpacing.xScreen),
         ) {
-            item(key = "book-top") {
-                BookHeader(
-                    state = state,
-                    detail = detail,
-                    downloadActions = downloadActions,
-                    onRead = onRead,
-                    onListen = onListen,
-                    onHandoff = onHandoff,
-                )
-            }
-            item(key = "book-notes-heading") {
-                NotesHeading(count = state.annotations.size)
-                if (state.annotations.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.book_no_notes),
-                        modifier = Modifier.padding(bottom = NostosSpacing.small),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = NostosTheme.colors.muted,
-                    )
+            if (state.failures.isNotEmpty() || state.localError != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = NostosSpacing.small),
+                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                ) {
+                    state.localError?.let { localError ->
+                        BookLocalErrorNotice(
+                            error = localError,
+                            onDismiss = actions.onDismissLocalError,
+                        )
+                    }
+                    state.failures.firstOrNull()?.let { failure ->
+                        BookFailureNotice(
+                            failure = failure,
+                            onDismiss = { actions.onDismissFailure(failure) },
+                        )
+                    }
                 }
             }
-            itemsIndexed(
-                items = state.annotations,
-                key = { _, annotation -> annotation.id },
-            ) { index, annotation ->
+            BookHeader(
+                state = state,
+                detail = detail,
+                downloadActions = downloadActions,
+                onRead = onRead,
+                onListen = onListen,
+                onHandoff = onHandoff,
+                onOpenBook = onOpenBook,
+                actions = actions,
+            )
+            NotesHeading(count = state.annotations.size)
+            NostosActionRow(modifier = Modifier.padding(bottom = NostosSpacing.small)) {
+                NostosCompactButton(
+                    text = stringResource(R.string.book_add_note),
+                    onClick = actions.onAddNote,
+                    style = NostosButtonStyle.Outline,
+                )
+                NostosCompactButton(
+                    text = stringResource(R.string.book_add_photo_quote),
+                    onClick = actions.onAddPhotoQuote,
+                    style = NostosButtonStyle.Outline,
+                )
+            }
+            if (state.annotations.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.book_no_notes),
+                    modifier = Modifier.padding(bottom = NostosSpacing.small),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = NostosTheme.colors.muted,
+                )
+            }
+            state.annotations.forEachIndexed { index, annotation ->
                 BookAnnotationItem(
                     annotation = annotation,
                     topicNames = annotation.topicIds.mapNotNull { state.topicNames[it] },
@@ -390,14 +614,15 @@ private fun BookContent(
                     onOpenTopic = onOpenTopic,
                     onPlayClip = onPlayClip,
                     onRepin = { onRepin(annotation) },
+                    onEdit = { actions.onEditNote(annotation.id) },
+                    onDelete = { actions.onDeleteNote(annotation.id) },
                     isLast = index == state.annotations.lastIndex,
-                )
-            }
-            item(key = "book-details") {
-                BookAboutAndDetails(
-                    state = state,
-                    detail = detail,
-                    onOpenBook = onOpenBook,
+                    modifier =
+                        if (annotation.id == state.highlightId) {
+                            Modifier.bringIntoViewRequester(highlightRequester)
+                        } else {
+                            Modifier
+                        },
                 )
             }
         }
@@ -412,6 +637,8 @@ private fun BookHeader(
     onRead: () -> Unit,
     onListen: (String) -> Unit,
     onHandoff: (String) -> Unit,
+    onOpenBook: (String) -> Unit,
+    actions: BookPageUiActions,
 ) {
     val book = detail.book
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -456,6 +683,17 @@ private fun BookHeader(
                 }
             }
         }
+        BookVerdictSection(
+            state = state,
+            book = book,
+            detail = detail,
+            actions = actions,
+        )
+        BookStatusSection(
+            state = state,
+            book = book,
+            actions = actions,
+        )
         BookAction(
             state = state,
             detail = detail,
@@ -463,7 +701,17 @@ private fun BookHeader(
             onRead = onRead,
             onListen = onListen,
         )
+        BookFileUploadBlock(
+            upload = state.fileUpload,
+            onRetry = actions.onRetryReplaceFile,
+        )
         EditionHandoffAction(detail = detail, onHandoff = onHandoff)
+        BookAboutAndDetails(
+            state = state,
+            detail = detail,
+            onOpenBook = onOpenBook,
+            actions = actions,
+        )
     }
 }
 
@@ -559,6 +807,8 @@ private fun BookAction(
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     val book = detail.book
+    // A paper book has no file to read, so the page stepper is its only action.
+    if (book.type == BookType.Physical && state.primaryAction == BookPrimaryAction.None) return
     var confirmRemoveOpen by rememberSaveable(book.id) { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
@@ -597,29 +847,6 @@ private fun BookAction(
                         ),
                     onClick = { onListen(book.id) },
                     leadingIcon = painterResource(R.drawable.ic_headphones),
-                )
-                val listenLine =
-                    when {
-                        book.readingStatus == ReadingStatus.Finished -> {
-                            stringResource(R.string.library_status_finished)
-                        }
-
-                        !started -> {
-                            stringResource(R.string.home_progress_not_started)
-                        }
-
-                        else -> {
-                            stringResource(
-                                R.string.book_listen_progress,
-                                book.progressPercent.roundToInt().coerceIn(0, 100),
-                            )
-                        }
-                    }
-                Text(
-                    text = listenLine,
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
                 )
                 if (book.hasFile) {
                     Spacer(Modifier.height(NostosSpacing.medium))
@@ -665,13 +892,6 @@ private fun BookAction(
         if (state.primaryAction == BookPrimaryAction.Download && state.isDownloadIdle()) {
             Text(
                 text = stringResource(R.string.book_download_hint),
-                modifier = Modifier.padding(top = NostosSpacing.small),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        } else if (state.primaryAction == BookPrimaryAction.Read) {
-            Text(
-                text = readProgressText(book),
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 style = NostosType.detailMuted,
                 color = colors.lightText,
@@ -856,18 +1076,6 @@ private fun BookDownloadActionsRow(content: @Composable () -> Unit) {
     NostosActionRow(content = content)
 }
 
-@Composable
-private fun readProgressText(book: Book): String {
-    if (book.readingStatus == ReadingStatus.Finished) {
-        return stringResource(R.string.library_status_finished)
-    }
-    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
-    if (book.readingStatus == ReadingStatus.Unread && book.progressPercent <= 0.0) {
-        return stringResource(R.string.home_progress_not_started)
-    }
-    return stringResource(R.string.book_progress_read, percent)
-}
-
 private fun downloadFailureText(failure: DownloadFailure): Int =
     when (failure) {
         DownloadFailure.Interrupted -> R.string.book_download_failed_interrupted
@@ -922,10 +1130,17 @@ private fun BookAboutAndDetails(
     state: BookUiState,
     detail: BookDetail,
     onOpenBook: (String) -> Unit,
+    actions: BookPageUiActions,
 ) {
     val colors = NostosTheme.colors
     val book = detail.book
     Column(modifier = Modifier.fillMaxWidth()) {
+        BookReviewSection(
+            book = book,
+            detail = detail,
+            actions = actions,
+            canEdit = state.supportsBookEdit,
+        )
         if (state.description.isNotEmpty()) {
             SectionHeading(text = stringResource(R.string.book_about_heading))
             var expanded by rememberSaveable(book.id) { mutableStateOf(false) }
@@ -998,9 +1213,6 @@ private fun BookAboutAndDetails(
                 label = stringResource(R.string.book_detail_reading_status),
                 value = readingStatusLabel(book.readingStatus),
             )
-            if (book.rating > 0) {
-                CompactRatingRow(rating = book.rating)
-            }
             val series = seriesLine(book)
             if (series.isNotEmpty()) {
                 CompactDetailRow(
@@ -1056,61 +1268,6 @@ private fun CompactDetailRow(
 }
 
 @Composable
-private fun CompactRatingRow(rating: Int) {
-    val colors = NostosTheme.colors
-    val safeRating = rating.coerceIn(0, 5)
-    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
-    val stars: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            repeat(5) { index ->
-                Icon(
-                    painter =
-                        painterResource(
-                            if (index < safeRating) R.drawable.ic_star_filled else R.drawable.ic_star,
-                        ),
-                    contentDescription = null,
-                    modifier = Modifier.size(NostosSizes.iconTiny),
-                    tint = if (index < safeRating) colors.text else colors.lightText,
-                )
-                Spacer(Modifier.width(NostosSpacing.xSmall))
-            }
-            Text(
-                text = stringResource(R.string.book_rating_value, safeRating),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
-        }
-    }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (largeText) {
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.small)) {
-                Text(
-                    text = stringResource(R.string.book_detail_rating),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.height(NostosSpacing.xSmall))
-                stars()
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.book_detail_rating),
-                    modifier = Modifier.weight(1f),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-                stars()
-            }
-        }
-        LineDivider()
-    }
-}
-
-@Composable
 private fun displayLanguage(code: String?): String? {
     val raw = code?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     val locale = LocalConfiguration.current.locales[0]
@@ -1123,16 +1280,6 @@ private fun displayFormat(format: String?): String? {
     val raw = format?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return raw.uppercase(Locale.ROOT)
 }
-
-@Composable
-private fun readingStatusLabel(status: ReadingStatus): String =
-    stringResource(
-        when (status) {
-            ReadingStatus.Unread -> R.string.library_status_unread
-            ReadingStatus.Reading -> R.string.library_status_reading
-            ReadingStatus.Finished -> R.string.library_status_finished
-        },
-    )
 
 @Composable
 private fun EditionRow(
@@ -1259,7 +1406,10 @@ private fun BookAnnotationItem(
     onOpenTopic: (String) -> Unit,
     onPlayClip: (Annotation) -> Unit,
     onRepin: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
     isLast: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
@@ -1277,7 +1427,7 @@ private fun BookAnnotationItem(
                 .fillMaxWidth()
                 .padding(bottom = NostosSpacing.medium)
         }
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(modifier = modifier.fillMaxWidth()) {
         Column(modifier = itemModifier) {
             val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
             if (quote != null) {
@@ -1374,6 +1524,22 @@ private fun BookAnnotationItem(
                         )
                     }
                 }
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                NostosTextAction(
+                    text = stringResource(R.string.notes_edit_action),
+                    onClick = onEdit,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.notes_delete_action),
+                    onClick = onDelete,
+                    danger = true,
+                )
             }
         }
         if (!isLast) {

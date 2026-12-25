@@ -853,14 +853,16 @@ class NostosApi(
             readJson(response)
         }
 
-    /** Starts a resumable file upload for a book. */
+    /** Starts a resumable file upload for a book; [replace] replaces an existing file. */
     suspend fun createBookUpload(
         bookId: String,
         request: UploadCreateRequest,
+        replace: Boolean = false,
     ): UploadStatusResponse =
         call {
+            val suffix = if (replace) "?replace=true" else ""
             val response =
-                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads") {
+                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads$suffix") {
                     setBody(request)
                 }
             checkStatus(response)
