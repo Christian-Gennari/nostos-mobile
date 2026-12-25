@@ -35,6 +35,9 @@ class CaptureViewModelTest {
 
     private class Fixture(
         private val initialText: String? = null,
+        private val initialBookId: String? = null,
+        private val initialPage: String? = null,
+        private val initialMode: String? = null,
     ) {
         val pending = MutableStateFlow(emptyList<page.nostos.shared.repository.PendingBook>())
         val savedNotes = mutableListOf<SavedNote>()
@@ -79,6 +82,9 @@ class CaptureViewModelTest {
                 retryPendingBook = { retried += it },
                 savedState = savedState,
                 initialText = initialText,
+                initialBookId = initialBookId,
+                initialPage = initialPage,
+                initialMode = initialMode,
             )
     }
 
@@ -89,6 +95,24 @@ class CaptureViewModelTest {
         val page: Int?,
         val source: String,
     )
+
+    @Test
+    fun initialBookPageAndModePrefillTheCaptureFlow(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val photo = Fixture(initialBookId = "book-1", initialPage = "42", initialMode = "photo").create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Photo, photo.state.value.mode)
+            assertEquals("book-1", photo.state.value.photoBookId)
+            assertEquals("42", photo.state.value.photoPage)
+            assertEquals("book-1", photo.state.value.noteBookId)
+            assertEquals("42", photo.state.value.notePage)
+
+            val note = Fixture(initialBookId = "book-2", initialMode = "note").create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Note, note.state.value.mode)
+            assertEquals("book-2", note.state.value.noteBookId)
+            assertEquals("", note.state.value.notePage)
+        }
 
     @Test
     fun quickNoteSavesOfflineWithPageAndSource(): Unit =
