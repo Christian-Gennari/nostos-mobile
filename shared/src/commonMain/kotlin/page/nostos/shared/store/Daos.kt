@@ -134,7 +134,7 @@ internal interface BookDao {
                b.lastReadAtMillis, b.finishedAtMillis, b.favourite, b.rating, b.addedAtMillis,
                b.pageCount, b.personalReview, b.editionRating, b.editionReview, b.publisher,
                b.placeOfPublication, b.isbn, b.asin, b.edition, b.editor, b.translator,
-               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle
+               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle, b.duration, b.narrator
         FROM books b
         WHERE (:collectionId IS NULL OR EXISTS (
                 SELECT 1 FROM book_collections bc
@@ -175,7 +175,7 @@ internal interface BookDao {
                b.lastReadAtMillis, b.finishedAtMillis, b.favourite, b.rating, b.addedAtMillis,
                b.pageCount, b.personalReview, b.editionRating, b.editionReview, b.publisher,
                b.placeOfPublication, b.isbn, b.asin, b.edition, b.editor, b.translator,
-               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle
+               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle, b.duration, b.narrator
         FROM books b
         WHERE b.readingStatus = 'reading' AND b.lastReadAtMillis IS NOT NULL
         ORDER BY b.lastReadAtMillis DESC, b.id ASC
@@ -191,7 +191,7 @@ internal interface BookDao {
                b.lastReadAtMillis, b.finishedAtMillis, b.favourite, b.rating, b.addedAtMillis,
                b.pageCount, b.personalReview, b.editionRating, b.editionReview, b.publisher,
                b.placeOfPublication, b.isbn, b.asin, b.edition, b.editor, b.translator,
-               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle
+               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle, b.duration, b.narrator
         FROM books b
         WHERE b.workId = :workId AND b.id != :excludeId
         ORDER BY b.title COLLATE NOCASE ASC, b.id ASC

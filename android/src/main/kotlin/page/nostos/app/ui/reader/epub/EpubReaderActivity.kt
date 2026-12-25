@@ -82,6 +82,7 @@ import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.wrapWithAppLanguage
+import page.nostos.app.readalong.READ_ALONG_SKIP_SECONDS
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
@@ -89,6 +90,7 @@ import page.nostos.app.ui.reader.EditionSwitchLauncher
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
+import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.reader.ReadingStartMath
@@ -109,6 +111,7 @@ import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.Topic
 import java.io.File
 import java.util.Locale
@@ -141,7 +144,9 @@ class EpubReaderActivity : FragmentActivity() {
     private var askContext by mutableStateOf<AskNostosContext?>(null)
 
     private var readAloud: EpubReadAloud? = null
+    private var readAlongReader: EpubReadAlongSync? = null
     private var readAloudMoves = 0
+    private var movesHeld = false
     private var awaitChapterHref: String? = null
     private var awaitChapter: CompletableDeferred<Unit>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -290,9 +295,33 @@ class EpubReaderActivity : FragmentActivity() {
                 onDismissNotice = readAloudSession::dismissNotice,
                 onReadAloud = readAloudSession::chooseReadAloud,
             )
+        val readAlongSession = (application as NostosApplication).container.readAlongSession
+        val readAlongActions =
+            ReadAlongActions(
+                onTogglePlay = readAlongSession::togglePlay,
+                onSkipBack = { readAlongSession.skip(-READ_ALONG_SKIP_SECONDS) },
+                onSkipForward = { readAlongSession.skip(READ_ALONG_SKIP_SECONDS) },
+                onRate = readAlongSession::setRate,
+                onPrepareSync = { readAlongSession.prepareSync() },
+                onMatchPageToAudio = readAlongSession::matchPageToAudio,
+                onMatchAudioToPage = readAlongSession::matchAudioToPage,
+                onSelectEdition = readAlongSession::start,
+                onOpenInPlayer = { openReadAlongInPlayer() },
+                onReturnToAudio = readAlongSession::returnToAudio,
+                onPlayFromHere = readAlongSession::playFromHere,
+                onStop = readAlongSession::stop,
+                onDismissNotice = readAlongSession::dismissNotice,
+                onRetryLoad = readAlongSession::retryLoad,
+            )
         overlay.setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val readAloudState by readAloudSession.state.collectAsStateWithLifecycle()
+            val readAlongState by readAlongSession.state.collectAsStateWithLifecycle()
+            val container = (application as NostosApplication).container
+            val readAlongEnabled by
+                container.serverFeatures
+                    .observeSupports(ServerFeatures.READ_ALONG)
+                    .collectAsStateWithLifecycle(initialValue = false)
             val themeMode = state.preferences.theme.themeMode()
             val darkMode = state.preferences.theme.isDark
             val view = LocalView.current
@@ -316,6 +345,9 @@ class EpubReaderActivity : FragmentActivity() {
                         actions = remember { actions },
                         readAloudState = readAloudState,
                         readAloudActions = readAloudActions,
+                        readAlongState = readAlongState,
+                        readAlongActions = readAlongActions,
+                        readAlongEnabled = readAlongEnabled,
                     )
                     askContext?.let { context ->
                         AskNostosHost(
@@ -421,7 +453,21 @@ class EpubReaderActivity : FragmentActivity() {
                     )
                 }
             },
+            onListenAlong = { audioBookId ->
+                (application as NostosApplication).container.readAlongSession.start(audioBookId)
+            },
         )
+
+    private fun openReadAlongInPlayer() {
+        val container = (application as NostosApplication).container
+        val audioBookId = container.readAlongSession.handoffToPlayer() ?: return
+        container.requestPlayer(audioBookId)
+        startActivity(
+            Intent(this@EpubReaderActivity, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        finish()
+    }
 
     private fun switchToAudio(audioEditionId: String) {
         val container = (application as NostosApplication).container
@@ -606,14 +652,23 @@ class EpubReaderActivity : FragmentActivity() {
                         }
                     }
                 }
-            val cursor = EpubReadAloud(createReadAloudHost(pub))
+            val readAloudHost = createReadAloudHost(pub)
+            val cursor = EpubReadAloud(readAloudHost)
             readAloud = cursor
-            (application as NostosApplication).container.readAloudSession.attach(
+            val container = (application as NostosApplication).container
+            container.readAloudSession.attach(
                 source = cursor,
                 title =
                     viewModel.state.value.bookTitle
                         .takeIf { it.isNotBlank() },
             )
+            val syncReader =
+                EpubReadAlongSync(
+                    host = createReadAlongHost(readAloudHost),
+                    textBookId = viewModel.state.value.bookId,
+                )
+            readAlongReader = syncReader
+            container.readAlongSession.attach(syncReader)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
@@ -907,7 +962,10 @@ class EpubReaderActivity : FragmentActivity() {
                 awaitChapterHref = null
                 waiter.complete(Unit)
             }
-            if (readAloudMoves == 0) readAloud?.notifyUserMoved()
+            if (readAloudMoves == 0) {
+                readAloud?.notifyUserMoved()
+                (application as NostosApplication).container.readAlongSession.onReaderMoved()
+            }
         }
     }
 
@@ -1169,8 +1227,21 @@ class EpubReaderActivity : FragmentActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (!movesHeld) return
+        movesHeld = false
+        mainHandler.postDelayed({ readAloudMoves = maxOf(0, readAloudMoves - 1) }, RESUME_SETTLE_MILLIS)
+    }
+
+    // While the screen is off the voice still turns pages, but the web view
+    // reports those moves only after it draws again. They are not the reader's.
     override fun onPause() {
         super.onPause()
+        if (!movesHeld) {
+            movesHeld = true
+            readAloudMoves++
+        }
         viewModel.flushPosition()
     }
 
@@ -1182,8 +1253,11 @@ class EpubReaderActivity : FragmentActivity() {
     override fun onDestroy() {
         locatorJob?.cancel()
         locatorJob = null
-        (application as NostosApplication).container.readAloudSession.detach(readAloud)
+        val container = (application as NostosApplication).container
+        container.readAloudSession.detach(readAloud)
         readAloud = null
+        container.readAlongSession.detach(readAlongReader)
+        readAlongReader = null
         awaitChapter = null
         awaitChapterHref = null
         mainHandler.removeCallbacksAndMessages(null)
@@ -1194,6 +1268,30 @@ class EpubReaderActivity : FragmentActivity() {
         publication = null
         super.onDestroy()
     }
+
+    private fun createReadAlongHost(readAloudHost: EpubReadAloudHost): EpubReadAlongSyncHost =
+        object : EpubReadAlongSyncHost {
+            override fun currentSpineIndex(): Int = readAloudHost.currentSpineIndex()
+
+            override suspend fun displaySection(index: Int): Boolean = readAloudHost.displaySection(index)
+
+            override suspend fun showSpan(
+                spineIndex: Int,
+                start: Int,
+                length: Int,
+                turnPage: Boolean,
+            ) {
+                readAloudHost.showSpan(spineIndex, start, length, turnPage)
+            }
+
+            override fun clearMark() = readAloudHost.clearMark()
+
+            override suspend fun visibleProseOffset(): Int? {
+                val nav = navigator ?: return null
+                val json = parseJsonObject(nav.evaluateJavascript(READ_ALONG_VISIBLE_OFFSET_SCRIPT)) ?: return null
+                return if (json.optBoolean("found")) json.optInt("offset") else null
+            }
+        }
 
     private fun createReadAloudHost(pub: Publication): EpubReadAloudHost =
         object : EpubReadAloudHost {
@@ -1354,6 +1452,7 @@ class EpubReaderActivity : FragmentActivity() {
         const val SCRIPT_RETRY_MILLIS = 80L
         const val PROGRESSION_SETTLE_MILLIS = 80L
         const val READ_ALOUD_MOVE_SETTLE_MILLIS = 400L
+        const val RESUME_SETTLE_MILLIS = 1500L
         const val READ_ALOUD_CHAPTER_TIMEOUT_MILLIS = 5000L
         const val READ_ALOUD_PAGE_POLL_ATTEMPTS = 15
         const val READ_ALOUD_PAGE_POLL_MILLIS = 50L
@@ -1361,5 +1460,7 @@ class EpubReaderActivity : FragmentActivity() {
             "(function(){ var N=window.NostosCfi; if(!N||!N.normalizedProse){ return {found:false}; } return {found:true, text:N.normalizedProse(document)}; })()"
         const val READ_ALOUD_VISIBLE_OFFSET_SCRIPT =
             "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var selected = N.selectionProseOffset ? N.selectionProseOffset(document) : -1; if (selected >= 0) { window.getSelection().removeAllRanges(); } var offset = selected >= 0 ? selected : N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
+        const val READ_ALONG_VISIBLE_OFFSET_SCRIPT =
+            "(function(){ var N=window.NostosCfi; if(!N||!N.firstVisibleProseOffset){ return {found:false}; } var offset = N.firstVisibleProseOffset(document); return {found: offset >= 0, offset: offset}; })()"
     }
 }

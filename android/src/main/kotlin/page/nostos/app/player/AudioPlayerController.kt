@@ -2,7 +2,6 @@ package page.nostos.app.player
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -520,10 +519,16 @@ class AudioPlayerController(
 
     /** Stops playback, saves the playhead and stops the foreground service. */
     fun stop() {
-        val exo = player ?: return
-        exo.pause()
-        clearSleepTimer()
-        persistPositionAsync()
+        loadJob?.cancel()
+        loadJob = null
+        val exo = player
+        if (exo != null) {
+            exo.pause()
+            clearSleepTimer()
+            persistPositionAsync()
+        }
+        // A cancelled load never reaches its own end state.
+        if (mutableState.value.loading) mutableState.value = PlayerUiState()
         runCatching { appContext.stopService(Intent(appContext, NostosAudioService::class.java)) }
     }
 
@@ -736,11 +741,13 @@ class AudioPlayerController(
             }
     }
 
+    /**
+     * Starts the service plainly: Media3 moves it to the foreground itself when
+     * the sound starts. A foreground start would end the app when a book that
+     * cannot load never starts to play.
+     */
     private fun ensureServiceStarted() {
-        runCatching {
-            val intent = Intent(appContext, NostosAudioService::class.java)
-            ContextCompat.startForegroundService(appContext, intent)
-        }
+        runCatching { appContext.startService(Intent(appContext, NostosAudioService::class.java)) }
     }
 
     companion object {

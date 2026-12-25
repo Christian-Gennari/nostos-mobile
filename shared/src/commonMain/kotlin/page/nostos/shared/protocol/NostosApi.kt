@@ -700,6 +700,97 @@ class NostosApi(
             }
         }
 
+    /**
+     * Reads the read-along sync status for a `(textBookId, audioBookId)` pair.
+     * Unavailable or not started pairs answer [BookSyncStatus.NOT_STARTED].
+     */
+    suspend fun readAlongStatus(
+        textBookId: String,
+        audioBookId: String,
+    ): BookSyncStatusDto =
+        call {
+            val response =
+                authenticatedGet(
+                    "/mobile/v1/books/${textBookId.encodeURLPathPart()}/sync/${audioBookId.encodeURLPathPart()}/status",
+                )
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
+     * Opts in to preparing (or re-preparing) the dense read-along sync map for
+     * a pair. The server answers 202 when queued or 200 when the current map
+     * already answers. A refusal keeps its status and safe message.
+     */
+    suspend fun prepareReadAlong(
+        textBookId: String,
+        audioBookId: String,
+        request: PrepareBookSyncRequest = PrepareBookSyncRequest(),
+    ): BookSyncStatusDto =
+        call {
+            val response =
+                authenticatedPost(
+                    "/mobile/v1/books/${textBookId.encodeURLPathPart()}/sync/${audioBookId.encodeURLPathPart()}/prepare",
+                ) {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
+     * Fetches the dense read-along sync map for a pair. Sends [ifNoneMatch]
+     * as `If-None-Match`, so an unchanged map answers [SyncMapFetchResult.NotModified].
+     */
+    suspend fun readAlongMap(
+        textBookId: String,
+        audioBookId: String,
+        ifNoneMatch: String? = null,
+    ): SyncMapFetchResult =
+        call {
+            val token = tokenOrFail()
+            val response =
+                client.get(
+                    url("/mobile/v1/books/${textBookId.encodeURLPathPart()}/sync/${audioBookId.encodeURLPathPart()}/map"),
+                ) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Application.Json)
+                    if (!ifNoneMatch.isNullOrBlank()) {
+                        header(HttpHeaders.IfNoneMatch, quoteEtag(ifNoneMatch))
+                    }
+                }
+            val status = response.status.value
+            when {
+                status == 304 -> {
+                    SyncMapFetchResult.NotModified
+                }
+
+                status in 200..299 -> {
+                    val map = readJson<SyncMapDocumentDto>(response)
+                    SyncMapFetchResult.Modified(
+                        map = map,
+                        etag = normalizeEtag(response.headers[HttpHeaders.ETag]),
+                    )
+                }
+
+                else -> {
+                    checkStatus(response)
+                    throw NostosError.MalformedAnswer()
+                }
+            }
+        }
+
+    private fun quoteEtag(raw: String): String {
+        val trimmed = raw.trim().removePrefix("W/")
+        return if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) trimmed else "\"$trimmed\""
+    }
+
+    private fun normalizeEtag(raw: String?): String? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val unquoted = trimmed.removePrefix("W/").trim().trim('"')
+        return unquoted.takeIf { it.isNotEmpty() }
+    }
+
     /** Reads the whole To read list. */
     suspend fun readingList(): ReadingListResponse =
         call {

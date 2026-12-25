@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,6 +66,7 @@ import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.shared.repository.BookSummary
 import java.util.Locale
 import kotlin.math.abs
 
@@ -232,7 +234,7 @@ private fun ReadAloudTransport(
 }
 
 @Composable
-private fun TransportDivider(modifier: Modifier = Modifier) {
+internal fun TransportDivider(modifier: Modifier = Modifier) {
     val colors = NostosTheme.colors
     Box(
         modifier =
@@ -382,19 +384,44 @@ private fun ToggleButton(
     state: ReadAloudUiState,
     actions: ReadAloudActions,
 ) {
+    val pauseLabel = stringResource(R.string.read_aloud_pause)
+    val resumeLabel = stringResource(R.string.read_aloud_resume)
+    val busyLabel = stringResource(R.string.read_aloud_busy)
+    TransportToggle(
+        playing = state.playing,
+        buffering = state.buffering,
+        pauseLabel = pauseLabel,
+        playLabel = resumeLabel,
+        busyLabel = busyLabel,
+        onClick = { if (state.playing) actions.onPause() else actions.onResume() },
+        tag = "read-aloud-toggle",
+    )
+}
+
+/** The round play/pause control both reader transports share. */
+@Composable
+internal fun TransportToggle(
+    playing: Boolean,
+    buffering: Boolean,
+    pauseLabel: String,
+    playLabel: String,
+    busyLabel: String,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
     val colors = NostosTheme.colors
     val reducedMotion = LocalReducedMotion.current
     var waiting by remember { mutableStateOf(false) }
-    LaunchedEffect(state.buffering) {
+    LaunchedEffect(buffering) {
         waiting = false
-        if (state.buffering) {
+        if (buffering) {
             delay(ReaderSizes.READ_ALOUD_RING_DELAY_MS)
             waiting = true
         }
     }
-    val label = stringResource(if (state.playing) R.string.read_aloud_pause else R.string.read_aloud_resume)
-    val busyLabel = stringResource(R.string.read_aloud_busy)
-    Box(modifier = Modifier.size(NostosSizes.touchTarget), contentAlignment = Alignment.Center) {
+    val label = if (playing) pauseLabel else playLabel
+    Box(modifier = modifier.size(NostosSizes.touchTarget), contentAlignment = Alignment.Center) {
         if (waiting) {
             if (reducedMotion) {
                 Box(
@@ -424,15 +451,15 @@ private fun ToggleButton(
                     .clickable(
                         role = Role.Button,
                         onClickLabel = label,
-                        onClick = { if (state.playing) actions.onPause() else actions.onResume() },
+                        onClick = onClick,
                     ).semantics {
                         contentDescription = label
                         if (waiting) stateDescription = busyLabel
-                    }.testTag("read-aloud-toggle"),
+                    }.testTag(tag),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                painter = painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
                 contentDescription = null,
                 modifier = Modifier.size(ReaderSizes.readAloudToggleIcon),
                 tint = colors.onPrimary,
@@ -476,8 +503,8 @@ private fun SpeedControl(
 
 /**
  * "Listen while reading": the ways this ebook can be heard without leaving the
- * page. Paired audiobook rows arrive in a later change; today the sheet holds
- * the read-aloud row.
+ * page, one row each. Paired audiobooks come first (when the server has the
+ * read-along routes and the work has one), then the read-aloud voice.
  */
 @Composable
 fun ListenWhileReadingSheet(
@@ -485,8 +512,13 @@ fun ListenWhileReadingSheet(
     readAloudOffered: Boolean,
     onReadAloud: () -> Unit,
     onDismiss: () -> Unit,
+    audiobooks: List<BookSummary> = emptyList(),
+    readAlongEnabled: Boolean = false,
+    syncsText: Boolean = readAlongEnabled,
+    onAudiobook: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    val paired = if (readAlongEnabled) audiobooks else emptyList()
     ReaderBottomSheet(onDismiss = onDismiss, scrollable = true) {
         ReaderSheetHeader(
             title = stringResource(R.string.listen_sheet_title),
@@ -501,14 +533,57 @@ fun ListenWhileReadingSheet(
                 color = colors.muted,
             )
         }
-        if (readAloudOffered) {
-            NostosChoiceRow(
-                title = stringResource(R.string.listen_sheet_read_aloud_title),
-                meta = stringResource(R.string.listen_sheet_read_aloud_meta),
-                leadingIcon = painterResource(R.drawable.ic_waveform),
-                onClick = onReadAloud,
-                modifier = Modifier.testTag("listen-dialog-read-aloud"),
-            )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        ) {
+            paired.forEach { edition ->
+                val details =
+                    audiobookDetails(
+                        edition = edition,
+                        separator = stringResource(R.string.listen_sheet_audiobook_separator),
+                    )
+                NostosChoiceRow(
+                    title = stringResource(R.string.listen_sheet_paired_audiobook_title),
+                    subtitle = details.takeIf { it.isNotEmpty() },
+                    meta =
+                        stringResource(
+                            if (syncsText) {
+                                R.string.listen_sheet_paired_audiobook_marks
+                            } else {
+                                R.string.listen_sheet_paired_audiobook_page
+                            },
+                        ),
+                    leadingIcon = painterResource(R.drawable.ic_headphones),
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_caret_right),
+                            contentDescription = null,
+                            modifier = Modifier.size(ReaderSizes.readAlongRowTrail),
+                            tint = colors.muted,
+                        )
+                    },
+                    onClick = { onAudiobook(edition.id) },
+                    modifier = Modifier.testTag("listen-dialog-audiobook"),
+                )
+            }
+            if (readAloudOffered) {
+                NostosChoiceRow(
+                    title = stringResource(R.string.listen_sheet_read_aloud_title),
+                    meta = stringResource(R.string.listen_sheet_read_aloud_meta),
+                    leadingIcon = painterResource(R.drawable.ic_waveform),
+                    onClick = onReadAloud,
+                    modifier = Modifier.testTag("listen-dialog-read-aloud"),
+                )
+            }
         }
     }
 }
+
+private fun audiobookDetails(
+    edition: BookSummary,
+    separator: String,
+): String =
+    listOf(edition.duration, edition.narrator, edition.edition)
+        .mapNotNull { it?.trim()?.takeIf { part -> part.isNotEmpty() } }
+        .joinToString(separator)
