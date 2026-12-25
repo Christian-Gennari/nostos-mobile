@@ -5,15 +5,11 @@ import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,8 +85,7 @@ import page.nostos.app.ui.components.LocalCoverSharedTransition
 import page.nostos.app.ui.components.LocalReducedMotion
 import page.nostos.app.ui.components.NostosNavigationBar
 import page.nostos.app.ui.components.NostosNavigationRail
-import page.nostos.app.ui.components.SCREEN_FADE_IN_MILLIS
-import page.nostos.app.ui.components.SCREEN_FADE_OUT_MILLIS
+import page.nostos.app.ui.components.ScreenMotion
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
 import page.nostos.app.ui.reader.ReaderLauncher
@@ -421,7 +416,11 @@ private fun AppNavHost(
                                 onTogglePlay = togglePlay,
                             )
                         }
-                        if (showBottomBar) {
+                        AnimatedVisibility(
+                            visible = showBottomBar,
+                            enter = ScreenMotion.barEnter(reducedMotion),
+                            exit = ScreenMotion.barExit(reducedMotion),
+                        ) {
                             NostosNavigationBar(
                                 currentDestination = currentDestination,
                                 onSelect = selectTopLevel,
@@ -460,18 +459,12 @@ private fun AppNavHost(
                             navController = navController,
                             startDestination = startDestination,
                             modifier = Modifier.fillMaxSize(),
-                            enterTransition = {
-                                if (reducedMotion) EnterTransition.None else fadeIn(tween(SCREEN_FADE_IN_MILLIS))
-                            },
-                            exitTransition = {
-                                if (reducedMotion) ExitTransition.None else fadeOut(tween(SCREEN_FADE_OUT_MILLIS))
-                            },
-                            popEnterTransition = {
-                                if (reducedMotion) EnterTransition.None else fadeIn(tween(SCREEN_FADE_IN_MILLIS))
-                            },
-                            popExitTransition = {
-                                if (reducedMotion) ExitTransition.None else fadeOut(tween(SCREEN_FADE_OUT_MILLIS))
-                            },
+                            enterTransition = { ScreenMotion.enter(reducedMotion) },
+                            exitTransition = { ScreenMotion.exit(reducedMotion) },
+                            popEnterTransition = { ScreenMotion.popEnter(reducedMotion) },
+                            popExitTransition = { ScreenMotion.popExit(reducedMotion) },
+                            predictivePopEnterTransition = { ScreenMotion.popEnter(reducedMotion) },
+                            predictivePopExitTransition = { ScreenMotion.popExit(reducedMotion) },
                         ) {
                             composable<ConnectRoute> {
                                 val viewModel: ConnectViewModel = viewModel(factory = factory)
