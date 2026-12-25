@@ -1,48 +1,76 @@
 package page.nostos.app.ui.components
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
+import page.nostos.app.ui.theme.NostosColors
+import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.server.ServerAddressError
 
-/** A quiet inline message separated by lines, never a card. */
+private fun noticeFill(
+    danger: Boolean,
+    colors: NostosColors,
+) = if (danger) {
+    lerp(colors.surface, colors.error, NostosSizes.NOTICE_DANGER_FILL_ALPHA)
+} else {
+    colors.surface
+}
+
+private fun noticeBorder(
+    danger: Boolean,
+    colors: NostosColors,
+) = if (danger) {
+    colors.error.copy(alpha = NostosSizes.NOTICE_DANGER_BORDER_ALPHA)
+} else {
+    colors.border
+}
+
+/** A quiet inline message in the web app's bordered 10 dp notice box. */
 @Composable
 fun QuietNotice(
     text: String,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        LineDivider()
-        Spacer(Modifier.height(NostosSpacing.medium))
+    val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(noticeFill(false, colors), shape)
+                .border(NostosSpacing.hairline, noticeBorder(false, colors), shape)
+                .padding(NostosSizes.noticePadding),
+    ) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyLarge,
             color = colors.muted,
         )
-        Spacer(Modifier.height(NostosSpacing.medium))
-        LineDivider()
     }
 }
 
 /**
- * A quiet inline message separated by lines, never a card. Errors explain
+ * A bordered notice with a heading, body and optional actions. Errors explain
  * what happened and what to do, with actions passed by the screen.
  */
 @Composable
@@ -50,17 +78,24 @@ fun HelpNotice(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    danger: Boolean = false,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        LineDivider()
-        Spacer(Modifier.height(NostosSpacing.medium))
+    val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(noticeFill(danger, colors), shape)
+                .border(NostosSpacing.hairline, noticeBorder(danger, colors), shape)
+                .padding(NostosSizes.noticePadding),
+    ) {
         Text(
             text = title,
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
-            color = colors.text,
+            color = if (danger) colors.error else colors.text,
         )
         Spacer(Modifier.height(NostosSpacing.xSmall))
         Text(
@@ -74,7 +109,6 @@ fun HelpNotice(
                 content = actions,
             )
         }
-        LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
     }
 }
 
@@ -82,12 +116,14 @@ fun HelpNotice(
 fun HelpTextNotice(
     help: HelpText,
     modifier: Modifier = Modifier,
+    danger: Boolean = false,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     HelpNotice(
         title = stringResource(help.title),
         body = helpBodyText(help),
         modifier = modifier,
+        danger = danger,
         actions = actions,
     )
 }

@@ -1,6 +1,7 @@
 package page.nostos.app.ui.reader
 
 import androidx.compose.ui.unit.dp
+import page.nostos.app.ui.theme.NostosSizes
 
 /** Tokens for the reader overlay, so composables carry no raw sizes. */
 object ReaderSizes {
@@ -8,7 +9,7 @@ object ReaderSizes {
     val footerActionHeight = 64.dp
     val selectionBarMaxWidth = 420.dp
     val selectionBarEstimatedHeight = 180.dp
-    val selectionBarCorner = 12.dp
+    val selectionBarCorner = NostosSizes.menuCorner
     val selectionBarPadding = 10.dp
     val selectionBarShadow = 8.dp
     val penDot = 30.dp
@@ -17,12 +18,12 @@ object ReaderSizes {
     val sheetMaxWidth = 560.dp
     val sheetMaxHeight = 600.dp
     val sheetListMaxHeight = 420.dp
-    val sheetCorner = 20.dp
+    val sheetCorner = NostosSizes.sheetCorner
     val sheetPadding = 20.dp
-    val dialogMaxWidth = 420.dp
-    val dialogCorner = 12.dp
-    val imageCorner = 8.dp
-    val progressBarHeight = 3.dp
+    val dialogMaxWidth = NostosSizes.dialogMaxWidth
+    val dialogCorner = NostosSizes.dialogCorner
+    val imageCorner = NostosSizes.corner
+    val progressBarHeight = NostosSizes.progressTrack
     val noteFieldMinHeight = 120.dp
     val previewLineHeight = 22.dp
     const val SHEET_HEIGHT_FRACTION = 0.78f

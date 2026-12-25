@@ -257,7 +257,7 @@ fun TopicLabel(
     }
 }
 
-/** A calm empty state: what is missing and the next step. */
+/** A calm centred empty state: what is missing and the next step. */
 @Composable
 fun EmptyState(
     title: String,
@@ -268,27 +268,27 @@ fun EmptyState(
     val colors = NostosTheme.colors
     Column(
         modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.xScreen),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
             painter = painterResource(R.drawable.ic_nostos_mark),
             contentDescription = null,
-            modifier =
-                Modifier
-                    .offset(x = -NostosSizes.emptyMarkInset)
-                    .size(NostosSizes.emptyMarkSize),
-            tint = colors.lightText,
+            modifier = Modifier.size(NostosSizes.emptyStateMarkSize),
+            tint = colors.faint,
         )
         Spacer(Modifier.height(NostosSpacing.large))
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = NostosType.emptyMessage,
             color = colors.text,
+            textAlign = TextAlign.Center,
         )
         Text(
             text = body,
             modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
+            style = NostosType.emptyDetail,
+            color = colors.lightText,
+            textAlign = TextAlign.Center,
         )
         if (action != null) {
             Spacer(Modifier.height(NostosSpacing.xLarge))
@@ -361,7 +361,7 @@ fun NostosNavigationRail(
                 Modifier
                     .width(NostosSpacing.hairline)
                     .fillMaxHeight()
-                    .background(colors.border),
+                    .background(colors.dockBorder),
         )
     }
 }
@@ -396,7 +396,7 @@ private fun NavRailDestinationItem(
             iconRes = if (selected) destination.selectedIcon else destination.icon,
             tint = if (selected) colors.text else colors.muted,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(NostosSizes.navLabelGap))
         Text(
             text = label,
             style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
@@ -433,14 +433,14 @@ fun NostosNavigationBar(
                 .background(colors.dockSurface)
                 .testTag("nostos-navigation-bar"),
     ) {
-        HorizontalDivider(thickness = NostosSpacing.hairline, color = colors.border)
+        HorizontalDivider(thickness = NostosSpacing.hairline, color = colors.dockBorder)
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .heightIn(min = 60.dp)
-                    .padding(horizontal = NostosSpacing.xSmall, vertical = 6.dp),
+                    .heightIn(min = NostosSizes.navBarHeight)
+                    .padding(horizontal = NostosSpacing.xSmall, vertical = NostosSizes.navBarVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             leading.forEach { destination ->
@@ -492,7 +492,7 @@ private fun NavBarDestinationItem(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(NostosSizes.navItemCorner))
                 .selectable(
                     selected = selected,
                     role = Role.Tab,
@@ -500,7 +500,7 @@ private fun NavBarDestinationItem(
                 ).semantics(mergeDescendants = true) {
                     contentDescription = label
                     stateDescription = state
-                }.padding(vertical = 2.dp),
+                }.padding(vertical = NostosSizes.navItemPaddingVertical),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -509,7 +509,7 @@ private fun NavBarDestinationItem(
             iconRes = if (selected) destination.selectedIcon else destination.icon,
             tint = if (selected) colors.text else colors.muted,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(NostosSizes.navLabelGap))
         Text(
             text = label,
             style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
@@ -532,13 +532,13 @@ private fun NavIconPill(
     Box(
         modifier =
             Modifier
-                .size(width = 52.dp, height = 28.dp)
+                .size(width = NostosSizes.navPillWidth, height = NostosSizes.navPillHeight)
                 .background(
                     if (selected) colors.dockPill else Color.Transparent,
                     shape,
                 ).then(
                     if (selected) {
-                        Modifier.border(NostosSpacing.hairline, colors.border.copy(alpha = 0.75f), shape)
+                        Modifier.border(NostosSpacing.hairline, colors.dockBorder, shape)
                     } else {
                         Modifier
                     },
@@ -548,7 +548,7 @@ private fun NavIconPill(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(NostosSizes.navIconSize),
             tint = tint,
         )
     }
@@ -565,11 +565,11 @@ private fun NavAskItem(
     val fullLabel = stringResource(R.string.ask_nostos)
     val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
     val shape = RoundedCornerShape(percent = 50)
-    val pillBackground = if (selected) colors.accent else colors.accent.copy(alpha = 0.14f)
-    val pillBorder = if (selected) colors.accent else colors.accent.copy(alpha = 0.28f)
+    val pillBackground = if (selected) colors.accentFill else colors.accent.copy(alpha = 0.14f)
+    val pillBorder = if (selected) colors.accentFill else colors.accent.copy(alpha = 0.28f)
     val iconTint =
         if (selected) {
-            if (colors.isLight) Color.White else colors.onPrimary
+            colors.onAccentFill
         } else {
             colors.accent
         }
@@ -577,7 +577,7 @@ private fun NavAskItem(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(NostosSizes.navItemCorner))
                 .clickable(
                     role = Role.Button,
                     onClickLabel = fullLabel,
@@ -585,7 +585,7 @@ private fun NavAskItem(
                 ).semantics(mergeDescendants = true) {
                     contentDescription = fullLabel
                     stateDescription = state
-                }.padding(vertical = 2.dp)
+                }.padding(vertical = NostosSizes.navItemPaddingVertical)
                 .testTag("nostos-nav-ask"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -593,7 +593,7 @@ private fun NavAskItem(
         Box(
             modifier =
                 Modifier
-                    .size(width = 52.dp, height = 28.dp)
+                    .size(width = NostosSizes.navPillWidth, height = NostosSizes.navPillHeight)
                     .background(pillBackground, shape)
                     .border(NostosSpacing.hairline, pillBorder, shape),
             contentAlignment = Alignment.Center,
@@ -601,11 +601,11 @@ private fun NavAskItem(
             Icon(
                 painter = painterResource(R.drawable.ic_sparkle_filled),
                 contentDescription = null,
-                modifier = Modifier.size(19.dp),
+                modifier = Modifier.size(NostosSizes.navAskIconSize),
                 tint = iconTint,
             )
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(NostosSizes.navLabelGap))
         Text(
             text = label,
             style = NostosType.navLabelSelected,
@@ -633,7 +633,7 @@ private fun NavAccountItem(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(NostosSizes.navItemCorner))
                 .clickable(
                     role = Role.Button,
                     onClickLabel = openLabel,
@@ -641,7 +641,7 @@ private fun NavAccountItem(
                 ).semantics(mergeDescendants = true) {
                     contentDescription = label
                     stateDescription = state
-                }.padding(vertical = 2.dp)
+                }.padding(vertical = NostosSizes.navItemPaddingVertical)
                 .testTag("nostos-nav-account"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -649,13 +649,13 @@ private fun NavAccountItem(
         Box(
             modifier =
                 Modifier
-                    .size(width = 52.dp, height = 28.dp)
+                    .size(width = NostosSizes.navPillWidth, height = NostosSizes.navPillHeight)
                     .background(
                         if (selected) colors.dockPill else Color.Transparent,
                         shape,
                     ).then(
                         if (selected) {
-                            Modifier.border(NostosSpacing.hairline, colors.border.copy(alpha = 0.75f), shape)
+                            Modifier.border(NostosSpacing.hairline, colors.dockBorder, shape)
                         } else {
                             Modifier
                         },
@@ -668,7 +668,7 @@ private fun NavAccountItem(
                 highlighted = selected,
             )
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(NostosSizes.navLabelGap))
         Text(
             text = label,
             style = if (selected) NostosType.navLabelSelected else MaterialTheme.typography.labelMedium,
