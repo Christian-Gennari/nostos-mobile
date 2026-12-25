@@ -11,8 +11,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import page.nostos.app.data.BookFileMetadata
 import page.nostos.app.data.IsbnMetadata
 import page.nostos.app.data.OcrEngine
+import page.nostos.app.data.StagedSharedFile
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.CaptureSources
 import page.nostos.shared.repository.OcrLine
@@ -35,6 +37,7 @@ enum class CaptureBookError {
     MissingTitle,
     InvalidIsbn,
     SaveFailed,
+    FileFailed,
 }
 
 /** What was just saved, for the confirmation notice and share fallback. */
@@ -111,6 +114,7 @@ class CaptureViewModel(
         captureSource: String,
     ) -> String,
     private val addPaperBook: suspend (PaperBookDraft) -> String,
+    private val addSharedFileBook: suspend (PaperBookDraft, StagedSharedFile) -> String? = { _, _ -> null },
     private val isOnline: () -> Boolean,
     private val lookupIsbn: suspend (String) -> IsbnMetadata?,
     private val ocrEngine: OcrEngine,
@@ -119,18 +123,35 @@ class CaptureViewModel(
     private val retryPendingBook: (String) -> Unit,
     private val savedState: SavedStateHandle,
     initialText: String? = null,
-    initialMode: CaptureMode = CaptureMode.Note,
+    initialBookTitle: String? = null,
+    initialBookAuthor: String? = null,
+    initialBookIsbn: String? = null,
+    private val initialBookPublishedDate: String? = null,
+    private val acquireEntryId: String? = null,
+    private val onAcquireBook: (suspend (String, String) -> Unit)? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
+    initialMode: String? = null,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
             CaptureUiState(
-                mode = initialMode,
-                noteBookId = savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
+                mode =
+                    if (!initialBookTitle.isNullOrBlank() || !initialBookIsbn.isNullOrBlank()) {
+                        CaptureMode.Book
+                    } else {
+                        captureModeFrom(initialMode)
+                    },
+                noteBookId =
+                    initialBookId?.takeIf { it.isNotBlank() }
+                        ?: savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
-                notePage = savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
-                bookTitle = savedState.get<String>(KEY_BOOK_TITLE).orEmpty(),
-                bookAuthor = savedState.get<String>(KEY_BOOK_AUTHOR).orEmpty(),
-                bookIsbn = savedState.get<String>(KEY_BOOK_ISBN).orEmpty(),
+                notePage = initialPage?.takeIf { it.isNotBlank() } ?: savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
+                photoBookId = initialBookId?.takeIf { it.isNotBlank() },
+                photoPage = initialPage?.takeIf { it.isNotBlank() }.orEmpty(),
+                bookTitle = savedState.get<String>(KEY_BOOK_TITLE) ?: initialBookTitle.orEmpty(),
+                bookAuthor = savedState.get<String>(KEY_BOOK_AUTHOR) ?: initialBookAuthor.orEmpty(),
+                bookIsbn = savedState.get<String>(KEY_BOOK_ISBN) ?: initialBookIsbn.orEmpty(),
             ),
         )
     val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
@@ -504,7 +525,7 @@ class CaptureViewModel(
                             isbn = isbn,
                             subtitle = current.bookLookupSubtitle,
                             publisher = current.bookLookupPublisher,
-                            publishedDate = current.bookLookupPublishedDate,
+                            publishedDate = current.bookLookupPublishedDate ?: initialBookPublishedDate,
                             pageCount = current.bookLookupPageCount,
                         ),
                     )
@@ -517,25 +538,97 @@ class CaptureViewModel(
                 mutableState.update { it.copy(bookSaving = false, bookError = CaptureBookError.SaveFailed) }
                 return@launch
             }
-            savedState.remove<String>(KEY_BOOK_TITLE)
-            savedState.remove<String>(KEY_BOOK_AUTHOR)
-            savedState.remove<String>(KEY_BOOK_ISBN)
-            mutableState.update {
-                it.copy(
-                    bookSaving = false,
-                    bookTitle = "",
-                    bookAuthor = "",
-                    bookIsbn = "",
-                    bookLookupFailed = false,
-                    bookLookupSubtitle = null,
-                    bookLookupPublisher = null,
-                    bookLookupPublishedDate = null,
-                    bookLookupPageCount = null,
-                    savedNotice = CaptureSavedNotice.PaperBook,
-                )
-            }
-            onBookQueued(localId)
+            finishBookSave(localId)
         }
+    }
+
+    fun saveSharedFile(
+        staged: StagedSharedFile,
+        metadata: BookFileMetadata,
+    ) {
+        val current = mutableState.value
+        if (current.bookSaving) return
+        val title =
+            current.bookTitle
+                .trim()
+                .ifEmpty { metadata.title?.trim().orEmpty() }
+                .ifEmpty { staged.fileName.substringBeforeLast('.').trim() }
+        if (title.isEmpty()) {
+            mutableState.update { it.copy(scannerOpen = false, bookError = CaptureBookError.MissingTitle) }
+            return
+        }
+        val rawIsbn = current.bookIsbn.trim().takeIf { it.isNotEmpty() }
+        val isbn = rawIsbn?.let(::normalizeIsbn)
+        if (rawIsbn != null && isbn == null) {
+            mutableState.update { it.copy(scannerOpen = false, bookError = CaptureBookError.InvalidIsbn) }
+            return
+        }
+        val author =
+            current.bookAuthor
+                .trim()
+                .ifEmpty { metadata.author?.trim().orEmpty() }
+                .takeIf { it.isNotEmpty() }
+        mutableState.update { it.copy(bookSaving = true, bookError = null, scannerOpen = false) }
+        viewModelScope.launch {
+            val localId =
+                try {
+                    addSharedFileBook(
+                        PaperBookDraft(
+                            title = title,
+                            author = author,
+                            isbn = isbn,
+                            subtitle = current.bookLookupSubtitle,
+                            publisher = current.bookLookupPublisher,
+                            publishedDate = current.bookLookupPublishedDate ?: initialBookPublishedDate,
+                            pageCount = current.bookLookupPageCount,
+                        ),
+                        staged,
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            if (localId.isNullOrBlank()) {
+                mutableState.update { it.copy(bookSaving = false, bookError = CaptureBookError.SaveFailed) }
+                return@launch
+            }
+            finishBookSave(localId)
+        }
+    }
+
+    fun showBookFileFailed() {
+        mutableState.update { it.copy(bookError = CaptureBookError.FileFailed) }
+    }
+
+    private suspend fun finishBookSave(localId: String) {
+        if (acquireEntryId != null) {
+            try {
+                onAcquireBook?.invoke(acquireEntryId, localId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The book is saved; the entry can still be acquired later.
+            }
+        }
+        savedState.remove<String>(KEY_BOOK_TITLE)
+        savedState.remove<String>(KEY_BOOK_AUTHOR)
+        savedState.remove<String>(KEY_BOOK_ISBN)
+        mutableState.update {
+            it.copy(
+                bookSaving = false,
+                bookTitle = "",
+                bookAuthor = "",
+                bookIsbn = "",
+                bookLookupFailed = false,
+                bookLookupSubtitle = null,
+                bookLookupPublisher = null,
+                bookLookupPublishedDate = null,
+                bookLookupPageCount = null,
+                savedNotice = CaptureSavedNotice.PaperBook,
+            )
+        }
+        onBookQueued(localId)
     }
 
     fun retryPending(localId: String) {
@@ -543,6 +636,13 @@ class CaptureViewModel(
     }
 
     companion object {
+        private fun captureModeFrom(value: String?): CaptureMode =
+            when (value?.trim()?.lowercase()) {
+                "photo", "photo_quote" -> CaptureMode.Photo
+                "book" -> CaptureMode.Book
+                else -> CaptureMode.Note
+            }
+
         private const val KEY_NOTE_TEXT = "capture_note_text"
         private const val KEY_NOTE_BOOK_ID = "capture_note_book_id"
         private const val KEY_NOTE_PAGE = "capture_note_page"

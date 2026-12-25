@@ -34,6 +34,7 @@ class ServerFeatures(
         const val TOPIC_KINDS_WRITE = "topic_kinds_write"
         const val READING_LIST_LINK = "reading_list_link"
         const val ASSISTANT_VOICE = "assistant_voice"
+        const val ISBN_LOOKUP = "isbn_lookup"
 
         /** Parses the comma-separated sorted feature list stored on the account row. */
         fun parse(features: String?): Set<String> =

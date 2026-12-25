@@ -762,7 +762,9 @@
     <string name="capture_save_quote">Save quote</string>
     <string name="capture_topic_suggestions">Topic suggestions</string>
     <string name="capture_book_heading">Add a paper book</string>
-    <string name="capture_book_help">Save a paper book, or scan its ISBN barcode. It works offline.</string>
+    <string name="capture_book_help">Save a paper book, scan its ISBN barcode, or choose an EPUB or PDF file. It works offline.</string>
+    <string name="capture_choose_file">Choose a file</string>
+    <string name="capture_file_failed">The file could not be opened. Choose an EPUB or PDF file.</string>
     <string name="capture_scan_help">Point the camera at the ISBN barcode on the back of the book.</string>
     <string name="capture_scan_open">Scan ISBN barcode</string>
     <string name="capture_scan_close">Enter ISBN by hand</string>
@@ -835,6 +837,25 @@
     <string name="toread_deleted">Entry deleted</string>
     <string name="toread_restore_failed">The entry could not be restored. It is no longer on this phone.</string>
     <string name="toread_undo">Undo</string>
+    <string name="toread_suggestions_title">Did you mean…?</string>
+    <string name="toread_suggestion_link">Link</string>
+    <string name="toread_suggestion_dismiss">Dismiss</string>
+    <string name="toread_unlink">Unlink</string>
+    <string name="toread_failure_dismiss">Dismiss</string>
+    <string name="toread_write_refused">The server refused this change.</string>
+    <string name="toread_acquire_action">I got this book</string>
+    <string name="toread_acquire_reason_note">Your reason for reading it becomes a note on the book.</string>
+    <string name="toread_acquire_title">I got this book</string>
+    <string name="toread_notes_becomes_note">It moves onto the book as a note when you add it to your library.</string>
+    <string name="toread_acquire_from_library">From your library</string>
+    <string name="toread_acquire_no_books">No books in your library yet.</string>
+    <string name="toread_acquire_no_match">No matching books in your library.</string>
+    <string name="toread_acquire_add_book">Add a paper book or file</string>
+    <string name="toread_acquire_failed">The book could not be added to your list. Try again.</string>
+    <string name="toread_lookup_busy">Looking up…</string>
+    <string name="toread_lookup_not_found">No book was found for that ISBN. Type the title instead.</string>
+    <string name="toread_lookup_unavailable">Book lookup is not answering right now. Try again, or type the title.</string>
+    <string name="toread_invalid_isbn">Enter a valid ISBN-10 or ISBN-13.</string>
     <string name="settings_theme_true_black">True black</string>
     <string name="reader_theme_true_black">True black</string>
     <string name="state_not_selected">Not selected</string>
@@ -1084,6 +1105,90 @@
     <string name="audio_clip_delete_confirm_title">Delete this clip?</string>
     <string name="audio_clip_delete_confirm_body">This removes the clip and its note from your library.</string>
 
+    <!-- Brain topic actions -->
+    <string name="action_dismiss">Dismiss</string>
+    <string name="brain_topic_actions">Topic actions</string>
+    <string name="brain_topic_row_actions">Actions for %1$s</string>
+    <string name="brain_topic_action_rename">Rename</string>
+    <string name="brain_topic_action_merge">Merge into…</string>
+    <string name="brain_topic_action_kind">Kind</string>
+    <string name="brain_topic_action_delete">Delete topic</string>
+    <string name="brain_topic_rename_title">Rename topic</string>
+    <string name="brain_topic_rename_label">Topic name</string>
+    <string name="brain_topic_rename_confirm">Rename</string>
+    <string name="brain_topic_rename_required">A topic needs a name.</string>
+    <string name="brain_topic_rename_invalid">A topic name is 1 to 200 characters on one line, without [[, ]] or |, and does not start with [ or end with ].</string>
+    <string name="brain_topic_rename_failed">Could not rename the topic. Try again.</string>
+    <string name="brain_topic_merge_picker_title">Merge “%1$s” into…</string>
+    <string name="brain_topic_merge_search_placeholder">Search topics to merge into</string>
+    <string name="brain_topic_merge_continue">Continue</string>
+    <string name="brain_topic_merge_no_match">No other topics match.</string>
+    <string name="brain_topic_merge_empty">No other topics yet.</string>
+    <string name="brain_topic_merge_confirm_title">Merge “%1$s” into “%2$s”?</string>
+    <string name="brain_topic_merge_confirm">Merge topics</string>
+    <plurals name="brain_topic_merge_confirm_body">
+        <item quantity="one">%1$d note moves to “%2$s”, and its [[%3$s]] becomes [[%4$s]]. “%3$s” goes away.</item>
+        <item quantity="other">%1$d notes move to “%2$s”, and their [[%3$s]] becomes [[%4$s]]. “%3$s” goes away.</item>
+    </plurals>
+    <string name="brain_topic_delete_title">Delete “%1$s”?</string>
+    <string name="brain_topic_delete_body">It is removed from its notes. In their text, [[%1$s]] becomes plain words, so nothing you wrote is lost.</string>
+    <string name="brain_topic_delete_confirm">Delete topic</string>
+    <string name="brain_write_failure_title">Could not save this change</string>
+    <string name="brain_write_failure_body">The server refused this change.</string>
+
+    <!-- Brain kinds -->
+    <string name="brain_place_kinds">Kinds</string>
+    <string name="brain_kinds_title">Kinds</string>
+    <string name="brain_kinds_editor_title">Your kinds</string>
+    <string name="brain_kinds_editor_lead">What a topic is: a Person, a Place, an Idea. Twelve at most, one colour each.</string>
+    <string name="brain_kinds_empty">No kinds yet.</string>
+    <string name="brain_kinds_new">New kind</string>
+    <string name="brain_kinds_at_limit">All 12 kinds are in use. Delete one to add another.</string>
+    <string name="brain_kinds_new_title">New kind</string>
+    <string name="brain_kinds_new_body">A free colour is chosen for it.</string>
+    <string name="brain_kinds_name_label">Kind name</string>
+    <string name="brain_kinds_add">Add kind</string>
+    <string name="brain_kinds_rename_title">Rename kind</string>
+    <string name="brain_kinds_rename_confirm">Rename</string>
+    <string name="brain_kinds_name_required">A kind needs a name.</string>
+    <string name="brain_kinds_name_exists">A kind with this name already exists.</string>
+    <string name="brain_kinds_save_failed">Could not save the kind. Try again.</string>
+    <string name="brain_kinds_rename_action">Rename %1$s</string>
+    <string name="brain_kinds_colour_action">Change the colour of %1$s</string>
+    <string name="brain_kinds_colour_title">Colour for %1$s</string>
+    <string name="brain_kinds_colour_hint">Colours no other kind holds are free. Picking a colour another kind holds offers a swap.</string>
+    <string name="brain_kinds_colour_current">Current colour</string>
+    <string name="brain_kinds_colour_free">Use this colour</string>
+    <string name="brain_kinds_colour_taken">Colour used by %1$s. Swap colours?</string>
+    <string name="brain_kinds_swap_title">Swap colours?</string>
+    <string name="brain_kinds_swap_body">%1$s already uses this colour. Swap theirs with %2$s?</string>
+    <string name="brain_kinds_swap_confirm">Swap</string>
+    <string name="brain_kinds_move_up">Move %1$s up</string>
+    <string name="brain_kinds_move_down">Move %1$s down</string>
+    <string name="brain_kinds_delete">Delete %1$s</string>
+    <string name="brain_kinds_drag">Reorder %1$s</string>
+    <string name="brain_kinds_delete_title">Delete %1$s</string>
+    <string name="brain_kinds_delete_confirm">Delete kind</string>
+    <plurals name="brain_kinds_delete_body">
+        <item quantity="one">%1$d topic will have no kind. The topics stay.</item>
+        <item quantity="other">%1$d topics will have no kind. The topics stay.</item>
+    </plurals>
+    <plurals name="brain_kinds_topic_count">
+        <item quantity="one">%1$d topic</item>
+        <item quantity="other">%1$d topics</item>
+    </plurals>
+    <string name="brain_kinds_sorter_title">Topics</string>
+    <string name="brain_kinds_sorter_lead">Tick topics to set or clear their kind at once.</string>
+    <string name="brain_kinds_sorter_all">All topics</string>
+    <string name="brain_kinds_sorter_no_topics">Topics appear here when a note carries one.</string>
+    <string name="brain_kinds_select_topic">Select %1$s</string>
+    <string name="brain_kinds_select_all">Select all</string>
+    <string name="brain_kinds_clear_selection">Clear selection</string>
+    <string name="brain_kinds_set_kind">Set kind…</string>
+    <string name="brain_kinds_clear_kind">Clear kind</string>
+    <string name="brain_kinds_set_kind_title">Set kind</string>
+    <string name="brain_kinds_bulk_failed">Could not set the kinds. Try again.</string>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Select</string>
     <string name="notes_select_notes">Select notes</string>
@@ -1125,4 +1230,182 @@
     <string name="topic_picker_create">Create “%1$s”</string>
     <string name="topic_picker_empty">No topics yet. Type a name to create one.</string>
     <string name="topic_picker_no_match">No topics match.</string>
+
+    <!-- Book page actions -->
+    <string name="book_more_actions">More options</string>
+    <string name="book_menu_edit_details">Book details</string>
+    <string name="book_menu_editions">Editions</string>
+    <string name="book_menu_delete">Delete book</string>
+    <string name="book_menu_upload_file">Upload file</string>
+    <string name="book_menu_replace_file">Replace file</string>
+    <string name="book_favourite_add">Add to favourites</string>
+
+    <string name="book_reset_title">Reset to not started?</string>
+    <string name="book_reset_place_single">clear your saved page position</string>
+    <string name="book_reset_place_both">clear your place in both editions of this book</string>
+    <plurals name="book_reset_place_many">
+        <item quantity="one">clear your place in %1$d edition of this book</item>
+        <item quantity="other">clear your place in all %1$d editions of this book</item>
+    </plurals>
+    <string name="book_reset_body">This will override your current progress and %1$s. The next time you open this book, it will start from the beginning.</string>
+    <string name="book_reset_confirm">Reset progress</string>
+    <string name="book_finish_prompt_title">Finish the other editions too?</string>
+    <plurals name="book_finish_prompt_body">
+        <item quantity="one">%1$s is not finished.</item>
+        <item quantity="other">%1$s are not finished.</item>
+    </plurals>
+    <string name="book_finish_prompt_confirm">Finish all editions</string>
+    <string name="book_finish_prompt_only">Only this edition</string>
+    <string name="book_name_and">%1$s and %2$s</string>
+    <string name="book_list_separator">, </string>
+    <string name="book_edition_label_detail">%1$s (%2$s)</string>
+    <string name="book_edition_label_copy">%1$s %2$d</string>
+
+    <string name="book_finished_on">Finished on</string>
+    <string name="book_finished_edit">Change finished date</string>
+    <string name="action_ok">OK</string>
+
+    <string name="book_page_stepper_label">Current page</string>
+    <string name="book_page_previous">Previous page</string>
+    <string name="book_page_next">Next page</string>
+    <string name="book_page_of">of %1$d</string>
+    <string name="book_page_placeholder">–</string>
+    <string name="book_page_hint">Add a page count in Book details to see how far.</string>
+
+    <string name="book_rating_none">Not rated</string>
+    <string name="book_rating_star">Rate %1$d of 5</string>
+    <string name="book_write_review">Write a review</string>
+    <string name="book_my_review">My review</string>
+    <string name="book_review_edit">Edit</string>
+    <string name="book_review_clear">Clear review</string>
+    <string name="book_review_placeholder">Your thoughts on this book…</string>
+    <string name="book_review_remove">Remove</string>
+    <string name="book_review_remove_edition">Remove the %1$s review</string>
+    <string name="book_edition_rating_narration">Narration</string>
+    <string name="book_edition_rating_this">This edition</string>
+    <string name="book_edition_rating_label">%1$s rating</string>
+    <string name="book_edition_rate_narration">Rate the narration</string>
+    <string name="book_edition_rate_this">Rate this edition</string>
+    <string name="book_edition_clear_narration">Clear narration rating</string>
+    <string name="book_edition_clear_this">Clear edition rating</string>
+
+    <string name="book_edit_title">Edit book</string>
+    <plurals name="book_edit_subtitle_multi">
+        <item quantity="one">%1$s · %2$d edition</item>
+        <item quantity="other">%1$s · %2$d editions</item>
+    </plurals>
+    <string name="book_edit_tab_book">The book</string>
+    <plurals name="book_edit_tab_book_hint">
+        <item quantity="one">%1$d edition</item>
+        <item quantity="other">all %1$d editions</item>
+    </plurals>
+    <string name="book_edit_tab_edition">This edition</string>
+    <string name="book_edit_author">Author</string>
+    <string name="book_edit_subtitle">Subtitle</string>
+    <string name="book_edit_description">Description</string>
+    <string name="book_edit_categories">Genres</string>
+    <string name="book_edit_volume">Volume #</string>
+    <string name="book_edit_first_published">First published</string>
+    <string name="book_edit_translator">Translator</string>
+    <string name="book_edit_editor">Editor</string>
+    <string name="book_edit_publisher">Publisher</string>
+    <string name="book_edit_place">Place of publication</string>
+    <string name="book_edit_published_date">Published date</string>
+    <string name="book_edit_edition">Edition</string>
+    <string name="book_edit_edition_subtitle">Edition subtitle</string>
+    <string name="book_edit_edition_description">About this edition</string>
+    <string name="book_edit_page_count">Page count</string>
+    <string name="book_edit_asin">ASIN</string>
+    <string name="book_edit_isbn">ISBN</string>
+    <string name="book_edit_placeholder_title">Book title</string>
+    <string name="book_edit_placeholder_author">Primary author</string>
+    <string name="book_edit_placeholder_subtitle">Subtitle</string>
+    <string name="book_edit_placeholder_categories">Fiction, sci-fi…</string>
+    <string name="book_edit_placeholder_series">Series name</string>
+    <string name="book_edit_placeholder_volume">e.g. 1</string>
+    <string name="book_edit_placeholder_first_published">e.g. 380 BCE</string>
+    <string name="book_edit_placeholder_translator">Translator</string>
+    <string name="book_edit_placeholder_editor">Editor</string>
+    <string name="book_edit_placeholder_narrator">Narrator name</string>
+    <string name="book_edit_placeholder_publisher">Publisher</string>
+    <string name="book_edit_placeholder_place">e.g. London</string>
+    <string name="book_edit_placeholder_published_date">YYYY or YYYY-MM-DD</string>
+    <string name="book_edit_placeholder_edition">e.g. 2nd edn</string>
+    <string name="book_edit_placeholder_edition_subtitle">Subtitle for this edition</string>
+    <string name="book_edit_placeholder_edition_description">What makes this edition different</string>
+    <string name="book_edit_placeholder_language">en</string>
+    <string name="book_edit_placeholder_page_count">e.g. 450</string>
+    <string name="book_edit_placeholder_asin">ASIN (e.g. B00…)</string>
+    <string name="book_edit_placeholder_isbn">ISBN</string>
+    <string name="book_edit_placeholder_new_collection">New collection name</string>
+    <string name="book_edit_save">Save changes</string>
+    <string name="book_edit_saving">Saving…</string>
+    <string name="book_edit_save_failed">Could not save the changes. Try again.</string>
+    <string name="book_edit_discard_title">Discard changes?</string>
+    <string name="book_edit_discard_body">Your changes to this book are not saved.</string>
+    <string name="book_edit_discard_confirm">Discard</string>
+    <string name="book_edit_discard_keep">Keep editing</string>
+    <string name="book_edit_add_detail">Add a detail</string>
+    <string name="book_edit_add_detail_label">Add %1$s</string>
+    <string name="book_edit_change_cover">Change cover</string>
+    <string name="book_edit_fill_isbn">Fill in from ISBN</string>
+    <string name="book_edit_lookup_filled">Filled in empty fields.</string>
+    <string name="book_edit_lookup_nothing">Every field the lookup knows already has a value.</string>
+    <string name="book_edit_lookup_failed">Could not fetch the book’s metadata</string>
+    <string name="book_edit_new_collection">New collection</string>
+    <string name="book_edit_create_collection">Create</string>
+    <string name="book_edit_create_collection_failed">The collection could not be created.</string>
+    <string name="book_edit_collections_empty">No collections yet.</string>
+
+    <string name="book_cover_upload">Upload cover</string>
+    <string name="book_cover_change">Change cover</string>
+    <string name="book_cover_remove">Remove cover</string>
+    <string name="book_cover_remove_title">Remove cover image?</string>
+    <string name="book_cover_remove_body">The book keeps everything else. Only the cover image is removed.</string>
+    <string name="book_cover_read_failed">The image could not be read. Choose another photo.</string>
+    <string name="book_cover_save_failed">The cover could not be changed. Try again.</string>
+
+    <string name="book_editions_hint">Nostos groups formats and editions of the same book automatically. Correct it here when a grouping is wrong.</string>
+    <string name="book_editions_members_heading">In this edition set</string>
+    <string name="book_editions_member_current">Current</string>
+    <string name="book_editions_unlink">Unlink</string>
+    <string name="book_editions_link_another">Link another book</string>
+    <string name="book_editions_search_placeholder">Search your library…</string>
+    <plurals name="book_editions_most_recent">
+        <item quantity="one">Showing the most recent. Search to narrow.</item>
+        <item quantity="other">Showing the %1$d most recent. Search to narrow.</item>
+    </plurals>
+    <string name="book_editions_searching">Searching…</string>
+    <string name="book_editions_no_matching">No matching books to link.</string>
+    <string name="book_editions_no_other">No other books to link.</string>
+    <string name="book_editions_suggestions_heading">Suggestions</string>
+    <string name="book_editions_suggestions_loading">Looking for editions…</string>
+    <string name="book_editions_offline">You are offline. Connect to change editions.</string>
+    <string name="book_editions_suggestions_failed">Editions could not be loaded. Try again.</string>
+    <string name="book_editions_action_failed">The server could not change the editions. Try again.</string>
+    <string name="book_editions_rejected">The server refused the change.</string>
+    <string name="book_editions_link_confirm_title">Link “%1$s” to this edition set?</string>
+    <string name="book_editions_link_confirm_single">Both books become editions of one book. Each keeps its file, progress, notes and collections. Their rating, favourite and review are combined into the book’s; a rating or review that differs stays with its edition.</string>
+    <string name="book_editions_link_confirm_merge">Both edition sets and everything already grouped with them become one book. Every edition keeps its file, progress, notes and collections. Their rating, favourite and review are combined into the book’s; a rating or review that differs stays with its edition.</string>
+    <string name="book_editions_unlink_confirm_title">Unlink “%1$s”?</string>
+    <string name="book_editions_unlink_confirm_body">This edition becomes a book of its own. It keeps its file, reading progress, notes and collections, and gets a copy of this book’s rating, favourite and review, unless it has a rating or review of its own.</string>
+    <string name="book_editions_link_confirm_action">Link</string>
+    <string name="book_editions_linking">Linking…</string>
+    <string name="book_editions_unlinking">Unlinking…</string>
+
+    <string name="book_add_note">Add note</string>
+    <string name="book_add_photo_quote">Add quote from a photo</string>
+
+    <string name="book_delete_title">Delete “%1$s”?</string>
+    <string name="book_delete_body">This action cannot be undone. The book file, annotations, and all reading progress will be permanently deleted from your library.</string>
+    <string name="book_delete_confirm">Delete permanently</string>
+    <string name="book_delete_failed">The book could not be deleted. Try again.</string>
+
+    <string name="book_file_replace_title">Replace the book file?</string>
+    <string name="book_file_replace_body">The new file replaces the file on the server. Your notes, progress and collections stay.</string>
+    <string name="book_file_replace_confirm">Replace file</string>
+    <string name="book_file_upload_failed">The file could not be read. Choose another file.</string>
+
+    <string name="book_write_failed_title">Change not saved</string>
+    <string name="book_write_failed_body">The server refused this change.</string>
 </resources>

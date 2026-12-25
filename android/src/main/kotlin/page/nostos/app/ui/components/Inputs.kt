@@ -83,6 +83,7 @@ fun NostosTextField(
     singleLine: Boolean = true,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     corner: Dp = NostosSizes.corner,
+    contentDescription: String? = label,
 ) {
     NostosField(
         value = value,
@@ -101,6 +102,7 @@ fun NostosTextField(
         minHeight = NostosSizes.fieldHeight,
         multiline = !singleLine || maxLines > 1,
         corner = corner,
+        contentDescription = contentDescription,
     )
 }
 
@@ -180,12 +182,14 @@ fun NostosMultilineField(
     trailing: (@Composable () -> Unit)? = null,
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    placeholder: String? = null,
 ) {
     NostosField(
         value = value,
         onValueChange = onValueChange,
         label = label,
         modifier = modifier,
+        placeholder = placeholder,
         enabled = true,
         supportingText = supportingText,
         isError = isError,

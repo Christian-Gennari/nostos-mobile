@@ -97,6 +97,19 @@ internal fun coverCacheKey(
     widthPx: Int,
 ): String = "cover|$bookId|$coverVersion|${widthPx.coerceAtLeast(1)}"
 
+/** The cover version prefix set while a locally chosen cover waits to upload. */
+internal const val LOCAL_COVER_PREFIX = "local-cover:"
+
+/** The app-private path of a book's waiting local cover image. */
+internal fun localCoverFile(
+    context: android.content.Context,
+    bookId: String,
+): java.io.File {
+    val directory = java.io.File(context.applicationContext.filesDir, "local_covers").apply { mkdirs() }
+    val safeId = bookId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+    return java.io.File(directory, "$safeId.jpg")
+}
+
 /** HTTPS is always allowed; plain HTTP only for private network hosts. */
 internal fun isAllowedNetworkAddress(
     scheme: String,

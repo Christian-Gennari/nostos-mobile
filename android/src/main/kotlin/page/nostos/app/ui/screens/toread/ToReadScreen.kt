@@ -52,6 +52,7 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
@@ -97,6 +98,17 @@ fun ToReadScreen(
     onDelete: (String) -> Unit,
     onUndoDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onLinkSuggested: (String, String) -> Unit = { _, _ -> },
+    onDismissSuggestion: (String, String) -> Unit = { _, _ -> },
+    onUnlink: (String) -> Unit = {},
+    onDismissFailure: (String) -> Unit = {},
+    onOpenAcquire: (String) -> Unit = {},
+    onCloseAcquire: () -> Unit = {},
+    onAcquireBook: (String) -> Unit = {},
+    onAddBookForAcquire: (ToReadAcquireState) -> Unit = {},
+    onOpenScanner: () -> Unit = {},
+    onCloseScanner: () -> Unit = {},
+    onBarcodeScanned: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -126,6 +138,18 @@ fun ToReadScreen(
                         onBack = onBack,
                         onAdd = onAdd,
                     )
+                }
+                if (state.failures.isNotEmpty()) {
+                    items(
+                        items = state.failures,
+                        key = { failure -> "failure-${failure.entityId}" },
+                    ) { failure ->
+                        ToReadFailureNotice(
+                            failure = failure,
+                            onDismiss = { onDismissFailure(failure.entityId) },
+                            modifier = Modifier.padding(top = NostosSpacing.small),
+                        )
+                    }
                 }
                 when {
                     state.error -> {
@@ -185,10 +209,18 @@ fun ToReadScreen(
                             ) { index, entry ->
                                 ToReadRow(
                                     entry = entry,
+                                    books = state.books,
                                     canMoveUp = index > 0,
                                     canMoveDown = index < state.nextUp.lastIndex,
+                                    canUnlink = state.linkWritesSupported,
+                                    canAcquire = state.linkWritesSupported,
+                                    prominent = index == 0,
                                     onOpen = { onOpenEntry(entry) },
                                     onEdit = { onEdit(entry.entry.id) },
+                                    onLinkSuggested = { bookId -> onLinkSuggested(entry.entry.id, bookId) },
+                                    onDismissSuggestion = { bookId -> onDismissSuggestion(entry.entry.id, bookId) },
+                                    onUnlink = { onUnlink(entry.entry.id) },
+                                    onAcquire = { onOpenAcquire(entry.entry.id) },
                                     onToggleNextUp = { next -> onToggleNextUp(entry.entry.id, next) },
                                     onMoveUp = { onMoveUp(entry.entry.id) },
                                     onMoveDown = { onMoveDown(entry.entry.id) },
@@ -209,10 +241,18 @@ fun ToReadScreen(
                             ) { entry ->
                                 ToReadRow(
                                     entry = entry,
+                                    books = state.books,
                                     canMoveUp = false,
                                     canMoveDown = false,
+                                    canUnlink = state.linkWritesSupported,
+                                    canAcquire = state.linkWritesSupported,
+                                    prominent = false,
                                     onOpen = { onOpenEntry(entry) },
                                     onEdit = { onEdit(entry.entry.id) },
+                                    onLinkSuggested = { bookId -> onLinkSuggested(entry.entry.id, bookId) },
+                                    onDismissSuggestion = { bookId -> onDismissSuggestion(entry.entry.id, bookId) },
+                                    onUnlink = { onUnlink(entry.entry.id) },
+                                    onAcquire = { onOpenAcquire(entry.entry.id) },
                                     onToggleNextUp = { next -> onToggleNextUp(entry.entry.id, next) },
                                     onMoveUp = {},
                                     onMoveDown = {},
@@ -232,6 +272,7 @@ fun ToReadScreen(
         ToReadEditSheet(
             editing = editing,
             books = state.books,
+            canUnlink = state.linkWritesSupported,
             onSave = onSaveEdit,
             onCancel = onCancelEdit,
             onTitleChange = onTitleChange,
@@ -241,6 +282,18 @@ fun ToReadScreen(
             onIsbnChange = onIsbnChange,
             onNextUpChange = onNextUpChange,
             onSelectBook = onSelectBook,
+            onUnlink = { editing.id?.let(onUnlink) },
+            onOpenScanner = onOpenScanner,
+            onCloseScanner = onCloseScanner,
+            onBarcodeScanned = onBarcodeScanned,
+        )
+    }
+    state.acquire?.let { acquire ->
+        ToReadAcquireSheet(
+            acquire = acquire,
+            onClose = onCloseAcquire,
+            onChooseBook = onAcquireBook,
+            onAddBook = onAddBookForAcquire,
         )
     }
 }
@@ -302,10 +355,18 @@ private fun ToReadHeader(
 @Composable
 private fun ToReadRow(
     entry: ToReadEntry,
+    books: List<BookSummary>,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
+    canUnlink: Boolean,
+    canAcquire: Boolean,
+    prominent: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
+    onLinkSuggested: (String) -> Unit,
+    onDismissSuggestion: (String) -> Unit,
+    onUnlink: () -> Unit,
+    onAcquire: () -> Unit,
     onToggleNextUp: (Boolean) -> Unit,
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
@@ -400,6 +461,25 @@ private fun ToReadRow(
                 }
             }
         }
+        ToReadSuggestions(
+            entry = entry,
+            books = books,
+            onLink = { suggestion -> onLinkSuggested(suggestion.id) },
+            onDismiss = { suggestion -> onDismissSuggestion(suggestion.id) },
+        )
+        if (linkedId == null && canAcquire) {
+            NostosCompactButton(
+                text = stringResource(R.string.toread_acquire_action),
+                onClick = onAcquire,
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style =
+                    if (prominent) {
+                        NostosButtonStyle.Primary
+                    } else {
+                        NostosButtonStyle.Outline
+                    },
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
@@ -452,6 +532,16 @@ private fun ToReadRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
+                    if (linkedId != null && canUnlink) {
+                        NostosMenuItem(
+                            text = stringResource(R.string.toread_unlink),
+                            onClick = {
+                                menuOpen = false
+                                haptics.tapSelection()
+                                onUnlink()
+                            },
+                        )
+                    }
                     NostosMenuItem(
                         text = stringResource(R.string.toread_edit),
                         onClick = {
@@ -523,6 +613,7 @@ private fun ToReadUndoBar(
 private fun ToReadEditSheet(
     editing: ToReadEditState,
     books: List<BookSummary>,
+    canUnlink: Boolean,
     onSave: () -> Unit,
     onCancel: () -> Unit,
     onTitleChange: (String) -> Unit,
@@ -532,6 +623,10 @@ private fun ToReadEditSheet(
     onIsbnChange: (String) -> Unit,
     onNextUpChange: (Boolean) -> Unit,
     onSelectBook: (BookSummary?) -> Unit,
+    onUnlink: () -> Unit,
+    onOpenScanner: () -> Unit,
+    onCloseScanner: () -> Unit,
+    onBarcodeScanned: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -581,6 +676,7 @@ private fun ToReadEditSheet(
                 value = editing.notes,
                 onValueChange = onNotesChange,
                 label = stringResource(R.string.toread_field_notes),
+                supportingText = stringResource(R.string.toread_notes_becomes_note),
             )
             Spacer(Modifier.height(NostosSpacing.medium))
             NostosTextField(
@@ -589,10 +685,12 @@ private fun ToReadEditSheet(
                 label = stringResource(R.string.toread_field_recommended_by),
             )
             Spacer(Modifier.height(NostosSpacing.medium))
-            NostosTextField(
-                value = editing.isbn,
-                onValueChange = onIsbnChange,
-                label = stringResource(R.string.toread_field_isbn),
+            ToReadIsbnField(
+                editing = editing,
+                onIsbnChange = onIsbnChange,
+                onOpenScanner = onOpenScanner,
+                onCloseScanner = onCloseScanner,
+                onBarcodeScanned = onBarcodeScanned,
             )
             Spacer(Modifier.height(NostosSpacing.medium))
             Row(
@@ -622,20 +720,34 @@ private fun ToReadEditSheet(
                 )
             }
             Spacer(Modifier.height(NostosSpacing.small))
-            Text(
-                text = stringResource(R.string.toread_field_link_book),
-                style = NostosType.detailMuted,
-                color = colors.muted,
-            )
-            Text(
-                text = editing.bookTitle ?: stringResource(R.string.toread_no_book),
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.toread_field_link_book),
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                    )
+                    Text(
+                        text = editing.bookTitle ?: stringResource(R.string.toread_no_book),
+                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.text,
+                    )
+                }
+                if (editing.id != null && editing.bookId != null && canUnlink) {
+                    NostosTextAction(
+                        text = stringResource(R.string.toread_unlink),
+                        onClick = onUnlink,
+                    )
+                }
+            }
             BookSelector(
                 editing = editing,
                 books = books,
+                showNone = editing.id == null || editing.bookId == null || canUnlink,
                 onSelectBook = onSelectBook,
             )
             if (editing.failed) {
@@ -669,6 +781,7 @@ private fun ToReadEditSheet(
 private fun BookSelector(
     editing: ToReadEditState,
     books: List<BookSummary>,
+    showNone: Boolean,
     onSelectBook: (BookSummary?) -> Unit,
 ) {
     // The edit sheet shows a compact picker of library books when available.
@@ -701,13 +814,15 @@ private fun BookSelector(
             placeholder = stringResource(R.string.toread_book_search),
         )
         Column(modifier = Modifier.fillMaxWidth()) {
-            NostosTextAction(
-                text = stringResource(R.string.toread_book_none),
-                onClick = {
-                    onSelectBook(null)
-                    open = false
-                },
-            )
+            if (showNone) {
+                NostosTextAction(
+                    text = stringResource(R.string.toread_book_none),
+                    onClick = {
+                        onSelectBook(null)
+                        open = false
+                    },
+                )
+            }
             matches.take(12).forEach { book ->
                 Column {
                     NostosTextAction(

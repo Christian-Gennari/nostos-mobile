@@ -762,7 +762,9 @@
     <string name="capture_save_quote">Spara citat</string>
     <string name="capture_topic_suggestions">Ämnesförslag</string>
     <string name="capture_book_heading">Lägg till en pappersbok</string>
-    <string name="capture_book_help">Spara en pappersbok eller skanna dess ISBN-streckkod. Det fungerar offline.</string>
+    <string name="capture_book_help">Spara en pappersbok, skanna dess ISBN-streckkod eller välj en EPUB- eller PDF-fil. Det fungerar offline.</string>
+    <string name="capture_choose_file">Välj en fil</string>
+    <string name="capture_file_failed">Filen kunde inte öppnas. Välj en EPUB- eller PDF-fil.</string>
     <string name="capture_scan_help">Rikta kameran mot ISBN-streckkoden på bokens baksida.</string>
     <string name="capture_scan_open">Skanna ISBN-streckkod</string>
     <string name="capture_scan_close">Ange ISBN för hand</string>
@@ -835,6 +837,25 @@
     <string name="toread_deleted">Posten togs bort</string>
     <string name="toread_restore_failed">Posten kunde inte återställas. Den finns inte längre i telefonen.</string>
     <string name="toread_undo">Ångra</string>
+    <string name="toread_suggestions_title">Menade du …?</string>
+    <string name="toread_suggestion_link">Länka</string>
+    <string name="toread_suggestion_dismiss">Avvisa</string>
+    <string name="toread_unlink">Avlänka</string>
+    <string name="toread_failure_dismiss">Stäng</string>
+    <string name="toread_write_refused">Servern avvisade ändringen.</string>
+    <string name="toread_acquire_action">Jag har skaffat boken</string>
+    <string name="toread_acquire_reason_note">Din anledning att läsa den blir en anteckning på boken.</string>
+    <string name="toread_acquire_title">Jag har skaffat boken</string>
+    <string name="toread_notes_becomes_note">Det blir en anteckning på boken när du lägger till den i biblioteket.</string>
+    <string name="toread_acquire_from_library">Från ditt bibliotek</string>
+    <string name="toread_acquire_no_books">Inga böcker i ditt bibliotek än.</string>
+    <string name="toread_acquire_no_match">Inga matchande böcker i ditt bibliotek.</string>
+    <string name="toread_acquire_add_book">Lägg till en pappersbok eller fil</string>
+    <string name="toread_acquire_failed">Boken kunde inte läggas till i din lista. Försök igen.</string>
+    <string name="toread_lookup_busy">Slår upp…</string>
+    <string name="toread_lookup_not_found">Ingen bok hittades för det ISBN-numret. Skriv titeln i stället.</string>
+    <string name="toread_lookup_unavailable">Bokuppslagningen svarar inte just nu. Försök igen eller skriv titeln.</string>
+    <string name="toread_invalid_isbn">Ange ett giltigt ISBN-10 eller ISBN-13.</string>
     <string name="settings_theme_true_black">Sant svart</string>
     <string name="reader_theme_true_black">Sant svart</string>
     <string name="state_not_selected">Inte vald</string>
@@ -1084,6 +1105,90 @@
     <string name="audio_clip_delete_confirm_title">Ta bort det här klippet?</string>
     <string name="audio_clip_delete_confirm_body">Detta tar bort klippet och dess anteckning från ditt bibliotek.</string>
 
+    <!-- Brain topic actions -->
+    <string name="action_dismiss">Stäng</string>
+    <string name="brain_topic_actions">Åtgärder för ämnet</string>
+    <string name="brain_topic_row_actions">Åtgärder för %1$s</string>
+    <string name="brain_topic_action_rename">Byt namn</string>
+    <string name="brain_topic_action_merge">Slå samman med…</string>
+    <string name="brain_topic_action_kind">Typ</string>
+    <string name="brain_topic_action_delete">Ta bort ämnet</string>
+    <string name="brain_topic_rename_title">Byt namn på ämnet</string>
+    <string name="brain_topic_rename_label">Ämnets namn</string>
+    <string name="brain_topic_rename_confirm">Byt namn</string>
+    <string name="brain_topic_rename_required">Ett ämne behöver ett namn.</string>
+    <string name="brain_topic_rename_invalid">Ett ämnesnamn är 1 till 200 tecken på en rad, utan [[, ]] eller |, och börjar inte med [ eller slutar med ].</string>
+    <string name="brain_topic_rename_failed">Kunde inte byta namn på ämnet. Försök igen.</string>
+    <string name="brain_topic_merge_picker_title">Slå samman ”%1$s” med…</string>
+    <string name="brain_topic_merge_search_placeholder">Sök ämnen att slå samman med</string>
+    <string name="brain_topic_merge_continue">Fortsätt</string>
+    <string name="brain_topic_merge_no_match">Inga andra ämnen matchar.</string>
+    <string name="brain_topic_merge_empty">Inga andra ämnen än.</string>
+    <string name="brain_topic_merge_confirm_title">Slå samman ”%1$s” med ”%2$s”?</string>
+    <string name="brain_topic_merge_confirm">Slå samman ämnen</string>
+    <plurals name="brain_topic_merge_confirm_body">
+        <item quantity="one">%1$d anteckning flyttas till ”%2$s”, och dess [[%3$s]] blir [[%4$s]]. ”%3$s” försvinner.</item>
+        <item quantity="other">%1$d anteckningar flyttas till ”%2$s”, och deras [[%3$s]] blir [[%4$s]]. ”%3$s” försvinner.</item>
+    </plurals>
+    <string name="brain_topic_delete_title">Ta bort ”%1$s”?</string>
+    <string name="brain_topic_delete_body">Ämnet tas bort från sina anteckningar. I texten blir [[%1$s]] vanliga ord, så inget du skrev går förlorat.</string>
+    <string name="brain_topic_delete_confirm">Ta bort ämnet</string>
+    <string name="brain_write_failure_title">Kunde inte spara ändringen</string>
+    <string name="brain_write_failure_body">Servern avvisade ändringen.</string>
+
+    <!-- Brain kinds -->
+    <string name="brain_place_kinds">Typer</string>
+    <string name="brain_kinds_title">Typer</string>
+    <string name="brain_kinds_editor_title">Dina typer</string>
+    <string name="brain_kinds_editor_lead">Vad ett ämne är: en person, en plats, en idé. Högst tolv, en färg var.</string>
+    <string name="brain_kinds_empty">Inga typer än.</string>
+    <string name="brain_kinds_new">Ny typ</string>
+    <string name="brain_kinds_at_limit">Alla 12 typer används. Ta bort en för att lägga till en till.</string>
+    <string name="brain_kinds_new_title">Ny typ</string>
+    <string name="brain_kinds_new_body">En ledig färg väljs åt den.</string>
+    <string name="brain_kinds_name_label">Typens namn</string>
+    <string name="brain_kinds_add">Lägg till typ</string>
+    <string name="brain_kinds_rename_title">Byt namn på typen</string>
+    <string name="brain_kinds_rename_confirm">Byt namn</string>
+    <string name="brain_kinds_name_required">En typ behöver ett namn.</string>
+    <string name="brain_kinds_name_exists">En typ med det här namnet finns redan.</string>
+    <string name="brain_kinds_save_failed">Kunde inte spara typen. Försök igen.</string>
+    <string name="brain_kinds_rename_action">Byt namn på %1$s</string>
+    <string name="brain_kinds_colour_action">Ändra färgen på %1$s</string>
+    <string name="brain_kinds_colour_title">Färg för %1$s</string>
+    <string name="brain_kinds_colour_hint">Färger som ingen annan typ har är lediga. Väljer du en färg som en annan typ har erbjuds ett byte.</string>
+    <string name="brain_kinds_colour_current">Nuvarande färg</string>
+    <string name="brain_kinds_colour_free">Använd den här färgen</string>
+    <string name="brain_kinds_colour_taken">Färgen används av %1$s. Byta färger?</string>
+    <string name="brain_kinds_swap_title">Byta färger?</string>
+    <string name="brain_kinds_swap_body">%1$s använder redan den här färgen. Byta deras med %2$s?</string>
+    <string name="brain_kinds_swap_confirm">Byt</string>
+    <string name="brain_kinds_move_up">Flytta %1$s upp</string>
+    <string name="brain_kinds_move_down">Flytta %1$s ner</string>
+    <string name="brain_kinds_delete">Ta bort %1$s</string>
+    <string name="brain_kinds_drag">Ändra ordning för %1$s</string>
+    <string name="brain_kinds_delete_title">Ta bort %1$s</string>
+    <string name="brain_kinds_delete_confirm">Ta bort typen</string>
+    <plurals name="brain_kinds_delete_body">
+        <item quantity="one">%1$d ämne har ingen typ längre. Ämnena finns kvar.</item>
+        <item quantity="other">%1$d ämnen har ingen typ längre. Ämnena finns kvar.</item>
+    </plurals>
+    <plurals name="brain_kinds_topic_count">
+        <item quantity="one">%1$d ämne</item>
+        <item quantity="other">%1$d ämnen</item>
+    </plurals>
+    <string name="brain_kinds_sorter_title">Ämnen</string>
+    <string name="brain_kinds_sorter_lead">Markera ämnen för att sätta eller rensa deras typ på en gång.</string>
+    <string name="brain_kinds_sorter_all">Alla ämnen</string>
+    <string name="brain_kinds_sorter_no_topics">Ämnen visas här när en anteckning har ett.</string>
+    <string name="brain_kinds_select_topic">Markera %1$s</string>
+    <string name="brain_kinds_select_all">Välj alla</string>
+    <string name="brain_kinds_clear_selection">Rensa valet</string>
+    <string name="brain_kinds_set_kind">Sätt typ…</string>
+    <string name="brain_kinds_clear_kind">Rensa typ</string>
+    <string name="brain_kinds_set_kind_title">Sätt typ</string>
+    <string name="brain_kinds_bulk_failed">Kunde inte sätta typerna. Försök igen.</string>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Välj</string>
     <string name="notes_select_notes">Välj anteckningar</string>
@@ -1125,4 +1230,182 @@
     <string name="topic_picker_create">Skapa ”%1$s”</string>
     <string name="topic_picker_empty">Inga ämnen än. Skriv ett namn för att skapa ett.</string>
     <string name="topic_picker_no_match">Inga ämnen matchar.</string>
+
+    <!-- Book page actions -->
+    <string name="book_more_actions">Fler alternativ</string>
+    <string name="book_menu_edit_details">Bokdetaljer</string>
+    <string name="book_menu_editions">Utgåvor</string>
+    <string name="book_menu_delete">Ta bort bok</string>
+    <string name="book_menu_upload_file">Ladda upp fil</string>
+    <string name="book_menu_replace_file">Byt fil</string>
+    <string name="book_favourite_add">Lägg till i favoriter</string>
+
+    <string name="book_reset_title">Återställ till inte påbörjad?</string>
+    <string name="book_reset_place_single">rensa din sparade sidposition</string>
+    <string name="book_reset_place_both">rensa din plats i båda utgåvorna av den här boken</string>
+    <plurals name="book_reset_place_many">
+        <item quantity="one">rensa din plats i %1$d utgåva av den här boken</item>
+        <item quantity="other">rensa din plats i alla %1$d utgåvor av den här boken</item>
+    </plurals>
+    <string name="book_reset_body">Detta skriver över din nuvarande läsning och kommer att %1$s. Nästa gång du öppnar boken börjar den från början.</string>
+    <string name="book_reset_confirm">Återställ läsningen</string>
+    <string name="book_finish_prompt_title">Markera även de andra utgåvorna som lästa?</string>
+    <plurals name="book_finish_prompt_body">
+        <item quantity="one">%1$s är inte avslutad.</item>
+        <item quantity="other">%1$s är inte avslutade.</item>
+    </plurals>
+    <string name="book_finish_prompt_confirm">Avsluta alla utgåvor</string>
+    <string name="book_finish_prompt_only">Endast den här utgåvan</string>
+    <string name="book_name_and">%1$s och %2$s</string>
+    <string name="book_list_separator">, </string>
+    <string name="book_edition_label_detail">%1$s (%2$s)</string>
+    <string name="book_edition_label_copy">%1$s %2$d</string>
+
+    <string name="book_finished_on">Avslutad den</string>
+    <string name="book_finished_edit">Ändra datum för avslutad</string>
+    <string name="action_ok">OK</string>
+
+    <string name="book_page_stepper_label">Nuvarande sida</string>
+    <string name="book_page_previous">Föregående sida</string>
+    <string name="book_page_next">Nästa sida</string>
+    <string name="book_page_of">av %1$d</string>
+    <string name="book_page_placeholder">–</string>
+    <string name="book_page_hint">Lägg till ett sidantal i Bokdetaljer för att se hur långt du kommit.</string>
+
+    <string name="book_rating_none">Inget betyg</string>
+    <string name="book_rating_star">Betygsätt %1$d av 5</string>
+    <string name="book_write_review">Skriv en recension</string>
+    <string name="book_my_review">Min recension</string>
+    <string name="book_review_edit">Redigera</string>
+    <string name="book_review_clear">Rensa recension</string>
+    <string name="book_review_placeholder">Dina tankar om boken…</string>
+    <string name="book_review_remove">Ta bort</string>
+    <string name="book_review_remove_edition">Ta bort recensionen för %1$s</string>
+    <string name="book_edition_rating_narration">Uppläsning</string>
+    <string name="book_edition_rating_this">Den här utgåvan</string>
+    <string name="book_edition_rating_label">Betyg för %1$s</string>
+    <string name="book_edition_rate_narration">Betygsätt uppläsningen</string>
+    <string name="book_edition_rate_this">Betygsätt den här utgåvan</string>
+    <string name="book_edition_clear_narration">Rensa betyget för uppläsningen</string>
+    <string name="book_edition_clear_this">Rensa betyget för utgåvan</string>
+
+    <string name="book_edit_title">Redigera bok</string>
+    <plurals name="book_edit_subtitle_multi">
+        <item quantity="one">%1$s · %2$d utgåva</item>
+        <item quantity="other">%1$s · %2$d utgåvor</item>
+    </plurals>
+    <string name="book_edit_tab_book">Boken</string>
+    <plurals name="book_edit_tab_book_hint">
+        <item quantity="one">%1$d utgåva</item>
+        <item quantity="other">alla %1$d utgåvor</item>
+    </plurals>
+    <string name="book_edit_tab_edition">Den här utgåvan</string>
+    <string name="book_edit_author">Författare</string>
+    <string name="book_edit_subtitle">Undertitel</string>
+    <string name="book_edit_description">Beskrivning</string>
+    <string name="book_edit_categories">Genrer</string>
+    <string name="book_edit_volume">Volym #</string>
+    <string name="book_edit_first_published">Först publicerad</string>
+    <string name="book_edit_translator">Översättare</string>
+    <string name="book_edit_editor">Redaktör</string>
+    <string name="book_edit_publisher">Förlag</string>
+    <string name="book_edit_place">Utgivningsort</string>
+    <string name="book_edit_published_date">Utgivningsdatum</string>
+    <string name="book_edit_edition">Utgåva</string>
+    <string name="book_edit_edition_subtitle">Utgåvans undertitel</string>
+    <string name="book_edit_edition_description">Om den här utgåvan</string>
+    <string name="book_edit_page_count">Sidantal</string>
+    <string name="book_edit_asin">ASIN</string>
+    <string name="book_edit_isbn">ISBN</string>
+    <string name="book_edit_placeholder_title">Boktitel</string>
+    <string name="book_edit_placeholder_author">Huvudförfattare</string>
+    <string name="book_edit_placeholder_subtitle">Undertitel</string>
+    <string name="book_edit_placeholder_categories">Skönlitteratur, sci-fi…</string>
+    <string name="book_edit_placeholder_series">Seriens namn</string>
+    <string name="book_edit_placeholder_volume">t.ex. 1</string>
+    <string name="book_edit_placeholder_first_published">t.ex. 380 f.Kr.</string>
+    <string name="book_edit_placeholder_translator">Översättare</string>
+    <string name="book_edit_placeholder_editor">Redaktör</string>
+    <string name="book_edit_placeholder_narrator">Uppläsarens namn</string>
+    <string name="book_edit_placeholder_publisher">Förlag</string>
+    <string name="book_edit_placeholder_place">t.ex. London</string>
+    <string name="book_edit_placeholder_published_date">ÅÅÅÅ eller ÅÅÅÅ-MM-DD</string>
+    <string name="book_edit_placeholder_edition">t.ex. 2:a uppl.</string>
+    <string name="book_edit_placeholder_edition_subtitle">Undertitel för den här utgåvan</string>
+    <string name="book_edit_placeholder_edition_description">Vad som gör den här utgåvan annorlunda</string>
+    <string name="book_edit_placeholder_language">sv</string>
+    <string name="book_edit_placeholder_page_count">t.ex. 450</string>
+    <string name="book_edit_placeholder_asin">ASIN (t.ex. B00…)</string>
+    <string name="book_edit_placeholder_isbn">ISBN</string>
+    <string name="book_edit_placeholder_new_collection">Nytt samlingsnamn</string>
+    <string name="book_edit_save">Spara ändringar</string>
+    <string name="book_edit_saving">Sparar…</string>
+    <string name="book_edit_save_failed">Det gick inte att spara ändringarna. Försök igen.</string>
+    <string name="book_edit_discard_title">Kasta ändringarna?</string>
+    <string name="book_edit_discard_body">Dina ändringar av boken är inte sparade.</string>
+    <string name="book_edit_discard_confirm">Kasta</string>
+    <string name="book_edit_discard_keep">Fortsätt redigera</string>
+    <string name="book_edit_add_detail">Lägg till en uppgift</string>
+    <string name="book_edit_add_detail_label">Lägg till %1$s</string>
+    <string name="book_edit_change_cover">Byt omslag</string>
+    <string name="book_edit_fill_isbn">Fyll i från ISBN</string>
+    <string name="book_edit_lookup_filled">Fyllde i tomma fält.</string>
+    <string name="book_edit_lookup_nothing">Alla fält som uppslagningen känner till har redan ett värde.</string>
+    <string name="book_edit_lookup_failed">Det gick inte att hämta bokens metadata</string>
+    <string name="book_edit_new_collection">Ny samling</string>
+    <string name="book_edit_create_collection">Skapa</string>
+    <string name="book_edit_create_collection_failed">Samlingen kunde inte skapas.</string>
+    <string name="book_edit_collections_empty">Inga samlingar än.</string>
+
+    <string name="book_cover_upload">Ladda upp omslag</string>
+    <string name="book_cover_change">Byt omslag</string>
+    <string name="book_cover_remove">Ta bort omslag</string>
+    <string name="book_cover_remove_title">Ta bort omslagsbilden?</string>
+    <string name="book_cover_remove_body">Boken behåller allt annat. Endast omslagsbilden tas bort.</string>
+    <string name="book_cover_read_failed">Bilden kunde inte läsas. Välj ett annat foto.</string>
+    <string name="book_cover_save_failed">Det gick inte att byta omslag. Försök igen.</string>
+
+    <string name="book_editions_hint">Nostos grupperar format och utgåvor av samma bok automatiskt. Rätta det här när en gruppering är fel.</string>
+    <string name="book_editions_members_heading">I den här utgåveuppsättningen</string>
+    <string name="book_editions_member_current">Nuvarande</string>
+    <string name="book_editions_unlink">Koppla från</string>
+    <string name="book_editions_link_another">Koppla en annan bok</string>
+    <string name="book_editions_search_placeholder">Sök i ditt bibliotek…</string>
+    <plurals name="book_editions_most_recent">
+        <item quantity="one">Visar den senaste. Sök för att avgränsa.</item>
+        <item quantity="other">Visar de %1$d senaste. Sök för att avgränsa.</item>
+    </plurals>
+    <string name="book_editions_searching">Söker…</string>
+    <string name="book_editions_no_matching">Inga matchande böcker att koppla.</string>
+    <string name="book_editions_no_other">Inga andra böcker att koppla.</string>
+    <string name="book_editions_suggestions_heading">Förslag</string>
+    <string name="book_editions_suggestions_loading">Letar efter utgåvor…</string>
+    <string name="book_editions_offline">Du är offline. Anslut för att ändra utgåvor.</string>
+    <string name="book_editions_suggestions_failed">Utgåvorna kunde inte hämtas. Försök igen.</string>
+    <string name="book_editions_action_failed">Servern kunde inte ändra utgåvorna. Försök igen.</string>
+    <string name="book_editions_rejected">Servern avvisade ändringen.</string>
+    <string name="book_editions_link_confirm_title">Koppla ”%1$s” till den här utgåveuppsättningen?</string>
+    <string name="book_editions_link_confirm_single">Båda böckerna blir utgåvor av en bok. Var och en behåller sin fil, läsning, anteckningar och samlingar. Deras betyg, favorit och recension slås samman till bokens; ett betyg eller en recension som skiljer sig stannar hos sin utgåva.</string>
+    <string name="book_editions_link_confirm_merge">Båda utgåveuppsättningarna och allt som redan är grupperat med dem blir en bok. Varje utgåva behåller sin fil, läsning, anteckningar och samlingar. Deras betyg, favorit och recension slås samman till bokens; ett betyg eller en recension som skiljer sig stannar hos sin utgåva.</string>
+    <string name="book_editions_unlink_confirm_title">Koppla från ”%1$s”?</string>
+    <string name="book_editions_unlink_confirm_body">Utgåvan blir en egen bok. Den behåller sin fil, läsning, anteckningar och samlingar och får en kopia av bokens betyg, favorit och recension, om den inte har ett eget betyg eller en egen recension.</string>
+    <string name="book_editions_link_confirm_action">Koppla</string>
+    <string name="book_editions_linking">Kopplar…</string>
+    <string name="book_editions_unlinking">Kopplar från…</string>
+
+    <string name="book_add_note">Lägg till anteckning</string>
+    <string name="book_add_photo_quote">Lägg till citat från foto</string>
+
+    <string name="book_delete_title">Ta bort ”%1$s”?</string>
+    <string name="book_delete_body">Detta kan inte ångras. Bokfilen, anteckningarna och all läsning tas bort permanent från ditt bibliotek.</string>
+    <string name="book_delete_confirm">Ta bort permanent</string>
+    <string name="book_delete_failed">Det gick inte att ta bort boken. Försök igen.</string>
+
+    <string name="book_file_replace_title">Byt bokfil?</string>
+    <string name="book_file_replace_body">Den nya filen ersätter filen på servern. Dina anteckningar, läsning och samlingar finns kvar.</string>
+    <string name="book_file_replace_confirm">Byt fil</string>
+    <string name="book_file_upload_failed">Filen kunde inte läsas. Välj en annan fil.</string>
+
+    <string name="book_write_failed_title">Ändringen sparades inte</string>
+    <string name="book_write_failed_body">Servern avvisade ändringen.</string>
 </resources>

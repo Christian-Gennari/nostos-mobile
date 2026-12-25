@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -1564,7 +1565,7 @@ private fun ComposerBar(
                 AskVoicePhase.Recording -> {
                     Text(
                         text = formatVoiceElapsed(state.voiceElapsedSeconds),
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier = Modifier.heightIn(min = NostosSizes.touchTarget).wrapContentHeight(),
                         style = NostosType.detailMuted,
                         color = colors.muted,
                         maxLines = 1,
@@ -1586,7 +1587,12 @@ private fun ComposerBar(
                 AskVoicePhase.Transcribing -> {
                     Text(
                         text = stringResource(R.string.ask_voice_transcribing),
-                        modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                        modifier =
+                            Modifier
+                                .weight(1f, fill = false)
+                                .heightIn(min = NostosSizes.touchTarget)
+                                .wrapContentHeight()
+                                .semantics { liveRegion = LiveRegionMode.Polite },
                         style = NostosType.detailMuted,
                         color = colors.muted,
                     )
