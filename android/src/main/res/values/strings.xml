@@ -373,6 +373,16 @@
     <string name="reader_passage_topics">Topics</string>
     <string name="reader_passage_save_failed">The passage could not be saved. Try again.</string>
     <string name="reader_passage_save">Save passage</string>
+    <string name="reader_repin_highlight">Re-pin highlight</string>
+    <string name="reader_repin_passage">Re-pin passage</string>
+    <string name="reader_repin_action">Re-pin</string>
+    <string name="reader_repin_here">Re-pin here</string>
+    <string name="reader_repin_cancel">Cancel re-pin</string>
+    <string name="reader_repin_saving">Saving…</string>
+    <string name="reader_repin_failed">Could not re-pin this highlight. Try again.</string>
+    <string name="reader_repin_hint_epub">Select the words again in the book.</string>
+    <string name="reader_repin_hint_pdf">Select the words again, or use this page.</string>
+    <string name="reader_repin_use_page">Use this page</string>
     <string name="reader_note_new_title">Add note</string>
     <string name="reader_edit_highlight">Edit highlight</string>
     <string name="reader_note_save_failed">The highlight could not be saved. Try again.</string>

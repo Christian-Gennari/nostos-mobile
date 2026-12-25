@@ -23,6 +23,7 @@ import page.nostos.app.ui.reader.ReaderPageMode
 import page.nostos.app.ui.reader.ReaderPreferences
 import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.ReaderTypeface
+import page.nostos.app.ui.reader.RepinUiState
 import page.nostos.app.ui.reader.cfiPointEnds
 import page.nostos.app.ui.reader.cfiRangeFromEnds
 import page.nostos.app.ui.reader.compareCfi
@@ -186,6 +187,7 @@ data class EpubReaderUiState(
     val imageInspect: ReaderImageInspect? = null,
     val passageMark: PassageMark? = null,
     val passageDraft: PassageDraftState? = null,
+    val repin: RepinUiState? = null,
 )
 
 /**
@@ -212,6 +214,18 @@ class EpubReaderViewModel(
     private val closeBook: (String) -> Unit = {},
     private val scheduleSync: () -> Unit = {},
     private val passageMarkStore: PassageMarkStore = PassageMarkStore.None,
+    @Suppress("LongParameterList")
+    private val repinAnnotation: suspend (
+        id: String,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String?,
+        contextBefore: String?,
+        contextAfter: String?,
+        passageTitle: String?,
+    ) -> Boolean = { _, _, _, _, _, _, _, _, _ -> false },
 ) : ViewModel() {
     private val initialPassageMark: PassageMark? = passageMarkStore.read(bookId)
     private val _state =
@@ -1093,6 +1107,93 @@ class EpubReaderViewModel(
 
     fun dismissImage() {
         _state.update { it.copy(imageInspect = null) }
+    }
+
+    // Re-pin: a stale highlight or passage gets a new place from a new selection.
+
+    /** Leaves the notes list and asks the reader to select the text again. */
+    fun beginRepin(id: String) {
+        val annotation = state.value.annotations.firstOrNull { it.id == id } ?: return
+        _state.update { current ->
+            current.copy(
+                repin =
+                    RepinUiState(
+                        annotationId = id,
+                        isPassage = annotation.kind == AnnotationKind.Passage,
+                    ),
+                selection = null,
+                noteDraft = null,
+                annotationEditor = null,
+                savingSelection = false,
+                sheet = ReaderSheet.None,
+                chromeVisible = false,
+            )
+        }
+    }
+
+    fun cancelRepin() {
+        if (state.value.repin?.saving == true) return
+        _state.update {
+            it.copy(
+                repin = null,
+                selection = null,
+                noteDraft = null,
+                savingSelection = false,
+            )
+        }
+    }
+
+    fun saveRepinFromSelection() {
+        val current = state.value
+        val repin = current.repin ?: return
+        if (repin.saving) return
+        val selection = current.selection ?: return
+        val ends = cfiPointEnds(selection.cfi) ?: return
+        _state.update { it.copy(repin = repin.copy(saving = true, failed = false)) }
+        viewModelScope.launch {
+            val saved =
+                try {
+                    repinAnnotation(
+                        repin.annotationId,
+                        EPUB_CFI_ANCHOR,
+                        ends.first,
+                        selection.cfi,
+                        if (repin.isPassage) ends.second else null,
+                        selection.text,
+                        selection.before,
+                        selection.after,
+                        selection.passageTitle ?: selection.chapterTitle,
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                _state.update { latest ->
+                    if (latest.repin?.annotationId == repin.annotationId) {
+                        latest.copy(
+                            repin = null,
+                            selection = null,
+                            savingSelection = false,
+                            placements = latest.placements + (repin.annotationId to PlacementState.Placed),
+                        )
+                    } else {
+                        latest.copy(selection = null, savingSelection = false)
+                    }
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        repin =
+                            latest.repin
+                                ?.takeIf { it.annotationId == repin.annotationId }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
     }
 
     // Passages: two marks in either order, then save sheet.

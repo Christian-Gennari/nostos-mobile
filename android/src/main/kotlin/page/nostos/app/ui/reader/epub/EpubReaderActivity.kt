@@ -188,6 +188,31 @@ class EpubReaderActivity : FragmentActivity() {
                         closeBook = { id -> container.progressRepository.closeBook(id) },
                         scheduleSync = { container.scheduleSync() },
                         passageMarkStore = SharedPrefsPassageMarkStore(applicationContext),
+                        repinAnnotation = {
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                            ->
+                            container.runInAppScope {
+                                container.annotationRepository.repin(
+                                    id = id,
+                                    sourceAnchorKind = sourceAnchorKind,
+                                    sourceAnchorValue = sourceAnchorValue,
+                                    cfiRange = cfiRange,
+                                    passageEnd = passageEnd,
+                                    selectedText = selectedText,
+                                    contextBefore = contextBefore,
+                                    contextAfter = contextAfter,
+                                    passageTitle = passageTitle,
+                                )
+                            }
+                        },
                     )
                 }
             }
@@ -347,6 +372,9 @@ class EpubReaderActivity : FragmentActivity() {
             onPassageToggleTopic = viewModel::togglePassageTopic,
             onPassageSave = viewModel::savePassageDraft,
             onPassageDismiss = viewModel::dismissPassageDraft,
+            onRepinNote = viewModel::beginRepin,
+            onRepinCancel = viewModel::cancelRepin,
+            onSaveRepin = viewModel::saveRepinFromSelection,
         )
 
     private fun switchToAudio(audioEditionId: String) {
@@ -376,6 +404,7 @@ class EpubReaderActivity : FragmentActivity() {
             state.noteDraft != null -> viewModel.cancelNoteDraft()
             state.passageDraft != null -> viewModel.dismissPassageDraft()
             state.selection != null -> viewModel.dismissSelection()
+            state.repin != null -> viewModel.cancelRepin()
             state.sheet != ReaderSheet.None -> viewModel.closeSheet()
             else -> finish()
         }

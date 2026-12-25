@@ -777,6 +777,7 @@ private fun AppNavHost(
                                     onTimeEditChange = viewModel::updateTimeEdit,
                                     onConfirmTimeEdit = viewModel::confirmTimeEdit,
                                     onCancelTimeEdit = viewModel::cancelTimeEdit,
+                                    onRepin = viewModel::repinAtCurrentTime,
                                 )
                             }
 
@@ -1115,6 +1116,14 @@ private fun BookDestination(
             onPlayClip = { annotation ->
                 container.playerController.pause()
                 container.clipPlayerController.play(annotation.bookId, annotation)
+            },
+            onRepin = { annotation ->
+                val book = state.detail?.book
+                if (book != null && ReaderLauncher.isSupportedFormat(book.format)) {
+                    ReaderLauncher.open(context, book.id, annotation.id, format = book.format)
+                } else if (book != null) {
+                    navController.navigate(PlayerRoute(book.id))
+                }
             },
             showBack = showBack,
         )

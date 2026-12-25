@@ -150,6 +150,7 @@ fun AudioPlayerScreen(
     onTimeEditChange: (String) -> Unit = {},
     onConfirmTimeEdit: () -> Unit = {},
     onCancelTimeEdit: () -> Unit = {},
+    onRepin: (Annotation) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val player = state.player
@@ -380,6 +381,7 @@ fun AudioPlayerScreen(
             onPlayClip = onPlayClip,
             onEditClip = onEditClip,
             onDeleteClip = onDeleteClip,
+            onRepin = onRepin,
             onClearError = onClearClipError,
         )
     }
@@ -1175,6 +1177,7 @@ private fun ClipsSheet(
     onPlayClip: (Annotation) -> Unit,
     onEditClip: (Annotation, Double, Double, String, List<String>) -> Unit,
     onDeleteClip: (Annotation) -> Unit,
+    onRepin: (Annotation) -> Unit,
     onClearError: () -> Unit,
 ) {
     val colors = NostosTheme.colors
@@ -1245,6 +1248,7 @@ private fun ClipsSheet(
                                 editingId = annotation.id
                             },
                             onDelete = { pendingDelete = annotation },
+                            onRepin = { onRepin(annotation) },
                         )
                     }
                     LineDivider(modifier = Modifier.padding(vertical = NostosSpacing.small))
@@ -1276,12 +1280,14 @@ private fun ClipSummary(
     onPlay: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onRepin: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val start = annotation.clipStartSeconds ?: parseAudioSeconds(annotation.sourceAnchorValue)
     val end = annotation.clipEndSeconds ?: parseAudioSeconds(annotation.passageEnd)
     val topicNames =
         annotation.topicIds.mapNotNull { id -> topics.firstOrNull { it.id == id }?.name }
+    val needsRepin = annotation.placedState == page.nostos.shared.repository.PlacedState.NotPlaced
     Column(modifier = Modifier.fillMaxWidth()) {
         if (start != null && end != null) {
             Row(
@@ -1334,6 +1340,14 @@ private fun ClipSummary(
                 topicNames.forEach { name -> TopicLabel(name) }
             }
         }
+        if (needsRepin) {
+            Text(
+                text = stringResource(R.string.reader_not_placed_description),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = NostosType.detailMuted,
+                color = colors.text,
+            )
+        }
         Row(
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
             verticalAlignment = Alignment.CenterVertically,
@@ -1342,6 +1356,12 @@ private fun ClipSummary(
                 NostosTextAction(
                     text = stringResource(R.string.player_clip_edit),
                     onClick = onEdit,
+                )
+            }
+            if (needsRepin) {
+                NostosTextAction(
+                    text = stringResource(R.string.reader_repin_action),
+                    onClick = onRepin,
                 )
             }
             NostosTextAction(

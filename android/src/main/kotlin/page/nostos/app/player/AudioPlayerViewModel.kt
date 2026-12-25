@@ -27,6 +27,7 @@ import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.formatAudioSeconds
+import page.nostos.shared.repository.parseAudioSeconds
 
 /** The operations the player screen's ViewModel needs from the process-wide player. */
 interface AudioPlayer {
@@ -139,6 +140,18 @@ class AudioPlayerViewModel(
     private val deleteClip: suspend (String) -> Boolean = { false },
     private val saveAnnotation: suspend (AnnotationDraft) -> String = { "" },
     private val scheduleSync: () -> Unit = {},
+    @Suppress("LongParameterList")
+    private val repinAnnotation: suspend (
+        id: String,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String?,
+        contextBefore: String?,
+        contextAfter: String?,
+        passageTitle: String?,
+    ) -> Boolean = { _, _, _, _, _, _, _, _, _ -> false },
 ) : ViewModel() {
     private val clipEditFailed = MutableStateFlow(false)
     private val noteDraft = MutableStateFlow<AudioNoteDraft?>(null)
@@ -380,5 +393,51 @@ class AudioPlayerViewModel(
 
     fun cancelTimeEdit() {
         timeEdit.value = null
+    }
+
+    /** Moves a stale note or passage to the playback time now, keeping its text and topics. */
+    fun repinAtCurrentTime(annotation: Annotation) {
+        val current = player.state.value
+        if (!current.loaded) return
+        val duration = current.durationSeconds.takeIf { it > 0.0 }
+        val now = current.positionSeconds.coerceAtLeast(0.0)
+        val clamped = if (duration != null) now.coerceIn(0.0, duration) else now
+        val time = Math.round(clamped * 10.0) / 10.0
+        val timeText = formatAudioSeconds(time)
+        val isPassage = annotation.kind == AnnotationKind.Passage
+        val endText: String? =
+            if (isPassage) {
+                val oldStart = parseAudioSeconds(annotation.sourceAnchorValue)
+                val oldEnd = parseAudioSeconds(annotation.passageEnd)
+                val length =
+                    if (oldStart != null && oldEnd != null && oldEnd > oldStart) {
+                        oldEnd - oldStart
+                    } else {
+                        60.0
+                    }
+                val end = duration?.let { minOf(it, time + length) } ?: (time + length)
+                if (end <= time) return
+                formatAudioSeconds(Math.round(end * 10.0) / 10.0)
+            } else {
+                null
+            }
+        val cfiRange = if (isPassage) null else timeText
+        viewModelScope.launch {
+            val saved =
+                runCatching {
+                    repinAnnotation(
+                        annotation.id,
+                        AudioAnchorKind.TIMESTAMP,
+                        timeText,
+                        cfiRange,
+                        endText,
+                        null,
+                        null,
+                        null,
+                        null,
+                    )
+                }.getOrDefault(false)
+            if (saved) scheduleSync()
+        }
     }
 }

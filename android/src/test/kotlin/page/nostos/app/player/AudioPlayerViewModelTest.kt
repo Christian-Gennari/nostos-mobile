@@ -93,6 +93,7 @@ class AudioPlayerViewModelTest {
     private inner class Harness(
         initial: PlayerUiState = playerState(),
         private val failSaves: Boolean = false,
+        private val repinResult: Boolean = true,
         annotations: List<Annotation> = emptyList(),
         topics: List<Topic> = SampleData.topics,
     ) {
@@ -100,6 +101,7 @@ class AudioPlayerViewModelTest {
         val annotationsFlow = MutableStateFlow(annotations)
         val topicsFlow = MutableStateFlow(topics)
         val savedDrafts = mutableListOf<AnnotationDraft>()
+        val repinCalls = mutableListOf<List<String?>>()
         var syncs = 0
         val viewModel =
             AudioPlayerViewModel(
@@ -115,6 +117,31 @@ class AudioPlayerViewModelTest {
                     "saved-${savedDrafts.size}"
                 },
                 scheduleSync = { syncs += 1 },
+                repinAnnotation = {
+                    id,
+                    sourceAnchorKind,
+                    sourceAnchorValue,
+                    cfiRange,
+                    passageEnd,
+                    selectedText,
+                    contextBefore,
+                    contextAfter,
+                    passageTitle,
+                    ->
+                    repinCalls +=
+                        listOf(
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                        )
+                    repinResult
+                },
             )
     }
 
@@ -303,6 +330,136 @@ class AudioPlayerViewModelTest {
             assertNull(harness.viewModel.state.value.timeEdit)
             assertEquals(seeksBefore, harness.player.seeks.size)
             assertTrue(harness.player.state.value.isPlaying)
+        }
+
+    private fun annotation(
+        id: String,
+        kind: AnnotationKind,
+        sourceAnchorValue: String? = null,
+        passageEnd: String? = null,
+    ): Annotation =
+        Annotation(
+            id = id,
+            bookId = SampleData.MEDITATIONS_ID,
+            kind = kind,
+            selectedText = if (kind == AnnotationKind.Passage) "Saved quote" else null,
+            content = "Old note",
+            highlightColour = null,
+            cfiRange = null,
+            sourceAnchorKind = "unknown",
+            sourceAnchorValue = sourceAnchorValue,
+            contextBefore = null,
+            contextAfter = null,
+            passageTitle = null,
+            passageEnd = passageEnd,
+            clipStartSeconds = null,
+            clipEndSeconds = null,
+            topicIds = listOf(SampleData.TOPIC_MEMORY),
+            placedState = page.nostos.shared.repository.PlacedState.NotPlaced,
+            createdAtMillis = 1L,
+            updatedAtMillis = 1L,
+            deletedAtMillis = null,
+        )
+
+    @Test
+    fun repinAtTheCurrentTimeMovesNotesAndPassagesFromThePlayhead() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note = annotation("note-1", AnnotationKind.Note)
+            val passage =
+                annotation(
+                    id = "clip-1",
+                    kind = AnnotationKind.Passage,
+                    sourceAnchorValue = "100",
+                    passageEnd = "160",
+                )
+            val harness =
+                Harness(
+                    initial = playerState(position = 123.46, duration = 3600.0),
+                    annotations = listOf(note, passage),
+                )
+            collect(harness)
+            runCurrent()
+
+            harness.viewModel.repinAtCurrentTime(note)
+            runCurrent()
+            assertEquals(
+                listOf(
+                    "note-1",
+                    AudioAnchorKind.TIMESTAMP,
+                    "123.5",
+                    "123.5",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                ),
+                harness.repinCalls.single(),
+            )
+            assertEquals(1, harness.syncs)
+
+            // A passage keeps its old length, clamped to the book length.
+            harness.player.state.value =
+                harness.player.state.value
+                    .copy(positionSeconds = 500.04)
+            harness.viewModel.repinAtCurrentTime(passage)
+            runCurrent()
+            assertEquals(
+                listOf(
+                    "clip-1",
+                    AudioAnchorKind.TIMESTAMP,
+                    "500",
+                    null,
+                    "560",
+                    null,
+                    null,
+                    null,
+                    null,
+                ),
+                harness.repinCalls.last(),
+            )
+            assertEquals(2, harness.syncs)
+
+            harness.player.state.value =
+                harness.player.state.value
+                    .copy(positionSeconds = 590.0, durationSeconds = 600.0)
+            harness.viewModel.repinAtCurrentTime(passage)
+            runCurrent()
+            assertEquals("600", harness.repinCalls.last()[4])
+
+            // At the very end a passage has no room left, so nothing is sent.
+            val callsBefore = harness.repinCalls.size
+            harness.player.state.value =
+                harness.player.state.value
+                    .copy(positionSeconds = 600.0)
+            harness.viewModel.repinAtCurrentTime(passage)
+            runCurrent()
+            assertEquals(callsBefore, harness.repinCalls.size)
+        }
+
+    @Test
+    fun repinAtCurrentTimeRespectsAFailedSaveAndAnUnloadedPlayer() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note = annotation("note-1", AnnotationKind.Note)
+            val failing =
+                Harness(
+                    initial = playerState(position = 10.0),
+                    repinResult = false,
+                    annotations = listOf(note),
+                )
+            collect(failing)
+            runCurrent()
+            failing.viewModel.repinAtCurrentTime(note)
+            runCurrent()
+            assertEquals(1, failing.repinCalls.size)
+            assertEquals(0, failing.syncs)
+
+            val unloaded = Harness(initial = PlayerUiState(loaded = false), annotations = listOf(note))
+            collect(unloaded)
+            runCurrent()
+            unloaded.viewModel.repinAtCurrentTime(note)
+            runCurrent()
+            assertTrue(unloaded.repinCalls.isEmpty())
         }
 
     @Test

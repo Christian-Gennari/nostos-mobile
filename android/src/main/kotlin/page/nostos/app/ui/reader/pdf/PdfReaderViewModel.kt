@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import page.nostos.app.ui.reader.PassageDraftState
 import page.nostos.app.ui.reader.PassageMark
 import page.nostos.app.ui.reader.PassageMarkStore
+import page.nostos.app.ui.reader.RepinUiState
 import page.nostos.app.ui.reader.orderedPassageEnds
 import page.nostos.app.ui.reader.passageExcerpt
 import page.nostos.app.ui.util.mentionedTopicKeys
@@ -115,6 +116,7 @@ data class PdfReaderUiState(
     val showViewSettings: Boolean = false,
     val passageMark: PassageMark? = null,
     val passageDraft: PassageDraftState? = null,
+    val repin: RepinUiState? = null,
 )
 
 /**
@@ -145,6 +147,18 @@ class PdfReaderViewModel(
     private val passageTitleForPages: (Int, Int) -> String = { first, last ->
         if (first == last) first.toString() else "$first–$last"
     },
+    @Suppress("LongParameterList")
+    private val repinAnnotation: suspend (
+        id: String,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String?,
+        contextBefore: String?,
+        contextAfter: String?,
+        passageTitle: String?,
+    ) -> Boolean = { _, _, _, _, _, _, _, _, _ -> false },
 ) : ViewModel() {
     private val initialViewPreferences: PdfViewPreferences = pdfViewPreferencesStore.load(bookId)
     private val initialPassageMark: PassageMark? = passageMarkStore.read(bookId)
@@ -599,6 +613,141 @@ class PdfReaderViewModel(
         val page = highlight.pageNumber ?: return
         _state.update { it.copy(showNotes = false) }
         goToPosition(page, highlight.jumpYPercent())
+    }
+
+    // Re-pin: a stale highlight or passage gets a new place from a selection or the current page.
+
+    fun beginRepin(id: String) {
+        val model = state.value.highlights.firstOrNull { it.id == id } ?: return
+        _state.update { current ->
+            current.copy(
+                repin =
+                    RepinUiState(
+                        annotationId = id,
+                        isPassage = model.kind == page.nostos.shared.repository.AnnotationKind.Passage,
+                    ),
+                selection = null,
+                editor = null,
+                showNotes = false,
+                showContents = false,
+                showGoToPage = false,
+                showViewSettings = false,
+                notice = null,
+            )
+        }
+    }
+
+    fun cancelRepin() {
+        if (state.value.repin?.saving == true) return
+        val hadSelection = state.value.selection != null
+        _state.update {
+            it.copy(
+                repin = null,
+                selection = null,
+                clearSelectionSignal = if (hadSelection) it.clearSelectionSignal + 1 else it.clearSelectionSignal,
+            )
+        }
+    }
+
+    fun saveRepinFromSelection() {
+        val current = state.value
+        val repin = current.repin ?: return
+        if (repin.saving) return
+        val selection = current.selection ?: return
+        val page = selection.pageNumber.toString()
+        submitRepin(
+            repin = repin,
+            sourceAnchorKind = PdfHighlightCodec.SOURCE_ANCHOR_KIND,
+            sourceAnchorValue = page,
+            cfiRange = PdfHighlightCodec.highlightRangeJson(selection.pageNumber, selection.rects),
+            passageEnd = if (repin.isPassage) page else null,
+            selectedText = selection.selectedText,
+        )
+    }
+
+    fun useCurrentPlaceForRepin() {
+        val current = state.value
+        val repin = current.repin ?: return
+        if (repin.saving) return
+        val page =
+            current.currentPage.coerceAtLeast(1).let { p ->
+                if (current.numPages > 0) p.coerceIn(1, current.numPages) else p
+            }
+        val pageText = page.toString()
+        submitRepin(
+            repin = repin,
+            sourceAnchorKind = PdfHighlightCodec.SOURCE_ANCHOR_KIND,
+            sourceAnchorValue = pageText,
+            cfiRange = PdfHighlightCodec.positionRangeJson(page, 0.0),
+            passageEnd = if (repin.isPassage) pageText else null,
+            selectedText = null,
+        )
+    }
+
+    private fun submitRepin(
+        repin: RepinUiState,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String?,
+    ) {
+        _state.update { current ->
+            if (current.repin?.annotationId == repin.annotationId) {
+                current.copy(repin = current.repin.copy(saving = true, failed = false))
+            } else {
+                current
+            }
+        }
+        viewModelScope.launch {
+            val saved =
+                try {
+                    repinAnnotation(
+                        repin.annotationId,
+                        sourceAnchorKind,
+                        sourceAnchorValue,
+                        cfiRange,
+                        passageEnd,
+                        selectedText,
+                        null,
+                        null,
+                        null,
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (saved) {
+                scheduleSync()
+                _state.update { latest ->
+                    if (latest.repin?.annotationId == repin.annotationId) {
+                        val hadSelection = latest.selection != null
+                        latest.copy(
+                            repin = null,
+                            selection = null,
+                            clearSelectionSignal =
+                                if (hadSelection) {
+                                    latest.clearSelectionSignal + 1
+                                } else {
+                                    latest.clearSelectionSignal
+                                },
+                        )
+                    } else {
+                        latest
+                    }
+                }
+            } else {
+                _state.update { latest ->
+                    latest.copy(
+                        repin =
+                            latest.repin
+                                ?.takeIf { it.annotationId == repin.annotationId }
+                                ?.copy(saving = false, failed = true),
+                    )
+                }
+            }
+        }
     }
 
     // Passages: two marks in either order, then save sheet.

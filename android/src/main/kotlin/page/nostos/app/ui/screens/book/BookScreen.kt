@@ -112,6 +112,7 @@ fun BookScreen(
     onListen: (String) -> Unit = {},
     onHandoff: (String) -> Unit = {},
     onPlayClip: (Annotation) -> Unit = {},
+    onRepin: (Annotation) -> Unit = {},
     showBack: Boolean = true,
 ) {
     val colors = NostosTheme.colors
@@ -202,6 +203,7 @@ fun BookScreen(
                     onListen = onListen,
                     onHandoff = onHandoff,
                     onPlayClip = onPlayClip,
+                    onRepin = onRepin,
                     onOpenBook = onOpenBook,
                     onOpenTopic = onOpenTopic,
                     showBack = showBack,
@@ -302,6 +304,7 @@ private fun BookContent(
     onListen: (String) -> Unit,
     onHandoff: (String) -> Unit,
     onPlayClip: (Annotation) -> Unit,
+    onRepin: (Annotation) -> Unit,
     onOpenBook: (String) -> Unit,
     onOpenTopic: (String) -> Unit,
     showBack: Boolean,
@@ -386,6 +389,7 @@ private fun BookContent(
                     highlighted = annotation.id == state.highlightId,
                     onOpenTopic = onOpenTopic,
                     onPlayClip = onPlayClip,
+                    onRepin = { onRepin(annotation) },
                     isLast = index == state.annotations.lastIndex,
                 )
             }
@@ -1254,6 +1258,7 @@ private fun BookAnnotationItem(
     highlighted: Boolean,
     onOpenTopic: (String) -> Unit,
     onPlayClip: (Annotation) -> Unit,
+    onRepin: () -> Unit,
     isLast: Boolean,
 ) {
     val colors = NostosTheme.colors
@@ -1362,6 +1367,10 @@ private fun BookAnnotationItem(
                             text = stringResource(R.string.book_note_not_placed),
                             style = NostosType.detailMuted,
                             color = colors.lightText,
+                        )
+                        NostosTextAction(
+                            text = stringResource(R.string.reader_repin_action),
+                            onClick = onRepin,
                         )
                     }
                 }

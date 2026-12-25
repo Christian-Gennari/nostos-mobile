@@ -164,7 +164,8 @@ fun EpubReaderOverlay(
         }
         state.passageMark?.let { mark ->
             val showPill =
-                state.passageDraft == null &&
+                state.repin == null &&
+                    state.passageDraft == null &&
                     state.selection == null &&
                     state.noteDraft == null &&
                     state.annotationEditor == null &&
@@ -178,6 +179,34 @@ fun EpubReaderOverlay(
                     mark = mark,
                     onGoToMark = actions.onPassageGoToMark,
                     onCancel = actions.onPassageCancel,
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(
+                                top = if (state.chromeVisible) NostosSizes.topBarHeight else NostosSpacing.small,
+                                start = NostosSpacing.medium,
+                                end = NostosSpacing.medium,
+                            ),
+                )
+            }
+        }
+        state.repin?.let { repin ->
+            val showRepin =
+                state.passageDraft == null &&
+                    state.selection == null &&
+                    state.noteDraft == null &&
+                    state.annotationEditor == null &&
+                    state.imageInspect == null &&
+                    state.footnoteText == null &&
+                    state.sheet == ReaderSheet.None &&
+                    !state.error &&
+                    !state.loading
+            if (showRepin) {
+                RepinPill(
+                    repin = repin,
+                    hint = stringResource(R.string.reader_repin_hint_epub),
+                    onCancel = actions.onRepinCancel,
                     modifier =
                         Modifier
                             .align(Alignment.TopCenter)

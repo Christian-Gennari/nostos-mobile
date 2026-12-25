@@ -127,6 +127,18 @@ class PdfReaderViewModelTest {
         }
     }
 
+    private data class RepinCall(
+        val id: String,
+        val sourceAnchorKind: String,
+        val sourceAnchorValue: String?,
+        val cfiRange: String?,
+        val passageEnd: String?,
+        val selectedText: String?,
+        val contextBefore: String?,
+        val contextAfter: String?,
+        val passageTitle: String?,
+    )
+
     private class FakePassageMarkStore : PassageMarkStore {
         val marks = mutableMapOf<String, PassageMark>()
 
@@ -148,6 +160,7 @@ class PdfReaderViewModelTest {
         initialPage: Int? = null,
         initialNoteId: String? = null,
         private val saveFails: Boolean = false,
+        private val repinResult: Boolean = true,
         viewStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
         passageStore: PassageMarkStore = PassageMarkStore.None,
         passageTitleForPages: (Int, Int) -> String = { first, last ->
@@ -160,6 +173,7 @@ class PdfReaderViewModelTest {
         val progressFlow = MutableStateFlow(stored)
         val savedDrafts = mutableListOf<AnnotationDraft>()
         val deletedIds = mutableListOf<String>()
+        val repinCalls = mutableListOf<RepinCall>()
         val savedPositions = mutableListOf<Triple<String, String, Double>>()
         var acceptRemoteCalls = 0
         var dismissRemoteCalls = 0
@@ -226,6 +240,48 @@ class PdfReaderViewModelTest {
                 pdfViewPreferencesStore = viewStore,
                 passageMarkStore = passageStore,
                 passageTitleForPages = passageTitleForPages,
+                repinAnnotation = {
+                    id,
+                    sourceAnchorKind,
+                    sourceAnchorValue,
+                    cfiRange,
+                    passageEnd,
+                    selectedText,
+                    contextBefore,
+                    contextAfter,
+                    passageTitle,
+                    ->
+                    repinCalls +=
+                        RepinCall(
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                        )
+                    if (repinResult) {
+                        annotationsFlow.value =
+                            annotationsFlow.value.map { annotation ->
+                                if (annotation.id == id) {
+                                    annotation.copy(
+                                        cfiRange = cfiRange,
+                                        sourceAnchorKind = sourceAnchorKind,
+                                        sourceAnchorValue = sourceAnchorValue,
+                                        passageEnd = passageEnd,
+                                        selectedText = selectedText ?: annotation.selectedText,
+                                        placedState = PlacedState.Placed,
+                                    )
+                                } else {
+                                    annotation
+                                }
+                            }
+                    }
+                    repinResult
+                },
             )
     }
 
@@ -889,6 +945,130 @@ class PdfReaderViewModelTest {
             )
             assertEquals(4, h.viewModel.state.value.currentPage)
             assertNull(h.viewModel.state.value.jumpRequest)
+        }
+
+    @Test
+    fun repinMovesAStalePassageFromASelectionOrTheCurrentPage() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val stalePassage =
+                annotation(
+                    id = "stale-passage",
+                    selectedText = "Old words",
+                    content = "Keep this note",
+                    topicIds = listOf(SampleData.TOPIC_ATTENTION),
+                ).copy(placedState = PlacedState.NotPlaced)
+            val staleHighlight =
+                annotation(
+                    id = "stale-highlight",
+                    selectedText = "Old quote",
+                    content = "",
+                    kind = AnnotationKind.Note,
+                ).copy(placedState = PlacedState.NotPlaced)
+            val h =
+                Harness(
+                    stored = progressState(posJson(3)),
+                    initialAnnotations = listOf(stalePassage, staleHighlight),
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+
+            h.viewModel.beginRepin("stale-passage")
+            assertEquals(
+                "stale-passage",
+                h.viewModel.state.value.repin
+                    ?.annotationId,
+            )
+            assertEquals(
+                true,
+                h.viewModel.state.value.repin
+                    ?.isPassage,
+            )
+            h.viewModel.onSelectionChanged(selectionPayload(page = 6, text = "New words"))
+            h.viewModel.saveRepinFromSelection()
+            runCurrent()
+            val selectionCall = h.repinCalls.single()
+            assertEquals("stale-passage", selectionCall.id)
+            assertEquals("pdf_page", selectionCall.sourceAnchorKind)
+            assertEquals("6", selectionCall.sourceAnchorValue)
+            assertEquals(
+                PdfHighlightCodec.highlightRangeJson(
+                    6,
+                    listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
+                ),
+                selectionCall.cfiRange,
+            )
+            assertEquals("6", selectionCall.passageEnd)
+            assertEquals("New words", selectionCall.selectedText)
+            assertNull(selectionCall.contextBefore)
+            assertNull(selectionCall.passageTitle)
+            assertNull(h.viewModel.state.value.repin)
+            assertNull(h.viewModel.state.value.selection)
+            assertEquals(1, h.syncCalls)
+            val updatedPassage =
+                h.viewModel.state.value.highlights
+                    .first { it.id == "stale-passage" }
+            assertEquals("Keep this note", updatedPassage.content)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), updatedPassage.topicIds)
+            assertEquals(PlacedState.Placed, updatedPassage.annotation.placedState)
+            assertEquals(6, updatedPassage.pageNumber)
+
+            // A plain highlight re-pins with the current page, keeping its quote and text.
+            h.viewModel.beginRepin("stale-highlight")
+            assertEquals(
+                false,
+                h.viewModel.state.value.repin
+                    ?.isPassage,
+            )
+            h.viewModel.goToPage(9)
+            h.viewModel.useCurrentPlaceForRepin()
+            runCurrent()
+            val placeCall = h.repinCalls.last()
+            assertEquals("stale-highlight", placeCall.id)
+            assertEquals("pdf_page", placeCall.sourceAnchorKind)
+            assertEquals("9", placeCall.sourceAnchorValue)
+            assertEquals(PdfHighlightCodec.positionRangeJson(9, 0.0), placeCall.cfiRange)
+            assertNull(placeCall.passageEnd)
+            assertNull(placeCall.selectedText)
+            assertNull(h.viewModel.state.value.repin)
+            val updatedHighlight =
+                h.viewModel.state.value.highlights
+                    .first { it.id == "stale-highlight" }
+            assertEquals("Old quote", updatedHighlight.selectedText)
+            assertEquals(9, updatedHighlight.pageNumber)
+        }
+
+    @Test
+    fun failedRepinStaysInThePillAndCancelClearsSelection() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val stale =
+                annotation(
+                    id = "stale-passage",
+                    selectedText = "Old words",
+                    content = "Keep this note",
+                ).copy(placedState = PlacedState.NotPlaced)
+            val h =
+                Harness(
+                    stored = progressState(posJson(3)),
+                    initialAnnotations = listOf(stale),
+                    repinResult = false,
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            h.viewModel.beginRepin("stale-passage")
+            h.viewModel.onSelectionChanged(selectionPayload(page = 5, text = "Fresh words"))
+            h.viewModel.saveRepinFromSelection()
+            runCurrent()
+            val repin = h.viewModel.state.value.repin
+            assertNotNull(repin)
+            assertFalse(repin!!.saving)
+            assertTrue(repin.failed)
+            assertNotNull(h.viewModel.state.value.selection)
+            assertEquals(0, h.syncCalls)
+
+            h.viewModel.cancelRepin()
+            assertNull(h.viewModel.state.value.repin)
+            assertNull(h.viewModel.state.value.selection)
+            assertTrue(h.viewModel.state.value.clearSelectionSignal > 0)
         }
 
     @Test

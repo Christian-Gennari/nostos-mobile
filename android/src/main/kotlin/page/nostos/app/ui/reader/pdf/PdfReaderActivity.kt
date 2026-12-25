@@ -155,6 +155,10 @@ class PdfReaderActivity :
                             passageToggleTopic = viewModel::togglePassageTopic,
                             passageSave = viewModel::savePassageDraft,
                             passageDismiss = viewModel::dismissPassageDraft,
+                            repinNote = viewModel::beginRepin,
+                            repinCancel = viewModel::cancelRepin,
+                            saveRepin = viewModel::saveRepinFromSelection,
+                            useCurrentPlaceRepin = viewModel::useCurrentPlaceForRepin,
                             jumpRemote = viewModel::jumpToRemote,
                             dismissRemote = viewModel::dismissRemote,
                             retryWeb = viewModel::retryWeb,
@@ -325,6 +329,31 @@ class PdfReaderActivity :
                     getString(R.string.pdf_passage_single_page_title, first)
                 } else {
                     getString(R.string.pdf_passage_pages_title, first, last)
+                }
+            },
+            repinAnnotation = {
+                id,
+                sourceAnchorKind,
+                sourceAnchorValue,
+                cfiRange,
+                passageEnd,
+                selectedText,
+                contextBefore,
+                contextAfter,
+                passageTitle,
+                ->
+                container.runInAppScope {
+                    container.annotationRepository.repin(
+                        id = id,
+                        sourceAnchorKind = sourceAnchorKind,
+                        sourceAnchorValue = sourceAnchorValue,
+                        cfiRange = cfiRange,
+                        passageEnd = passageEnd,
+                        selectedText = selectedText,
+                        contextBefore = contextBefore,
+                        contextAfter = contextAfter,
+                        passageTitle = passageTitle,
+                    )
                 }
             },
         )

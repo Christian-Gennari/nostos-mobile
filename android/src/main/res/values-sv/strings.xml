@@ -373,6 +373,16 @@
     <string name="reader_passage_topics">Ämnen</string>
     <string name="reader_passage_save_failed">Utdraget kunde inte sparas. Försök igen.</string>
     <string name="reader_passage_save">Spara utdrag</string>
+    <string name="reader_repin_highlight">Fäst om markering</string>
+    <string name="reader_repin_passage">Fäst om utdrag</string>
+    <string name="reader_repin_action">Fäst igen</string>
+    <string name="reader_repin_here">Fäst här</string>
+    <string name="reader_repin_cancel">Avbryt omfästning</string>
+    <string name="reader_repin_saving">Sparar…</string>
+    <string name="reader_repin_failed">Det gick inte att fästa markeringen igen. Försök igen.</string>
+    <string name="reader_repin_hint_epub">Välj orden igen i boken.</string>
+    <string name="reader_repin_hint_pdf">Välj orden igen eller använd den här sidan.</string>
+    <string name="reader_repin_use_page">Använd den här sidan</string>
     <string name="reader_note_new_title">Lägg till anteckning</string>
     <string name="reader_edit_highlight">Redigera markering</string>
     <string name="reader_note_save_failed">Markeringen kunde inte sparas. Försök igen.</string>

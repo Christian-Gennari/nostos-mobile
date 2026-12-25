@@ -32,7 +32,9 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
+import page.nostos.app.testing.SampleData
 import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.RepinUiState
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.repository.Annotation
@@ -506,6 +508,97 @@ class PdfReaderScreenTest {
         assertEquals(true, inverted)
         composeRule.onNodeWithText(string(R.string.reader_close)).performClick()
         assertEquals(1, close)
+    }
+
+    @Test
+    fun staleNoteShowsRepinPillAndRepinHereOrCurrentPage() {
+        val stale =
+            Annotation(
+                id = "stale-pdf",
+                bookId = "019b6f3e-4444-7000-8000-000000000099",
+                kind = AnnotationKind.Passage,
+                selectedText = "Stale words",
+                content = "Keep this note",
+                highlightColour = "amber",
+                cfiRange = null,
+                sourceAnchorKind = "unknown",
+                sourceAnchorValue = null,
+                contextBefore = null,
+                contextAfter = null,
+                passageTitle = null,
+                passageEnd = null,
+                topicIds = listOf(SampleData.TOPIC_ATTENTION),
+                placedState = PlacedState.NotPlaced,
+                createdAtMillis = 1L,
+                updatedAtMillis = 1L,
+                deletedAtMillis = null,
+            )
+        val highlight = PdfHighlightCodec.fromAnnotation(stale)
+        var repinId: String? = null
+        var cancel = 0
+        var save = 0
+        var usePage = 0
+        var cancelSelection = 0
+        var state by
+            mutableStateOf(
+                readyState(highlights = listOf(highlight)).copy(showNotes = true),
+            )
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = state,
+                    webViewSupported = true,
+                    actions =
+                        PdfReaderActions(
+                            repinNote = { repinId = it },
+                            repinCancel = { cancel += 1 },
+                            saveRepin = { save += 1 },
+                            useCurrentPlaceRepin = { usePage += 1 },
+                            cancelSelection = { cancelSelection += 1 },
+                        ),
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.reader_not_placed_description)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_repin_action)).performClick()
+        assertEquals("stale-pdf", repinId)
+
+        composeRule.runOnIdle {
+            state =
+                state.copy(
+                    showNotes = false,
+                    repin = RepinUiState(annotationId = "stale-pdf", isPassage = true),
+                )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.reader_repin_passage)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_repin_hint_pdf)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_repin_use_page)).performClick()
+        assertEquals(1, usePage)
+        composeRule
+            .onNodeWithContentDescription(string(R.string.reader_repin_cancel))
+            .performClick()
+        assertEquals(1, cancel)
+
+        composeRule.runOnIdle {
+            state =
+                state.copy(
+                    selection =
+                        PdfSelection(
+                            pageNumber = 4,
+                            rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
+                            selectedText = "Fresh words",
+                            preferTop = true,
+                        ),
+                    repin = RepinUiState(annotationId = "stale-pdf", isPassage = true, failed = true),
+                )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.reader_repin_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_repin_here)).performClick()
+        assertEquals(1, save)
+        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        assertEquals(1, cancelSelection)
     }
 
     @Test

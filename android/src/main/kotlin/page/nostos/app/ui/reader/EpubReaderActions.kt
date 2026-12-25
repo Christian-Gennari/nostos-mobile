@@ -52,4 +52,7 @@ class EpubReaderActions(
     val onPassageToggleTopic: (String) -> Unit = {},
     val onPassageSave: () -> Unit = {},
     val onPassageDismiss: () -> Unit = {},
+    val onRepinNote: (String) -> Unit = {},
+    val onRepinCancel: () -> Unit = {},
+    val onSaveRepin: () -> Unit = {},
 )

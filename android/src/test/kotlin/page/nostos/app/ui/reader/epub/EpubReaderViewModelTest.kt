@@ -102,6 +102,8 @@ class EpubReaderViewModelTest {
         var searchFailure: Throwable? = null
         var saveGate: CompletableDeferred<Unit>? = null
         var deleteResult = true
+        var repinResult = true
+        val repinCalls = mutableListOf<List<String?>>()
         private var newId = 0
 
         fun viewModel(
@@ -169,6 +171,48 @@ class EpubReaderViewModelTest {
                 closeBook = { id -> closedBooks += id },
                 scheduleSync = { syncs += 1 },
                 passageMarkStore = passageMarkStore,
+                repinAnnotation = {
+                    id,
+                    sourceAnchorKind,
+                    sourceAnchorValue,
+                    cfiRange,
+                    passageEnd,
+                    selectedText,
+                    contextBefore,
+                    contextAfter,
+                    passageTitle,
+                    ->
+                    repinCalls +=
+                        listOf(
+                            id,
+                            sourceAnchorKind,
+                            sourceAnchorValue,
+                            cfiRange,
+                            passageEnd,
+                            selectedText,
+                            contextBefore,
+                            contextAfter,
+                            passageTitle,
+                        )
+                    if (repinResult) {
+                        annotations.value =
+                            annotations.value.map { annotation ->
+                                if (annotation.id == id) {
+                                    annotation.copy(
+                                        cfiRange = cfiRange,
+                                        sourceAnchorKind = sourceAnchorKind,
+                                        sourceAnchorValue = sourceAnchorValue,
+                                        passageEnd = passageEnd,
+                                        selectedText = selectedText ?: annotation.selectedText,
+                                        placedState = PlacedState.Placed,
+                                    )
+                                } else {
+                                    annotation
+                                }
+                            }
+                    }
+                    repinResult
+                },
             )
 
         private fun upsertAnnotation(
@@ -513,6 +557,106 @@ class EpubReaderViewModelTest {
                     .containsKey(id),
             )
             assertEquals(3, fake.syncs)
+        }
+    }
+
+    @Test
+    fun repinMovesAStalePassageWithANewSelectionKeepingTextAndTopics() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val stale =
+                SampleData.annotations
+                    .first()
+                    .copy(
+                        id = "stale-1",
+                        kind = AnnotationKind.Passage,
+                        selectedText = "Old words",
+                        content = "Keep this note",
+                        topicIds = listOf(SampleData.TOPIC_ATTENTION),
+                        placedState = PlacedState.NotPlaced,
+                        cfiRange = null,
+                    )
+            fake.annotations.value = listOf(stale)
+            val viewModel = fake.viewModel()
+            runCurrent()
+
+            viewModel.beginRepin("stale-1")
+            val repin = viewModel.state.value.repin
+            assertEquals("stale-1", repin?.annotationId)
+            assertEquals(true, repin?.isPassage)
+            assertFalse(repin?.failed ?: true)
+
+            viewModel.onSelectionCaptured(
+                selection(
+                    text = "New words",
+                    cfi = "epubcfi(/6/2!/4/2,/2:0,/2:10)",
+                ),
+            )
+            viewModel.saveRepinFromSelection()
+            runCurrent()
+            assertEquals(
+                listOf(
+                    "stale-1",
+                    "epub_cfi",
+                    "epubcfi(/6/2!/4/2/2:0)",
+                    "epubcfi(/6/2!/4/2,/2:0,/2:10)",
+                    "epubcfi(/6/2!/4/2/2:10)",
+                    "New words",
+                    "Chapter 1. Loomings. ",
+                    " Some years ago",
+                    "Chapter 1",
+                ),
+                fake.repinCalls.single(),
+            )
+            assertNull(viewModel.state.value.repin)
+            assertNull(viewModel.state.value.selection)
+            assertEquals(PlacementState.Placed, viewModel.state.value.placements["stale-1"])
+            assertEquals(1, fake.syncs)
+            val updated = fake.annotations.value.single()
+            assertEquals("Keep this note", updated.content)
+            assertEquals(listOf(SampleData.TOPIC_ATTENTION), updated.topicIds)
+            assertEquals(PlacedState.Placed, updated.placedState)
+        }
+    }
+
+    @Test
+    fun repinFailuresStayInThePillAndCancelClearsIt() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            fake.repinResult = false
+            val stale =
+                SampleData.annotations
+                    .first()
+                    .copy(
+                        id = "stale-1",
+                        kind = AnnotationKind.Note,
+                        selectedText = "Old words",
+                        content = "Keep this note",
+                        placedState = PlacedState.NotPlaced,
+                        cfiRange = null,
+                    )
+            fake.annotations.value = listOf(stale)
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.beginRepin("stale-1")
+            assertEquals(
+                false,
+                viewModel.state.value.repin
+                    ?.isPassage,
+            )
+            viewModel.onSelectionCaptured(selection())
+            viewModel.saveRepinFromSelection()
+            runCurrent()
+            val failed = viewModel.state.value.repin
+            assertNotNull(failed)
+            assertFalse(failed!!.saving)
+            assertTrue(failed.failed)
+            assertNotNull(viewModel.state.value.selection)
+            assertEquals(0, fake.syncs)
+
+            viewModel.cancelRepin()
+            assertNull(viewModel.state.value.repin)
+            assertNull(viewModel.state.value.selection)
         }
     }
 

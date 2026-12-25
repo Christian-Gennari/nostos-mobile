@@ -412,6 +412,61 @@ class AudioPlayerScreenTest {
     }
 
     @Test
+    fun staleClipInTheListOffersRepinAtTheCurrentTime() {
+        val stale =
+            clip.copy(
+                id = "stale-audio",
+                kind = AnnotationKind.Note,
+                placedState = page.nostos.shared.repository.PlacedState.NotPlaced,
+                content = "Old note",
+                selectedText = null,
+                sourceAnchorKind = "unknown",
+                sourceAnchorValue = null,
+                passageEnd = null,
+                clipStartSeconds = null,
+                clipEndSeconds = null,
+            )
+        var repinned: Annotation? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state().copy(annotations = listOf(stale)),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onSaveClip = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onRepin = { repinned = it },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_clips_title))
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_not_placed_description))
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Old note").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_action)).performClick()
+        assertEquals("stale-audio", repinned?.id)
+    }
+
+    @Test
     fun addNoteActionIsShownWithTheCurrentTimestamp() {
         var opened = 0
         composeRule.setContent {

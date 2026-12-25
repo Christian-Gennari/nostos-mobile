@@ -403,6 +403,74 @@ class AnnotationRepository(
             true
         }
 
+    /**
+     * Moves a live note's anchor to a new place, keeping its content, quote
+     * (unless [selectedText] replaces it), colour, kind and topic links, and
+     * queues the update for sync in the same transaction. Returns false when
+     * the annotation is gone, deleted or the audio bounds are invalid.
+     */
+    suspend fun repin(
+        id: String,
+        sourceAnchorKind: String,
+        sourceAnchorValue: String?,
+        cfiRange: String?,
+        passageEnd: String?,
+        selectedText: String? = null,
+        contextBefore: String? = null,
+        contextAfter: String? = null,
+        passageTitle: String? = null,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis != null) return@writeTransaction false
+            val rawAnchorKind =
+                sourceAnchorKind
+                    .trim()
+                    .lowercase()
+                    .ifEmpty { "unknown" }
+            val audioAnchor = AudioAnchorKind.isAudio(rawAnchorKind)
+            val hasClipEnd = !passageEnd.isNullOrBlank()
+            val clipStart = if (audioAnchor && hasClipEnd) parseAudioSeconds(sourceAnchorValue) else null
+            val clipEnd = if (audioAnchor && hasClipEnd) parseAudioSeconds(passageEnd) else null
+            if (clipStart != null && clipEnd != null && clipEnd <= clipStart) return@writeTransaction false
+            val anchorKind =
+                if (audioAnchor && clipStart != null && clipEnd != null) {
+                    AudioAnchorKind.CLIP
+                } else {
+                    rawAnchorKind
+                }
+            val startValue = sourceAnchorValue ?: clipStart?.let { formatAudioSeconds(it) }
+            val endValue = passageEnd ?: clipEnd?.let { formatAudioSeconds(it) }
+            val nextSelectedText = selectedText ?: existing.selectedText
+            val now = db.effectiveNowMillis(clock)
+            val updated =
+                existing.copy(
+                    cfiRange = cfiRange,
+                    sourceAnchorKind = anchorKind,
+                    sourceAnchorValue = startValue,
+                    contextBefore = contextBefore ?: existing.contextBefore,
+                    contextAfter = contextAfter ?: existing.contextAfter,
+                    passageTitle = passageTitle ?: existing.passageTitle,
+                    passageEnd = endValue,
+                    clipStartSeconds = clipStart,
+                    clipEndSeconds = clipEnd,
+                    selectedText = nextSelectedText,
+                    placedState =
+                        wirePlacedStateFor(
+                            cfiRange,
+                            anchorKind,
+                            startValue,
+                            nextSelectedText,
+                        ),
+                    updatedAtMillis = now,
+                    serverUpdatedAtMillis = existing.serverUpdatedAtMillis,
+                )
+            val links = db.annotationDao().topicsOf(id).map { it.topicId }
+            db.annotationDao().replaceAnnotationIndex(updated, links, db.searchDao())
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, now)
+            true
+        }
+
     /** Marks whether the reader could place the annotation in the book. Local only. */
     suspend fun setPlacedState(
         id: String,

@@ -40,6 +40,7 @@ import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.reader.PassageDraftState
 import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.RepinUiState
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
 import page.nostos.app.ui.reader.epub.EpubTocEntry
 import page.nostos.app.ui.reader.epub.PlacementState
@@ -719,6 +720,77 @@ class EpubReaderOverlayTest {
             .performClick()
         assertEquals(1, goTo)
         assertEquals(1, cancel)
+        assertClickablesHaveRole()
+    }
+
+    @Test
+    fun staleNoteShowsRepinActionsAndCurrentPlaceInPdfStyle() {
+        var repinId: String? = null
+        var cancel = 0
+        var save = 0
+        var cancelSelection = 0
+        val stale =
+            SampleData.annotations.first().copy(
+                id = "stale-1",
+                kind = AnnotationKind.Passage,
+                selectedText = "Old words",
+                content = "Keep this note",
+                placedState = PlacedState.NotPlaced,
+            )
+        var state by
+            mutableStateOf(
+                baseState().copy(
+                    sheet = ReaderSheet.Notes,
+                    annotations = listOf(stale),
+                    placements = mapOf(stale.id to PlacementState.Unplaced),
+                ),
+            )
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state = state,
+                    actions =
+                        EpubReaderActions(
+                            onRepinNote = { repinId = it },
+                            onRepinCancel = { cancel += 1 },
+                            onSaveRepin = { save += 1 },
+                            onDismissSelection = { cancelSelection += 1 },
+                        ),
+                )
+            }
+        }
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_action)).performClick()
+        assertEquals("stale-1", repinId)
+
+        composeRule.runOnIdle {
+            state =
+                state.copy(
+                    sheet = ReaderSheet.None,
+                    repin = RepinUiState(annotationId = "stale-1", isPassage = true),
+                    selection = null,
+                )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_passage)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_hint_epub)).assertIsDisplayed()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_repin_cancel))
+            .performClick()
+        assertEquals(1, cancel)
+
+        composeRule.runOnIdle {
+            state =
+                state.copy(
+                    selection = selection(),
+                    repin = RepinUiState(annotationId = "stale-1", isPassage = true, failed = true),
+                )
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_failed)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_repin_here)).performClick()
+        assertEquals(1, save)
+        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
+        assertEquals(1, cancelSelection)
         assertClickablesHaveRole()
     }
 
