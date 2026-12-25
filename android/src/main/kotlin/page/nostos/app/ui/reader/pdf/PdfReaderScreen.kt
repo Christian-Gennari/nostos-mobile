@@ -93,6 +93,7 @@ import page.nostos.app.ui.reader.ReadAloudBar
 import page.nostos.app.ui.reader.RepinPill
 import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.reader.pairedAudiobooks
 import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -159,6 +160,7 @@ data class PdfReaderActions(
     val consumeJump: (Long) -> Unit = {},
     val chooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
     val openEditionWhereLeft: (String) -> Unit = {},
+    val listenAlong: (String) -> Unit = {},
 )
 
 /**
@@ -176,6 +178,7 @@ fun PdfReaderScreen(
     webContent: @Composable (Modifier) -> Unit = {},
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongEnabled: Boolean = false,
 ) {
     LaunchedEffect(webController, state.highlights) {
         if (webController != null) {
@@ -235,6 +238,7 @@ fun PdfReaderScreen(
                 modifier = modifier,
                 readAloudState = readAloudState,
                 readAloudActions = readAloudActions,
+                readAlongEnabled = readAlongEnabled,
             )
         }
     }
@@ -347,6 +351,7 @@ private fun PdfReaderChrome(
     modifier: Modifier = Modifier,
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongEnabled: Boolean = false,
 ) {
     val colors = NostosTheme.colors
     var showListenSheet by remember { mutableStateOf(false) }
@@ -358,6 +363,11 @@ private fun PdfReaderChrome(
         remember(state.bookId, state.editions) {
             switchEditionTargets(state.bookId, state.editions).isNotEmpty()
         }
+    val audiobooks =
+        remember(state.bookId, state.editions) {
+            pairedAudiobooks(state.bookId, state.editions)
+        }
+    val canListenAlong = readAlongEnabled && audiobooks.isNotEmpty()
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
@@ -369,6 +379,7 @@ private fun PdfReaderChrome(
                 readAloudState = readAloudState,
                 readAloudActions = readAloudActions,
                 onOpenListen = { showListenSheet = true },
+                canListenAlong = canListenAlong,
                 hasOtherEditions = hasOtherEditions,
                 onOpenSwitchEdition = { showSwitchEdition = true },
             )
@@ -523,6 +534,12 @@ private fun PdfReaderChrome(
                 readAloudActions.onReadAloud()
             },
             onDismiss = { showListenSheet = false },
+            audiobooks = audiobooks,
+            readAlongEnabled = readAlongEnabled,
+            onAudiobook = { audioBookId ->
+                showListenSheet = false
+                actions.listenAlong(audioBookId)
+            },
         )
     }
     if (showSwitchEdition) {
@@ -544,6 +561,7 @@ private fun PdfReaderTopBar(
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
     onOpenListen: () -> Unit = {},
+    canListenAlong: Boolean = false,
     hasOtherEditions: Boolean = false,
     onOpenSwitchEdition: () -> Unit = {},
 ) {
@@ -681,7 +699,7 @@ private fun PdfReaderTopBar(
                             actions.toggleSinglePage()
                         },
                     )
-                    if (readAloudState.available || readAloudState.active) {
+                    if (readAloudState.available || readAloudState.active || canListenAlong) {
                         NostosMenuSeparator()
                         NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
                         if (readAloudState.active) {
@@ -694,9 +712,23 @@ private fun PdfReaderTopBar(
                                 },
                             )
                         } else {
+                            val listenHint =
+                                when {
+                                    canListenAlong && readAloudState.available -> {
+                                        stringResource(R.string.reader_more_listen_paired_hint)
+                                    }
+
+                                    canListenAlong -> {
+                                        stringResource(R.string.reader_more_listen_paired_only_hint)
+                                    }
+
+                                    else -> {
+                                        stringResource(R.string.reader_more_listen_hint)
+                                    }
+                                }
                             NostosMenuItem(
                                 text = stringResource(R.string.reader_more_listen),
-                                hint = stringResource(R.string.reader_more_listen_hint),
+                                hint = listenHint,
                                 painter = painterResource(R.drawable.ic_headphones),
                                 onClick = {
                                     menuExpanded = false

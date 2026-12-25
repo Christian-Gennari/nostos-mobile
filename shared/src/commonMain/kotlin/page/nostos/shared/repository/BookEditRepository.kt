@@ -510,5 +510,7 @@ class BookEditRepository(
             firstPublished = firstPublished,
             editionDescription = editionDescription,
             editionSubtitle = editionSubtitle,
+            duration = duration,
+            narrator = narrator,
         )
 }

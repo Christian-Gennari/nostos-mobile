@@ -47,6 +47,7 @@ import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
 import page.nostos.shared.readaloud.languageTagFromCatalogue
+import page.nostos.shared.repository.ServerFeatures
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import android.graphics.Color as AndroidColor
@@ -103,6 +104,10 @@ class PdfReaderActivity :
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val session = container.readAloudSession
                 val readAloudState by session.state.collectAsStateWithLifecycle()
+                val readAlongEnabled by
+                    container.serverFeatures
+                        .observeSupports(ServerFeatures.READ_ALONG)
+                        .collectAsStateWithLifecycle(initialValue = false)
                 val readAloudActions =
                     remember(session) {
                         ReadAloudActions(
@@ -234,6 +239,7 @@ class PdfReaderActivity :
                         webController = webController,
                         readAloudState = readAloudState,
                         readAloudActions = readAloudActions,
+                        readAlongEnabled = readAlongEnabled,
                         modifier = Modifier.fillMaxSize(),
                         webContent = { modifier ->
                             val assetServer = server

@@ -60,6 +60,7 @@ fun EpubReaderOverlay(
     modifier: Modifier = Modifier,
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongEnabled: Boolean = false,
 ) {
     var listenSheetOpen by remember { mutableStateOf(false) }
     var switchEditionOpen by remember { mutableStateOf(false) }
@@ -67,6 +68,11 @@ fun EpubReaderOverlay(
         remember(state.bookId, state.editions) {
             switchEditionTargets(state.bookId, state.editions).isNotEmpty()
         }
+    val audiobooks =
+        remember(state.bookId, state.editions) {
+            pairedAudiobooks(state.bookId, state.editions)
+        }
+    val canListenAlong = readAlongEnabled && audiobooks.isNotEmpty()
     val modal =
         state.sheet != ReaderSheet.None ||
             state.selection != null ||
@@ -169,6 +175,7 @@ fun EpubReaderOverlay(
                                 readAloudState = readAloudState,
                                 readAloudActions = readAloudActions,
                                 onOpenListen = { listenSheetOpen = true },
+                                canListenAlong = canListenAlong,
                                 hasOtherEditions = hasOtherEditions,
                                 onOpenSwitchEdition = { switchEditionOpen = true },
                             )
@@ -220,6 +227,12 @@ fun EpubReaderOverlay(
                     readAloudActions.onReadAloud()
                 },
                 onDismiss = { listenSheetOpen = false },
+                audiobooks = audiobooks,
+                readAlongEnabled = readAlongEnabled,
+                onAudiobook = { audioBookId ->
+                    listenSheetOpen = false
+                    actions.onListenAlong(audioBookId)
+                },
             )
         }
         if (switchEditionOpen) {
@@ -319,6 +332,7 @@ private fun ReaderTopBar(
     readAloudState: ReadAloudUiState,
     readAloudActions: ReadAloudActions,
     onOpenListen: () -> Unit,
+    canListenAlong: Boolean,
     hasOtherEditions: Boolean,
     onOpenSwitchEdition: () -> Unit,
     modifier: Modifier = Modifier,
@@ -359,7 +373,7 @@ private fun ReaderTopBar(
                 onClick = onSearch,
                 tint = colors.text,
             )
-            if (readAloudState.available || readAloudState.active || hasOtherEditions) {
+            if (readAloudState.available || readAloudState.active || canListenAlong || hasOtherEditions) {
                 Box {
                     NostosIconButton(
                         painter = painterResource(R.drawable.ic_more_vertical),
@@ -371,7 +385,7 @@ private fun ReaderTopBar(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        if (readAloudState.available || readAloudState.active) {
+                        if (readAloudState.available || readAloudState.active || canListenAlong) {
                             NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
                             if (readAloudState.active) {
                                 NostosMenuItem(
@@ -383,9 +397,23 @@ private fun ReaderTopBar(
                                     },
                                 )
                             } else {
+                                val listenHint =
+                                    when {
+                                        canListenAlong && readAloudState.available -> {
+                                            stringResource(R.string.reader_more_listen_paired_hint)
+                                        }
+
+                                        canListenAlong -> {
+                                            stringResource(R.string.reader_more_listen_paired_only_hint)
+                                        }
+
+                                        else -> {
+                                            stringResource(R.string.reader_more_listen_hint)
+                                        }
+                                    }
                                 NostosMenuItem(
                                     text = stringResource(R.string.reader_more_listen),
-                                    hint = stringResource(R.string.reader_more_listen_hint),
+                                    hint = listenHint,
                                     painter = painterResource(R.drawable.ic_headphones),
                                     onClick = {
                                         menuExpanded = false
@@ -395,7 +423,7 @@ private fun ReaderTopBar(
                             }
                         }
                         if (hasOtherEditions) {
-                            if (readAloudState.available || readAloudState.active) NostosMenuSeparator()
+                            if (readAloudState.available || readAloudState.active || canListenAlong) NostosMenuSeparator()
                             NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
                             NostosMenuItem(
                                 text = stringResource(R.string.switch_edition_title),

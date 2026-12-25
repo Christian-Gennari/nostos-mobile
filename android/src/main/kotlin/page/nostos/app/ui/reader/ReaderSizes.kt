@@ -49,4 +49,7 @@ object ReaderSizes {
     val readAloudNoticePaddingVertical = 6.dp
     val readAloudNoticeGap = 8.dp
     const val READ_ALOUD_RING_DELAY_MS = 1000L
+
+    // Listen while reading paired audiobook row trail and read-along bar.
+    val readAlongRowTrail = NostosSizes.choiceIconSize
 }

@@ -318,6 +318,8 @@ internal fun BookSummaryRow.toSummary(): BookSummary =
         firstPublished = firstPublished,
         editionDescription = editionDescription,
         editionSubtitle = editionSubtitle,
+        duration = duration,
+        narrator = narrator,
     )
 
 internal fun BookSearchRow.toSummary(): BookSummary =
@@ -426,6 +428,8 @@ internal fun BookEntity.toSummary(): BookSummary =
         firstPublished = firstPublished,
         editionDescription = editionDescription,
         editionSubtitle = editionSubtitle,
+        duration = duration,
+        narrator = narrator,
     )
 
 /**

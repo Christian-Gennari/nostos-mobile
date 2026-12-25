@@ -109,6 +109,7 @@ import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.Topic
 import java.io.File
 import java.util.Locale
@@ -293,6 +294,11 @@ class EpubReaderActivity : FragmentActivity() {
         overlay.setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val readAloudState by readAloudSession.state.collectAsStateWithLifecycle()
+            val container = (application as NostosApplication).container
+            val readAlongEnabled by
+                container.serverFeatures
+                    .observeSupports(ServerFeatures.READ_ALONG)
+                    .collectAsStateWithLifecycle(initialValue = false)
             val themeMode = state.preferences.theme.themeMode()
             val darkMode = state.preferences.theme.isDark
             val view = LocalView.current
@@ -316,6 +322,7 @@ class EpubReaderActivity : FragmentActivity() {
                         actions = remember { actions },
                         readAloudState = readAloudState,
                         readAloudActions = readAloudActions,
+                        readAlongEnabled = readAlongEnabled,
                     )
                     askContext?.let { context ->
                         AskNostosHost(

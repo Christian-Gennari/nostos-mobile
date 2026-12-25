@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,6 +66,7 @@ import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.shared.repository.BookSummary
 import java.util.Locale
 import kotlin.math.abs
 
@@ -476,8 +478,8 @@ private fun SpeedControl(
 
 /**
  * "Listen while reading": the ways this ebook can be heard without leaving the
- * page. Paired audiobook rows arrive in a later change; today the sheet holds
- * the read-aloud row.
+ * page, one row each. Paired audiobooks come first (when the server has the
+ * read-along routes and the work has one), then the read-aloud voice.
  */
 @Composable
 fun ListenWhileReadingSheet(
@@ -485,8 +487,13 @@ fun ListenWhileReadingSheet(
     readAloudOffered: Boolean,
     onReadAloud: () -> Unit,
     onDismiss: () -> Unit,
+    audiobooks: List<BookSummary> = emptyList(),
+    readAlongEnabled: Boolean = false,
+    syncsText: Boolean = readAlongEnabled,
+    onAudiobook: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    val paired = if (readAlongEnabled) audiobooks else emptyList()
     ReaderBottomSheet(onDismiss = onDismiss, scrollable = true) {
         ReaderSheetHeader(
             title = stringResource(R.string.listen_sheet_title),
@@ -501,14 +508,57 @@ fun ListenWhileReadingSheet(
                 color = colors.muted,
             )
         }
-        if (readAloudOffered) {
-            NostosChoiceRow(
-                title = stringResource(R.string.listen_sheet_read_aloud_title),
-                meta = stringResource(R.string.listen_sheet_read_aloud_meta),
-                leadingIcon = painterResource(R.drawable.ic_waveform),
-                onClick = onReadAloud,
-                modifier = Modifier.testTag("listen-dialog-read-aloud"),
-            )
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        ) {
+            paired.forEachIndexed { index, edition ->
+                val details =
+                    audiobookDetails(
+                        edition = edition,
+                        separator = stringResource(R.string.listen_sheet_audiobook_separator),
+                    )
+                NostosChoiceRow(
+                    title = stringResource(R.string.listen_sheet_paired_audiobook_title),
+                    subtitle = details.takeIf { it.isNotEmpty() },
+                    meta =
+                        stringResource(
+                            if (syncsText) {
+                                R.string.listen_sheet_paired_audiobook_marks
+                            } else {
+                                R.string.listen_sheet_paired_audiobook_page
+                            },
+                        ),
+                    leadingIcon = painterResource(R.drawable.ic_headphones),
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_caret_right),
+                            contentDescription = null,
+                            modifier = Modifier.size(ReaderSizes.readAlongRowTrail),
+                            tint = colors.muted,
+                        )
+                    },
+                    onClick = { onAudiobook(edition.id) },
+                    modifier = Modifier.testTag("listen-dialog-audiobook-$index"),
+                )
+            }
+            if (readAloudOffered) {
+                NostosChoiceRow(
+                    title = stringResource(R.string.listen_sheet_read_aloud_title),
+                    meta = stringResource(R.string.listen_sheet_read_aloud_meta),
+                    leadingIcon = painterResource(R.drawable.ic_waveform),
+                    onClick = onReadAloud,
+                    modifier = Modifier.testTag("listen-dialog-read-aloud"),
+                )
+            }
         }
     }
 }
+
+private fun audiobookDetails(
+    edition: BookSummary,
+    separator: String,
+): String =
+    listOf(edition.duration, edition.narrator, edition.edition)
+        .mapNotNull { it?.trim()?.takeIf { part -> part.isNotEmpty() } }
+        .joinToString(separator)
