@@ -66,17 +66,17 @@ class CaptureRepositoryTest {
     }
 
     @Test
-    fun captureDatabaseExportsSchemaVersion2() {
+    fun captureDatabaseExportsSchemaVersion3() {
         val candidates =
             listOf(
-                File("schemas/page.nostos.shared.store.CaptureDatabase/2.json"),
-                File("../shared/schemas/page.nostos.shared.store.CaptureDatabase/2.json"),
-                File("shared/schemas/page.nostos.shared.store.CaptureDatabase/2.json"),
+                File("schemas/page.nostos.shared.store.CaptureDatabase/3.json"),
+                File("../shared/schemas/page.nostos.shared.store.CaptureDatabase/3.json"),
+                File("shared/schemas/page.nostos.shared.store.CaptureDatabase/3.json"),
             )
         val schema = candidates.firstOrNull { it.isFile }
-        assertNotNull(schema, "CaptureDatabase 2.json must be exported")
+        assertNotNull(schema, "CaptureDatabase 3.json must be exported")
         val text = schema.readText()
-        assertTrue(text.contains("\"version\": 2"))
+        assertTrue(text.contains("\"version\": 3"))
         assertTrue(text.contains("reading_list_items"))
         assertTrue(text.contains("suggestedBooksJson"))
         assertTrue(text.contains("reading_list_outbox"))
@@ -84,10 +84,83 @@ class CaptureRepositoryTest {
         assertTrue(text.contains("reading_list_dismissed_suggestions"))
         assertTrue(text.contains("reading_list_failures"))
         assertTrue(text.contains("pending_book_uploads"))
+        assertTrue(text.contains("replaceExisting"))
         assertTrue(text.contains("capture_annotation_meta"))
         assertTrue(text.contains("capture_state"))
-        assertEquals(2, CaptureDatabase.VERSION)
+        assertEquals(3, CaptureDatabase.VERSION)
     }
+
+    @Test
+    fun replacementFileUploadUsesReplaceQueryAndPersistsTheResumableRow(): Unit =
+        runBlocking {
+            val directory =
+                kotlin.io.path
+                    .createTempDirectory("nostos-replace")
+                    .toFile()
+            val staged = File(directory, "new.epub")
+            val bytes = ByteArray(1_150_000) { index -> ((index + 7) % 251).toByte() }
+            staged.writeBytes(bytes)
+            val harness = Harness()
+            try {
+                harness.server.addBook(FakeBook(id = "book-replace", title = "Replaced Book"))
+                val oldBytes = byteArrayOf(1, 2, 3)
+                harness.server.setBookFile("book-replace", oldBytes)
+                assertIs<SyncResult.Success>(harness.device.engine.syncNow())
+                assertTrue(
+                    harness.captures.startReplaceFile(
+                        bookId = "book-replace",
+                        localFilePath = staged.absolutePath,
+                        fileName = "new.epub",
+                        contentType = "application/epub+zip",
+                        totalBytes = bytes.size.toLong(),
+                        sha256 = sha256HexOfFile(staged.absolutePath),
+                    ),
+                )
+                val active = assertNotNull(harness.captures.observeFileUpload("book-replace").first())
+                assertEquals(PendingBookState.UploadQueued, active.state)
+                assertTrue(active.replaceExisting)
+                assertTrue(
+                    harness.captures
+                        .observePendingBooks()
+                        .first()
+                        .none { it.replaceExisting },
+                )
+
+                var patches = 0
+                harness.server.forcedError = { request ->
+                    if (request.method == "PATCH") {
+                        patches += 1
+                        if (patches == 2) FakeResponse(503) else null
+                    } else {
+                        null
+                    }
+                }
+                val first = harness.sync.uploadPendingBook("book-replace", harness.device.api)
+                assertEquals(CaptureStepOutcome.Retry, first.outcome)
+                val mid = assertNotNull(harness.captures.observeFileUpload("book-replace").first())
+                assertEquals(PendingBookState.Uploading, mid.state)
+                assertEquals(CaptureSyncEngine.CHUNK_BYTES.toLong(), mid.bytesSent)
+
+                harness.server.forcedError = null
+                val second = harness.sync.uploadPendingBook("book-replace", harness.device.api)
+                assertEquals(CaptureStepOutcome.Done, second.outcome)
+                val done = assertNotNull(harness.captures.observeFileUpload("book-replace").first())
+                assertEquals(PendingBookState.Done, done.state)
+                assertFalse(staged.exists(), "staged file is removed after upload")
+                val created =
+                    harness.server.requestLog.firstOrNull {
+                        it.method == "POST" && it.path.endsWith("/file/uploads")
+                    }
+                assertNotNull(created, "upload session was created")
+                assertEquals("true", created.query["replace"])
+                val replaced = assertNotNull(harness.server.fileOf("book-replace"))
+                assertEquals(bytes.size, replaced.bytes.size)
+                assertEquals(bytes[100_000], replaced.bytes[100_000])
+            } finally {
+                harness.close()
+                directory.deleteRecursively()
+            }
+        }
 
     @Test
     fun readingListWorksOfflineAndFlushesQueuedChanges(): Unit =

@@ -24,7 +24,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
         CaptureAnnotationMetaEntity::class,
         CaptureStateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @ConstructedBy(CaptureDatabaseConstructor::class)
@@ -44,7 +44,7 @@ abstract class CaptureDatabase : RoomDatabase() {
     internal abstract fun captureStateDao(): CaptureStateDao
 
     companion object {
-        const val VERSION: Int = 2
+        const val VERSION: Int = 3
         const val DATABASE_NAME: String = "nostos-capture.db"
 
         /** Adds stored reading-list suggestions, local dismissals and write refusals. */
@@ -73,7 +73,18 @@ abstract class CaptureDatabase : RoomDatabase() {
                 }
             }
 
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        /** Adds the replace flag for resumable uploads that replace a book file. */
+        val MIGRATION_2_3: Migration =
+            object : Migration(2, 3) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    connection
+                        .prepare(
+                            "ALTER TABLE `pending_book_uploads` ADD COLUMN `replaceExisting` INTEGER NOT NULL DEFAULT 0",
+                        ).use { statement -> statement.step() }
+                }
+            }
+
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
     }
 }
 

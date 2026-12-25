@@ -119,13 +119,21 @@ class CaptureViewModel(
     private val retryPendingBook: (String) -> Unit,
     private val savedState: SavedStateHandle,
     initialText: String? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
+    initialMode: String? = null,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
             CaptureUiState(
-                noteBookId = savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
+                mode = captureModeFrom(initialMode),
+                noteBookId =
+                    initialBookId?.takeIf { it.isNotBlank() }
+                        ?: savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
-                notePage = savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
+                notePage = initialPage?.takeIf { it.isNotBlank() } ?: savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
+                photoBookId = initialBookId?.takeIf { it.isNotBlank() },
+                photoPage = initialPage?.takeIf { it.isNotBlank() }.orEmpty(),
                 bookTitle = savedState.get<String>(KEY_BOOK_TITLE).orEmpty(),
                 bookAuthor = savedState.get<String>(KEY_BOOK_AUTHOR).orEmpty(),
                 bookIsbn = savedState.get<String>(KEY_BOOK_ISBN).orEmpty(),
@@ -541,6 +549,13 @@ class CaptureViewModel(
     }
 
     companion object {
+        private fun captureModeFrom(value: String?): CaptureMode =
+            when (value?.trim()?.lowercase()) {
+                "photo", "photo_quote" -> CaptureMode.Photo
+                "book" -> CaptureMode.Book
+                else -> CaptureMode.Note
+            }
+
         private const val KEY_NOTE_TEXT = "capture_note_text"
         private const val KEY_NOTE_BOOK_ID = "capture_note_book_id"
         private const val KEY_NOTE_PAGE = "capture_note_page"
