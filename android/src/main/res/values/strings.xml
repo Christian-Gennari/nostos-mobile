@@ -1039,6 +1039,48 @@
     <string name="brain_write_failure_title">Could not save this change</string>
     <string name="brain_write_failure_body">The server refused this change.</string>
 
+    <!-- Brain kinds -->
+    <string name="brain_place_kinds">Kinds</string>
+    <string name="brain_kinds_title">Kinds</string>
+    <string name="brain_kinds_editor_title">Your kinds</string>
+    <string name="brain_kinds_editor_lead">What a topic is: a Person, a Place, an Idea. Twelve at most, one colour each.</string>
+    <string name="brain_kinds_empty">No kinds yet.</string>
+    <string name="brain_kinds_new">New kind</string>
+    <string name="brain_kinds_at_limit">All %1$d kinds are in use. Delete one to add another.</string>
+    <string name="brain_kinds_new_title">New kind</string>
+    <string name="brain_kinds_new_body">A free colour is chosen for it.</string>
+    <string name="brain_kinds_name_label">Kind name</string>
+    <string name="brain_kinds_add">Add kind</string>
+    <string name="brain_kinds_rename_title">Rename kind</string>
+    <string name="brain_kinds_rename_confirm">Rename</string>
+    <string name="brain_kinds_name_required">A kind needs a name.</string>
+    <string name="brain_kinds_name_exists">A kind with this name already exists.</string>
+    <string name="brain_kinds_save_failed">Could not save the kind. Try again.</string>
+    <string name="brain_kinds_rename_action">Rename %1$s</string>
+    <string name="brain_kinds_colour_action">Change the colour of %1$s</string>
+    <string name="brain_kinds_colour_title">Colour for %1$s</string>
+    <string name="brain_kinds_colour_hint">Colours no other kind holds are free. Picking a colour another kind holds offers a swap.</string>
+    <string name="brain_kinds_colour_current">Current colour</string>
+    <string name="brain_kinds_colour_free">Use this colour</string>
+    <string name="brain_kinds_colour_taken">Colour used by %1$s. Swap colours?</string>
+    <string name="brain_kinds_swap_title">Swap colours?</string>
+    <string name="brain_kinds_swap_body">%1$s already uses this colour. Swap theirs with %2$s?</string>
+    <string name="brain_kinds_swap_confirm">Swap</string>
+    <string name="brain_kinds_move_up">Move %1$s up</string>
+    <string name="brain_kinds_move_down">Move %1$s down</string>
+    <string name="brain_kinds_delete">Delete %1$s</string>
+    <string name="brain_kinds_drag">Reorder %1$s</string>
+    <string name="brain_kinds_delete_title">Delete %1$s</string>
+    <string name="brain_kinds_delete_confirm">Delete kind</string>
+    <plurals name="brain_kinds_delete_body">
+        <item quantity="one">%1$d topic will have no kind. The topics stay.</item>
+        <item quantity="other">%1$d topics will have no kind. The topics stay.</item>
+    </plurals>
+    <plurals name="brain_kinds_topic_count">
+        <item quantity="one">%1$d topic</item>
+        <item quantity="other">%1$d topics</item>
+    </plurals>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Select</string>
     <string name="notes_select_notes">Select notes</string>

@@ -145,6 +145,10 @@ fun BrainScreen(
     onMergeTopic: (String, String, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteTopic: (String, (Boolean) -> Unit) -> Unit = { _, _ -> },
     onClearTopicFailure: (LibraryWriteKind, String) -> Unit = { _, _ -> },
+    onCreateKind: (String, String, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
+    onUpdateKind: (String, String?, String?, Boolean, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onReorderKinds: (List<String>, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
+    onDeleteKind: (String, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
 ) {
     val colors = NostosTheme.colors
     val expanded = isExpandedLayout()
@@ -253,7 +257,39 @@ fun BrainScreen(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
-                expanded && state.place != BrainPlace.Map -> {
+                state.place == BrainPlace.Map -> {
+                    BrainMapScreen(
+                        state = state,
+                        aroundTopicId = mapAroundId,
+                        depth = mapDepth,
+                        minSharedNotes = mapMinShared,
+                        onClearScope = { mapAroundId = null },
+                        onDepthSelect = { mapDepth = it },
+                        onStrengthSelect = { mapMinShared = it },
+                        onMapAround = { topicId ->
+                            mapAroundId = topicId
+                            mapDepth = 1
+                        },
+                        onOpenTopic = onOpenTopic,
+                        onSetTopicKind = onSetTopicKind,
+                        focusMode = mapFocusMode,
+                        onToggleFocusMode = { mapFocusMode = !mapFocusMode },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                state.place == BrainPlace.Kinds -> {
+                    BrainKindsScreen(
+                        state = state,
+                        onCreateKind = onCreateKind,
+                        onUpdateKind = onUpdateKind,
+                        onReorderKinds = onReorderKinds,
+                        onDeleteKind = onDeleteKind,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                expanded -> {
                     BrainExpandedContent(
                         state = state,
                         onOrderSelect = onOrderSelect,
@@ -296,27 +332,6 @@ fun BrainScreen(
 
                 state.selectedTopicId != null -> {
                     topicDetail()
-                }
-
-                state.place == BrainPlace.Map -> {
-                    BrainMapScreen(
-                        state = state,
-                        aroundTopicId = mapAroundId,
-                        depth = mapDepth,
-                        minSharedNotes = mapMinShared,
-                        onClearScope = { mapAroundId = null },
-                        onDepthSelect = { mapDepth = it },
-                        onStrengthSelect = { mapMinShared = it },
-                        onMapAround = { topicId ->
-                            mapAroundId = topicId
-                            mapDepth = 1
-                        },
-                        onOpenTopic = onOpenTopic,
-                        onSetTopicKind = onSetTopicKind,
-                        focusMode = mapFocusMode,
-                        onToggleFocusMode = { mapFocusMode = !mapFocusMode },
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
 
                 state.place == BrainPlace.Topics -> {
@@ -572,6 +587,12 @@ private fun BrainPlacesBar(
                         place = BrainPlace.Map,
                         iconRes = R.drawable.ic_graph,
                         label = stringResource(R.string.brain_place_map),
+                        count = -1,
+                    ),
+                    BrainPlaceSpec(
+                        place = BrainPlace.Kinds,
+                        iconRes = R.drawable.ic_kinds,
+                        label = stringResource(R.string.brain_place_kinds),
                         count = -1,
                     ),
                 )

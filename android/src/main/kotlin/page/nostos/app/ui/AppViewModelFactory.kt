@@ -274,6 +274,20 @@ class AppViewModelFactory(
                                 setKind = { ids, kindId ->
                                     container.runInAppScope { container.topicRepository.setKind(ids, kindId) }
                                 },
+                                createKind = { name, colorKey ->
+                                    container.runInAppScope { container.topicRepository.createKind(name, colorKey) }
+                                },
+                                updateKind = { id, name, colorKey, swapColor ->
+                                    container.runInAppScope {
+                                        container.topicRepository.updateKind(id, name, colorKey, swapColor)
+                                    }
+                                },
+                                reorderKinds = { ids ->
+                                    container.runInAppScope { container.topicRepository.reorderKinds(ids) }
+                                },
+                                deleteKind = { id ->
+                                    container.runInAppScope { container.topicRepository.deleteKind(id) }
+                                },
                                 clearFailure = { kind, entityId ->
                                     container.runInAppScope { container.topicRepository.clearFailure(kind, entityId) }
                                 },

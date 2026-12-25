@@ -1039,6 +1039,48 @@
     <string name="brain_write_failure_title">Kunde inte spara ändringen</string>
     <string name="brain_write_failure_body">Servern avvisade ändringen.</string>
 
+    <!-- Brain kinds -->
+    <string name="brain_place_kinds">Typer</string>
+    <string name="brain_kinds_title">Typer</string>
+    <string name="brain_kinds_editor_title">Dina typer</string>
+    <string name="brain_kinds_editor_lead">Vad ett ämne är: en person, en plats, en idé. Högst tolv, en färg var.</string>
+    <string name="brain_kinds_empty">Inga typer än.</string>
+    <string name="brain_kinds_new">Ny typ</string>
+    <string name="brain_kinds_at_limit">Alla %1$d typer används. Ta bort en för att lägga till en till.</string>
+    <string name="brain_kinds_new_title">Ny typ</string>
+    <string name="brain_kinds_new_body">En ledig färg väljs åt den.</string>
+    <string name="brain_kinds_name_label">Typens namn</string>
+    <string name="brain_kinds_add">Lägg till typ</string>
+    <string name="brain_kinds_rename_title">Byt namn på typen</string>
+    <string name="brain_kinds_rename_confirm">Byt namn</string>
+    <string name="brain_kinds_name_required">En typ behöver ett namn.</string>
+    <string name="brain_kinds_name_exists">En typ med det här namnet finns redan.</string>
+    <string name="brain_kinds_save_failed">Kunde inte spara typen. Försök igen.</string>
+    <string name="brain_kinds_rename_action">Byt namn på %1$s</string>
+    <string name="brain_kinds_colour_action">Ändra färgen på %1$s</string>
+    <string name="brain_kinds_colour_title">Färg för %1$s</string>
+    <string name="brain_kinds_colour_hint">Färger som ingen annan typ har är lediga. Väljer du en färg som en annan typ har erbjuds ett byte.</string>
+    <string name="brain_kinds_colour_current">Nuvarande färg</string>
+    <string name="brain_kinds_colour_free">Använd den här färgen</string>
+    <string name="brain_kinds_colour_taken">Färgen används av %1$s. Byta färger?</string>
+    <string name="brain_kinds_swap_title">Byta färger?</string>
+    <string name="brain_kinds_swap_body">%1$s använder redan den här färgen. Byta deras med %2$s?</string>
+    <string name="brain_kinds_swap_confirm">Byt</string>
+    <string name="brain_kinds_move_up">Flytta %1$s upp</string>
+    <string name="brain_kinds_move_down">Flytta %1$s ner</string>
+    <string name="brain_kinds_delete">Ta bort %1$s</string>
+    <string name="brain_kinds_drag">Ändra ordning för %1$s</string>
+    <string name="brain_kinds_delete_title">Ta bort %1$s</string>
+    <string name="brain_kinds_delete_confirm">Ta bort typen</string>
+    <plurals name="brain_kinds_delete_body">
+        <item quantity="one">%1$d ämne har ingen typ längre. Ämnena finns kvar.</item>
+        <item quantity="other">%1$d ämnen har ingen typ längre. Ämnena finns kvar.</item>
+    </plurals>
+    <plurals name="brain_kinds_topic_count">
+        <item quantity="one">%1$d ämne</item>
+        <item quantity="other">%1$d ämnen</item>
+    </plurals>
+
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Välj</string>
     <string name="notes_select_notes">Välj anteckningar</string>

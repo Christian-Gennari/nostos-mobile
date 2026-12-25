@@ -23,5 +23,23 @@ data class BrainWriteActions(
     val setKind: suspend (ids: List<String>, kindId: String?) -> LibraryWriteResult = { _, _ ->
         LibraryWriteResult.Unsupported(ServerFeatures.TOPICS_WRITE)
     },
+    val createKind: suspend (name: String, colorKey: String) -> LibraryWriteResult = { _, _ ->
+        LibraryWriteResult.Unsupported(ServerFeatures.TOPIC_KINDS_WRITE)
+    },
+    val updateKind:
+        suspend (
+            id: String,
+            name: String?,
+            colorKey: String?,
+            swapColor: Boolean,
+        ) -> LibraryWriteResult = { _, _, _, _ ->
+        LibraryWriteResult.Unsupported(ServerFeatures.TOPIC_KINDS_WRITE)
+    },
+    val reorderKinds: suspend (ids: List<String>) -> LibraryWriteResult = {
+        LibraryWriteResult.Unsupported(ServerFeatures.TOPIC_KINDS_WRITE)
+    },
+    val deleteKind: suspend (id: String) -> LibraryWriteResult = {
+        LibraryWriteResult.Unsupported(ServerFeatures.TOPIC_KINDS_WRITE)
+    },
     val clearFailure: suspend (kind: LibraryWriteKind, entityId: String) -> Unit = { _, _ -> },
 )

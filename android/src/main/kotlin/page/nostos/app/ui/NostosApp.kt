@@ -869,6 +869,10 @@ private fun AppNavHost(
                                     onMergeTopic = viewModel::mergeTopic,
                                     onDeleteTopic = viewModel::deleteTopic,
                                     onClearTopicFailure = viewModel::clearTopicFailure,
+                                    onCreateKind = viewModel::createKind,
+                                    onUpdateKind = viewModel::updateKind,
+                                    onReorderKinds = viewModel::reorderKinds,
+                                    onDeleteKind = viewModel::deleteKind,
                                 )
                             }
 

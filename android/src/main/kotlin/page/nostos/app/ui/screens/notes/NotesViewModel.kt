@@ -1140,6 +1140,52 @@ class NotesViewModel(
         }
     }
 
+    /** Creates a topic kind; the repository picks a client id and queues it. */
+    fun createKind(
+        name: String,
+        colorKey: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.createKind(name, colorKey) })
+        }
+    }
+
+    /** Renames or recolours a topic kind, swapping colours when [swapColor] is set. */
+    fun updateKind(
+        id: String,
+        name: String?,
+        colorKey: String?,
+        swapColor: Boolean,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.updateKind(id, name, colorKey, swapColor) })
+        }
+    }
+
+    /** Saves the kinds' new order from the sorter's drag handle or move actions. */
+    fun reorderKinds(
+        ids: List<String>,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.reorderKinds(ids) })
+        }
+    }
+
+    /** Deletes a topic kind and clears the topics-list filter when it named that kind. */
+    fun deleteKind(
+        id: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.deleteKind(id) }
+            if (result is LibraryWriteResult.Queued && topicKindFilter.value == id) setTopicKindFilter(null)
+            onResult(result)
+        }
+    }
+
     /** Dismisses one refused topic or kind write. */
     fun clearTopicFailure(
         kind: LibraryWriteKind,

@@ -26,6 +26,13 @@ import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.repository.TopicKind
 
+private data class KindUpdate(
+    val id: String,
+    val name: String?,
+    val colorKey: String?,
+    val swapColor: Boolean,
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrainViewModelTest {
     @get:Rule
@@ -55,9 +62,19 @@ class BrainViewModelTest {
         val deletes = mutableListOf<String>()
         val descriptions = mutableListOf<Pair<String, String?>>()
         val kindAssignments = mutableListOf<Pair<List<String>, String?>>()
+        val kindCreates = mutableListOf<Pair<String, String>>()
+        val kindUpdates = mutableListOf<KindUpdate>()
+        val kindReorders = mutableListOf<List<String>>()
+        val kindDeletes = mutableListOf<String>()
         val clearedFailures = mutableListOf<Pair<LibraryWriteKind, String>>()
         var setDescriptionResult: (String, String?) -> LibraryWriteResult = { id, _ -> LibraryWriteResult.Queued(id) }
         var setKindResult: (List<String>, String?) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued() }
+        var createKindResult: (String, String) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued("new-kind") }
+        var updateKindResult: (String, String?, String?, Boolean) -> LibraryWriteResult = { id, _, _, _ ->
+            LibraryWriteResult.Queued(id)
+        }
+        var reorderKindsResult: (List<String>) -> LibraryWriteResult = { LibraryWriteResult.Queued() }
+        var deleteKindResult: (String) -> LibraryWriteResult = { id -> LibraryWriteResult.Queued(id) }
         var renameOutcome: (String, String) -> LibraryWriteResult = { id, _ -> LibraryWriteResult.Queued(id) }
         var mergeOutcome: (String, String) -> LibraryWriteResult = { _, target -> LibraryWriteResult.Queued(target) }
         var deleteOutcome: Boolean = true
@@ -210,6 +227,22 @@ class BrainViewModelTest {
                         setKind = { ids, kindId ->
                             kindAssignments += ids to kindId
                             setKindResult(ids, kindId)
+                        },
+                        createKind = { name, colorKey ->
+                            kindCreates += name to colorKey
+                            createKindResult(name, colorKey)
+                        },
+                        updateKind = { id, name, colorKey, swapColor ->
+                            kindUpdates += KindUpdate(id, name, colorKey, swapColor)
+                            updateKindResult(id, name, colorKey, swapColor)
+                        },
+                        reorderKinds = { ids ->
+                            kindReorders += ids
+                            reorderKindsResult(ids)
+                        },
+                        deleteKind = { id ->
+                            kindDeletes += id
+                            deleteKindResult(id)
                         },
                         clearFailure = { kind, entityId ->
                             clearedFailures += kind to entityId
@@ -641,6 +674,72 @@ class BrainViewModelTest {
                 viewModel.state.value.selectedIds
                     .isEmpty(),
             )
+        }
+
+    @Test
+    fun kindCreateRenameRecolourReorderAndDeleteCallTheWrites(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE, ServerFeatures.TOPIC_KINDS_WRITE)
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertTrue(viewModel.state.value.canWriteKinds)
+
+            var created: LibraryWriteResult? = null
+            viewModel.createKind("Place", "kind-2") { created = it }
+            runCurrent()
+            assertEquals(listOf("Place" to "kind-2"), fake.kindCreates)
+            assertEquals(LibraryWriteResult.Queued("new-kind"), created)
+
+            var updated: LibraryWriteResult? = null
+            viewModel.updateKind(personKind.id, "People", null, false) { updated = it }
+            viewModel.updateKind(personKind.id, null, "kind-2", true) { updated = it }
+            runCurrent()
+            assertEquals(
+                listOf(
+                    KindUpdate(personKind.id, "People", null, false),
+                    KindUpdate(personKind.id, null, "kind-2", true),
+                ),
+                fake.kindUpdates,
+            )
+            assertEquals(LibraryWriteResult.Queued(personKind.id), updated)
+
+            var reordered: LibraryWriteResult? = null
+            viewModel.reorderKinds(listOf("kind-2", personKind.id)) { reordered = it }
+            runCurrent()
+            assertEquals(listOf(listOf("kind-2", personKind.id)), fake.kindReorders)
+            assertEquals(LibraryWriteResult.Queued(), reordered)
+
+            var deleted: LibraryWriteResult? = null
+            viewModel.deleteKind(personKind.id) { deleted = it }
+            runCurrent()
+            assertEquals(listOf(personKind.id), fake.kindDeletes)
+            assertEquals(LibraryWriteResult.Queued(personKind.id), deleted)
+        }
+
+    @Test
+    fun deletingAKindClearsTheTopicsListKindFilter(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE, ServerFeatures.TOPIC_KINDS_WRITE)
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.setTopicKindFilter(personKind.id)
+            runCurrent()
+            assertEquals(personKind.id, viewModel.state.value.topicKindFilter)
+
+            viewModel.deleteKind(personKind.id) { }
+            runCurrent()
+            assertNull(viewModel.state.value.topicKindFilter)
+
+            viewModel.setTopicKindFilter(personKind.id)
+            runCurrent()
+            fake.deleteKindResult = { LibraryWriteResult.Invalid("refused locally") }
+            viewModel.deleteKind(personKind.id) { }
+            runCurrent()
+            assertEquals(personKind.id, viewModel.state.value.topicKindFilter)
         }
 
     @Test

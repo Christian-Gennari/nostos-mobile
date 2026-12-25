@@ -62,6 +62,15 @@ class BrainTopicsScreenshotsTest {
             sortOrder = 1,
         )
 
+    private val placeKind =
+        TopicKind(
+            id = "kind-2",
+            name = "Place",
+            normalizedName = "PLACE",
+            colorKey = "kind-2",
+            sortOrder = 2,
+        )
+
     private fun sampleEntry(annotation: page.nostos.shared.repository.Annotation): NoteEntry {
         val book = SampleData.summaries.firstOrNull { it.id == annotation.bookId }
         return NoteEntry(
@@ -150,7 +159,43 @@ class BrainTopicsScreenshotsTest {
         )
     }
 
-    private fun setContent() {
+    private fun kindsState(): NotesUiState {
+        val base = sampleState()
+        val kinds = listOf(personKind, placeKind)
+        val topics =
+            SampleData.topics.map { topic ->
+                when (topic.id) {
+                    SampleData.TOPIC_ATTENTION -> topic.copy(kindId = personKind.id, kindSource = "reader")
+                    SampleData.TOPIC_MEMORY -> topic.copy(kindId = placeKind.id, kindSource = "reader")
+                    else -> topic
+                }
+            }
+        val summaries =
+            base.allTopics.map { summary ->
+                val topic = topics.first { it.id == summary.topic.id }
+                summary.copy(topic = topic, kind = kinds.firstOrNull { it.id == topic.kindId })
+            }
+        return base.copy(
+            place = BrainPlace.Kinds,
+            topicKinds = kinds,
+            allTopics = summaries,
+            topics = summaries,
+        )
+    }
+
+    private fun setContent(
+        onCreateKind: (String, String, (LibraryWriteResult) -> Unit) -> Unit = { _, _, onResult ->
+            onResult(LibraryWriteResult.Queued("new-kind"))
+        },
+        onUpdateKind: (String, String?, String?, Boolean, (LibraryWriteResult) -> Unit) -> Unit =
+            { id, _, _, _, onResult -> onResult(LibraryWriteResult.Queued(id)) },
+        onReorderKinds: (List<String>, (LibraryWriteResult) -> Unit) -> Unit = { _, onResult ->
+            onResult(LibraryWriteResult.Queued())
+        },
+        onDeleteKind: (String, (LibraryWriteResult) -> Unit) -> Unit = { id, onResult ->
+            onResult(LibraryWriteResult.Queued(id))
+        },
+    ) {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
                 BrainScreen(
@@ -200,6 +245,10 @@ class BrainTopicsScreenshotsTest {
                     },
                     onDeleteTopic = { _, onResult -> onResult(true) },
                     onClearTopicFailure = { _, _ -> },
+                    onCreateKind = onCreateKind,
+                    onUpdateKind = onUpdateKind,
+                    onReorderKinds = onReorderKinds,
+                    onDeleteKind = onDeleteKind,
                 )
             }
         }
@@ -317,5 +366,75 @@ class BrainTopicsScreenshotsTest {
         setContent()
         capture("brain-topics-actions-light.png", ThemeMode.Light)
         capture("brain-topics-actions-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun kindsPageScreenshots() {
+        state = kindsState()
+        setContent()
+        capture("brain-kinds-light.png", ThemeMode.Light)
+        capture("brain-kinds-dark.png", ThemeMode.Dark)
+        capture("brain-kinds-200-light.png", ThemeMode.Light, scale = 2f)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w900dp-h1200dp-mdpi", application = Application::class)
+    fun kindsTabletScreenshots() {
+        state = kindsState()
+        setContent()
+        capture("brain-kinds-tablet-light.png", ThemeMode.Light)
+        capture("brain-kinds-tablet-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun newKindDialogScreenshots() {
+        state = kindsState()
+        setContent()
+        composeRule.onNodeWithTag("brain-kinds-new").performClick()
+        composeRule.waitForIdle()
+        captureNode("brain-kind-new-dialog", "brain-kind-new-light.png", ThemeMode.Light)
+        captureNode("brain-kind-new-dialog", "brain-kind-new-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun renameKindDialogScreenshots() {
+        state = kindsState()
+        setContent()
+        composeRule.onNodeWithTag("brain-kind-name-kind-1").performClick()
+        composeRule.waitForIdle()
+        captureNode("brain-kind-rename-dialog", "brain-kind-rename-light.png", ThemeMode.Light)
+        captureNode("brain-kind-rename-dialog", "brain-kind-rename-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun colourSheetScreenshots() {
+        state = kindsState()
+        setContent()
+        composeRule.onNodeWithTag("brain-kind-colour-kind-1").performClick()
+        composeRule.waitForIdle()
+        captureNode("brain-kind-colour-sheet", "brain-kind-colour-light.png", ThemeMode.Light)
+        captureNode("brain-kind-colour-sheet", "brain-kind-colour-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun swapConfirmScreenshots() {
+        state = kindsState()
+        setContent()
+        composeRule.onNodeWithTag("brain-kind-colour-kind-1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kind-colour-option-kind-2").performClick()
+        composeRule.waitForIdle()
+        captureNode("brain-kind-swap-dialog", "brain-kind-swap-light.png", ThemeMode.Light)
+        captureNode("brain-kind-swap-dialog", "brain-kind-swap-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun deleteKindDialogScreenshots() {
+        state = kindsState()
+        setContent()
+        composeRule.onNodeWithTag("brain-kind-delete-kind-1").performClick()
+        composeRule.waitForIdle()
+        captureNode("brain-kind-delete-dialog", "brain-kind-delete-light.png", ThemeMode.Light)
+        captureNode("brain-kind-delete-dialog", "brain-kind-delete-dark.png", ThemeMode.Dark)
     }
 }
