@@ -107,6 +107,22 @@ enum class AskNostosChangesetAction {
     Undo,
 }
 
+/** The state of one applied or failed topic suggestion card. */
+enum class AskSuggestionStatus {
+    Busy,
+    Done,
+    Failed,
+}
+
+data class AskSuggestionOutcome(
+    val key: String,
+    val status: AskSuggestionStatus,
+    val label: String,
+    val kind: AskNostosErrorKind? = null,
+    val serverMessage: String? = null,
+    val contextMissing: Boolean = false,
+)
+
 sealed interface AskNostosItem {
     val id: String
 
@@ -123,6 +139,7 @@ sealed interface AskNostosItem {
         val evidence: List<AssistantEvidenceReferenceWire> = emptyList(),
         val sources: List<AssistantSourceReferenceWire> = emptyList(),
         val suggestions: List<AssistantSuggestionWire> = emptyList(),
+        val suggestionOutcome: AskSuggestionOutcome? = null,
         val changeset: AssistantChangesetWire? = null,
         val changesetConflicts: List<String> = emptyList(),
         val changesetError: AskNostosChangesetError? = null,
@@ -208,6 +225,14 @@ class AskNostosViewModel(
         val assistantId: String,
     )
 
+    private data class PendingSuggestionApply(
+        val originAssistantId: String,
+        val key: String,
+        val label: String,
+        val noteId: String,
+        val turnId: String,
+    )
+
     private val _state = MutableStateFlow(AskNostosUiState(context = initialContext))
     val state: StateFlow<AskNostosUiState> = _state.asStateFlow()
 
@@ -218,6 +243,7 @@ class AskNostosViewModel(
     private var voiceJob: Job? = null
     private var transcriptJob: Job? = null
     private var voiceSession = 0
+    private var pendingSuggestion: PendingSuggestionApply? = null
 
     init {
         refreshAvailability()
@@ -786,6 +812,17 @@ class AskNostosViewModel(
             )
         }
         lastAttempt = null
+        if (pendingSuggestion?.turnId == attempt.turnId) {
+            val linked =
+                responseError == null &&
+                    response?.executedCapabilities.orEmpty().contains(CAPABILITY_LINK_EXISTING_TOPIC)
+            settlePendingSuggestion(
+                attempt = attempt,
+                success = linked,
+                kind = if (responseError != null) AskNostosErrorKind.Server else AskNostosErrorKind.Other,
+                serverMessage = responseError?.message,
+            )
+        }
         if (responseMutated(response)) syncNeeded()
     }
 
@@ -819,6 +856,12 @@ class AskNostosViewModel(
                     ),
             )
         }
+        settlePendingSuggestion(
+            attempt = attempt,
+            success = false,
+            kind = AskNostosErrorKind.Server,
+            serverMessage = failure?.message,
+        )
         if (responseMutated(response)) syncNeeded()
     }
 
@@ -833,6 +876,11 @@ class AskNostosViewModel(
             current.copy(isStreaming = false, activeTurnId = null, activityMessage = null)
         }
         lastAttempt = null
+        settlePendingSuggestion(
+            attempt = attempt,
+            success = false,
+            kind = AskNostosErrorKind.Other,
+        )
         if (responseMutated(response)) syncNeeded()
     }
 
@@ -866,6 +914,11 @@ class AskNostosViewModel(
                 )
             }
         }
+        settlePendingSuggestion(
+            attempt = attempt,
+            success = false,
+            kind = kind,
+        )
     }
 
     private fun responseMutated(response: AssistantTurnResponseWire?): Boolean {
@@ -910,11 +963,164 @@ class AskNostosViewModel(
             }
         }
 
+    /** Applies one suggested topic link through a normal assistant turn. */
+    fun applyTopicSuggestion(
+        assistantId: String,
+        suggestion: AssistantSuggestionWire,
+    ): Boolean {
+        val current = _state.value
+        if (current.isStreaming) return false
+        val item =
+            current.items.firstOrNull { it is AskNostosItem.Assistant && it.id == assistantId }
+                as? AskNostosItem.Assistant ?: return false
+        val key = suggestionKey(suggestion)
+        if (item.suggestions.none { suggestionKey(it) == key }) return false
+        if (suggestion.kind != SUGGESTION_KIND_TOPIC) return false
+        val value = suggestion.value?.trim().orEmpty()
+        val noteId = suggestion.noteId?.trim().orEmpty()
+        if (value.isEmpty() || noteId.isEmpty()) return false
+        if (current.context.brainReviewNoteId != noteId) {
+            updateSuggestionOutcome(
+                assistantId = assistantId,
+                outcome =
+                    AskSuggestionOutcome(
+                        key = key,
+                        status = AskSuggestionStatus.Failed,
+                        label = suggestion.label,
+                        contextMissing = true,
+                    ),
+            )
+            return false
+        }
+        updateSuggestionOutcome(
+            assistantId = assistantId,
+            outcome =
+                AskSuggestionOutcome(
+                    key = key,
+                    status = AskSuggestionStatus.Busy,
+                    label = suggestion.label,
+                ),
+        )
+        pendingSuggestion = null
+        val message = "Link note $noteId to the existing topic “${suggestion.label}” (ID $value)."
+        val started = startTurn(text = message)
+        if (!started) {
+            updateSuggestionOutcome(
+                assistantId = assistantId,
+                outcome =
+                    AskSuggestionOutcome(
+                        key = key,
+                        status = AskSuggestionStatus.Failed,
+                        label = suggestion.label,
+                        kind = AskNostosErrorKind.Unavailable,
+                    ),
+            )
+            return false
+        }
+        val turnId = _state.value.activeTurnId.orEmpty()
+        pendingSuggestion =
+            PendingSuggestionApply(
+                originAssistantId = assistantId,
+                key = key,
+                label = suggestion.label,
+                noteId = noteId,
+                turnId = turnId,
+            )
+        return true
+    }
+
+    /** "None of these": leaves the note unlinked and clears the suggestion cards. */
+    fun dismissSuggestions(assistantId: String) {
+        val item =
+            _state.value.items.firstOrNull { it is AskNostosItem.Assistant && it.id == assistantId }
+                as? AskNostosItem.Assistant ?: return
+        if (item.suggestionOutcome?.status == AskSuggestionStatus.Busy) return
+        if (pendingSuggestion?.originAssistantId == assistantId) pendingSuggestion = null
+        _state.update { current ->
+            current.copy(
+                items =
+                    current.items.map { entry ->
+                        if (entry is AskNostosItem.Assistant && entry.id == assistantId) {
+                            entry.copy(suggestions = emptyList(), suggestionOutcome = null)
+                        } else {
+                            entry
+                        }
+                    },
+            )
+        }
+    }
+
+    private fun updateSuggestionOutcome(
+        assistantId: String,
+        outcome: AskSuggestionOutcome,
+    ) {
+        _state.update { current ->
+            current.copy(
+                items =
+                    current.items.map { item ->
+                        if (item is AskNostosItem.Assistant && item.id == assistantId) {
+                            item.copy(suggestionOutcome = outcome)
+                        } else {
+                            item
+                        }
+                    },
+            )
+        }
+    }
+
+    private fun settlePendingSuggestion(
+        attempt: Attempt,
+        success: Boolean,
+        kind: AskNostosErrorKind? = null,
+        serverMessage: String? = null,
+    ) {
+        val pending = pendingSuggestion?.takeIf { it.turnId == attempt.turnId } ?: return
+        if (success) {
+            pendingSuggestion = null
+            _state.update { current ->
+                current.copy(
+                    items =
+                        current.items.map { item ->
+                            if (item is AskNostosItem.Assistant && item.id == pending.originAssistantId) {
+                                item.copy(
+                                    suggestions = item.suggestions.filterNot { it.noteId == pending.noteId },
+                                    suggestionOutcome =
+                                        AskSuggestionOutcome(
+                                            key = pending.key,
+                                            status = AskSuggestionStatus.Done,
+                                            label = pending.label,
+                                        ),
+                                )
+                            } else {
+                                item
+                            }
+                        },
+                )
+            }
+        } else {
+            updateSuggestionOutcome(
+                assistantId = pending.originAssistantId,
+                outcome =
+                    AskSuggestionOutcome(
+                        key = pending.key,
+                        status = AskSuggestionStatus.Failed,
+                        label = pending.label,
+                        kind = kind,
+                        serverMessage = serverMessage,
+                    ),
+            )
+        }
+    }
+
+    private fun suggestionKey(suggestion: AssistantSuggestionWire): String =
+        suggestion.value?.takeIf { it.isNotBlank() } ?: suggestion.label
+
     /** Stops the in-flight turn locally and asks the server to stop too. */
     fun stopTurn() {
         val current = _state.value
         val turnId = current.activeTurnId ?: return
         val conversationId = current.conversationId
+        val stoppedAttempt = lastAttempt?.takeIf { it.turnId == turnId }
         streamJob?.cancel()
         streamJob = null
         lastAttempt = null
@@ -932,6 +1138,14 @@ class AskNostosViewModel(
                 activeTurnId = null,
                 activityMessage = null,
             )
+        }
+        if (stoppedAttempt != null && pendingSuggestion?.turnId == turnId) {
+            settlePendingSuggestion(
+                attempt = stoppedAttempt,
+                success = false,
+                kind = AskNostosErrorKind.Other,
+            )
+            pendingSuggestion = null
         }
         if (conversationId.isNotBlank() && turnId.isNotBlank()) {
             viewModelScope.launch {
@@ -954,6 +1168,7 @@ class AskNostosViewModel(
         lastAttempt = null
         cancelVoice()
         cancelTranscriptAutoSend()
+        pendingSuggestion = null
         _state.update { current ->
             current.copy(
                 conversationId = newId(),
@@ -1211,6 +1426,8 @@ class AskNostosViewModel(
         const val CHANGESET_APPLIED = "applied"
         const val MAX_RECORDING_SECONDS = 300
         const val TRANSCRIPT_AUTO_SEND_DELAY_MILLIS = 2_000L
+        private const val SUGGESTION_KIND_TOPIC = "topic"
+        private const val CAPABILITY_LINK_EXISTING_TOPIC = "notes_link_existing_topic"
         private const val ROLE_USER = "user"
         private const val ROLE_ASSISTANT = "assistant"
         private const val MAX_HISTORY_MESSAGES = 24

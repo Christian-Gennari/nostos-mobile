@@ -27,6 +27,7 @@ import page.nostos.shared.protocol.AssistantChangesetWire
 import page.nostos.shared.protocol.AssistantEvidenceHandleWire
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
 import page.nostos.shared.protocol.AssistantHistoryMessageWire
+import page.nostos.shared.protocol.AssistantSuggestionWire
 import page.nostos.shared.protocol.AssistantTurnActivityWire
 import page.nostos.shared.protocol.AssistantTurnCancelWire
 import page.nostos.shared.protocol.AssistantTurnEventWire
@@ -180,6 +181,22 @@ class AskNostosViewModelTest {
             label = "Steppenwolf · Note",
             excerpt = "A wolf of the steppes",
         )
+
+    private fun suggestion(
+        label: String = "Solitude",
+        value: String = "topic-1",
+        noteId: String = "note-1",
+        kind: String = "topic",
+    ): AssistantSuggestionWire =
+        AssistantSuggestionWire(
+            kind = kind,
+            label = label,
+            reason = "Repeated in this note",
+            value = value,
+            noteId = noteId,
+        )
+
+    private fun brainContext(): AskNostosContext = AskNostosContext(surface = "brain", route = "/brain", brainReviewNoteId = "note-1")
 
     @Test
     fun checksAvailabilityAndStreamsActivityEvidenceAndChangeset(): Unit =
@@ -939,5 +956,212 @@ class AskNostosViewModelTest {
             assertEquals("What did I note?", fake.requests.single().message)
             assertEquals("", viewModel.state.value.draft)
             assertFalse(viewModel.submitDraft())
+        }
+
+    @Test
+    fun applyingATopicSuggestionSendsTheLinkTurnShowsBusyThenDoneAndClearsTheChips(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val first = suggestion()
+            val second = suggestion(label = "Memory", value = "topic-2")
+            fake.streamImpl =
+                completedFlow(
+                    AssistantTurnResponseWire(
+                        reply = "Where does this belong?",
+                        suggestions = listOf(first, second),
+                    ),
+                )
+            val viewModel = fake.viewModel(context = brainContext())
+            runCurrent()
+            assertTrue(viewModel.sendMessage("Where do you think this belongs?"))
+            runCurrent()
+            val origin =
+                viewModel.state.value.items
+                    .last() as AskNostosItem.Assistant
+            assertEquals(2, origin.suggestions.size)
+
+            val events = MutableSharedFlow<AssistantTurnEventWire>(extraBufferCapacity = 4)
+            fake.streamImpl = { events }
+            assertTrue(viewModel.applyTopicSuggestion(origin.id, first))
+            runCurrent()
+            val busy =
+                viewModel.state.value.items
+                    .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+            assertEquals(AskSuggestionStatus.Busy, busy.suggestionOutcome?.status)
+            assertEquals("topic-1", busy.suggestionOutcome?.key)
+            val request = fake.requests[1]
+            assertEquals("Link note note-1 to the existing topic “Solitude” (ID topic-1).", request.message)
+            assertEquals("note-1", request.context.brainReviewNoteId)
+            assertFalse(viewModel.applyTopicSuggestion(origin.id, second))
+            assertFalse(viewModel.applyTopicSuggestion(origin.id, first))
+
+            events.tryEmit(
+                completed(
+                    request.turnId.orEmpty(),
+                    AssistantTurnResponseWire(
+                        reply = "Linked.",
+                        executedCapabilities = listOf("notes_link_existing_topic"),
+                    ),
+                ),
+            )
+            runCurrent()
+            val settled =
+                viewModel.state.value.items
+                    .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+            assertEquals(AskSuggestionStatus.Done, settled.suggestionOutcome?.status)
+            assertEquals("Solitude", settled.suggestionOutcome?.label)
+            assertTrue(settled.suggestions.isEmpty())
+            assertEquals(1, fake.syncs)
+        }
+
+    @Test
+    fun suggestionWithoutBrainReviewContextFailsWithoutStartingATurn(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val chip = suggestion()
+            fake.streamImpl =
+                completedFlow(
+                    AssistantTurnResponseWire(reply = "Where does this belong?", suggestions = listOf(chip)),
+                )
+            val viewModel = fake.viewModel(context = AskNostosContext(surface = "brain", route = "/brain"))
+            runCurrent()
+            assertTrue(viewModel.sendMessage("Where do you think this belongs?"))
+            runCurrent()
+            val origin =
+                viewModel.state.value.items
+                    .last() as AskNostosItem.Assistant
+
+            assertFalse(viewModel.applyTopicSuggestion(origin.id, chip))
+            val outcome =
+                (
+                    viewModel.state.value.items
+                        .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+                ).suggestionOutcome
+            assertEquals(AskSuggestionStatus.Failed, outcome?.status)
+            assertTrue(outcome?.contextMissing == true)
+            assertEquals(1, fake.requests.size)
+            assertEquals(1, origin.suggestions.size)
+        }
+
+    @Test
+    fun failedSuggestionKeepsTheChipsShowsTheMessageAndRetryCanFinishIt(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val chip = suggestion()
+            fake.streamImpl =
+                completedFlow(
+                    AssistantTurnResponseWire(reply = "Where does this belong?", suggestions = listOf(chip)),
+                )
+            val viewModel = fake.viewModel(context = brainContext())
+            runCurrent()
+            assertTrue(viewModel.sendMessage("Where do you think this belongs?"))
+            runCurrent()
+            val origin =
+                viewModel.state.value.items
+                    .last() as AskNostosItem.Assistant
+            fake.streamImpl = { throw NostosError.Timeout() }
+            assertTrue(viewModel.applyTopicSuggestion(origin.id, chip))
+            runCurrent()
+            val failed =
+                viewModel.state.value.items
+                    .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+            assertEquals(AskSuggestionStatus.Failed, failed.suggestionOutcome?.status)
+            assertEquals(AskNostosErrorKind.Timeout, failed.suggestionOutcome?.kind)
+            assertEquals(1, failed.suggestions.size)
+
+            fake.streamImpl =
+                { request ->
+                    flowOf(
+                        completed(
+                            request.turnId.orEmpty(),
+                            AssistantTurnResponseWire(
+                                reply = "Linked.",
+                                executedCapabilities = listOf("notes_link_existing_topic"),
+                            ),
+                        ),
+                    )
+                }
+            viewModel.retry()
+            runCurrent()
+            val done =
+                viewModel.state.value.items
+                    .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+            assertEquals(AskSuggestionStatus.Done, done.suggestionOutcome?.status)
+            assertTrue(done.suggestions.isEmpty())
+        }
+
+    @Test
+    fun serverFailureOnSuggestionShowsItsMessage(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val chip = suggestion()
+            fake.streamImpl =
+                completedFlow(
+                    AssistantTurnResponseWire(reply = "Where does this belong?", suggestions = listOf(chip)),
+                )
+            val viewModel = fake.viewModel(context = brainContext())
+            runCurrent()
+            assertTrue(viewModel.sendMessage("Where do you think this belongs?"))
+            runCurrent()
+            val origin =
+                viewModel.state.value.items
+                    .last() as AskNostosItem.Assistant
+            fake.streamImpl =
+                { request ->
+                    flowOf(
+                        AssistantTurnEventWire(
+                            turnId = request.turnId.orEmpty(),
+                            sequence = 2,
+                            kind = AssistantTurnEventWire.KIND_FAILED,
+                            failure =
+                                AssistantTurnFailureWire(
+                                    code = "link_failed",
+                                    message = "That topic no longer exists.",
+                                    retryable = true,
+                                ),
+                        ),
+                    )
+                }
+            assertTrue(viewModel.applyTopicSuggestion(origin.id, chip))
+            runCurrent()
+            val outcome =
+                (
+                    viewModel.state.value.items
+                        .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+                ).suggestionOutcome
+            assertEquals(AskSuggestionStatus.Failed, outcome?.status)
+            assertEquals("That topic no longer exists.", outcome?.serverMessage)
+        }
+
+    @Test
+    fun noneOfTheseDismissesTheChipsAndIgnoresNonTopicSuggestions(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val chip = suggestion()
+            val nonTopic = suggestion(label = "A book", value = "book-1", kind = "book")
+            fake.streamImpl =
+                completedFlow(
+                    AssistantTurnResponseWire(
+                        reply = "Where does this belong?",
+                        suggestions = listOf(chip, nonTopic),
+                    ),
+                )
+            val viewModel = fake.viewModel(context = brainContext())
+            runCurrent()
+            assertTrue(viewModel.sendMessage("Where do you think this belongs?"))
+            runCurrent()
+            val origin =
+                viewModel.state.value.items
+                    .last() as AskNostosItem.Assistant
+            assertFalse(viewModel.applyTopicSuggestion(origin.id, nonTopic))
+            assertEquals(1, fake.requests.size)
+
+            viewModel.dismissSuggestions(origin.id)
+            val dismissed =
+                viewModel.state.value.items
+                    .first { it is AskNostosItem.Assistant && it.id == origin.id } as AskNostosItem.Assistant
+            assertTrue(dismissed.suggestions.isEmpty())
+            assertNull(dismissed.suggestionOutcome)
+            assertEquals(1, fake.requests.size)
         }
 }

@@ -159,6 +159,8 @@ fun AskNostosHost(
         onPermissionDenied = viewModel::onVoicePermissionDenied,
         onUndoTranscript = viewModel::undoTranscriptSend,
         onDismissVoiceError = viewModel::dismissVoiceError,
+        onApplySuggestion = viewModel::applyTopicSuggestion,
+        onDismissSuggestions = viewModel::dismissSuggestions,
     )
 }
 
@@ -190,6 +192,8 @@ fun AskNostosSheet(
     onPermissionDenied: () -> Unit = {},
     onUndoTranscript: () -> Unit = {},
     onDismissVoiceError: () -> Unit = {},
+    onApplySuggestion: (String, AssistantSuggestionWire) -> Unit = { _, _ -> },
+    onDismissSuggestions: (String) -> Unit = {},
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -231,6 +235,8 @@ fun AskNostosSheet(
             onPermissionDenied = onPermissionDenied,
             onUndoTranscript = onUndoTranscript,
             onDismissVoiceError = onDismissVoiceError,
+            onApplySuggestion = onApplySuggestion,
+            onDismissSuggestions = onDismissSuggestions,
         )
     }
 }
@@ -263,6 +269,8 @@ fun AskNostosPanel(
     onPermissionDenied: () -> Unit = {},
     onUndoTranscript: () -> Unit = {},
     onDismissVoiceError: () -> Unit = {},
+    onApplySuggestion: (String, AssistantSuggestionWire) -> Unit = { _, _ -> },
+    onDismissSuggestions: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val input = state.draft
@@ -365,7 +373,8 @@ fun AskNostosPanel(
                             onToggleChangesetStep = onToggleChangesetStep,
                             onEvidenceClick = onEvidenceClick,
                             onSourceClick = onSourceClick,
-                            onPrefill = onDraftChange,
+                            onApplySuggestion = onApplySuggestion,
+                            onDismissSuggestions = onDismissSuggestions,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -745,7 +754,8 @@ private fun ConversationTranscript(
     onToggleChangesetStep: (String, Int) -> Unit,
     onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
-    onPrefill: (String) -> Unit,
+    onApplySuggestion: (String, AssistantSuggestionWire) -> Unit,
+    onDismissSuggestions: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -805,7 +815,8 @@ private fun ConversationTranscript(
                         onToggleChangesetStep = onToggleChangesetStep,
                         onEvidenceClick = onEvidenceClick,
                         onSourceClick = onSourceClick,
-                        onPrefill = onPrefill,
+                        onApplySuggestion = onApplySuggestion,
+                        onDismissSuggestions = onDismissSuggestions,
                     )
                 }
             }
@@ -866,7 +877,8 @@ private fun AssistantEntry(
     onToggleChangesetStep: (String, Int) -> Unit,
     onEvidenceClick: (AssistantEvidenceReferenceWire) -> Unit,
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
-    onPrefill: (String) -> Unit,
+    onApplySuggestion: (String, AssistantSuggestionWire) -> Unit,
+    onDismissSuggestions: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     Column(
@@ -943,16 +955,57 @@ private fun AssistantEntry(
                 )
             }
         }
-        if (item.suggestions.isNotEmpty()) {
-            Text(
-                text = stringResource(R.string.ask_suggestions),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.muted,
-            )
-            item.suggestions.forEach { suggestion ->
-                SuggestionCard(
-                    suggestion = suggestion,
-                    onClick = { onPrefill(suggestion.label) },
+        if (item.suggestions.isNotEmpty() || item.suggestionOutcome != null) {
+            val outcome = item.suggestionOutcome
+            val done = outcome?.takeIf { it.status == AskSuggestionStatus.Done }
+            if (done != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_check),
+                        contentDescription = null,
+                        modifier = Modifier.size(NostosSizes.iconSmall),
+                        tint = colors.accent,
+                    )
+                    Text(
+                        text = stringResource(R.string.ask_suggestion_linked_to, done.label),
+                        modifier = Modifier.weight(1f),
+                        style = NostosType.detailMuted,
+                        color = colors.text,
+                    )
+                }
+            } else if (item.suggestions.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.ask_suggestions_topics),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.muted,
+                )
+                val locked = outcome?.status == AskSuggestionStatus.Busy
+                item.suggestions.forEach { suggestion ->
+                    val key = suggestion.value?.takeIf { it.isNotBlank() } ?: suggestion.label
+                    val status = outcome?.takeIf { it.key == key }?.status
+                    SuggestionCard(
+                        suggestion = suggestion,
+                        status = status,
+                        enabled = !locked,
+                        onClick = { onApplySuggestion(item.id, suggestion) },
+                    )
+                }
+                outcome?.takeIf { it.status == AskSuggestionStatus.Failed }?.let { failed ->
+                    Text(
+                        text = suggestionFailureText(failed),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = NostosType.detailMuted,
+                        color = colors.error,
+                    )
+                }
+                NostosTextAction(
+                    text = stringResource(R.string.ask_suggestion_none),
+                    onClick = { onDismissSuggestions(item.id) },
+                    enabled = outcome?.status != AskSuggestionStatus.Busy,
                 )
             }
         }
@@ -1074,19 +1127,31 @@ private fun EvidenceCard(
 @Composable
 private fun SuggestionCard(
     suggestion: AssistantSuggestionWire,
+    status: AskSuggestionStatus?,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
+    val busy = status == AskSuggestionStatus.Busy
+    val label = suggestion.label
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
                 .clip(shape)
                 .background(colors.surfaceAlt, shape)
                 .border(NostosSpacing.hairline, colors.border, shape)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClickLabel = label,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = label
+                }.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
         verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
     ) {
         Text(
@@ -1101,8 +1166,35 @@ private fun SuggestionCard(
                 color = colors.muted,
             )
         }
+        if (busy) {
+            Text(
+                text = stringResource(R.string.ask_suggestion_linking),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+        }
     }
 }
+
+@Composable
+private fun suggestionFailureText(outcome: AskSuggestionOutcome): String =
+    when {
+        outcome.contextMissing -> {
+            stringResource(R.string.ask_suggestion_open_in_brain)
+        }
+
+        !outcome.serverMessage.isNullOrBlank() -> {
+            outcome.serverMessage
+        }
+
+        outcome.kind != null && outcome.kind != AskNostosErrorKind.Other -> {
+            askErrorCopy(AskNostosErrorInfo(kind = outcome.kind, serverMessage = outcome.serverMessage)).second
+        }
+
+        else -> {
+            stringResource(R.string.ask_suggestion_failed)
+        }
+    }
 
 @Composable
 private fun AssistantMetaRow(item: AskNostosItem.Assistant) {

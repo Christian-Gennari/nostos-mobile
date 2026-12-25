@@ -833,7 +833,12 @@
     <string name="ask_error_title">Something went wrong</string>
     <string name="ask_evidence_sources">Sources</string>
     <string name="ask_source_generic">Source</string>
-    <string name="ask_suggestions">Suggestions</string>
+    <string name="ask_suggestions_topics">Existing topics this note could link to</string>
+    <string name="ask_suggestion_none">None of these / no strong match</string>
+    <string name="ask_suggestion_linking">Linking…</string>
+    <string name="ask_suggestion_linked_to">Linked to “%1$s”</string>
+    <string name="ask_suggestion_open_in_brain">Open the suggested note in Brain before linking it.</string>
+    <string name="ask_suggestion_failed">Could not link that topic. Try again.</string>
     <string name="ask_captured_note">Saved to your notes</string>
     <string name="ask_executed_actions">Library updated</string>
     <string name="ask_changeset_review">Review before applying</string>

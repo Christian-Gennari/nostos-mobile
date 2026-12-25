@@ -833,7 +833,12 @@
     <string name="ask_error_title">Något gick fel</string>
     <string name="ask_evidence_sources">Källor</string>
     <string name="ask_source_generic">Källa</string>
-    <string name="ask_suggestions">Förslag</string>
+    <string name="ask_suggestions_topics">Befintliga ämnen som anteckningen kan länkas till</string>
+    <string name="ask_suggestion_none">Inget av dessa / ingen tydlig träff</string>
+    <string name="ask_suggestion_linking">Länkar…</string>
+    <string name="ask_suggestion_linked_to">Länkad till ”%1$s”</string>
+    <string name="ask_suggestion_open_in_brain">Öppna den föreslagna anteckningen i Hjärnan innan du länkar den.</string>
+    <string name="ask_suggestion_failed">Kunde inte länka ämnet. Försök igen.</string>
     <string name="ask_captured_note">Sparat i anteckningarna</string>
     <string name="ask_executed_actions">Biblioteket uppdaterat</string>
     <string name="ask_changeset_review">Granska innan du tillämpar</string>
