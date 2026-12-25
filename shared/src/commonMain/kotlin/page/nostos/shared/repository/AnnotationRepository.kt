@@ -545,6 +545,7 @@ class AnnotationRepository(
                     .topicDao()
                     .getByIds(linkIds.distinct())
                     .filter { it.deletedAtMillis == null }
+                    .sortedWith(compareBy({ it.normalizedName }, { it.id }))
             if (topics.isEmpty()) return@withContext emptyList()
             val topicOrder = topics.map { it.id }
             val topicNames = topics.associate { it.id to it.name }

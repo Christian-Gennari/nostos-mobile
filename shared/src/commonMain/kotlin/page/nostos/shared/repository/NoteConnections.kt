@@ -11,7 +11,7 @@ data class RelatedNote(
     val createdAtMillis: Long,
     val excerpt: String,
     val isQuote: Boolean,
-    /** Shared topic names, in the open note's topic order. Empty for book peers. */
+    /** Shared topic names, in alphabetical order. Empty for book peers. */
     val sharedTopics: List<String>,
 )
 
