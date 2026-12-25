@@ -361,7 +361,7 @@
     <string name="reader_action_mark_passage">Mark passage</string>
     <string name="reader_action_complete_passage">Complete passage here</string>
     <string name="reader_passage_started">Passage started</string>
-    <string name="reader_passage_hint">· select its other end</string>
+    <string name="reader_passage_hint">Select its other end</string>
     <string name="reader_passage_go_to_mark">Go to mark</string>
     <string name="reader_passage_cancel">Cancel passage</string>
     <string name="reader_passage_here_mark">Mark passage here</string>

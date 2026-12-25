@@ -361,7 +361,7 @@
     <string name="reader_action_mark_passage">Markera utdrag</string>
     <string name="reader_action_complete_passage">Avsluta utdraget här</string>
     <string name="reader_passage_started">Utdraget har börjat</string>
-    <string name="reader_passage_hint">· markera dess andra ände</string>
+    <string name="reader_passage_hint">Markera den andra änden</string>
     <string name="reader_passage_go_to_mark">Gå till markeringen</string>
     <string name="reader_passage_cancel">Avbryt utdrag</string>
     <string name="reader_passage_here_mark">Markera utdrag här</string>
