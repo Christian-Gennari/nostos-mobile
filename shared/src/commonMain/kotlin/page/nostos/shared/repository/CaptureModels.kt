@@ -85,6 +85,8 @@ data class PendingBook(
     val state: PendingBookState = PendingBookState.BookQueued,
     val error: String? = null,
     val createdAtMillis: Long = 0,
+    /** True when this upload replaces an existing book's file. */
+    val replaceExisting: Boolean = false,
 ) {
     val hasFile: Boolean get() = !fileName.isNullOrBlank()
     val progressPercent: Int
