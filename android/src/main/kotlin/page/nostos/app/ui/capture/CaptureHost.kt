@@ -13,10 +13,43 @@ import page.nostos.app.ui.AppViewModelFactory
 fun CaptureHost(
     container: AppContainer,
     initialText: String? = null,
+    initialBookTitle: String? = null,
+    initialBookAuthor: String? = null,
+    initialBookIsbn: String? = null,
+    initialBookPublishedDate: String? = null,
+    acquireEntryId: String? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
+    initialMode: String? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
 ) {
-    val factory = remember(container, initialText) { AppViewModelFactory(container, captureInitialText = initialText) }
+    val factory =
+        remember(
+            container,
+            initialText,
+            initialBookTitle,
+            initialBookAuthor,
+            initialBookIsbn,
+            initialBookPublishedDate,
+            acquireEntryId,
+            initialBookId,
+            initialPage,
+            initialMode,
+        ) {
+            AppViewModelFactory(
+                container,
+                captureInitialText = initialText,
+                captureBookTitle = initialBookTitle,
+                captureBookAuthor = initialBookAuthor,
+                captureBookIsbn = initialBookIsbn,
+                captureBookPublishedDate = initialBookPublishedDate,
+                captureAcquireEntryId = acquireEntryId,
+                captureInitialBookId = initialBookId,
+                captureInitialPage = initialPage,
+                captureInitialMode = initialMode,
+            )
+        }
     val viewModel: CaptureViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     CaptureScreen(
@@ -47,5 +80,7 @@ fun CaptureHost(
         onSaveBook = viewModel::saveBook,
         onRetryPending = viewModel::retryPending,
         onSaved = onSaved,
+        onSharedFileStaged = viewModel::saveSharedFile,
+        onSharedFileFailed = viewModel::showBookFileFailed,
     )
 }

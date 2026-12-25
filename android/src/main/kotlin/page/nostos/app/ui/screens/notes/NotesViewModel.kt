@@ -17,11 +17,16 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.RelatedNote
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.repository.TopicKind
@@ -47,6 +52,7 @@ enum class BrainPlace {
     Unsorted,
     Topics,
     Map,
+    Kinds,
 }
 
 /** How the topic list is sorted. */
@@ -189,6 +195,9 @@ data class NotesUiState(
     val triage: BrainTriageState? = null,
     val allEntries: List<NoteEntry> = emptyList(),
     val topicSaveError: Boolean = false,
+    val canWriteTopics: Boolean = false,
+    val canWriteKinds: Boolean = false,
+    val topicFailures: List<LibraryWriteFailure> = emptyList(),
     val selecting: Boolean = false,
     val selectedIds: Set<String> = emptySet(),
     val relatedNotes: List<RelatedNote> = emptyList(),
@@ -243,6 +252,14 @@ private data class SelectionInput(
     val moreFromBook: List<RelatedNote>,
 )
 
+private data class BrainFlags(
+    val hasError: Boolean,
+    val showLoading: Boolean,
+    val hasTopicError: Boolean,
+    val features: Set<String>,
+    val failures: List<LibraryWriteFailure>,
+)
+
 class NotesViewModel(
     private val observeAnnotations: () -> Flow<List<Annotation>>,
     private val observeBooks: () -> Flow<List<BookSummary>>,
@@ -264,6 +281,9 @@ class NotesViewModel(
     private val addTopicToNotes: suspend (noteIds: List<String>, topicId: String) -> Int = { _, _ -> 0 },
     private val relatedNotes: suspend (String, Int) -> List<RelatedNote> = { _, _ -> emptyList() },
     private val moreFromBook: suspend (String, Int) -> List<RelatedNote> = { _, _ -> emptyList() },
+    private val observeFeatures: () -> Flow<Set<String>> = { flowOf(emptySet()) },
+    private val observeTopicFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
+    private val writes: BrainWriteActions = BrainWriteActions(),
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val grouping =
@@ -332,7 +352,9 @@ class NotesViewModel(
                 currentTopicDetail.notes.mapTo(linkedSetOf()) { it.annotation.id }
             }
 
-            currentPlace == BrainPlace.Topics || currentPlace == BrainPlace.Map -> {
+            currentPlace == BrainPlace.Topics ||
+                currentPlace == BrainPlace.Map ||
+                currentPlace == BrainPlace.Kinds -> {
                 emptySet()
             }
 
@@ -528,6 +550,9 @@ class NotesViewModel(
         currentWithTopicId: String?,
         currentTriageSession: TriageSession?,
         hasTopicSaveError: Boolean,
+        canWriteTopics: Boolean,
+        canWriteKinds: Boolean,
+        failures: List<LibraryWriteFailure>,
         currentSelection: SelectionInput,
     ): NotesUiState {
         val allEntries = currentContent?.let { entriesFor(it) }.orEmpty()
@@ -782,6 +807,9 @@ class NotesViewModel(
             triage = triage,
             allEntries = allEntries,
             topicSaveError = hasTopicSaveError,
+            canWriteTopics = canWriteTopics,
+            canWriteKinds = canWriteKinds,
+            topicFailures = failures,
             selecting = currentSelection.selecting,
             selectedIds =
                 if (currentSelection.selectedIds.isEmpty()) {
@@ -820,8 +848,14 @@ class NotesViewModel(
             topicPart,
             detailPart,
             selectionPart,
-            combine(error, loadingVisible, topicSaveError) { hasError, showLoading, hasTopicError ->
-                Triple(hasError, showLoading, hasTopicError)
+            combine(
+                error,
+                loadingVisible,
+                topicSaveError,
+                observeFeatures(),
+                observeTopicFailures(),
+            ) { hasError, showLoading, hasTopicError, features, failures ->
+                BrainFlags(hasError, showLoading, hasTopicError, features, failures)
             },
         ) { inputs, topicsInput, detailInput, selectionInput, flags ->
             buildState(
@@ -831,8 +865,8 @@ class NotesViewModel(
                 currentFocusTopicId = detailInput.focusTopicId,
                 currentEditing = detailInput.editing,
                 currentUndo = detailInput.undo,
-                hasError = flags.first,
-                showLoading = flags.second,
+                hasError = flags.hasError,
+                showLoading = flags.showLoading,
                 currentOrder = inputs.order,
                 currentPlace = inputs.place,
                 currentBookFilterId = topicsInput.bookFilterId,
@@ -842,7 +876,10 @@ class NotesViewModel(
                 currentSelectedTopicId = topicsInput.selectedTopicId,
                 currentWithTopicId = detailInput.withTopicId,
                 currentTriageSession = detailInput.triage,
-                hasTopicSaveError = flags.third,
+                hasTopicSaveError = flags.hasTopicError,
+                canWriteTopics = ServerFeatures.TOPICS_WRITE in flags.features,
+                canWriteKinds = ServerFeatures.TOPIC_KINDS_WRITE in flags.features,
+                failures = flags.failures,
                 currentSelection = selectionInput,
             )
         }.onEach(::pruneSelection).stateIn(
@@ -971,17 +1008,23 @@ class NotesViewModel(
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         val description = text.trim().takeIf { it.isNotEmpty() }
         topicSaveError.value = false
+        val writeRoutes = state.value.canWriteTopics
         viewModelScope.launch {
             try {
-                saveTopic(
-                    TopicDraft(
-                        id = topic.id,
-                        name = topic.name,
-                        description = description,
-                        kindId = topic.kindId,
-                        kindSource = if (topic.kindId != null) topic.kindSource else null,
-                    ),
-                )
+                if (writeRoutes) {
+                    val result = runWrite { writes.setDescription(topicId, description) }
+                    topicSaveError.value = result !is LibraryWriteResult.Queued
+                } else {
+                    saveTopic(
+                        TopicDraft(
+                            id = topic.id,
+                            name = topic.name,
+                            description = description,
+                            kindId = topic.kindId,
+                            kindSource = if (topic.kindId != null) topic.kindSource else null,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
@@ -998,21 +1041,174 @@ class NotesViewModel(
         val currentContent = content.value ?: return
         val topic = currentContent.topics.firstOrNull { it.id == topicId } ?: return
         topicSaveError.value = false
+        val writeRoutes = state.value.canWriteTopics
         viewModelScope.launch {
             try {
-                saveTopic(
-                    TopicDraft(
-                        id = topic.id,
-                        name = topic.name,
-                        description = topic.description,
-                        kindId = kindId,
-                        kindSource = if (kindId != null) KIND_SOURCE_READER else null,
-                    ),
-                )
+                if (writeRoutes) {
+                    val result = runWrite { writes.setKind(listOf(topicId), kindId) }
+                    topicSaveError.value = result !is LibraryWriteResult.Queued
+                } else {
+                    saveTopic(
+                        TopicDraft(
+                            id = topic.id,
+                            name = topic.name,
+                            description = topic.description,
+                            kindId = kindId,
+                            kindSource = if (kindId != null) KIND_SOURCE_READER else null,
+                        ),
+                    )
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
                 topicSaveError.value = true
+            }
+        }
+    }
+
+    private suspend fun runWrite(block: suspend () -> LibraryWriteResult): LibraryWriteResult =
+        try {
+            block()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            LibraryWriteResult.Failed(NostosError.LocalFailure())
+        }
+
+    /** Moves an open topic page (and any note filter) to the topic that survived a merge. */
+    private fun followSurvivor(
+        sourceId: String,
+        survivorId: String,
+    ) {
+        if (sourceId == survivorId || survivorId.isEmpty()) return
+        if (selectedTopicId.value == sourceId) {
+            selectedTopicId.value = survivorId
+            savedState[KEY_SELECTED_TOPIC] = survivorId
+        }
+        if (focusTopicId.value == sourceId) {
+            focusTopicId.value = survivorId
+            savedState[KEY_FOCUS_TOPIC] = survivorId
+        }
+        if (withTopicId.value == sourceId) withTopicId.value = null
+    }
+
+    /** Renames a topic; a name another live topic already has merges the two and opens the survivor. */
+    fun renameTopic(
+        id: String,
+        name: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.renameTopic(id, name) }
+            if (result is LibraryWriteResult.Queued) followSurvivor(id, result.id)
+            onResult(result)
+        }
+    }
+
+    /** Merges topic [id] into [targetId] and opens the survivor when the source's page is open. */
+    fun mergeTopic(
+        id: String,
+        targetId: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.mergeTopic(id, targetId) }
+            if (result is LibraryWriteResult.Queued) followSurvivor(id, result.id)
+            onResult(result)
+        }
+    }
+
+    /** Deletes a topic; a deleted topic's page goes back. */
+    fun deleteTopic(
+        id: String,
+        onResult: (Boolean) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val deleted =
+                try {
+                    writes.deleteTopic(id)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    false
+                }
+            if (deleted) {
+                if (withTopicId.value == id) withTopicId.value = null
+                if (selectedTopicId.value == id || focusTopicId.value == id) closeTopicDetail()
+            }
+            onResult(deleted)
+        }
+    }
+
+    /** Assigns [kindId] to several topics at once, or clears their kind when null. */
+    fun setTopicKinds(
+        ids: List<String>,
+        kindId: String?,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.setKind(ids, kindId) })
+        }
+    }
+
+    /** Creates a topic kind; the repository picks a client id and queues it. */
+    fun createKind(
+        name: String,
+        colorKey: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.createKind(name, colorKey) })
+        }
+    }
+
+    /** Renames or recolours a topic kind, swapping colours when [swapColor] is set. */
+    fun updateKind(
+        id: String,
+        name: String?,
+        colorKey: String?,
+        swapColor: Boolean,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.updateKind(id, name, colorKey, swapColor) })
+        }
+    }
+
+    /** Saves the kinds' new order from the sorter's drag handle or move actions. */
+    fun reorderKinds(
+        ids: List<String>,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.reorderKinds(ids) })
+        }
+    }
+
+    /** Deletes a topic kind and clears the topics-list filter when it named that kind. */
+    fun deleteKind(
+        id: String,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = runWrite { writes.deleteKind(id) }
+            if (result is LibraryWriteResult.Queued && topicKindFilter.value == id) setTopicKindFilter(null)
+            onResult(result)
+        }
+    }
+
+    /** Dismisses one refused topic or kind write. */
+    fun clearTopicFailure(
+        kind: LibraryWriteKind,
+        entityId: String,
+    ) {
+        viewModelScope.launch {
+            try {
+                writes.clearFailure(kind, entityId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The notice stays until the next read if the local clear fails.
             }
         }
     }

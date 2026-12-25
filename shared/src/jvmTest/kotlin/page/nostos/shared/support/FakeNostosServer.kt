@@ -28,6 +28,7 @@ import page.nostos.shared.protocol.CreateBookRequest
 import page.nostos.shared.protocol.CreateBookResponse
 import page.nostos.shared.protocol.CreateCollectionRequest
 import page.nostos.shared.protocol.CreateTopicKindRequest
+import page.nostos.shared.protocol.IsbnLookupResponse
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
 import page.nostos.shared.protocol.LibraryRevisionResponse
@@ -65,6 +66,7 @@ import page.nostos.shared.protocol.WorkSuggestionsResponse
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.UuidV7
+import page.nostos.shared.util.isbn13FromIsbn10
 import page.nostos.shared.util.normalizeIsbn
 import java.io.ByteArrayOutputStream
 import java.util.Locale
@@ -269,6 +271,7 @@ class FakeNostosServer(
     private val tokens = mutableSetOf<String>()
     private val readingList = linkedMapOf<String, FakeReadingListEntry>()
     private val uploads = mutableMapOf<String, FakeUploadSession>()
+    private val isbnMetadata = mutableMapOf<String, IsbnLookupResponse>()
 
     private val topicKinds = defaultTopicKinds()
 
@@ -307,6 +310,7 @@ class FakeNostosServer(
             "topic_kinds_write",
             "reading_list_link",
             "assistant_voice",
+            "isbn_lookup",
             "read_aloud",
         )
 
@@ -336,6 +340,9 @@ class FakeNostosServer(
 
     /** The speech bodies received, in order. */
     val readAloudSpeechRequests: MutableList<page.nostos.shared.protocol.ReadAloudSpeechRequest> = mutableListOf()
+
+    /** When true, the ISBN lookup route answers 503 as when the upstream services fail. */
+    var isbnLookupUnavailable: Boolean = false
 
     /** The opaque account id `/mobile/v1/account` answers for this server. */
     var accountId: String = "account-1"
@@ -392,6 +399,8 @@ class FakeNostosServer(
         tokens.clear()
         readingList.clear()
         uploads.clear()
+        isbnMetadata.clear()
+        isbnLookupUnavailable = false
         libraryVersion = 0
         fileVersionCounter = 0
         tokenCounter = 0
@@ -545,6 +554,14 @@ class FakeNostosServer(
     fun readingListSnapshot(): List<FakeReadingListEntry> = readingList.values.toList()
 
     fun uploadSnapshot(uploadId: String): FakeUploadSession? = uploads[uploadId]
+
+    fun addIsbnMetadata(
+        isbn: String,
+        metadata: IsbnLookupResponse,
+    ) {
+        val key = isbnLookupKey(isbn) ?: error("Invalid ISBN: $isbn")
+        isbnMetadata[key] = metadata
+    }
 
     fun addReadingListEntry(entry: FakeReadingListEntry): FakeReadingListEntry {
         readingList[entry.id] = entry
@@ -776,6 +793,10 @@ class FakeNostosServer(
                 readingListDelete(path.substringAfterLast('/'))
             }
 
+            method == "GET" && path.matches(Regex("/mobile/v1/books/lookup/[^/]+")) -> {
+                isbnLookupRoute(path.substringAfterLast('/'))
+            }
+
             method == "POST" && path == "/mobile/v1/books" -> {
                 createBook(request)
             }
@@ -871,6 +892,7 @@ class FakeNostosServer(
                         path == "/mobile/v1/collections" ||
                         path == "/mobile/v1/reading-list" ||
                         path == "/mobile/v1/read-aloud/status" ||
+                        path.matches(Regex("/mobile/v1/books/lookup/[^/]+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
@@ -2486,6 +2508,24 @@ class FakeNostosServer(
         }
         readingList.remove(id)
         return FakeResponse(204)
+    }
+
+    private fun isbnLookupKey(raw: String): String? {
+        val normalized = normalizeIsbn(raw) ?: return null
+        return if (normalized.length == 10) isbn13FromIsbn10(normalized) ?: normalized else normalized
+    }
+
+    private fun isbnLookupRoute(rawIsbn: String): FakeResponse {
+        val key =
+            isbnLookupKey(rawIsbn)
+                ?: return errorJson(400, "Enter a valid ISBN-10 or ISBN-13.")
+        if (isbnLookupUnavailable) {
+            return errorJson(503, "Book metadata services are temporarily unavailable. Please try again.")
+        }
+        val metadata =
+            isbnMetadata[key]
+                ?: return errorJson(404, "No book metadata found for this ISBN.")
+        return json(200, metadata, IsbnLookupResponse.serializer())
     }
 
     private fun createBook(request: FakeRequest): FakeResponse {

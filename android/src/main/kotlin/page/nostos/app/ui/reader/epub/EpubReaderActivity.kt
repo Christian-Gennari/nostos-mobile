@@ -1181,7 +1181,7 @@ class EpubReaderActivity : FragmentActivity() {
     override fun onDestroy() {
         locatorJob?.cancel()
         locatorJob = null
-        (application as NostosApplication).container.readAloudSession.attach(null)
+        (application as NostosApplication).container.readAloudSession.detach(readAloud)
         readAloud = null
         awaitChapter = null
         awaitChapterHref = null

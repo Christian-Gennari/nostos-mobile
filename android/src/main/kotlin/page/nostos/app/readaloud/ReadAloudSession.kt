@@ -151,6 +151,14 @@ class ReadAloudSession(
         attached.value = source != null
     }
 
+    /**
+     * The reader of [source] closed. Another reader may have attached already
+     * (switching edition opens the next one first); that one stays.
+     */
+    fun detach(source: ReaderReadAloud?) {
+        if (source != null && source === controller.attachedSource) attach(null)
+    }
+
     /** From the Listen while reading sheet: starts or stops reading inside the tap. */
     fun chooseReadAloud() {
         toggle()

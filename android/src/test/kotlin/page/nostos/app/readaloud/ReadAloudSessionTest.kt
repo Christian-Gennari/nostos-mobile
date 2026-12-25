@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -216,6 +217,23 @@ class ReadAloudSessionTest {
             h.engine.finish()
             runCurrent()
             assertEquals(listOf("One.", "Two."), h.engine.spoken.map { it.text })
+        }
+
+    @Test
+    fun aReaderThatClosesLateDoesNotDetachTheNextOne() =
+        runTest {
+            val h = harness(featureOn = false)
+            val next = FakeSessionSource(listOf("Next edition."))
+            h.session.attach(next, "Next")
+
+            h.session.detach(h.source)
+            runCurrent()
+            assertTrue(h.session.state.value.available)
+            assertEquals("Next", h.session.currentTitle.value)
+
+            h.session.detach(next)
+            runCurrent()
+            assertFalse(h.session.state.value.available)
         }
 
     @Test

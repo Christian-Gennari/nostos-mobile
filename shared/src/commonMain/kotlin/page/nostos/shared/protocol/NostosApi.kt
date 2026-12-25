@@ -901,6 +901,14 @@ class NostosApi(
             readJson<WorkSuggestionsResponse>(response).books
         }
 
+    /** Looks up book metadata for [isbn] on the paired server. */
+    suspend fun lookupIsbn(isbn: String): IsbnLookupResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/books/lookup/${isbn.encodeURLPathPart()}")
+            checkStatus(response)
+            readJson(response)
+        }
+
     /** Creates or matches a server book from phone metadata. */
     suspend fun createBook(request: CreateBookRequest): CreateBookResponse =
         call {
@@ -912,14 +920,16 @@ class NostosApi(
             readJson(response)
         }
 
-    /** Starts a resumable file upload for a book. */
+    /** Starts a resumable file upload for a book; [replace] replaces an existing file. */
     suspend fun createBookUpload(
         bookId: String,
         request: UploadCreateRequest,
+        replace: Boolean = false,
     ): UploadStatusResponse =
         call {
+            val suffix = if (replace) "?replace=true" else ""
             val response =
-                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads") {
+                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads$suffix") {
                     setBody(request)
                 }
             checkStatus(response)

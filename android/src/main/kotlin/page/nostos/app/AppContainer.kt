@@ -200,10 +200,22 @@ class AppContainer(
             .TesseractOcrEngine(appContext)
     }
 
-    /** Optional online ISBN metadata lookup; only called when a network exists. */
+    /** Online ISBN lookup: the paired server when it supports it, else Open Library. */
     val isbnLookup: page.nostos.app.data.IsbnLookup =
         page.nostos.app.data
-            .OpenLibraryIsbnLookup()
+            .ServerFirstIsbnLookup(
+                fallback =
+                    page.nostos.app.data
+                        .OpenLibraryIsbnLookup(),
+                isOnline = {
+                    page.nostos.app.data.NetworkStatus
+                        .isOnline(appContext)
+                },
+                supportsServerLookup = {
+                    this::serverFeatures.isInitialized && serverFeatures.supports(ServerFeatures.ISBN_LOOKUP)
+                },
+                apiProvider = { api },
+            )
 
     /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
     private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }
@@ -556,8 +568,14 @@ class AppContainer(
                     .collect { status ->
                         when (status) {
                             ReadAloudStatus.Starting, ReadAloudStatus.Playing -> {
-                                readAloudAudioFocus.acquire()
-                                ReadAloudService.start(appContext)
+                                if (readAloudAudioFocus.acquire()) {
+                                    ReadAloudService.start(appContext)
+                                } else if (status == ReadAloudStatus.Starting) {
+                                    // A call holds the sound, and there is no sentence to resume at yet.
+                                    readAloudSession.stop()
+                                } else {
+                                    readAloudSession.pauseForInterruption()
+                                }
                             }
 
                             ReadAloudStatus.Paused -> {
@@ -566,7 +584,6 @@ class AppContainer(
 
                             ReadAloudStatus.Idle -> {
                                 readAloudAudioFocus.abandon()
-                                ReadAloudService.stop(appContext)
                             }
                         }
                     }
@@ -762,6 +779,32 @@ class AppContainer(
     /** Queues one pending book or staged file upload in WorkManager. */
     fun enqueueBookUpload(localId: String) {
         bookUploadScheduler.enqueue(localId)
+    }
+
+    /** The file upload state for a book replacement, or null when none is queued. */
+    fun observeBookFileUpload(bookId: String) = captureRepository.observeFileUpload(bookId)
+
+    /**
+     * Records a staged replacement file for [bookId] and queues the resumable
+     * upload so a killed app resumes it.
+     */
+    suspend fun startBookFileReplace(
+        bookId: String,
+        staged: page.nostos.app.data.StagedBookFile,
+    ): Boolean {
+        val started =
+            runCatching {
+                captureRepository.startReplaceFile(
+                    bookId = bookId,
+                    localFilePath = staged.stagingPath,
+                    fileName = staged.fileName,
+                    contentType = staged.contentType,
+                    totalBytes = staged.totalBytes,
+                    sha256 = staged.sha256,
+                )
+            }.getOrDefault(false)
+        if (started) enqueueBookUpload(bookId)
+        return started
     }
 
     /** Clears a failed upload marker and queues it again. */

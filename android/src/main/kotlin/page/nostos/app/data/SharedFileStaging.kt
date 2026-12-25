@@ -27,6 +27,33 @@ data class StagedSharedFile(
     val sha256: String,
 )
 
+/**
+ * Decodes a picked cover image, limits its long side to 2000 px, and writes a
+ * private JPEG copy. Re-encoding drops EXIF metadata such as the location.
+ */
+suspend fun saveLocalCoverJpeg(
+    context: Context,
+    bookId: String,
+    uri: Uri,
+): String? {
+    val bitmap = ImageDecode.decode(context, uri, maxSide = 2000) ?: return null
+    val target = localCoverFile(context, bookId)
+    val temp = File(target.parentFile, "${target.name}.tmp")
+    val wrote =
+        runCatching {
+            FileOutputStream(temp).use { output ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output)
+            }
+        }.getOrDefault(false)
+    runCatching { bitmap.recycle() }
+    if (!wrote) {
+        temp.delete()
+        return null
+    }
+    if (target.exists()) target.delete()
+    return if (temp.renameTo(target)) target.absolutePath else null
+}
+
 /** Metadata read from an EPUB or PDF file on this phone. */
 data class BookFileMetadata(
     val title: String? = null,
@@ -62,6 +89,80 @@ fun displayNameOf(
         }.getOrNull()
     return fromQuery?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/')
 }
+
+/** A book file copied to app-private storage, ready to upload or replace. */
+data class StagedBookFile(
+    val stagingPath: String,
+    val fileName: String,
+    val contentType: String,
+    val totalBytes: Long,
+    val sha256: String,
+)
+
+/** Copies any picked book file into app-private staging and computes its SHA-256. */
+suspend fun stageBookFile(
+    context: Context,
+    uri: Uri,
+    displayName: String? = null,
+): StagedBookFile? {
+    val resolver = context.contentResolver
+    val name = displayName?.takeIf { it.isNotBlank() } ?: displayNameOf(resolver, uri) ?: "book.bin"
+    val safeName = name.replace('/', '_').replace('\\', '_')
+    val contentType =
+        resolver.getType(uri)?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+            ?: mimeTypeForFileName(safeName)
+            ?: "application/octet-stream"
+    val directory = File(context.filesDir, "capture_staging").apply { mkdirs() }
+    val target = File(directory, "${System.currentTimeMillis()}-${safeName.hashCode().toUInt()}-$safeName")
+    val digest = MessageDigest.getInstance("SHA-256")
+    var total = 0L
+    val input = resolver.openInputStream(uri) ?: return null
+    try {
+        input.use { source ->
+            FileOutputStream(target).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = source.read(buffer)
+                    if (read < 0) break
+                    if (read == 0) continue
+                    output.write(buffer, 0, read)
+                    digest.update(buffer, 0, read)
+                    total += read
+                }
+            }
+        }
+    } catch (failure: Throwable) {
+        target.delete()
+        throw failure
+    }
+    if (total <= 0L) {
+        target.delete()
+        return null
+    }
+    val sha = digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+    return StagedBookFile(
+        stagingPath = target.absolutePath,
+        fileName = safeName,
+        contentType = contentType,
+        totalBytes = total,
+        sha256 = sha,
+    )
+}
+
+/** The media type of a book file, from its extension when the picker gives none. */
+fun mimeTypeForFileName(name: String): String? =
+    when (name.substringAfterLast('.', "").lowercase()) {
+        "epub" -> "application/epub+zip"
+        "pdf" -> "application/pdf"
+        "txt" -> "text/plain"
+        "mobi" -> "application/x-mobipocket-ebook"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "m4b" -> "audio/mp4"
+        "azw3" -> "application/vnd.amazon.ebook"
+        "zip" -> "application/zip"
+        else -> null
+    }
 
 /**
  * Copies a shared URI into app-private staging storage right away and computes

@@ -366,7 +366,7 @@ class PdfReaderActivity :
 
     private fun detachReadAloud() {
         if (readAloud != null) {
-            container.readAloudSession.attach(null)
+            container.readAloudSession.detach(readAloud)
             readAloud = null
         }
         val waiters =

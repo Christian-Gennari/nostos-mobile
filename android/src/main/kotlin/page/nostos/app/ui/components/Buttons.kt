@@ -185,7 +185,7 @@ private fun NostosButtonImpl(
                 Icon(
                     painter = trailingIcon,
                     contentDescription = null,
-                    modifier = Modifier.size(NostosSizes.iconTiny),
+                    modifier = Modifier.size(NostosSizes.iconSmall),
                     tint = contentColor,
                 )
             }

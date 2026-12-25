@@ -34,6 +34,7 @@ class ServerFeatures(
         const val TOPIC_KINDS_WRITE = "topic_kinds_write"
         const val READING_LIST_LINK = "reading_list_link"
         const val ASSISTANT_VOICE = "assistant_voice"
+        const val ISBN_LOOKUP = "isbn_lookup"
 
         /** The paired server can speak sentences with its natural voices. */
         const val READ_ALOUD = "read_aloud"

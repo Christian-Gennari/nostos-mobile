@@ -27,12 +27,12 @@ All four need native code at the centre, not at the edge.
 
 | Area | In 1.0 | Not in 1.0 |
 | --- | --- | --- |
-| Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, imports, backups, server settings |
+| Library | Browse, collections, search, filter, download, reading status, To read list with suggestions, unlink, "I got this book" and ISBN lookup, full book page (status, finished date, paper page, rating, review, favourite, details, cover, editions, notes, delete, file upload/replace) | Bulk editing, imports, backups, server settings |
 | EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages, read aloud with device or server voices | Live read-along sentence sync |
 | PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)), read aloud with device or server voices | Highlights across two pages |
 | Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips, continue in another edition | Casting |
-| Keep | Quick note, share into Nostos, photo quote from paper books | Handwriting recognition |
-| Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
+| Keep | Quick note, share into Nostos, photo quote from paper books, note edit/topics/delete with undo on the book page | Handwriting recognition |
+| Find again | All notes and highlights, topics (rename, merge, delete and kinds), `[[Topic]]` links, offline search | Topic map |
 | Write | "Continue in Nostos" opens the draft on the web | Writing Studio, Ask Nostos |
 | Account | Pair with Cloud or a self-hosted server | Sign-up, plans and payments in the app |
 
@@ -81,7 +81,8 @@ place by more than 5 seconds.
 
 Tracked in [#25](https://github.com/Christian-Gennari/nostos-mobile/issues/25).
 
-Notes, topics, offline search, share target, photo quote, To read list.
+Notes, topics, offline search, share target, photo quote, To read list with
+suggestions, unlink, "I got this book" and ISBN lookup.
 
 **Gate:** from the home screen, a sentence in a paper book is a saved quote with
 book and page in under 20 seconds, with no connection.

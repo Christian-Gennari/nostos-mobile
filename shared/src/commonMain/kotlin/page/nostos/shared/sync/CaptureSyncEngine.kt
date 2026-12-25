@@ -403,13 +403,15 @@ class CaptureSyncEngine(
             val createdUpload =
                 try {
                     api.createBookUpload(
-                        serverBookId,
-                        UploadCreateRequest(
-                            fileName = current.fileName ?: "book.${current.format ?: "bin"}",
-                            totalBytes = totalBytes,
-                            contentType = current.contentType ?: "application/octet-stream",
-                            sha256 = sha256,
-                        ),
+                        bookId = serverBookId,
+                        request =
+                            UploadCreateRequest(
+                                fileName = current.fileName ?: "book.${current.format ?: "bin"}",
+                                totalBytes = totalBytes,
+                                contentType = current.contentType ?: "application/octet-stream",
+                                sha256 = sha256,
+                            ),
+                        replace = current.replaceExisting,
                     )
                 } catch (error: NostosError) {
                     return handleUploadError(localId, error)

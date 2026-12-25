@@ -121,6 +121,7 @@ object NostosSizes {
     val coverFontStep = 1.sp
     val homeCoverWidth = 92.dp
     val rowCoverWidth = 40.dp
+    val suggestionCoverWidth = 28.dp
     val bookCoverWidth = 124.dp
     val fabSize = 56.dp
     val fabCorner = 16.dp
@@ -156,6 +157,11 @@ object NostosSizes {
     val xLargeGap = 20.dp
     val topicLabelPaddingHorizontal = 10.dp
     val topicLabelPaddingVertical = 2.dp
+
+    // Topic kinds editor.
+    val kindSwatch = 20.dp
+    val kindSwatchOption = 28.dp
+    val kindSwatchSelectedBorder = 2.dp
 
     // Square left accent rail for highlighted quotes (.nostos-accent-rail).
     val quoteRailWidth = 3.dp
@@ -209,6 +215,14 @@ object NostosSizes {
     val heroMinRowWidth = 300.dp
     const val LARGE_TEXT_SCALE = 1.5f
     val minThreeColumnWidth = 340.dp
+
+    // Book page controls and sheets.
+    const val PAGE_INPUT_MAX_DIGITS = 6
+    val starTouchTarget = touchTarget
+
+    /** Empty space at each side of a star, so a row of stars can start at the text margin. */
+    val starInset = (starTouchTarget - iconMedium) / 2
+    val pageInputWidth = 80.dp
 
     /** Below this width, large text moves Home's Capture action into the top bar. */
     val narrowCaptureTopBarWidth = 360.dp

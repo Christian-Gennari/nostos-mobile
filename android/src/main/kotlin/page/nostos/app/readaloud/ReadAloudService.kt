@@ -16,6 +16,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -40,6 +41,17 @@ class ReadAloudService : Service() {
     private val container: AppContainer
         get() = (application as NostosApplication).container
 
+    /** True once this service is in the foreground; before that it must not stop itself. */
+    private var foreground = false
+    private var lastStartId = 0
+
+    /** Keeps the processor awake between two sentences while the screen is off. */
+    private val wakeLock by lazy {
+        (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nostos:read-aloud")
+            ?.apply { setReferenceCounted(false) }
+    }
+
     private val noisyReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(
@@ -63,10 +75,11 @@ class ReadAloudService : Service() {
         )
         scope.launch {
             container.readAloudSession.state.collect { state ->
-                if (state.active) {
-                    updateNotification(state)
-                } else {
-                    stopForegroundNow()
+                holdAwake(state.playing)
+                when {
+                    !foreground -> Unit
+                    state.active -> updateNotification(state)
+                    else -> stopForegroundNow()
                 }
             }
         }
@@ -84,8 +97,12 @@ class ReadAloudService : Service() {
             ACTION_NEXT -> session.next()
             ACTION_STOP -> session.stop()
         }
-        val state = session.state.value
-        startInForeground(state)
+        lastStartId = startId
+        // Android kills the app when a started foreground service ends before it
+        // came to the foreground, so do that first, even when reading is over.
+        startInForeground(session.state.value)
+        foreground = true
+        if (!session.controller.state.value.active) stopForegroundNow()
         return START_NOT_STICKY
     }
 
@@ -93,8 +110,18 @@ class ReadAloudService : Service() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(noisyReceiver) }
+        holdAwake(false)
         scope.cancel()
         super.onDestroy()
+    }
+
+    /** Each sentence renews the lock; the time limit only covers a voice that hangs. */
+    private fun holdAwake(playing: Boolean) {
+        if (playing) {
+            wakeLock?.acquire(WAKE_LOCK_MILLIS)
+        } else if (wakeLock?.isHeld == true) {
+            wakeLock?.release()
+        }
     }
 
     private fun startInForeground(state: ReadAloudUiState) {
@@ -127,8 +154,10 @@ class ReadAloudService : Service() {
     }
 
     private fun stopForegroundNow() {
+        foreground = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+        // Not plain stopSelf(): a start that is still on its way must be answered.
+        stopSelfResult(lastStartId)
     }
 
     private fun buildNotification(state: ReadAloudUiState): Notification {
@@ -201,21 +230,16 @@ class ReadAloudService : Service() {
     companion object {
         const val CHANNEL_ID = "nostos_read_aloud"
         const val NOTIFICATION_ID = 4202
+        private const val WAKE_LOCK_MILLIS = 10L * 60L * 1000L
         const val ACTION_TOGGLE = "page.nostos.app.action.READ_ALOUD_TOGGLE"
         const val ACTION_PREVIOUS = "page.nostos.app.action.READ_ALOUD_PREVIOUS"
         const val ACTION_NEXT = "page.nostos.app.action.READ_ALOUD_NEXT"
         const val ACTION_STOP = "page.nostos.app.action.READ_ALOUD_STOP"
 
-        /** Brings the foreground service up while read aloud is active. */
+        /** Brings the foreground service up while read aloud is active. It stops itself when reading ends. */
         fun start(context: Context) {
             val intent = Intent(context.applicationContext, ReadAloudService::class.java)
             runCatching { ContextCompat.startForegroundService(context.applicationContext, intent) }
-        }
-
-        /** Takes the foreground service down when read aloud stops. */
-        fun stop(context: Context) {
-            val intent = Intent(context.applicationContext, ReadAloudService::class.java)
-            runCatching { context.applicationContext.stopService(intent) }
         }
     }
 }

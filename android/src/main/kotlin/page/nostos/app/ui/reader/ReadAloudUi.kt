@@ -217,9 +217,9 @@ private fun ReadAloudTransport(
             verticalArrangement = Arrangement.Center,
         ) {
             VoiceControl(state = state, actions = actions, compact = compact)
-            TransportDivider()
+            TransportDivider(modifier = Modifier.align(Alignment.CenterVertically))
             TransportControls(state = state, actions = actions)
-            TransportDivider()
+            TransportDivider(modifier = Modifier.align(Alignment.CenterVertically))
             SpeedControl(state = state, actions = actions)
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_close),
@@ -232,11 +232,11 @@ private fun ReadAloudTransport(
 }
 
 @Composable
-private fun TransportDivider() {
+private fun TransportDivider(modifier: Modifier = Modifier) {
     val colors = NostosTheme.colors
     Box(
         modifier =
-            Modifier
+            modifier
                 .padding(horizontal = ReaderSizes.readAloudDividerGap)
                 .width(ReaderSizes.readAloudDividerWidth)
                 .height(ReaderSizes.readAloudDividerHeight)

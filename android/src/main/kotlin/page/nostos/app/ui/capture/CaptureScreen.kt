@@ -63,11 +63,17 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.nostos.app.R
+import page.nostos.app.data.BookFileMetadata
+import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.ImageDecode
+import page.nostos.app.data.StagedSharedFile
+import page.nostos.app.data.displayNameOf
+import page.nostos.app.data.stageSharedFile
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
@@ -131,6 +137,8 @@ fun CaptureScreen(
     onRetryPending: (String) -> Unit,
     modifier: Modifier = Modifier,
     onSaved: () -> Unit = {},
+    onSharedFileStaged: (StagedSharedFile, BookFileMetadata) -> Unit = { _, _ -> },
+    onSharedFileFailed: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
@@ -210,6 +218,8 @@ fun CaptureScreen(
                         onBarcode = onBarcodeScanned,
                         onSave = onSaveBook,
                         onRetry = onRetryPending,
+                        onSharedFileStaged = onSharedFileStaged,
+                        onSharedFileFailed = onSharedFileFailed,
                     )
                 }
             }
@@ -662,13 +672,61 @@ private fun BookSection(
     onBarcode: (String) -> Unit,
     onSave: () -> Unit,
     onRetry: (String) -> Unit,
+    onSharedFileStaged: (StagedSharedFile, BookFileMetadata) -> Unit,
+    onSharedFileFailed: () -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var fileBusy by remember { mutableStateOf(false) }
+    val pickFile =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch {
+                    fileBusy = true
+                    val result =
+                        try {
+                            withContext(Dispatchers.IO) {
+                                val staged =
+                                    stageSharedFile(
+                                        context = context,
+                                        uri = uri,
+                                        displayName = displayNameOf(context.contentResolver, uri),
+                                    )
+                                staged?.let { file ->
+                                    file to BookMetadataReader.read(File(file.stagingPath), file.kind)
+                                }
+                            }
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (_: Throwable) {
+                            null
+                        }
+                    fileBusy = false
+                    if (result == null) {
+                        onSharedFileFailed()
+                    } else {
+                        onSharedFileStaged(result.first, result.second)
+                    }
+                }
+            }
+        }
     SectionHeading(text = stringResource(R.string.capture_book_heading))
     Text(
         text = stringResource(R.string.capture_book_help),
         style = MaterialTheme.typography.bodyMedium,
         color = colors.muted,
+    )
+    Spacer(Modifier.height(NostosSpacing.medium))
+    NostosButton(
+        text = stringResource(R.string.capture_choose_file),
+        onClick = {
+            runCatching { pickFile.launch(arrayOf("application/epub+zip", "application/pdf")) }
+                .onFailure { onSharedFileFailed() }
+        },
+        style = NostosButtonStyle.Outline,
+        leadingIcon = painterResource(R.drawable.ic_file_text),
+        enabled = !state.bookSaving && !state.bookLookupBusy && !fileBusy,
     )
     Spacer(Modifier.height(NostosSpacing.medium))
     if (state.scannerOpen) {
@@ -766,6 +824,14 @@ private fun BookSection(
             title = stringResource(R.string.capture_save_failed),
             modifier = Modifier.padding(top = NostosSpacing.small),
             danger = true,
+        )
+    }
+    if (state.bookError == CaptureBookError.FileFailed) {
+        Text(
+            text = stringResource(R.string.capture_file_failed),
+            modifier = Modifier.padding(top = NostosSpacing.small),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.error,
         )
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
