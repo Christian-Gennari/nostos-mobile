@@ -33,6 +33,7 @@ import page.nostos.app.data.AndroidDownloadNetworkChecker
 import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
+import page.nostos.app.data.AndroidVoiceRecorder
 import page.nostos.app.data.BookDownloadManager
 import page.nostos.app.data.BookUploadScheduler
 import page.nostos.app.data.DailyHighlightStore
@@ -59,6 +60,7 @@ import page.nostos.app.data.SharedPrefsReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.data.VoiceRecorder
 import page.nostos.app.data.WorkManagerBookUploadScheduler
 import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
@@ -220,6 +222,9 @@ class AppContainer(
     /** Per-book audiobook speed and the device's skip button lengths. */
     val playbackPreferencesStore: PlaybackPreferencesStore = SharedPrefsPlaybackPreferencesStore(appContext)
 
+    /** Ask Nostos voice notes, recorded only into the app's private cache. */
+    val voiceRecorder: VoiceRecorder = AndroidVoiceRecorder(appContext)
+
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
 
@@ -303,6 +308,7 @@ class AppContainer(
 
     init {
         bindRepositories()
+        runCatching { voiceRecorder.clearCache() }
     }
 
     /** Reads a widget, shortcut or deep-link intent into the pending launch target. */

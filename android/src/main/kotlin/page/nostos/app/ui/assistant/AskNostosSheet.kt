@@ -1,5 +1,9 @@
 package page.nostos.app.ui.assistant
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,28 +40,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -65,7 +72,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import page.nostos.app.R
 import page.nostos.app.ui.components.HelpNotice
@@ -99,10 +110,29 @@ fun AskNostosHost(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(context) { viewModel.updateContext(context) }
-    LaunchedEffect(Unit) { viewModel.ensureAvailability() }
+    LaunchedEffect(Unit) {
+        viewModel.ensureAvailability()
+        viewModel.onSheetOpened()
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) viewModel.onAppBackgrounded()
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.onSheetClosed()
+        }
+    }
+    val dismissWithStop = {
+        viewModel.onSheetClosed()
+        onDismiss()
+    }
     AskNostosSheet(
         state = state,
-        onDismiss = onDismiss,
+        onDismiss = dismissWithStop,
         onSend = viewModel::sendMessage,
         onAnswerContinuation = viewModel::answerContinuation,
         onStop = viewModel::stopTurn,
@@ -114,13 +144,21 @@ fun AskNostosHost(
         onUndoChangeset = viewModel::undoChangeset,
         onToggleChangesetStep = viewModel::toggleChangesetStep,
         onEvidenceClick = { evidence ->
-            onDismiss()
+            dismissWithStop()
             onOpenEvidence(evidence)
         },
         onSourceClick = { source ->
-            onDismiss()
+            dismissWithStop()
             onOpenSource(source)
         },
+        onDraftChange = viewModel::updateDraft,
+        onSubmitDraft = viewModel::submitDraft,
+        onStartVoice = viewModel::startVoice,
+        onStopVoice = viewModel::stopVoice,
+        onCancelVoice = viewModel::cancelVoice,
+        onPermissionDenied = viewModel::onVoicePermissionDenied,
+        onUndoTranscript = viewModel::undoTranscriptSend,
+        onDismissVoiceError = viewModel::dismissVoiceError,
     )
 }
 
@@ -144,6 +182,14 @@ fun AskNostosSheet(
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     modifier: Modifier = Modifier,
     onToggleChangesetStep: (String, Int) -> Unit = { _, _ -> },
+    onDraftChange: (String) -> Unit = {},
+    onSubmitDraft: (() -> Boolean)? = null,
+    onStartVoice: () -> Unit = {},
+    onStopVoice: () -> Unit = {},
+    onCancelVoice: () -> Unit = {},
+    onPermissionDenied: () -> Unit = {},
+    onUndoTranscript: () -> Unit = {},
+    onDismissVoiceError: () -> Unit = {},
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -177,6 +223,14 @@ fun AskNostosSheet(
             onEvidenceClick = onEvidenceClick,
             onSourceClick = onSourceClick,
             modifier = modifier,
+            onDraftChange = onDraftChange,
+            onSubmitDraft = onSubmitDraft,
+            onStartVoice = onStartVoice,
+            onStopVoice = onStopVoice,
+            onCancelVoice = onCancelVoice,
+            onPermissionDenied = onPermissionDenied,
+            onUndoTranscript = onUndoTranscript,
+            onDismissVoiceError = onDismissVoiceError,
         )
     }
 }
@@ -201,13 +255,36 @@ fun AskNostosPanel(
     onSourceClick: (AssistantSourceReferenceWire) -> Unit,
     modifier: Modifier = Modifier,
     onToggleChangesetStep: (String, Int) -> Unit = { _, _ -> },
+    onDraftChange: (String) -> Unit = {},
+    onSubmitDraft: (() -> Boolean)? = null,
+    onStartVoice: () -> Unit = {},
+    onStopVoice: () -> Unit = {},
+    onCancelVoice: () -> Unit = {},
+    onPermissionDenied: () -> Unit = {},
+    onUndoTranscript: () -> Unit = {},
+    onDismissVoiceError: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
-    var input by rememberSaveable { mutableStateOf("") }
+    val input = state.draft
     val pendingPrompt = state.pendingAnchorPrompt
     val streaming = state.isStreaming
     val available = state.availability == AskNostosAvailability.Available
     val skipAnswer = stringResource(R.string.ask_anchor_skip_answer)
+    val context = LocalContext.current
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) onStartVoice() else onPermissionDenied()
+        }
+    val micClick: () -> Unit = {
+        val granted =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            onStartVoice()
+        } else {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     Surface(
         modifier = modifier.fillMaxSize().testTag("ask-nostos-panel"),
@@ -274,7 +351,7 @@ fun AskNostosPanel(
                             context = state.context,
                             enabled = available && !streaming,
                             onSend = { prompt ->
-                                if (onSend(prompt)) input = ""
+                                onSend(prompt)
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -288,7 +365,7 @@ fun AskNostosPanel(
                             onToggleChangesetStep = onToggleChangesetStep,
                             onEvidenceClick = onEvidenceClick,
                             onSourceClick = onSourceClick,
-                            onPrefill = { input = it },
+                            onPrefill = onDraftChange,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -297,28 +374,35 @@ fun AskNostosPanel(
                             prompt = prompt,
                             skipEnabled = !streaming,
                             onSkip = {
-                                val skipped = onAnswerContinuation(skipAnswer, true)
-                                if (skipped) input = ""
+                                if (onAnswerContinuation(skipAnswer, true)) onDraftChange("")
                             },
                         )
                     }
                     LineDivider()
                     ComposerBar(
-                        input = input,
-                        onInputChange = { input = it },
-                        streaming = streaming,
-                        enabled = available,
-                        answeringPrompt = pendingPrompt != null,
-                        onSend = {
-                            val started =
-                                if (pendingPrompt != null) {
-                                    onAnswerContinuation(input, false)
-                                } else {
-                                    onSend(input)
-                                }
-                            if (started) input = ""
+                        state = state,
+                        onDraftChange = onDraftChange,
+                        onSubmitDraft = {
+                            if (onSubmitDraft != null) {
+                                onSubmitDraft()
+                            } else {
+                                val started =
+                                    if (pendingPrompt != null) {
+                                        onAnswerContinuation(input, false)
+                                    } else {
+                                        onSend(input)
+                                    }
+                                if (started) onDraftChange("")
+                                started
+                            }
                         },
+                        available = available,
                         onStop = onStop,
+                        onMicClick = micClick,
+                        onStopVoice = onStopVoice,
+                        onCancelVoice = onCancelVoice,
+                        onUndoTranscript = onUndoTranscript,
+                        onDismissVoiceError = onDismissVoiceError,
                     )
                 }
             }
@@ -1285,56 +1369,245 @@ private fun AnchorPromptCard(
 
 @Composable
 private fun ComposerBar(
-    input: String,
-    onInputChange: (String) -> Unit,
-    streaming: Boolean,
-    enabled: Boolean,
-    answeringPrompt: Boolean,
-    onSend: () -> Unit,
+    state: AskNostosUiState,
+    onDraftChange: (String) -> Unit,
+    onSubmitDraft: () -> Boolean,
+    available: Boolean,
     onStop: () -> Unit,
+    onMicClick: () -> Unit,
+    onStopVoice: () -> Unit,
+    onCancelVoice: () -> Unit,
+    onUndoTranscript: () -> Unit,
+    onDismissVoiceError: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val sendEnabled = enabled && !streaming && input.isNotBlank()
-    Row(
+    val answeringPrompt = state.pendingAnchorPrompt != null
+    val sendEnabled = available && !state.isStreaming && state.draft.isNotBlank()
+    val showOfflineVoice = state.showVoiceButton && !state.online && state.voicePhase == AskVoicePhase.Idle
+    Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .background(colors.surface)
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .padding(horizontal = NostosSpacing.large, vertical = NostosSpacing.small),
-        verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
     ) {
-        NostosTextField(
-            value = input,
-            onValueChange = onInputChange,
-            modifier = Modifier.weight(1f),
-            placeholder =
-                stringResource(
-                    if (answeringPrompt) {
-                        R.string.ask_composer_answer_hint
-                    } else {
-                        R.string.ask_composer_hint
-                    },
-                ),
-            enabled = enabled,
-            singleLine = false,
-            maxLines = 4,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions =
-                KeyboardActions(
-                    onSend = {
-                        if (sendEnabled) onSend()
-                    },
-                ),
-            corner = NostosSizes.dialogCorner,
-        )
-        ComposerActionButton(
-            streaming = streaming,
-            enabled = streaming || sendEnabled,
-            onClick = if (streaming) onStop else onSend,
-        )
+        if (state.transcriptSending) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NostosSpacing.large, vertical = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                Text(
+                    text = stringResource(R.string.ask_voice_sending),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = NostosType.detailMuted,
+                    color = colors.muted,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.ask_voice_undo),
+                    onClick = onUndoTranscript,
+                )
+            }
+        }
+        state.voiceError?.let { error ->
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = NostosSpacing.large, vertical = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                Text(
+                    text = voiceErrorText(error),
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    style = NostosType.detailMuted,
+                    color = colors.error,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.ask_voice_dismiss),
+                    onClick = onDismissVoiceError,
+                )
+            }
+        }
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = NostosSpacing.large, vertical = NostosSpacing.small),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        ) {
+            NostosTextField(
+                value = state.draft,
+                onValueChange = onDraftChange,
+                modifier = Modifier.weight(1f),
+                placeholder =
+                    stringResource(
+                        if (answeringPrompt) {
+                            R.string.ask_composer_answer_hint
+                        } else {
+                            R.string.ask_composer_hint
+                        },
+                    ),
+                enabled = available,
+                singleLine = false,
+                maxLines = 4,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions =
+                    KeyboardActions(
+                        onSend = {
+                            if (sendEnabled) onSubmitDraft()
+                        },
+                    ),
+                corner = NostosSizes.dialogCorner,
+            )
+            when (state.voicePhase) {
+                AskVoicePhase.Recording -> {
+                    Text(
+                        text = formatVoiceElapsed(state.voiceElapsedSeconds),
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                        maxLines = 1,
+                    )
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_stop),
+                        contentDescription = stringResource(R.string.ask_voice_stop),
+                        onClick = onStopVoice,
+                        tint = colors.error,
+                    )
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.ask_voice_cancel),
+                        onClick = onCancelVoice,
+                        tint = colors.muted,
+                    )
+                }
+
+                AskVoicePhase.Transcribing -> {
+                    Text(
+                        text = stringResource(R.string.ask_voice_transcribing),
+                        modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                    )
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.ask_voice_cancel_transcription),
+                        onClick = onCancelVoice,
+                        tint = colors.muted,
+                    )
+                }
+
+                AskVoicePhase.Idle -> {
+                    if (state.showVoiceButton) {
+                        val micLabel = stringResource(R.string.ask_voice_mic)
+                        NostosIconButton(
+                            painter = painterResource(R.drawable.ic_microphone),
+                            contentDescription = micLabel,
+                            onClick = onMicClick,
+                            enabled = state.online,
+                            tint = colors.muted,
+                            stateDescription =
+                                if (!state.online) {
+                                    stringResource(R.string.ask_voice_offline)
+                                } else {
+                                    null
+                                },
+                        )
+                    }
+                    val actionClick: () -> Unit =
+                        if (state.isStreaming) {
+                            onStop
+                        } else {
+                            { onSubmitDraft() }
+                        }
+                    ComposerActionButton(
+                        streaming = state.isStreaming,
+                        enabled = state.isStreaming || sendEnabled,
+                        onClick = actionClick,
+                    )
+                }
+            }
+        }
+        if (showOfflineVoice) {
+            Text(
+                text = stringResource(R.string.ask_voice_offline),
+                modifier =
+                    Modifier.fillMaxWidth().padding(
+                        start = NostosSpacing.large,
+                        end = NostosSpacing.large,
+                        bottom = NostosSpacing.small,
+                    ),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+        }
     }
+}
+
+@Composable
+private fun voiceErrorText(error: AskVoiceError): String =
+    when (error.kind) {
+        AskVoiceErrorKind.PermissionDenied -> {
+            stringResource(R.string.ask_voice_permission_denied)
+        }
+
+        AskVoiceErrorKind.Offline -> {
+            stringResource(R.string.ask_voice_offline)
+        }
+
+        AskVoiceErrorKind.OfflineTranscribe -> {
+            stringResource(R.string.ask_voice_offline_transcribe)
+        }
+
+        AskVoiceErrorKind.Recorder -> {
+            stringResource(R.string.ask_voice_recorder_failed)
+        }
+
+        AskVoiceErrorKind.Empty -> {
+            stringResource(R.string.ask_voice_empty)
+        }
+
+        AskVoiceErrorKind.NotSetUp -> {
+            error.serverMessage?.trim()?.takeIf { it.isNotEmpty() }
+                ?: stringResource(R.string.ask_voice_not_set_up)
+        }
+
+        AskVoiceErrorKind.Busy -> {
+            stringResource(R.string.ask_voice_busy)
+        }
+
+        AskVoiceErrorKind.TooLong -> {
+            stringResource(R.string.ask_voice_too_long)
+        }
+
+        AskVoiceErrorKind.UnsupportedFormat -> {
+            stringResource(R.string.ask_voice_unsupported_format)
+        }
+
+        AskVoiceErrorKind.Forbidden -> {
+            stringResource(R.string.ask_voice_forbidden)
+        }
+
+        AskVoiceErrorKind.Failed -> {
+            stringResource(R.string.ask_voice_failed)
+        }
+    }
+
+/** Formats the elapsed recording time as the web does (`m:ss`). */
+internal fun formatVoiceElapsed(seconds: Int): String {
+    val whole = seconds.coerceAtLeast(0)
+    val minutes = whole / 60
+    val remainder = (whole % 60).toString().padStart(2, '0')
+    return "$minutes:$remainder"
 }
 
 @Composable

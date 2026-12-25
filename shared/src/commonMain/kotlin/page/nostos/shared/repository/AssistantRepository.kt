@@ -9,6 +9,7 @@ import page.nostos.shared.auth.SessionStore
 import page.nostos.shared.auth.TokenStore
 import page.nostos.shared.protocol.AssistantChangesetActionResponseWire
 import page.nostos.shared.protocol.AssistantChangesetApplyRequestWire
+import page.nostos.shared.protocol.AssistantTranscriptionResponseWire
 import page.nostos.shared.protocol.AssistantTurnCancelWire
 import page.nostos.shared.protocol.AssistantTurnEventWire
 import page.nostos.shared.protocol.AssistantTurnRequestWire
@@ -22,6 +23,12 @@ enum class AssistantAvailability {
     Offline,
 }
 
+/** The assistant status answer: whether Ask works and whether voice input works. */
+data class AssistantStatus(
+    val availability: AssistantAvailability,
+    val voiceAvailable: Boolean = false,
+)
+
 /**
  * Ask Nostos over the paired phone protocol. Resolves the current paired
  * account and bearer token before any request, and treats a missing assistant
@@ -33,34 +40,49 @@ class AssistantRepository(
     private val tokenStore: TokenStore,
 ) {
     /**
-     * Checks whether the paired server can run the assistant. A server without
-     * `/mobile/v1/assistant/status` answers 404/405 and is reported as
-     * [AssistantAvailability.Unavailable].
+     * Checks whether the paired server can run the assistant and whether it
+     * can transcribe voice notes. A server without `/mobile/v1/assistant/status`
+     * answers 404/405 and is reported as [AssistantAvailability.Unavailable].
      */
-    suspend fun checkAvailability(): AssistantAvailability {
-        val session = sessionStore.load() ?: return AssistantAvailability.Unavailable
-        if (session.accountState != AccountState.SignedIn) return AssistantAvailability.Unavailable
-        if (tokenStore.load().isNullOrBlank()) return AssistantAvailability.Unavailable
-        val api = apiProvider() ?: return AssistantAvailability.Unavailable
+    suspend fun checkStatus(): AssistantStatus {
+        val unavailable = AssistantStatus(AssistantAvailability.Unavailable)
+        val offline = AssistantStatus(AssistantAvailability.Offline)
+        val session = sessionStore.load() ?: return unavailable
+        if (session.accountState != AccountState.SignedIn) return unavailable
+        if (tokenStore.load().isNullOrBlank()) return unavailable
+        val api = apiProvider() ?: return unavailable
         return try {
             val status = api.assistantStatus()
-            if (status.available) AssistantAvailability.Available else AssistantAvailability.Unavailable
+            AssistantStatus(
+                availability = if (status.available) AssistantAvailability.Available else AssistantAvailability.Unavailable,
+                voiceAvailable = status.voiceAvailable,
+            )
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: NostosError.ServerError) {
             if (error.status == 404 || error.status == 405) {
-                AssistantAvailability.Unavailable
+                unavailable
             } else {
-                AssistantAvailability.Offline
+                offline
             }
         } catch (_: NostosError.Unauthorised) {
-            AssistantAvailability.Unavailable
+            unavailable
         } catch (_: NostosError.Forbidden) {
-            AssistantAvailability.Unavailable
+            unavailable
         } catch (_: NostosError) {
-            AssistantAvailability.Offline
+            offline
         }
     }
+
+    /** Whether the paired server can run the assistant. */
+    suspend fun checkAvailability(): AssistantAvailability = checkStatus().availability
+
+    /** Uploads one recorded clip for transcription and returns the server's text. */
+    suspend fun transcribe(
+        audio: ByteArray,
+        fileName: String,
+        contentType: String,
+    ): AssistantTranscriptionResponseWire = requireApi().transcribeAssistantAudio(audio, fileName, contentType)
 
     /** Streams one assistant turn as ordered NDJSON events. */
     fun streamTurn(request: AssistantTurnRequestWire): Flow<AssistantTurnEventWire> =

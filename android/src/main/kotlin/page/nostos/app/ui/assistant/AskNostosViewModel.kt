@@ -4,14 +4,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
+import page.nostos.app.data.RecordedAudio
+import page.nostos.app.data.VoiceRecorder
 import page.nostos.shared.protocol.AssistantAnchorPromptWire
 import page.nostos.shared.protocol.AssistantChangeStepWire
 import page.nostos.shared.protocol.AssistantChangesetActionResponseWire
@@ -30,7 +38,35 @@ import page.nostos.shared.protocol.AssistantTurnRequestWire
 import page.nostos.shared.protocol.AssistantTurnResponseWire
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AssistantAvailability
+import page.nostos.shared.repository.AssistantStatus
 import page.nostos.shared.util.UuidV7
+
+/** The push-to-talk lifecycle in the Ask composer. */
+enum class AskVoicePhase {
+    Idle,
+    Recording,
+    Transcribing,
+}
+
+/** Why the last voice action could not run, so the composer can word it. */
+enum class AskVoiceErrorKind {
+    PermissionDenied,
+    Offline,
+    OfflineTranscribe,
+    Recorder,
+    Empty,
+    NotSetUp,
+    Busy,
+    TooLong,
+    UnsupportedFormat,
+    Forbidden,
+    Failed,
+}
+
+data class AskVoiceError(
+    val kind: AskVoiceErrorKind,
+    val serverMessage: String? = null,
+)
 
 /** What the assistant sheet shows while availability is known. */
 enum class AskNostosAvailability {
@@ -117,6 +153,15 @@ data class AskNostosUiState(
     val busyChangesetId: String? = null,
     val busyChangesetAction: AskNostosChangesetAction? = null,
     val error: AskNostosErrorInfo? = null,
+    val draft: String = "",
+    val transcriptSending: Boolean = false,
+    val voiceFeatureAvailable: Boolean = false,
+    val voiceAvailable: Boolean = false,
+    val voiceHiddenForSession: Boolean = false,
+    val voicePhase: AskVoicePhase = AskVoicePhase.Idle,
+    val voiceElapsedSeconds: Int = 0,
+    val voiceError: AskVoiceError? = null,
+    val online: Boolean = true,
 ) {
     /** The deterministic follow-up waiting for an answer, if any. */
     val pendingAnchorPrompt: AssistantAnchorPromptWire?
@@ -125,15 +170,23 @@ data class AskNostosUiState(
             if (latest.anchorPromptAnswered) return null
             return latest.anchorPrompt
         }
+
+    /** True when the composer offers the microphone button at rest. */
+    val showVoiceButton: Boolean
+        get() =
+            availability == AskNostosAvailability.Available &&
+                voiceFeatureAvailable &&
+                voiceAvailable &&
+                !voiceHiddenForSession
 }
 
 /**
  * Ask Nostos conversation state. It owns one conversation at a time, streams
- * NDJSON turn events, and reports every mutation so the app can pull the new
- * server state into the local database.
+ * NDJSON turn events, records voice notes, and reports every mutation so the
+ * app can pull the new server state into the local database.
  */
 class AskNostosViewModel(
-    private val availabilityCheck: suspend () -> AssistantAvailability,
+    private val availabilityCheck: suspend () -> AssistantStatus,
     private val streamTurnSource: (AssistantTurnRequestWire) -> Flow<AssistantTurnEventWire>,
     private val cancelTurnAction: suspend (String, String) -> AssistantTurnCancelWire,
     private val applyChangesetAction: suspend (String, AssistantChangesetApplyRequestWire) -> AssistantChangesetActionResponseWire,
@@ -142,6 +195,12 @@ class AskNostosViewModel(
     private val syncNeeded: () -> Unit = {},
     private val newId: () -> String = { UuidV7.newId() },
     initialContext: AskNostosContext = AskNostosContext(),
+    private val voiceRecorder: VoiceRecorder? = null,
+    private val transcribeAudio: suspend (RecordedAudio) -> String = { "" },
+    private val voiceFeatureFlow: Flow<Boolean> = flowOf(false),
+    private val isOnline: () -> Boolean = { true },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val transcriptAutoSendMillis: Long = TRANSCRIPT_AUTO_SEND_DELAY_MILLIS,
 ) : ViewModel() {
     private data class Attempt(
         val turnId: String,
@@ -155,9 +214,20 @@ class AskNostosViewModel(
     private var streamJob: Job? = null
     private var checkJob: Job? = null
     private var lastAttempt: Attempt? = null
+    private var voiceTimerJob: Job? = null
+    private var voiceJob: Job? = null
+    private var transcriptJob: Job? = null
+    private var voiceSession = 0
 
     init {
         refreshAvailability()
+        viewModelScope.launch {
+            voiceFeatureFlow.collect { supported ->
+                _state.update { current ->
+                    if (current.voiceFeatureAvailable == supported) current else current.copy(voiceFeatureAvailable = supported)
+                }
+            }
+        }
     }
 
     /** Updates the context attached to the next turn. */
@@ -181,17 +251,17 @@ class AskNostosViewModel(
         checkJob?.cancel()
         checkJob =
             viewModelScope.launch {
-                _state.update { it.copy(availability = AskNostosAvailability.Checking) }
+                _state.update { it.copy(availability = AskNostosAvailability.Checking, online = isOnline()) }
                 val result =
                     try {
                         availabilityCheck()
                     } catch (cancellation: CancellationException) {
                         throw cancellation
                     } catch (_: Throwable) {
-                        AssistantAvailability.Offline
+                        AssistantStatus(AssistantAvailability.Offline)
                     }
                 val availability =
-                    when (result) {
+                    when (result.availability) {
                         AssistantAvailability.Available -> AskNostosAvailability.Available
                         AssistantAvailability.Unavailable -> AskNostosAvailability.Unavailable
                         AssistantAvailability.Offline -> AskNostosAvailability.Offline
@@ -199,6 +269,8 @@ class AskNostosViewModel(
                 _state.update { current ->
                     current.copy(
                         availability = availability,
+                        voiceAvailable = availability == AskNostosAvailability.Available && result.voiceAvailable,
+                        online = isOnline(),
                         error =
                             current.error?.takeUnless {
                                 availability != AskNostosAvailability.Available &&
@@ -207,6 +279,287 @@ class AskNostosViewModel(
                     )
                 }
             }
+    }
+
+    /** Refreshes the connection check the microphone uses. */
+    fun refreshNetwork() {
+        val online = isOnline()
+        _state.update { current -> if (current.online == online) current else current.copy(online = online) }
+    }
+
+    /** Called when the sheet opens again. */
+    fun onSheetOpened() {
+        refreshNetwork()
+    }
+
+    /** Updates the composer draft. */
+    fun updateDraft(value: String) {
+        _state.update { current -> if (current.draft == value) current else current.copy(draft = value) }
+    }
+
+    /** Sends the composer draft through the same path as the Send button. */
+    fun submitDraft(): Boolean {
+        val text = _state.value.draft.trim()
+        if (text.isEmpty()) return false
+        return submitText(text)
+    }
+
+    private fun submitText(text: String): Boolean {
+        cancelTranscriptAutoSend()
+        val prompt = _state.value.pendingAnchorPrompt
+        val started =
+            if (prompt != null) {
+                answerContinuation(text, skipped = false)
+            } else {
+                sendMessage(text)
+            }
+        if (started) {
+            _state.update { current -> current.copy(draft = "") }
+        }
+        return started
+    }
+
+    /** Starts a push-to-talk recording when the surface can use voice. */
+    fun startVoice() {
+        val current = _state.value
+        if (current.voicePhase != AskVoicePhase.Idle) return
+        if (!current.showVoiceButton) return
+        val online = isOnline()
+        if (!online) {
+            _state.update { it.copy(online = false, voiceError = AskVoiceError(AskVoiceErrorKind.Offline)) }
+            return
+        }
+        val recorder = voiceRecorder
+        if (recorder == null) {
+            _state.update { it.copy(voiceError = AskVoiceError(AskVoiceErrorKind.Recorder)) }
+            return
+        }
+        _state.update { it.copy(voiceError = null, voiceElapsedSeconds = 0, online = true) }
+        val started =
+            try {
+                recorder.start()
+            } catch (_: Throwable) {
+                false
+            }
+        if (!started) {
+            _state.update { it.copy(voiceError = AskVoiceError(AskVoiceErrorKind.Recorder)) }
+            return
+        }
+        val session = ++voiceSession
+        _state.update { it.copy(voicePhase = AskVoicePhase.Recording, voiceElapsedSeconds = 0) }
+        voiceTimerJob?.cancel()
+        voiceTimerJob =
+            viewModelScope.launch {
+                while (isActive && voiceSession == session) {
+                    delay(1_000L)
+                    if (voiceSession != session) break
+                    val elapsed = _state.value.voiceElapsedSeconds + 1
+                    _state.update { latest ->
+                        if (latest.voicePhase == AskVoicePhase.Recording) {
+                            latest.copy(voiceElapsedSeconds = elapsed)
+                        } else {
+                            latest
+                        }
+                    }
+                    if (elapsed >= MAX_RECORDING_SECONDS) {
+                        stopVoice()
+                        break
+                    }
+                }
+            }
+    }
+
+    /** Records that the microphone permission was denied. */
+    fun onVoicePermissionDenied() {
+        _state.update { it.copy(voiceError = AskVoiceError(AskVoiceErrorKind.PermissionDenied)) }
+    }
+
+    /** Dismisses the voice error line. */
+    fun dismissVoiceError() {
+        _state.update { current -> if (current.voiceError == null) current else current.copy(voiceError = null) }
+    }
+
+    /** Stops the live recording and sends it to the transcribe route. */
+    fun stopVoice() {
+        if (_state.value.voicePhase != AskVoicePhase.Recording) return
+        voiceTimerJob?.cancel()
+        voiceTimerJob = null
+        val session = voiceSession
+        _state.update { it.copy(voicePhase = AskVoicePhase.Transcribing, voiceError = null) }
+        val recorder = voiceRecorder
+        voiceJob?.cancel()
+        voiceJob =
+            viewModelScope.launch {
+                val audio =
+                    try {
+                        withContext(ioDispatcher) { recorder?.stop() }
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        null
+                    }
+                if (session != voiceSession) return@launch
+                if (audio == null || audio.bytes.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            voicePhase = AskVoicePhase.Idle,
+                            voiceElapsedSeconds = 0,
+                            voiceError = AskVoiceError(AskVoiceErrorKind.Empty),
+                        )
+                    }
+                    return@launch
+                }
+                try {
+                    val transcript = withContext(ioDispatcher) { transcribeAudio(audio) }.trim()
+                    if (session != voiceSession) return@launch
+                    if (transcript.isEmpty()) {
+                        _state.update {
+                            it.copy(
+                                voicePhase = AskVoicePhase.Idle,
+                                voiceElapsedSeconds = 0,
+                                voiceError = AskVoiceError(AskVoiceErrorKind.Empty),
+                            )
+                        }
+                        return@launch
+                    }
+                    insertTranscript(transcript)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (error: Throwable) {
+                    if (session == voiceSession) failTranscription(error)
+                }
+            }
+    }
+
+    /** Drops the live recording or in-flight transcription and deletes the audio. */
+    fun cancelVoice() {
+        voiceSession += 1
+        voiceTimerJob?.cancel()
+        voiceTimerJob = null
+        voiceJob?.cancel()
+        voiceJob = null
+        runCatching { voiceRecorder?.cancel() }
+        _state.update {
+            it.copy(
+                voicePhase = AskVoicePhase.Idle,
+                voiceElapsedSeconds = 0,
+                voiceError = null,
+            )
+        }
+    }
+
+    /** Stops the microphone and abandons any pending transcript send when the sheet closes. */
+    fun onSheetClosed() {
+        cancelVoice()
+        cancelTranscriptAutoSend()
+    }
+
+    /** Stops the microphone when the app goes to the background. */
+    fun onAppBackgrounded() {
+        cancelVoice()
+        cancelTranscriptAutoSend()
+    }
+
+    /** Stops the automatic send after a transcript and keeps the text in the box. */
+    fun undoTranscriptSend() {
+        cancelTranscriptAutoSend()
+    }
+
+    private fun insertTranscript(transcript: String) {
+        val existing = _state.value.draft.trim()
+        val nextDraft = if (existing.isNotEmpty()) "$existing $transcript" else transcript
+        _state.update {
+            it.copy(
+                draft = nextDraft,
+                voicePhase = AskVoicePhase.Idle,
+                voiceElapsedSeconds = 0,
+                voiceError = null,
+                online = isOnline(),
+            )
+        }
+        scheduleTranscriptAutoSend()
+    }
+
+    private fun scheduleTranscriptAutoSend() {
+        transcriptJob?.cancel()
+        _state.update { it.copy(transcriptSending = true) }
+        transcriptJob =
+            viewModelScope.launch {
+                delay(transcriptAutoSendMillis)
+                transcriptJob = null
+                if (!_state.value.transcriptSending) return@launch
+                _state.update { it.copy(transcriptSending = false) }
+                val text = _state.value.draft.trim()
+                if (text.isNotEmpty()) submitText(text)
+            }
+    }
+
+    private fun cancelTranscriptAutoSend() {
+        transcriptJob?.cancel()
+        transcriptJob = null
+        if (_state.value.transcriptSending) {
+            _state.update { it.copy(transcriptSending = false) }
+        }
+    }
+
+    private fun failTranscription(error: Throwable) {
+        var hideForSession = false
+        val voiceError =
+            when (error) {
+                is NostosError.Offline, is NostosError.NotFound, is NostosError.Timeout -> {
+                    AskVoiceError(AskVoiceErrorKind.OfflineTranscribe)
+                }
+
+                is NostosError.RateLimited -> {
+                    AskVoiceError(AskVoiceErrorKind.Busy)
+                }
+
+                is NostosError.Forbidden, is NostosError.Unauthorised -> {
+                    AskVoiceError(AskVoiceErrorKind.Forbidden)
+                }
+
+                is NostosError.ServerError -> {
+                    when (error.status) {
+                        404, 405, 503 -> {
+                            hideForSession = true
+                            AskVoiceError(AskVoiceErrorKind.NotSetUp, error.detail)
+                        }
+
+                        401, 403 -> {
+                            AskVoiceError(AskVoiceErrorKind.Forbidden)
+                        }
+
+                        429 -> {
+                            AskVoiceError(AskVoiceErrorKind.Busy)
+                        }
+
+                        413, 422 -> {
+                            AskVoiceError(AskVoiceErrorKind.TooLong)
+                        }
+
+                        415 -> {
+                            AskVoiceError(AskVoiceErrorKind.UnsupportedFormat)
+                        }
+
+                        else -> {
+                            AskVoiceError(AskVoiceErrorKind.Failed)
+                        }
+                    }
+                }
+
+                else -> {
+                    AskVoiceError(AskVoiceErrorKind.Failed)
+                }
+            }
+        _state.update {
+            it.copy(
+                voicePhase = AskVoicePhase.Idle,
+                voiceElapsedSeconds = 0,
+                voiceError = voiceError,
+                voiceHiddenForSession = it.voiceHiddenForSession || hideForSession,
+                online = isOnline(),
+            )
+        }
     }
 
     /** Sends a normal user message. Returns false when no turn started. */
@@ -599,6 +952,8 @@ class AskNostosViewModel(
         streamJob?.cancel()
         streamJob = null
         lastAttempt = null
+        cancelVoice()
+        cancelTranscriptAutoSend()
         _state.update { current ->
             current.copy(
                 conversationId = newId(),
@@ -609,6 +964,8 @@ class AskNostosViewModel(
                 busyChangesetId = null,
                 busyChangesetAction = null,
                 error = null,
+                draft = "",
+                voiceError = null,
             )
         }
     }
@@ -852,6 +1209,8 @@ class AskNostosViewModel(
         const val PROMPT_KIND_BOOK = "book"
         const val CHANGESET_REVIEW = "review"
         const val CHANGESET_APPLIED = "applied"
+        const val MAX_RECORDING_SECONDS = 300
+        const val TRANSCRIPT_AUTO_SEND_DELAY_MILLIS = 2_000L
         private const val ROLE_USER = "user"
         private const val ROLE_ASSISTANT = "assistant"
         private const val MAX_HISTORY_MESSAGES = 24
@@ -866,7 +1225,7 @@ class AskNostosViewModel(
                         error("Unknown ViewModel: ${modelClass.name}")
                     }
                     return AskNostosViewModel(
-                        availabilityCheck = { container.assistantRepository.checkAvailability() },
+                        availabilityCheck = { container.assistantRepository.checkStatus() },
                         streamTurnSource = { request -> container.assistantRepository.streamTurn(request) },
                         cancelTurnAction = { conversationId, turnId ->
                             container.assistantRepository.cancelTurn(conversationId, turnId)
@@ -883,6 +1242,19 @@ class AskNostosViewModel(
                         syncNeeded = {
                             container.requestSync()
                             container.requestCaptureSync()
+                        },
+                        voiceRecorder = container.voiceRecorder,
+                        transcribeAudio = { audio ->
+                            container.assistantRepository
+                                .transcribe(audio.bytes, audio.fileName, audio.contentType)
+                                .text
+                        },
+                        voiceFeatureFlow =
+                            container.serverFeatures
+                                .observeSupports(page.nostos.shared.repository.ServerFeatures.ASSISTANT_VOICE),
+                        isOnline = {
+                            page.nostos.app.data.NetworkStatus
+                                .isOnline(container.applicationContext)
                         },
                     ) as T
                 }

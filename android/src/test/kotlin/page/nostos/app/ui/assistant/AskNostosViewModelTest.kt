@@ -1,10 +1,12 @@
 package page.nostos.app.ui.assistant
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -14,6 +16,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import page.nostos.app.data.RecordedAudio
+import page.nostos.app.data.VoiceRecorder
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.shared.protocol.AssistantAnchorPromptWire
 import page.nostos.shared.protocol.AssistantChangeStepWire
@@ -31,14 +35,41 @@ import page.nostos.shared.protocol.AssistantTurnRequestWire
 import page.nostos.shared.protocol.AssistantTurnResponseWire
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AssistantAvailability
+import page.nostos.shared.repository.AssistantStatus
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AskNostosViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private class FakeAssistant {
+    private class FakeVoiceRecorder : VoiceRecorder {
+        var startCalls = 0
+        var stopCalls = 0
+        var cancelCalls = 0
+        var startResult = true
+        var stopResult: RecordedAudio? =
+            RecordedAudio(bytes = byteArrayOf(1, 2, 3), fileName = "voice-note.m4a", contentType = "audio/mp4")
+
+        override fun start(): Boolean {
+            startCalls += 1
+            return startResult
+        }
+
+        override fun stop(): RecordedAudio? {
+            stopCalls += 1
+            return stopResult
+        }
+
+        override fun cancel() {
+            cancelCalls += 1
+        }
+
+        override fun clearCache() = Unit
+    }
+
+    private inner class FakeAssistant {
         var availability = AssistantAvailability.Available
+        var voiceAvailable = true
         var availabilityCalls = 0
         var streamCalls = 0
         val requests = mutableListOf<AssistantTurnRequestWire>()
@@ -56,11 +87,18 @@ class AskNostosViewModelTest {
         var syncs = 0
         private var nextId = 0
 
-        fun viewModel(context: AskNostosContext = AskNostosContext()): AskNostosViewModel =
+        fun viewModel(
+            context: AskNostosContext = AskNostosContext(),
+            voiceFeature: Boolean = true,
+            recorder: FakeVoiceRecorder? = null,
+            transcribe: suspend (RecordedAudio) -> String = { "spoken words" },
+            online: () -> Boolean = { true },
+            autoSendMillis: Long = AskNostosViewModel.TRANSCRIPT_AUTO_SEND_DELAY_MILLIS,
+        ): AskNostosViewModel =
             AskNostosViewModel(
                 availabilityCheck = {
                     availabilityCalls += 1
-                    availability
+                    AssistantStatus(availability = availability, voiceAvailable = voiceAvailable)
                 },
                 streamTurnSource = { request ->
                     streamCalls += 1
@@ -86,6 +124,12 @@ class AskNostosViewModelTest {
                 syncNeeded = { syncs += 1 },
                 newId = { "id-${++nextId}" },
                 initialContext = context,
+                voiceRecorder = recorder,
+                transcribeAudio = transcribe,
+                voiceFeatureFlow = flowOf(voiceFeature),
+                isOnline = online,
+                ioDispatcher = mainDispatcherRule.dispatcher,
+                transcriptAutoSendMillis = autoSendMillis,
             )
     }
 
@@ -641,5 +685,259 @@ class AskNostosViewModelTest {
             assertFalse(state.isStreaming)
             assertTrue(state.conversationId.isNotBlank())
             assertTrue(state.conversationId != firstConversation)
+        }
+
+    @Test
+    fun voiceButtonNeedsTheFeatureAndServerVoiceStatus(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val withoutFeature = fake.viewModel(voiceFeature = false)
+            runCurrent()
+            assertEquals(AskNostosAvailability.Available, withoutFeature.state.value.availability)
+            assertTrue(withoutFeature.state.value.voiceAvailable)
+            assertFalse(withoutFeature.state.value.showVoiceButton)
+
+            val withFeature = fake.viewModel(voiceFeature = true)
+            runCurrent()
+            assertTrue(withFeature.state.value.showVoiceButton)
+
+            fake.voiceAvailable = false
+            withFeature.refreshAvailability()
+            runCurrent()
+            assertFalse(withFeature.state.value.voiceAvailable)
+            assertFalse(withFeature.state.value.showVoiceButton)
+        }
+
+    @Test
+    fun recordingCountsSecondsStopsTranscribesAppendsAndAutoSends(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val recorder = FakeVoiceRecorder()
+            val viewModel = fake.viewModel(recorder = recorder)
+            runCurrent()
+            viewModel.updateDraft("Draft text  ")
+            viewModel.startVoice()
+            runCurrent()
+            assertEquals(AskVoicePhase.Recording, viewModel.state.value.voicePhase)
+            assertEquals(1, recorder.startCalls)
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals(2, viewModel.state.value.voiceElapsedSeconds)
+
+            viewModel.updateDraft("Draft text  ")
+            viewModel.stopVoice()
+            runCurrent()
+            assertEquals(1, recorder.stopCalls)
+            assertEquals(AskVoicePhase.Idle, viewModel.state.value.voicePhase)
+            assertEquals("Draft text spoken words", viewModel.state.value.draft)
+            assertTrue(viewModel.state.value.transcriptSending)
+            assertTrue(fake.requests.isEmpty())
+
+            advanceTimeBy(AskNostosViewModel.TRANSCRIPT_AUTO_SEND_DELAY_MILLIS)
+            runCurrent()
+            assertEquals(1, fake.requests.size)
+            assertEquals("Draft text spoken words", fake.requests.single().message)
+            assertEquals("", viewModel.state.value.draft)
+            assertFalse(viewModel.state.value.transcriptSending)
+        }
+
+    @Test
+    fun undoKeepsTheTextInTheComposerAndCancelsTheSend(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val recorder = FakeVoiceRecorder()
+            val viewModel = fake.viewModel(recorder = recorder)
+            runCurrent()
+            viewModel.startVoice()
+            runCurrent()
+            viewModel.stopVoice()
+            runCurrent()
+            assertEquals("spoken words", viewModel.state.value.draft)
+            assertTrue(viewModel.state.value.transcriptSending)
+
+            viewModel.undoTranscriptSend()
+            assertFalse(viewModel.state.value.transcriptSending)
+            advanceTimeBy(5_000)
+            runCurrent()
+            assertTrue(fake.requests.isEmpty())
+            assertEquals("spoken words", viewModel.state.value.draft)
+        }
+
+    @Test
+    fun recordingStopsAtTheMaximumLength(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val recorder = FakeVoiceRecorder()
+            val viewModel = fake.viewModel(recorder = recorder)
+            runCurrent()
+            viewModel.startVoice()
+            runCurrent()
+            advanceTimeBy(AskNostosViewModel.MAX_RECORDING_SECONDS * 1_000L)
+            runCurrent()
+            assertEquals(1, recorder.stopCalls)
+            assertEquals("spoken words", viewModel.state.value.draft)
+        }
+
+    @Test
+    fun closingTheSheetOrBackgroundingDeletesAudioAndIgnoresLateAnswers(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val recorder = FakeVoiceRecorder()
+            val viewModel = fake.viewModel(recorder = recorder)
+            runCurrent()
+
+            viewModel.startVoice()
+            runCurrent()
+            assertEquals(AskVoicePhase.Recording, viewModel.state.value.voicePhase)
+            viewModel.onSheetClosed()
+            assertEquals(1, recorder.cancelCalls)
+            assertEquals(AskVoicePhase.Idle, viewModel.state.value.voicePhase)
+            assertEquals(0, viewModel.state.value.voiceElapsedSeconds)
+            advanceTimeBy(2_000)
+            runCurrent()
+            assertEquals(0, viewModel.state.value.voiceElapsedSeconds)
+            assertEquals(0, recorder.stopCalls)
+
+            viewModel.startVoice()
+            runCurrent()
+            viewModel.onAppBackgrounded()
+            assertEquals(2, recorder.cancelCalls)
+            assertEquals(AskVoicePhase.Idle, viewModel.state.value.voicePhase)
+
+            val gate = CompletableDeferred<String>()
+            val slow = fake.viewModel(recorder = recorder, transcribe = { gate.await() })
+            runCurrent()
+            slow.startVoice()
+            runCurrent()
+            slow.stopVoice()
+            runCurrent()
+            assertEquals(AskVoicePhase.Transcribing, slow.state.value.voicePhase)
+            slow.cancelVoice()
+            assertEquals(AskVoicePhase.Idle, slow.state.value.voicePhase)
+            gate.complete("late words")
+            runCurrent()
+            assertEquals("", slow.state.value.draft)
+        }
+
+    @Test
+    fun offlineStartAndPermissionDeniedExplainWhyTheyCannotWork(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            var online = false
+            val fake = FakeAssistant()
+            val recorder = FakeVoiceRecorder()
+            val viewModel = fake.viewModel(recorder = recorder, online = { online })
+            runCurrent()
+            viewModel.startVoice()
+            assertEquals(
+                AskVoiceErrorKind.Offline,
+                viewModel.state.value.voiceError
+                    ?.kind,
+            )
+            assertFalse(viewModel.state.value.online)
+            assertEquals(0, recorder.startCalls)
+
+            online = true
+            viewModel.refreshNetwork()
+            viewModel.onVoicePermissionDenied()
+            assertEquals(
+                AskVoiceErrorKind.PermissionDenied,
+                viewModel.state.value.voiceError
+                    ?.kind,
+            )
+
+            recorder.startResult = false
+            viewModel.startVoice()
+            assertEquals(
+                AskVoiceErrorKind.Recorder,
+                viewModel.state.value.voiceError
+                    ?.kind,
+            )
+            assertEquals(1, recorder.startCalls)
+            assertEquals(AskVoicePhase.Idle, viewModel.state.value.voicePhase)
+
+            recorder.startResult = true
+            viewModel.dismissVoiceError()
+            assertNull(viewModel.state.value.voiceError)
+            viewModel.startVoice()
+            runCurrent()
+            recorder.stopResult = null
+            viewModel.stopVoice()
+            runCurrent()
+            assertEquals(
+                AskVoiceErrorKind.Empty,
+                viewModel.state.value.voiceError
+                    ?.kind,
+            )
+        }
+
+    @Test
+    fun notConfiguredServerShowsItsMessageAndHidesTheMicrophoneForTheSession(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            val recorder = FakeVoiceRecorder()
+            val viewModel =
+                fake.viewModel(
+                    recorder = recorder,
+                    transcribe = {
+                        throw NostosError.ServerError(503, "Speech-to-text is enabled but not configured.")
+                    },
+                )
+            runCurrent()
+            assertTrue(viewModel.state.value.showVoiceButton)
+            viewModel.startVoice()
+            runCurrent()
+            viewModel.stopVoice()
+            runCurrent()
+            val state = viewModel.state.value
+            assertEquals(AskVoiceErrorKind.NotSetUp, state.voiceError?.kind)
+            assertEquals("Speech-to-text is enabled but not configured.", state.voiceError?.serverMessage)
+            assertTrue(state.voiceHiddenForSession)
+            assertFalse(state.showVoiceButton)
+            assertEquals(AskVoicePhase.Idle, state.voicePhase)
+        }
+
+    @Test
+    fun transcriptionErrorsMapToTheirFriendlyKinds(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            suspend fun errorFor(failure: Throwable): AskVoiceErrorKind? {
+                val fake = FakeAssistant()
+                val recorder = FakeVoiceRecorder()
+                val viewModel =
+                    fake.viewModel(
+                        recorder = recorder,
+                        transcribe = { throw failure },
+                    )
+                runCurrent()
+                viewModel.startVoice()
+                runCurrent()
+                viewModel.stopVoice()
+                runCurrent()
+                return viewModel.state.value.voiceError
+                    ?.kind
+            }
+            assertEquals(AskVoiceErrorKind.Busy, errorFor(NostosError.ServerError(429)))
+            assertEquals(AskVoiceErrorKind.TooLong, errorFor(NostosError.ServerError(422)))
+            assertEquals(AskVoiceErrorKind.TooLong, errorFor(NostosError.ServerError(413)))
+            assertEquals(AskVoiceErrorKind.UnsupportedFormat, errorFor(NostosError.ServerError(415)))
+            assertEquals(AskVoiceErrorKind.OfflineTranscribe, errorFor(NostosError.Offline()))
+            assertEquals(AskVoiceErrorKind.Forbidden, errorFor(NostosError.Forbidden))
+            assertEquals(AskVoiceErrorKind.Failed, errorFor(NostosError.ServerError(502)))
+            assertEquals(AskVoiceErrorKind.Failed, errorFor(IllegalStateException("boom")))
+        }
+
+    @Test
+    fun submitDraftSendsThroughTheTypedPathAndClearsTheBox(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeAssistant()
+            fake.streamImpl = completedFlow(AssistantTurnResponseWire(reply = "Done."))
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.updateDraft("  What did I note?  ")
+            assertEquals("  What did I note?  ", viewModel.state.value.draft)
+            assertTrue(viewModel.submitDraft())
+            runCurrent()
+            assertEquals("What did I note?", fake.requests.single().message)
+            assertEquals("", viewModel.state.value.draft)
+            assertFalse(viewModel.submitDraft())
         }
 }
