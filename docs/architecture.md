@@ -87,7 +87,9 @@ asks for it.
    pending rows and the kind order. To read unlink and acquire live in
    `CaptureDatabase`'s outbox; acquiring removes the entry locally at once.
    Reading list entries keep the wire's suggested books plus a local record of
-   dismissed suggestions.
+   dismissed suggestions. ISBN lookup uses the paired server when it advertises
+   `isbn_lookup` and the phone is online; without the feature or offline it
+   keeps the Open Library lookup.
 8. **Capture has its own database and queues.** To read list entries, offline
    paper book creation and resumable shared-file uploads live in
    `CaptureDatabase` (`nostos-capture.db`). Notes still go through the

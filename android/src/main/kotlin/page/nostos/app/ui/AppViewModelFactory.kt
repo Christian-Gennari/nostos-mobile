@@ -23,7 +23,9 @@ import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
+import page.nostos.shared.repository.ServerFeatures
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -31,6 +33,11 @@ class AppViewModelFactory(
     private val bookRoute: BookRoute? = null,
     private val notesTopicId: String? = null,
     private val captureInitialText: String? = null,
+    private val captureBookTitle: String? = null,
+    private val captureBookAuthor: String? = null,
+    private val captureBookIsbn: String? = null,
+    private val captureBookPublishedDate: String? = null,
+    private val captureAcquireEntryId: String? = null,
     private val captureInitialBookId: String? = null,
     private val captureInitialPage: String? = null,
     private val captureInitialMode: String? = null,
@@ -350,6 +357,30 @@ class AppViewModelFactory(
                         restoreEntry = { id ->
                             container.runInAppScope { container.readingListRepository.restore(id) }
                         },
+                        dismissSuggestedBook = { entryId, bookId ->
+                            container.runInAppScope {
+                                container.readingListRepository.dismissSuggestion(entryId, bookId)
+                            }
+                        },
+                        observeFailures = { container.readingListRepository.observeFailures() },
+                        observeLinkSupported = {
+                            container.serverFeatures.observeSupports(ServerFeatures.READING_LIST_LINK)
+                        },
+                        unlinkEntry = { id ->
+                            container.runInAppScope { container.readingListRepository.unlink(id) }
+                        },
+                        markAcquired = { entryId, bookId ->
+                            container.runInAppScope {
+                                container.readingListRepository.markAcquired(entryId, bookId)
+                            }
+                        },
+                        clearFailure = { entityId ->
+                            container.runInAppScope {
+                                container.readingListRepository.clearFailure(LibraryWriteKind.ReadingList, entityId)
+                            }
+                        },
+                        lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
+                        isOnline = { NetworkStatus.isOnline(container.applicationContext) },
                         onLocalChange = { container.requestCaptureSync() },
                     )
                 }
@@ -377,6 +408,26 @@ class AppViewModelFactory(
                                 )
                             }
                         },
+                        addSharedFileBook = { draft, file ->
+                            container.runInAppScope {
+                                container.captureRepository.addSharedFileBook(
+                                    title = draft.title,
+                                    author = draft.author,
+                                    isbn = draft.isbn,
+                                    subtitle = draft.subtitle,
+                                    publisher = draft.publisher,
+                                    publishedDate = draft.publishedDate,
+                                    pageCount = draft.pageCount,
+                                    format = file.kind.format,
+                                    mediaType = file.kind.mediaType,
+                                    localFilePath = file.stagingPath,
+                                    fileName = file.fileName,
+                                    contentType = file.kind.contentType,
+                                    totalBytes = file.totalBytes,
+                                    sha256 = file.sha256,
+                                )
+                            }
+                        },
                         isOnline = { NetworkStatus.isOnline(container.applicationContext) },
                         lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
                         ocrEngine = container.ocrEngine,
@@ -391,6 +442,16 @@ class AppViewModelFactory(
                         retryPendingBook = { localId -> container.retryBookUpload(localId) },
                         savedState = savedState,
                         initialText = captureInitialText,
+                        initialBookTitle = captureBookTitle,
+                        initialBookAuthor = captureBookAuthor,
+                        initialBookIsbn = captureBookIsbn,
+                        initialBookPublishedDate = captureBookPublishedDate,
+                        acquireEntryId = captureAcquireEntryId,
+                        onAcquireBook = { entryId, localId ->
+                            container.runInAppScope {
+                                container.readingListRepository.markAcquired(entryId, localId)
+                            }
+                        },
                         initialBookId = captureInitialBookId,
                         initialPage = captureInitialPage,
                         initialMode = captureInitialMode,

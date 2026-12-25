@@ -834,6 +834,14 @@ class NostosApi(
             readJson<WorkSuggestionsResponse>(response).books
         }
 
+    /** Looks up book metadata for [isbn] on the paired server. */
+    suspend fun lookupIsbn(isbn: String): IsbnLookupResponse =
+        call {
+            val response = authenticatedGet("/mobile/v1/books/lookup/${isbn.encodeURLPathPart()}")
+            checkStatus(response)
+            readJson(response)
+        }
+
     /** Creates or matches a server book from phone metadata. */
     suspend fun createBook(request: CreateBookRequest): CreateBookResponse =
         call {

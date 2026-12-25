@@ -120,6 +120,7 @@ object NostosSizes {
     val coverFontStep = 1.sp
     val homeCoverWidth = 92.dp
     val rowCoverWidth = 40.dp
+    val suggestionCoverWidth = 28.dp
     val bookCoverWidth = 124.dp
     val fabSize = 56.dp
     val fabCorner = 16.dp

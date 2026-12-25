@@ -41,6 +41,11 @@ data object ToReadRoute
 @Serializable
 data class CaptureRoute(
     val initialText: String? = null,
+    val bookTitle: String? = null,
+    val bookAuthor: String? = null,
+    val bookIsbn: String? = null,
+    val bookPublishedDate: String? = null,
+    val acquireEntryId: String? = null,
     val initialBookId: String? = null,
     val initialPage: String? = null,
     val initialMode: String? = null,

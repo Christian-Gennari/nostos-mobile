@@ -1,5 +1,6 @@
 package page.nostos.app.ui.screens.toread
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -13,10 +14,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import page.nostos.app.data.IsbnMetadata
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
+import page.nostos.shared.repository.ReadingListSuggestedBook
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ToReadViewModelTest {
@@ -47,10 +53,22 @@ class ToReadViewModelTest {
         val moves = mutableListOf<Pair<String, Boolean>>()
         val deleted = mutableListOf<String>()
         val restored = mutableListOf<String>()
+        val dismissed = mutableListOf<Pair<String, String>>()
+        val unlinked = mutableListOf<String>()
+        val acquired = mutableListOf<Pair<String, String>>()
+        val clearedFailures = mutableListOf<String>()
+        val lookupCalls = mutableListOf<String>()
+        var online = true
+        var lookupResult: IsbnMetadata? = IsbnMetadata(title = "Looked Up", author = "Found Author")
+        var lookupHandler: suspend (String) -> IsbnMetadata? = { lookupResult }
+        val failures = MutableStateFlow(emptyList<LibraryWriteFailure>())
+        val linkSupported = MutableStateFlow(true)
         var changes = 0
         var saveResult: Result<String> = Result.success("ok")
         var deleteResult = true
         var restoreResult = true
+        var unlinkResult: LibraryWriteResult = LibraryWriteResult.Queued("a")
+        var acquireResult: LibraryWriteResult = LibraryWriteResult.Queued("s")
 
         fun create(): ToReadViewModel =
             ToReadViewModel(
@@ -77,6 +95,26 @@ class ToReadViewModelTest {
                     restored += id
                     restoreResult
                 },
+                dismissSuggestedBook = { entryId, bookId ->
+                    dismissed += entryId to bookId
+                    true
+                },
+                observeFailures = { failures },
+                observeLinkSupported = { linkSupported },
+                unlinkEntry = { id ->
+                    unlinked += id
+                    unlinkResult
+                },
+                markAcquired = { entryId, bookId ->
+                    acquired += entryId to bookId
+                    acquireResult
+                },
+                clearFailure = { entityId -> clearedFailures += entityId },
+                lookupIsbn = { isbn ->
+                    lookupCalls += isbn
+                    lookupHandler(isbn)
+                },
+                isOnline = { online },
                 onLocalChange = { changes += 1 },
             )
     }
@@ -180,6 +218,399 @@ class ToReadViewModelTest {
             assertEquals(listOf("a"), fixture.restored)
             assertNull(viewModel.state.value.undo)
             assertTrue(fixture.changes >= 3)
+        }
+
+    @Test
+    fun linkSuggestedSavesLinkAndDismissSuggestionIsLocal(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val suggested =
+                ReadingListSuggestedBook(
+                    id = SampleData.summaries.last().id,
+                    title = SampleData.summaries.last().title,
+                    author = SampleData.summaries.last().author,
+                )
+            fixture.entries.value =
+                listOf(
+                    ReadingListEntry(
+                        id = "s",
+                        title = "Wanted",
+                        author = "Writer",
+                        notes = "Why",
+                        recommendedBy = "Friend",
+                        isbn = "9780143127741",
+                        publishedDate = "2020",
+                        suggestedBooks = listOf(suggested),
+                    ),
+                )
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(
+                1,
+                viewModel.state.value.someday
+                    .single()
+                    .entry.visibleSuggestedBooks.size,
+            )
+
+            viewModel.linkSuggested("s", suggested.id)
+            runCurrent()
+            val draft = fixture.savedDrafts.single()
+            assertEquals("s", draft.id)
+            assertEquals("Wanted", draft.title)
+            assertEquals("Writer", draft.author)
+            assertEquals("Why", draft.notes)
+            assertEquals("Friend", draft.recommendedBy)
+            assertEquals("9780143127741", draft.isbn)
+            assertEquals("2020", draft.publishedDate)
+            assertEquals(suggested.id, draft.bookId)
+            assertEquals(1, fixture.changes)
+
+            viewModel.dismissSuggestion("s", suggested.id)
+            runCurrent()
+            assertEquals(listOf("s" to suggested.id), fixture.dismissed)
+        }
+
+    @Test
+    fun unlinkClearsTheEditSheetBookAndCallsTheQueuedWrite(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openEdit("a")
+            runCurrent()
+            val before = viewModel.state.value.editing
+            assertNotNull(before)
+            assertEquals(SampleData.summaries.first().id, before!!.bookId)
+            assertEquals("Middlemarch", before.bookTitle)
+
+            viewModel.unlink("a")
+            runCurrent()
+            assertEquals(listOf("a"), fixture.unlinked)
+            val after = viewModel.state.value.editing
+            assertNull(after?.bookId)
+            assertNull(after?.bookTitle)
+            assertEquals(1, fixture.changes)
+
+            fixture.linkSupported.value = false
+            runCurrent()
+            assertFalse(viewModel.state.value.linkWritesSupported)
+        }
+
+    @Test
+    fun unlinkFromBookSelectionOnlyRunsForLinkedEntries(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openEdit("c")
+            runCurrent()
+            viewModel.selectEditBook(null)
+            runCurrent()
+            assertTrue(fixture.unlinked.isEmpty())
+            assertNull(
+                viewModel.state.value.editing
+                    ?.bookId,
+            )
+
+            viewModel.openEdit("a")
+            runCurrent()
+            viewModel.selectEditBook(null)
+            runCurrent()
+            assertEquals(listOf("a"), fixture.unlinked)
+            assertNull(
+                viewModel.state.value.editing
+                    ?.bookId,
+            )
+        }
+
+    @Test
+    fun refusedWritesAppearAndDismissClearsThem(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val failure =
+                LibraryWriteFailure(
+                    kind = LibraryWriteKind.ReadingList,
+                    entityId = "a",
+                    status = 409,
+                    message = "Could not unlink.",
+                    failedAtMillis = 123L,
+                )
+            fixture.failures.value = listOf(failure)
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(listOf(failure), viewModel.state.value.failures)
+            viewModel.dismissFailure("a")
+            runCurrent()
+            assertEquals(listOf("a"), fixture.clearedFailures)
+        }
+
+    @Test
+    fun acquireOrdersLinkedAndSuggestedBooksFirstThenMarksAcquired(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val suggested =
+                ReadingListSuggestedBook(
+                    id = SampleData.summaries[2].id,
+                    title = SampleData.summaries[2].title,
+                    author = SampleData.summaries[2].author,
+                )
+            val linked = SampleData.summaries[1]
+            fixture.entries.value =
+                listOf(
+                    ReadingListEntry(
+                        id = "s",
+                        title = "Wanted",
+                        author = "Writer",
+                        isbn = "9780143127741",
+                        publishedDate = "2020",
+                        linkedBookId = linked.id,
+                        suggestedBooks = listOf(suggested),
+                    ),
+                )
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAcquire("s")
+            runCurrent()
+            val acquire = viewModel.state.value.acquire
+            assertNotNull(acquire)
+            assertEquals("s", acquire!!.entryId)
+            assertEquals("Wanted", acquire.title)
+            assertEquals("9780143127741", acquire.isbn)
+            assertEquals("2020", acquire.publishedDate)
+            assertEquals(linked.id, acquire.choices.first().id)
+            assertEquals(suggested.id, acquire.choices[1].id)
+            assertEquals(SampleData.summaries.size, acquire.choices.size)
+            assertEquals(
+                SampleData.summaries.size,
+                acquire.choices
+                    .map { it.id }
+                    .toSet()
+                    .size,
+            )
+
+            viewModel.acquireWithBook(suggested.id)
+            runCurrent()
+            assertEquals(listOf("s" to suggested.id), fixture.acquired)
+            assertNull(viewModel.state.value.acquire)
+            assertEquals(1, fixture.changes)
+        }
+
+    @Test
+    fun acquireFailureKeepsSheetOpenWithNotice(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.entries.value = listOf(ReadingListEntry(id = "s", title = "Wanted"))
+            fixture.acquireResult = LibraryWriteResult.Invalid("Unknown reading list entry")
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAcquire("s")
+            viewModel.acquireWithBook(SampleData.summaries.first().id)
+            runCurrent()
+            val acquire = viewModel.state.value.acquire
+            assertNotNull(acquire)
+            assertFalse(acquire!!.busy)
+            assertTrue(acquire.failed)
+            assertEquals(0, fixture.changes)
+            viewModel.closeAcquire()
+            runCurrent()
+            assertNull(viewModel.state.value.acquire)
+        }
+
+    @Test
+    fun typingOrScanningIsbnFillsTitleAndAuthor(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditAuthor("Typed Author")
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            val editing = viewModel.state.value.editing
+            assertNotNull(editing)
+            assertEquals("Looked Up", editing?.title)
+            assertEquals("Typed Author", editing?.author)
+            assertFalse(editing!!.lookupBusy)
+            assertNull(editing.lookupMessage)
+            assertEquals(listOf("9780143127741"), fixture.lookupCalls)
+
+            viewModel.openAdd()
+            viewModel.openEditScanner()
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.editing
+                    ?.scannerOpen == true,
+            )
+            viewModel.onEditBarcodeScanned("9780143127741")
+            runCurrent()
+            assertFalse(
+                viewModel.state.value.editing
+                    ?.scannerOpen == true,
+            )
+            assertEquals(
+                "9780143127741",
+                viewModel.state.value.editing
+                    ?.isbn,
+            )
+            assertEquals(
+                "Looked Up",
+                viewModel.state.value.editing
+                    ?.title,
+            )
+            assertEquals(
+                "Found Author",
+                viewModel.state.value.editing
+                    ?.author,
+            )
+            assertEquals(2, fixture.lookupCalls.size)
+
+            viewModel.onEditBarcodeScanned("not-a-barcode")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.InvalidIsbn,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+        }
+
+    @Test
+    fun isbnLookupFailuresAreQuietAndTypingGoesOn(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.lookupResult = null
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.NotFound,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            assertTrue(
+                viewModel.state.value.editing
+                    ?.title
+                    .orEmpty()
+                    .isEmpty(),
+            )
+            viewModel.updateEditTitle("Typed Title")
+            runCurrent()
+            assertNull(
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            assertEquals(
+                "Typed Title",
+                viewModel.state.value.editing
+                    ?.title,
+            )
+
+            fixture.online = false
+            fixture.lookupCalls.clear()
+            viewModel.updateEditIsbn("0143127748")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.Unavailable,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            assertTrue(fixture.lookupCalls.isEmpty())
+            assertEquals(
+                "Typed Title",
+                viewModel.state.value.editing
+                    ?.title,
+            )
+
+            fixture.online = true
+            fixture.lookupHandler = { throw IllegalStateException("server down") }
+            viewModel.updateEditIsbn("0143127748")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.Unavailable,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            viewModel.updateEditAuthor("Still typing")
+            runCurrent()
+            assertEquals(
+                "Still typing",
+                viewModel.state.value.editing
+                    ?.author,
+            )
+        }
+
+    @Test
+    fun aSecondLookupReplacesTheFirstButNeverTypedWords(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.lookupResult = IsbnMetadata(title = "Wrong Book", author = "Wrong Author")
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            fixture.lookupResult = IsbnMetadata(title = "Right Book", author = "Right Author")
+            viewModel.updateEditIsbn("0143127748")
+            runCurrent()
+            val second = viewModel.state.value.editing
+            assertEquals("Right Book", second?.title)
+            assertEquals("Right Author", second?.author)
+
+            viewModel.updateEditTitle("My Title")
+            fixture.lookupResult = IsbnMetadata(title = "Another Book", author = "Another Author")
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            val third = viewModel.state.value.editing
+            assertEquals("My Title", third?.title)
+            assertEquals("Another Author", third?.author)
+        }
+
+    @Test
+    fun staleIsbnLookupDoesNotOverwriteWhileTypingContinues(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val gate = CompletableDeferred<IsbnMetadata?>()
+            fixture.lookupHandler = { gate.await() }
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.editing
+                    ?.lookupBusy == true,
+            )
+            viewModel.updateEditIsbn("978014312774")
+            runCurrent()
+            assertFalse(
+                viewModel.state.value.editing
+                    ?.lookupBusy == true,
+            )
+            gate.complete(IsbnMetadata(title = "Stale Title", author = "Stale Author"))
+            runCurrent()
+            val editing = viewModel.state.value.editing
+            assertEquals("", editing?.title)
+            assertEquals("", editing?.author)
+            assertNull(editing?.lookupMessage)
+            viewModel.updateEditTitle("My Title")
+            viewModel.updateEditAuthor("My Author")
+            viewModel.updateEditIsbn("")
+            viewModel.saveEdit()
+            runCurrent()
+            val draft = fixture.savedDrafts.single()
+            assertEquals("My Title", draft.title)
+            assertEquals("My Author", draft.author)
         }
 
     @Test
