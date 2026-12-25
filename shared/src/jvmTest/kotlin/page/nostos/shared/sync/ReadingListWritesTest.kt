@@ -459,6 +459,60 @@ class ReadingListWritesTest {
         }
 
     @Test
+    fun linkingALibraryBookIsSentToTheServer(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.startWithBook()
+                val id = harness.readingList.save(ReadingListDraft(title = "Linked Wish", bookId = bookId))
+                assertNull(harness.sync.syncAll(harness.device.api).error)
+                assertEquals(
+                    bookId,
+                    harness.server
+                        .readingListSnapshot()
+                        .single()
+                        .bookId,
+                )
+                assertEquals(bookId, harness.readingList.get(id)?.bookId)
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun acquireWaitsUntilThePhonesOwnBookExistsOnTheServer(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.startWithBook()
+                val localBookId = harness.captures.addPaperBook(title = "Paper Wish", author = "Writer")
+                val id =
+                    harness.readingList.save(
+                        ReadingListDraft(title = "Paper Wish", notes = "Wanted on paper", bookId = localBookId),
+                    )
+                harness.readingList.markAcquired(id, localBookId)
+
+                // This run syncs only the list, so the book has no server id yet.
+                assertNull(harness.sync.syncReadingList(harness.device.api).error)
+                assertNotNull(harness.captureDb.readingListOutboxDao().get(ReadingListOutboxKinds.ACQUIRED, id))
+                assertTrue(harness.server.notesSnapshot().isEmpty())
+
+                assertNull(harness.sync.syncAll(harness.device.api).error)
+                val createdBook = harness.server.booksSnapshot().single { it.title == "Paper Wish" }
+                assertEquals(
+                    createdBook.id,
+                    harness.server
+                        .notesSnapshot()
+                        .single()
+                        .bookId,
+                )
+                assertTrue(harness.server.readingListSnapshot().isEmpty())
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
     fun captureDatabaseMigratesVersion1ReadingListRowsAndOutbox(): Unit =
         runBlocking {
             val directory =

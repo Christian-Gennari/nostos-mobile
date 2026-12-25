@@ -564,7 +564,14 @@ class CaptureSyncEngine(
                         throw error
                     }
                 }
-            dao.upsert(row.applyServer(serverRow, now))
+            val updated = row.applyServer(serverRow, now)
+            if (awaitsCreation(row.bookId)) {
+                // The linked book has no server id yet: keep the link and the
+                // queued edit, so the run after the book is created sends it.
+                dao.upsert(updated.copy(bookId = row.bookId, linkedBookId = row.linkedBookId))
+                continue
+            }
+            dao.upsert(updated)
             outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ITEM, entry.entityId, entry.generation)
         }
         // 2. Link or unlink entries with the dedicated route.
@@ -618,11 +625,12 @@ class CaptureSyncEngine(
             val serverId = row.serverId
             if (serverId == null) {
                 outboxDao.deleteIfGeneration(ReadingListOutboxKinds.ACQUIRED, entry.entityId, entry.generation)
-                dao.delete(row.id)
-                outboxDao.deleteForEntity(row.id)
+                // The entry exists only here: show it again instead of losing it.
+                dao.upsert(row.copy(deletedAtMillis = null, updatedAtMillis = now))
                 recordReadingListFailure(entry.entityId, 0, "reading_list_entry_not_created")
                 continue
             }
+            if (awaitsCreation(payload.bookId)) continue
             try {
                 api.markReadingListAcquired(serverId, payload.bookId)
                 dao.delete(row.id)
@@ -795,10 +803,16 @@ class CaptureSyncEngine(
     private fun serverPosition(entry: ReadingListEntryDto): Int? =
         if (entry.isNextUp || entry.nextPosition != null) entry.nextPosition ?: 0 else null
 
+    /** Whether [bookId] is a book added on this phone that a later sync can still create. */
+    private suspend fun awaitsCreation(bookId: String?): Boolean {
+        val pending = bookId?.let { captureDb.pendingBookDao().get(it) } ?: return false
+        return pending.serverBookId == null && pending.state != PendingBookStates.FAILED
+    }
+
     private suspend fun validBookId(bookId: String?): String? {
         val value = bookId?.takeIf { it.isNotBlank() } ?: return null
-        val stillPending = captureDb.pendingBookDao().get(value)?.serverBookId == null
-        if (stillPending) return null
+        val pending = captureDb.pendingBookDao().get(value)
+        if (pending != null && pending.serverBookId == null) return null
         if (mainDb.bookDao().get(value) == null) return null
         return value
     }
