@@ -50,6 +50,9 @@ data class ToReadEditState(
     val failed: Boolean = false,
     val missingTitle: Boolean = false,
     val lookupBusy: Boolean = false,
+    /** What the last lookup filled in; a later lookup may replace it, but never typed words. */
+    val lookedUpTitle: String? = null,
+    val lookedUpAuthor: String? = null,
     val lookupMessage: ToReadIsbnMessage? = null,
     val scannerOpen: Boolean = false,
 )
@@ -355,8 +358,15 @@ class ToReadViewModel(
                 val lookedUpAuthor = metadata.author?.trim()?.takeIf { it.isNotEmpty() }
                 editing.value =
                     latest.copy(
-                        title = latest.title.ifBlank { title },
-                        author = if (latest.author.isBlank()) lookedUpAuthor.orEmpty() else latest.author,
+                        title = if (latest.title.isBlank() || latest.title == latest.lookedUpTitle) title else latest.title,
+                        author =
+                            if (latest.author.isBlank() || latest.author == latest.lookedUpAuthor) {
+                                lookedUpAuthor.orEmpty()
+                            } else {
+                                latest.author
+                            },
+                        lookedUpTitle = title,
+                        lookedUpAuthor = lookedUpAuthor,
                         lookupBusy = false,
                         lookupMessage = null,
                     )

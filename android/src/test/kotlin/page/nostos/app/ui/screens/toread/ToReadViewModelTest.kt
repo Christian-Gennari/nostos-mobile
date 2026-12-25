@@ -549,6 +549,33 @@ class ToReadViewModelTest {
         }
 
     @Test
+    fun aSecondLookupReplacesTheFirstButNeverTypedWords(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.lookupResult = IsbnMetadata(title = "Wrong Book", author = "Wrong Author")
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            fixture.lookupResult = IsbnMetadata(title = "Right Book", author = "Right Author")
+            viewModel.updateEditIsbn("0143127748")
+            runCurrent()
+            val second = viewModel.state.value.editing
+            assertEquals("Right Book", second?.title)
+            assertEquals("Right Author", second?.author)
+
+            viewModel.updateEditTitle("My Title")
+            fixture.lookupResult = IsbnMetadata(title = "Another Book", author = "Another Author")
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            val third = viewModel.state.value.editing
+            assertEquals("My Title", third?.title)
+            assertEquals("Another Author", third?.author)
+        }
+
+    @Test
     fun staleIsbnLookupDoesNotOverwriteWhileTypingContinues(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val fixture = Fixture()

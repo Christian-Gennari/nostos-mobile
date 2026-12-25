@@ -340,6 +340,7 @@ class ToReadSemanticsTest {
                 title = "Wanted Classic",
                 author = "A Writer",
                 isbn = "9780143127741",
+                hasReason = true,
                 choices =
                     listOf(
                         ToReadAcquireChoice(
@@ -368,7 +369,7 @@ class ToReadSemanticsTest {
             .onFirst()
             .assertIsDisplayed()
         composeRule
-            .onNodeWithText(strings.getString(R.string.toread_notes_becomes_note))
+            .onNodeWithText(strings.getString(R.string.toread_acquire_reason_note))
             .assertIsDisplayed()
         composeRule
             .onNodeWithText(strings.getString(R.string.toread_acquire_from_library))

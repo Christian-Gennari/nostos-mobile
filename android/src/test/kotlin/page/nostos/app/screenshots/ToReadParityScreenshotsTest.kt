@@ -132,6 +132,7 @@ class ToReadParityScreenshotsTest {
                     title = "Invisible Cities",
                     author = "Italo Calvino",
                     isbn = "9780143127741",
+                    hasReason = true,
                     choices =
                         listOf(
                             ToReadAcquireChoice(
