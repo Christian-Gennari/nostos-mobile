@@ -166,13 +166,21 @@ object NostosSizes {
     val askFabGap = 6.dp
     val askFabIcon = 16.dp
     val askHeaderIcon = 20.dp
+    val askHeaderHeight = 56.dp
+    val askMarkSize = 28.dp
+    val askIconSmall = 16.dp
+    val askEmptyMaxWidth = 520.dp
     val askMessageMaxWidth = 300.dp
-    val askBubbleCorner = 16.dp
-    val askBubbleTailCorner = 4.dp
-    val askCardCorner = 12.dp
+    val askBubbleCorner = 14.dp
+    val askBubbleTailCorner = 3.dp
     val askListMarkerWidth = 22.dp
     val askEvidenceMinHeight = 52.dp
     val askProgressWidth = 32.dp
+    val askCheckboxTopPadding = 2.dp
+    val askCitationSize = 11.sp
+    const val ASK_MARK_FILL_ALPHA = 0.14f
+    const val ASK_MARK_BORDER_ALPHA = 0.28f
+    const val ASK_DIVIDER_ALPHA = 0.7f
 
     // Audiobook player controls.
     val playerPlayButton = 64.dp

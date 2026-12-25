@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,8 +54,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import page.nostos.app.R
@@ -69,8 +70,8 @@ import page.nostos.app.ui.theme.NostosType
 fun NostosTextField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
     modifier: Modifier = Modifier,
+    label: String? = null,
     placeholder: String? = null,
     enabled: Boolean = true,
     supportingText: String? = null,
@@ -80,6 +81,7 @@ fun NostosTextField(
     trailing: (@Composable () -> Unit)? = null,
     singleLine: Boolean = true,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    corner: Dp = NostosSizes.corner,
 ) {
     NostosField(
         value = value,
@@ -97,6 +99,7 @@ fun NostosTextField(
         maxLines = maxLines,
         minHeight = NostosSizes.fieldHeight,
         multiline = !singleLine || maxLines > 1,
+        corner = corner,
     )
 }
 
@@ -193,7 +196,38 @@ fun NostosMultilineField(
     )
 }
 
-@Suppress("DEPRECATION")
+/** A multiline note field that keeps the editor selection and cursor position. */
+@Composable
+fun NostosMultilineField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    enabled: Boolean = true,
+    placeholder: String? = null,
+    isError: Boolean = false,
+    supportingText: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+) {
+    NostosFieldImpl(
+        value = value,
+        onValueChange = onValueChange,
+        label = label,
+        modifier = modifier,
+        placeholder = placeholder,
+        enabled = enabled,
+        supportingText = supportingText,
+        isError = isError,
+        trailing = trailing,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        minHeight = NostosSizes.noteEditorMinHeight,
+        multiline = !singleLine,
+    )
+}
+
 @Composable
 private fun NostosField(
     value: String,
@@ -211,11 +245,63 @@ private fun NostosField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minHeight: Dp = NostosSizes.fieldHeight,
     multiline: Boolean = false,
+    corner: Dp = NostosSizes.corner,
+    contentDescription: String? = label,
+    leadingIcon: (@Composable () -> Unit)? = null,
+) {
+    var textValue by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
+    if (textValue.text != value) {
+        textValue = TextFieldValue(text = value, selection = TextRange(value.length))
+    }
+    NostosFieldImpl(
+        value = textValue,
+        onValueChange = { updated ->
+            textValue = updated
+            onValueChange(updated.text)
+        },
+        label = label,
+        modifier = modifier,
+        placeholder = placeholder,
+        enabled = enabled,
+        supportingText = supportingText,
+        isError = isError,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+        trailing = trailing,
+        singleLine = singleLine,
+        maxLines = maxLines,
+        minHeight = minHeight,
+        multiline = multiline,
+        corner = corner,
+        contentDescription = contentDescription,
+        leadingIcon = leadingIcon,
+    )
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun NostosFieldImpl(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    label: String?,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    enabled: Boolean = true,
+    supportingText: String? = null,
+    isError: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    trailing: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = true,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minHeight: Dp = NostosSizes.fieldHeight,
+    multiline: Boolean = false,
+    corner: Dp = NostosSizes.corner,
     contentDescription: String? = label,
     leadingIcon: (@Composable () -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.corner)
+    val shape = RoundedCornerShape(corner)
     var focused by remember { mutableStateOf(false) }
     val borderColor =
         when {
@@ -247,7 +333,7 @@ private fun NostosField(
                     .drawBehind {
                         if (focused) {
                             val halo = NostosSizes.fieldFocusHalo.toPx()
-                            val radius = NostosSizes.corner.toPx() + halo / 2f
+                            val radius = corner.toPx() + halo / 2f
                             drawRoundRect(
                                 color = colors.focusRing.copy(alpha = NostosSizes.FIELD_FOCUS_HALO_ALPHA),
                                 topLeft = Offset(-halo / 2f, -halo / 2f),
@@ -293,7 +379,7 @@ private fun NostosField(
                                 .padding(vertical = verticalPadding),
                         contentAlignment = if (multiline) Alignment.TopStart else Alignment.CenterStart,
                     ) {
-                        if (value.isEmpty() && placeholder != null) {
+                        if (value.text.isEmpty() && placeholder != null) {
                             Text(
                                 text = placeholder,
                                 style = textStyle,
@@ -320,29 +406,6 @@ private fun NostosField(
         }
     }
 }
-
-@Composable
-fun nostosTextFieldColors() =
-    OutlinedTextFieldDefaults.colors(
-        focusedTextColor = NostosTheme.colors.text,
-        unfocusedTextColor = NostosTheme.colors.text,
-        disabledTextColor = NostosTheme.colors.lightText,
-        focusedContainerColor = NostosTheme.colors.surface,
-        unfocusedContainerColor = NostosTheme.colors.surface,
-        disabledContainerColor = NostosTheme.colors.surfaceAlt,
-        cursorColor = NostosTheme.colors.primary,
-        focusedBorderColor = NostosTheme.colors.primary,
-        unfocusedBorderColor = NostosTheme.colors.controlBorder,
-        disabledBorderColor = NostosTheme.colors.border,
-        errorBorderColor = NostosTheme.colors.error,
-        focusedLabelColor = NostosTheme.colors.muted,
-        unfocusedLabelColor = NostosTheme.colors.muted,
-        disabledLabelColor = NostosTheme.colors.lightText,
-        errorLabelColor = NostosTheme.colors.error,
-        focusedPlaceholderColor = NostosTheme.colors.lightText,
-        unfocusedPlaceholderColor = NostosTheme.colors.lightText,
-        disabledPlaceholderColor = NostosTheme.colors.lightText,
-    )
 
 /** Tokenized switch drawn 42 x 24 dp inside a 48 dp touch target. */
 @Composable
