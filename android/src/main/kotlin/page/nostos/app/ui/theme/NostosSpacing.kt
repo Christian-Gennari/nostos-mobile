@@ -200,6 +200,10 @@ object NostosSizes {
     const val LARGE_TEXT_SCALE = 1.5f
     val minThreeColumnWidth = 340.dp
 
+    // Book page controls and sheets.
+    const val PAGE_INPUT_MAX_DIGITS = 6
+    val starTouchTarget = touchTarget
+
     /** Below this width, large text moves Home's Capture action into the top bar. */
     val narrowCaptureTopBarWidth = 360.dp
     val navRailWidth = 88.dp

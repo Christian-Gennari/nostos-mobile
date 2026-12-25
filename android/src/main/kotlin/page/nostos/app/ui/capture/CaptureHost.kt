@@ -13,10 +13,22 @@ import page.nostos.app.ui.AppViewModelFactory
 fun CaptureHost(
     container: AppContainer,
     initialText: String? = null,
+    initialBookId: String? = null,
+    initialPage: String? = null,
+    initialMode: String? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
 ) {
-    val factory = remember(container, initialText) { AppViewModelFactory(container, captureInitialText = initialText) }
+    val factory =
+        remember(container, initialText, initialBookId, initialPage, initialMode) {
+            AppViewModelFactory(
+                container,
+                captureInitialText = initialText,
+                captureInitialBookId = initialBookId,
+                captureInitialPage = initialPage,
+                captureInitialMode = initialMode,
+            )
+        }
     val viewModel: CaptureViewModel = viewModel(factory = factory)
     val state by viewModel.state.collectAsStateWithLifecycle()
     CaptureScreen(
