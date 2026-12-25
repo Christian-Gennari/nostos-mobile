@@ -752,10 +752,265 @@
     return rangeAtRawOffsets(rawModel, chosen.rawStart, chosen.rawEnd);
   }
 
+  // ---------------------------------------------------------------------------
+  // Read-aloud prose model
+  // ---------------------------------------------------------------------------
+
+  var PROSE_BLOCK_SELECTOR = 'h1,h2,h3,h4,h5,h6,p,li,blockquote,pre,figcaption,dt,dd,aside';
+  var PROSE_IGNORED_SELECTOR = 'script,style,nav,svg,math';
+
+  function normalizeSourceText(value) {
+    return String(value || '')
+      .replace(/\r\n?/g, '\n')
+      .replace(/[ \t\f\v]+/g, ' ')
+      .replace(/ *\n+ */g, '\n')
+      .trim();
+  }
+
+  function proseTextBlocks(doc) {
+    var body = doc && doc.body;
+    if (!body || typeof body.querySelectorAll !== 'function') {
+      return [];
+    }
+    return Array.prototype.slice
+      .call(body.querySelectorAll(PROSE_BLOCK_SELECTOR))
+      .filter(function (element) {
+        if (element.closest(PROSE_IGNORED_SELECTOR)) {
+          return false;
+        }
+        return !(element.parentElement && element.parentElement.closest(PROSE_BLOCK_SELECTOR));
+      });
+  }
+
+  /**
+   * The chapter's reading prose: one line per block, newlines inside a block
+   * turned into spaces. Same length and offsets as the book-text model.
+   */
+  function normalizedProse(doc) {
+    return proseTextBlocks(doc)
+      .map(function (block) {
+        return normalizeSourceText(block.textContent || '');
+      })
+      .filter(Boolean)
+      .map(function (block) {
+        return block.replace(/\n/g, ' ');
+      })
+      .join('\n');
+  }
+
+  function rangeAtNormalizedElementOffset(doc, element, targetOffset) {
+    var walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT, null);
+    var normalizedOffset = 0;
+    var pendingSpace = false;
+    var node = walker.nextNode();
+    while (node) {
+      var text = node.textContent || '';
+      for (var rawOffset = 0; rawOffset < text.length; rawOffset++) {
+        var ch = text[rawOffset];
+        if (/\s/.test(ch)) {
+          pendingSpace = true;
+          continue;
+        }
+        if (pendingSpace && normalizedOffset > 0) {
+          if (normalizedOffset >= targetOffset) {
+            var spaceRange = doc.createRange();
+            spaceRange.setStart(node, rawOffset);
+            spaceRange.collapse(true);
+            return spaceRange;
+          }
+          normalizedOffset++;
+          pendingSpace = false;
+        }
+        if (normalizedOffset >= targetOffset) {
+          var range = doc.createRange();
+          range.setStart(node, rawOffset);
+          range.collapse(true);
+          return range;
+        }
+        normalizedOffset++;
+      }
+      node = walker.nextNode();
+    }
+    return null;
+  }
+
+  function rangeAtNormalizedResourceOffset(doc, targetOffset) {
+    var blocks = proseTextBlocks(doc);
+    var resourceOffset = 0;
+    for (var i = 0; i < blocks.length; i++) {
+      var block = blocks[i];
+      var normalized = normalizeSourceText(block.textContent || '');
+      if (!normalized) {
+        continue;
+      }
+      var end = resourceOffset + normalized.length;
+      if (targetOffset <= end) {
+        var local = Math.max(0, Math.min(normalized.length - 1, targetOffset - resourceOffset));
+        return rangeAtNormalizedElementOffset(doc, block, local);
+      }
+      resourceOffset = end + 1;
+    }
+    return null;
+  }
+
+  function proseRangeForSpan(doc, startOffset, length) {
+    if (length <= 0) {
+      return null;
+    }
+    var start = rangeAtNormalizedResourceOffset(doc, startOffset);
+    var last = rangeAtNormalizedResourceOffset(doc, startOffset + length - 1);
+    if (!start || !last) {
+      return null;
+    }
+    var startNode = start.startContainer;
+    var endNode = last.startContainer;
+    var endOffset = last.startOffset;
+    if (endNode.nodeType !== TEXT_NODE) {
+      return null;
+    }
+    var textLength = (endNode.textContent || '').length;
+    if (endOffset >= textLength) {
+      return null;
+    }
+    var range = doc.createRange();
+    range.setStart(startNode, start.startOffset);
+    range.setEnd(endNode, endOffset + 1);
+    return range;
+  }
+
+  function proseViewport(doc) {
+    var view = (doc && doc.defaultView) || (typeof window !== 'undefined' ? window : null);
+    return {
+      left: 0,
+      top: 0,
+      right: view ? view.innerWidth : 0,
+      bottom: view ? view.innerHeight : 0
+    };
+  }
+
+  function rectIntersectsViewport(rect, viewport) {
+    return (
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.right > viewport.left &&
+      rect.left < viewport.right &&
+      rect.bottom > viewport.top &&
+      rect.top < viewport.bottom
+    );
+  }
+
+  function proseSpanVisible(doc, startOffset, length) {
+    var range = proseRangeForSpan(doc, startOffset, length);
+    if (!range) {
+      return false;
+    }
+    var viewport = proseViewport(doc);
+    var rects = range.getClientRects();
+    for (var i = 0; i < rects.length; i++) {
+      if (rectIntersectsViewport(rects[i], viewport)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The normalized offset of the first reading character on the visible page,
+   * or -1 when no text shows.
+   */
+  function firstVisibleProseOffset(doc) {
+    if (!doc || !doc.body) {
+      return -1;
+    }
+    var viewport = proseViewport(doc);
+    var blocks = proseTextBlocks(doc);
+    var resourceOffset = 0;
+    for (var b = 0; b < blocks.length; b++) {
+      var block = blocks[b];
+      var normalized = normalizeSourceText(block.textContent || '');
+      if (!normalized) {
+        continue;
+      }
+      var walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
+      var normOffset = 0;
+      var pendingSpace = false;
+      var node = walker.nextNode();
+      while (node) {
+        var text = node.textContent || '';
+        var nodeVisible = false;
+        if (text.trim()) {
+          var nodeRange = doc.createRange();
+          nodeRange.selectNodeContents(node);
+          var nodeRects = nodeRange.getClientRects();
+          for (var r = 0; r < nodeRects.length; r++) {
+            if (rectIntersectsViewport(nodeRects[r], viewport)) {
+              nodeVisible = true;
+              break;
+            }
+          }
+        }
+        if (nodeVisible) {
+          for (var raw = 0; raw < text.length; raw++) {
+            var ch = text[raw];
+            if (/\s/.test(ch)) {
+              pendingSpace = true;
+              continue;
+            }
+            if (pendingSpace && normOffset > 0) {
+              normOffset++;
+              pendingSpace = false;
+            }
+            var charRange = doc.createRange();
+            charRange.setStart(node, raw);
+            charRange.setEnd(node, raw + 1);
+            var rects = charRange.getClientRects();
+            for (var c = 0; c < rects.length; c++) {
+              if (rectIntersectsViewport(rects[c], viewport)) {
+                return resourceOffset + normOffset;
+              }
+            }
+            normOffset++;
+          }
+        }
+        node = walker.nextNode();
+      }
+      resourceOffset += normalized.length + 1;
+    }
+    return -1;
+  }
+
+  /** Selects a prose span so Readium can report its locator; returns whether it is on screen. */
+  function selectProseSpan(doc, startOffset, length) {
+    var range = proseRangeForSpan(doc, startOffset, length);
+    if (!range) {
+      return { found: false, visible: false };
+    }
+    var viewport = proseViewport(doc);
+    var rects = range.getClientRects();
+    var visible = false;
+    for (var i = 0; i < rects.length; i++) {
+      if (rectIntersectsViewport(rects[i], viewport)) {
+        visible = true;
+        break;
+      }
+    }
+    var selection = doc.defaultView ? doc.defaultView.getSelection() : null;
+    if (selection) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    return { found: true, visible: visible };
+  }
+
   return {
     cfiFromRange: cfiFromRange,
     rangeFromCfi: rangeFromCfi,
     rangeFromQuote: rangeFromQuote,
-    isReadiumInjected: isReadiumInjected
+    isReadiumInjected: isReadiumInjected,
+    normalizedProse: normalizedProse,
+    proseRangeForSpan: proseRangeForSpan,
+    proseSpanVisible: proseSpanVisible,
+    firstVisibleProseOffset: firstVisibleProseOffset,
+    selectProseSpan: selectProseSpan
   };
 });

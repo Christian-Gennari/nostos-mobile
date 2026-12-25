@@ -602,6 +602,10 @@
               generation: renderGeneration,
             });
             paintPage(pageNumber);
+            if (readAloudMark && readAloudMark.pageNumber === pageNumber) {
+              paintReadAloudMark(pageNumber, readAloudMark.rects);
+              keepMarkInView(pageNumber);
+            }
           });
         });
       })
@@ -1074,6 +1078,120 @@
     applyZoomMode(value);
   }
 
+  // --- Read aloud: page text for the voice, and the sentence mark ---
+
+  var readAloudMark = null;
+
+  function paintReadAloudMark(pageNumber, rects) {
+    var entry = rendered.get(pageNumber);
+    if (!entry || !entry.textDiv) return;
+    var textLayerDiv = entry.textDiv;
+    var layer = textLayerDiv.querySelector('.read-aloud-mark-layer');
+    if (!rects || rects.length === 0) {
+      if (layer && layer.parentNode) layer.parentNode.removeChild(layer);
+      return;
+    }
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.className = 'read-aloud-mark-layer';
+      textLayerDiv.appendChild(layer);
+    } else {
+      clearNode(layer);
+    }
+    rects.forEach(function (rect) {
+      var box = document.createElement('div');
+      box.className = 'read-aloud-mark-box';
+      box.style.left = rect.left * 100 + '%';
+      box.style.top = rect.top * 100 + '%';
+      box.style.width = rect.width * 100 + '%';
+      box.style.height = rect.height * 100 + '%';
+      layer.appendChild(box);
+    });
+  }
+
+  function keepMarkInView(pageNumber) {
+    if (!scroller) return;
+    var entry = rendered.get(pageNumber);
+    if (!entry || !entry.textDiv) return;
+    var box = entry.textDiv.querySelector('.read-aloud-mark-box');
+    if (!box || typeof box.getBoundingClientRect !== 'function') return;
+    var mark = box.getBoundingClientRect();
+    var view = scroller.getBoundingClientRect();
+    if (mark.height === 0 || view.height === 0) return;
+    // The transport floats over the bottom of the page, hence the larger margin there.
+    var visible =
+      mark.top >= view.top + 8 &&
+      mark.bottom <= view.bottom - 96 &&
+      mark.left >= view.left &&
+      mark.left <= view.right - 40;
+    if (visible) return;
+    if (typeof box.scrollIntoView === 'function') {
+      box.scrollIntoView({ block: 'center', inline: 'nearest' });
+    }
+  }
+
+  function showReadAloudMark(pageNumber, value) {
+    var rects = value;
+    if (typeof value === 'string') {
+      try {
+        rects = JSON.parse(value);
+      } catch (err) {
+        rects = [];
+      }
+    }
+    if (!Array.isArray(rects)) rects = [];
+    var previous = readAloudMark;
+    readAloudMark = rects.length > 0 ? { pageNumber: pageNumber, rects: rects } : null;
+    if (previous && previous.pageNumber !== pageNumber) {
+      paintReadAloudMark(previous.pageNumber, []);
+    }
+    if (pageNumber > 0) {
+      paintReadAloudMark(pageNumber, rects);
+      keepMarkInView(pageNumber);
+    }
+  }
+
+  function clearReadAloudMark() {
+    showReadAloudMark(0, []);
+  }
+
+  function getPageText(pageNumber) {
+    if (!pdfDoc || !numPages) {
+      callBridge('onPageText', [pageNumber, 'null']);
+      return;
+    }
+    var number = clamp(Math.round(Number(pageNumber) || 1), 1, numPages);
+    pdfDoc
+      .getPage(number)
+      .then(function (page) {
+        return Promise.all([page.getTextContent(), Promise.resolve(page.getViewport({ scale: 1 }))]).then(function (values) {
+          var content = values[0];
+          var viewport = values[1];
+          var items = (content && Array.isArray(content.items) ? content.items : []).map(function (item) {
+            return {
+              str: typeof item.str === 'string' ? item.str : '',
+              transform: Array.isArray(item.transform) ? item.transform : [1, 0, 0, 1, 0, 0],
+              width: typeof item.width === 'number' ? item.width : 0,
+              height: typeof item.height === 'number' ? item.height : 0,
+              hasEOL: item.hasEOL === true || item.hasEol === true,
+            };
+          });
+          var payload = {
+            items: items,
+            geometry: {
+              width: viewport.width,
+              height: viewport.height,
+              transform: viewport.transform,
+            },
+          };
+          callBridge('onPageText', [number, JSON.stringify(payload)]);
+        });
+      })
+      .catch(function () {
+        callBridge('onPageText', [number, 'null']);
+      });
+  }
+
   function boot() {
     var initial = readInitialState();
     manager = new globalThis.NostosPdfAnnotation.PdfAnnotationManager();
@@ -1152,6 +1270,9 @@
     zoomIn: zoomIn,
     zoomOut: zoomOut,
     fitWidth: fitWidth,
+    getPageText: getPageText,
+    showReadAloudMark: showReadAloudMark,
+    clearReadAloudMark: clearReadAloudMark,
     getState: function () {
       return {
         ready: ready,
