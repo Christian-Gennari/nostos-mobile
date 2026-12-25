@@ -35,6 +35,7 @@ class AudioSessionControllerTest {
                     1,
                     trusted,
                     Bundle.EMPTY,
+                    false,
                 )
             val button =
                 CommandButton

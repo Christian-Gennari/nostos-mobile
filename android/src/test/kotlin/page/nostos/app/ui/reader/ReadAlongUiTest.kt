@@ -240,6 +240,7 @@ class ReadAlongUiTest {
                     state =
                         EpubReaderUiState(
                             bookId = "text-1",
+                            loading = false,
                             chromeVisible = true,
                             audioEditionId = "audio-1",
                             editions = listOf(audiobookSummary()),
