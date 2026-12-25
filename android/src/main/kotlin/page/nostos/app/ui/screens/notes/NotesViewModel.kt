@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.topicIdsByName
@@ -308,16 +309,16 @@ class NotesViewModel(
             delay(LOADING_DELAY_MILLIS)
             if (content.value == null && !error.value) loadingVisible.value = true
         }
-        viewModelScope.launch {
-            state.collect { snapshot ->
-                if (!snapshot.loaded) return@collect
-                val visible = visibleNoteIds(snapshot.groups, snapshot.topicDetail, snapshot.place)
-                val pruned = selected.value.filterTo(linkedSetOf()) { it in visible }
-                if (pruned.size != selected.value.size) {
-                    selected.value = pruned
-                    persistSelection()
-                }
-            }
+    }
+
+    /** Drops ticks from notes that a filter, a search or a sync took out of the list. */
+    private fun pruneSelection(snapshot: NotesUiState) {
+        if (!snapshot.loaded || selected.value.isEmpty()) return
+        val visible = visibleNoteIds(snapshot.groups, snapshot.topicDetail, snapshot.place)
+        val pruned = selected.value.filterTo(linkedSetOf()) { it in visible }
+        if (pruned.size != selected.value.size) {
+            selected.value = pruned
+            persistSelection()
         }
     }
 
@@ -783,8 +784,10 @@ class NotesViewModel(
             topicSaveError = hasTopicSaveError,
             selecting = currentSelection.selecting,
             selectedIds =
-                currentSelection.selectedIds.filterTo(linkedSetOf()) { id ->
-                    id in visibleNoteIds(groups, topicDetail, currentPlace)
+                if (currentSelection.selectedIds.isEmpty()) {
+                    emptySet()
+                } else {
+                    currentSelection.selectedIds intersect visibleNoteIds(groups, topicDetail, currentPlace)
                 },
             relatedNotes = currentSelection.relatedNotes,
             moreFromBook = currentSelection.moreFromBook,
@@ -842,7 +845,7 @@ class NotesViewModel(
                 hasTopicSaveError = flags.third,
                 currentSelection = selectionInput,
             )
-        }.stateIn(
+        }.onEach(::pruneSelection).stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue =
