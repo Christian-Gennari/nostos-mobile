@@ -799,6 +799,10 @@
     <string name="toread_acquire_no_match">Inga matchande böcker i ditt bibliotek.</string>
     <string name="toread_acquire_add_book">Lägg till en pappersbok eller fil</string>
     <string name="toread_acquire_failed">Boken kunde inte läggas till i din lista. Försök igen.</string>
+    <string name="toread_lookup_busy">Slår upp…</string>
+    <string name="toread_lookup_not_found">Ingen bok hittades för det ISBN-numret. Skriv titeln i stället.</string>
+    <string name="toread_lookup_unavailable">Bokuppslagningen svarar inte just nu. Försök igen eller skriv titeln.</string>
+    <string name="toread_invalid_isbn">Ange ett giltigt ISBN-10 eller ISBN-13.</string>
     <string name="settings_theme_true_black">Sant svart</string>
     <string name="reader_theme_true_black">Sant svart</string>
     <string name="state_not_selected">Inte vald</string>

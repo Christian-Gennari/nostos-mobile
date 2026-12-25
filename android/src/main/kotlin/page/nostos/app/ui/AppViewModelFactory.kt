@@ -308,6 +308,8 @@ class AppViewModelFactory(
                                 container.readingListRepository.clearFailure(LibraryWriteKind.ReadingList, entityId)
                             }
                         },
+                        lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
+                        isOnline = { NetworkStatus.isOnline(container.applicationContext) },
                         onLocalChange = { container.requestCaptureSync() },
                     )
                 }

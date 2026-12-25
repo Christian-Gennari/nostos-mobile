@@ -13,17 +13,27 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import page.nostos.app.data.IsbnMetadata
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
+import page.nostos.shared.util.isbnFromBarcode
+import page.nostos.shared.util.normalizeIsbn
 
 /** One entry with its linked library book when this phone knows it. */
 data class ToReadEntry(
     val entry: ReadingListEntry,
     val book: BookSummary?,
 )
+
+/** The quiet message shown under the ISBN field after a lookup. */
+enum class ToReadIsbnMessage {
+    NotFound,
+    Unavailable,
+    InvalidIsbn,
+}
 
 /** The add or edit sheet state. */
 data class ToReadEditState(
@@ -39,6 +49,9 @@ data class ToReadEditState(
     val saving: Boolean = false,
     val failed: Boolean = false,
     val missingTitle: Boolean = false,
+    val lookupBusy: Boolean = false,
+    val lookupMessage: ToReadIsbnMessage? = null,
+    val scannerOpen: Boolean = false,
 )
 
 /** One library book offered when the reader says they got a book. */
@@ -114,6 +127,8 @@ class ToReadViewModel(
     private val unlinkEntry: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued(it) },
     private val markAcquired: suspend (String, String) -> LibraryWriteResult = { entryId, _ -> LibraryWriteResult.Queued(entryId) },
     private val clearFailure: suspend (String) -> Unit = {},
+    private val lookupIsbn: suspend (String) -> IsbnMetadata? = { null },
+    private val isOnline: () -> Boolean = { true },
     private val onLocalChange: () -> Unit = {},
 ) : ViewModel() {
     private val content = MutableStateFlow<ToReadContent?>(null)
@@ -124,6 +139,7 @@ class ToReadViewModel(
     private val undo = MutableStateFlow<ToReadUndo?>(null)
     private var observeJob: Job? = null
     private var undoTimer: Job? = null
+    private var isbnLookupJob: Job? = null
 
     init {
         startObserving()
@@ -206,11 +222,13 @@ class ToReadViewModel(
     }
 
     fun openAdd() {
+        isbnLookupJob?.cancel()
         editing.value = ToReadEditState()
     }
 
     fun openEdit(id: String) {
         val entry = content.value?.entries?.firstOrNull { it.id == id } ?: return
+        isbnLookupJob?.cancel()
         val linkedId = entry.bookId ?: entry.linkedBookId
         val bookTitle =
             content.value
@@ -232,17 +250,18 @@ class ToReadViewModel(
     }
 
     fun cancelEdit() {
+        isbnLookupJob?.cancel()
         editing.value = null
     }
 
     fun updateEditTitle(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(title = value, missingTitle = false, failed = false)
+        editing.value = current.copy(title = value, missingTitle = false, failed = false, lookupMessage = null)
     }
 
     fun updateEditAuthor(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(author = value)
+        editing.value = current.copy(author = value, lookupMessage = null)
     }
 
     fun updateEditNotes(value: String) {
@@ -257,7 +276,90 @@ class ToReadViewModel(
 
     fun updateEditIsbn(value: String) {
         val current = editing.value ?: return
-        editing.value = current.copy(isbn = value)
+        isbnLookupJob?.cancel()
+        isbnLookupJob = null
+        editing.value = current.copy(isbn = value, lookupBusy = false, lookupMessage = null)
+        val isbn = normalizeIsbn(value) ?: return
+        startIsbnLookup(isbn)
+    }
+
+    fun openEditScanner() {
+        val current = editing.value ?: return
+        editing.value = current.copy(scannerOpen = true, lookupMessage = null)
+    }
+
+    fun closeEditScanner() {
+        val current = editing.value ?: return
+        editing.value = current.copy(scannerOpen = false)
+    }
+
+    fun onEditBarcodeScanned(code: String) {
+        val current = editing.value ?: return
+        val isbn = isbnFromBarcode(code)
+        if (isbn == null) {
+            isbnLookupJob?.cancel()
+            isbnLookupJob = null
+            editing.value =
+                current.copy(
+                    scannerOpen = false,
+                    lookupBusy = false,
+                    lookupMessage = ToReadIsbnMessage.InvalidIsbn,
+                )
+            return
+        }
+        isbnLookupJob?.cancel()
+        isbnLookupJob = null
+        editing.value =
+            current.copy(
+                isbn = isbn,
+                scannerOpen = false,
+                lookupBusy = false,
+                lookupMessage = null,
+            )
+        startIsbnLookup(isbn)
+    }
+
+    private fun startIsbnLookup(isbn: String) {
+        val current = editing.value ?: return
+        isbnLookupJob?.cancel()
+        val entryId = current.id
+        editing.value = current.copy(lookupBusy = true, lookupMessage = null)
+        isbnLookupJob =
+            viewModelScope.launch {
+                val result =
+                    if (!isOnline()) {
+                        Result.failure(IllegalStateException("offline"))
+                    } else {
+                        try {
+                            Result.success(lookupIsbn(isbn))
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (failure: Throwable) {
+                            Result.failure(failure)
+                        }
+                    }
+                val latest = editing.value ?: return@launch
+                if (latest.id != entryId) return@launch
+                if (latest.isbn.let(::normalizeIsbn) != isbn) return@launch
+                if (result.isFailure) {
+                    editing.value = latest.copy(lookupBusy = false, lookupMessage = ToReadIsbnMessage.Unavailable)
+                    return@launch
+                }
+                val metadata = result.getOrNull()
+                val title = metadata?.title?.trim()?.takeIf { it.isNotEmpty() }
+                if (metadata == null || title == null) {
+                    editing.value = latest.copy(lookupBusy = false, lookupMessage = ToReadIsbnMessage.NotFound)
+                    return@launch
+                }
+                val lookedUpAuthor = metadata.author?.trim()?.takeIf { it.isNotEmpty() }
+                editing.value =
+                    latest.copy(
+                        title = title,
+                        author = if (latest.author.isBlank()) lookedUpAuthor.orEmpty() else latest.author,
+                        lookupBusy = false,
+                        lookupMessage = null,
+                    )
+            }
     }
 
     fun updateEditNextUp(value: Boolean) {
@@ -410,6 +512,7 @@ class ToReadViewModel(
             val latest = editing.value ?: return@launch
             if (latest.id != current.id) return@launch
             if (result.isSuccess) {
+                isbnLookupJob?.cancel()
                 editing.value = null
                 onLocalChange()
             } else {
@@ -473,7 +576,10 @@ class ToReadViewModel(
         viewModelScope.launch {
             val deleted = runLocal { deleteEntry(id) }
             if (!deleted) return@launch
-            if (editing.value?.id == id) editing.value = null
+            if (editing.value?.id == id) {
+                isbnLookupJob?.cancel()
+                editing.value = null
+            }
             undo.value = ToReadUndo(id)
             onLocalChange()
             undoTimer?.cancel()

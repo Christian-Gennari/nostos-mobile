@@ -174,6 +174,7 @@ class ToReadSemanticsTest {
         onCloseAcquire: () -> Unit = {},
         onAcquireBook: (String) -> Unit = {},
         onAddBookForAcquire: (ToReadAcquireState) -> Unit = {},
+        onOpenScanner: () -> Unit = {},
     ) {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.Light) {
@@ -204,6 +205,7 @@ class ToReadSemanticsTest {
                     onCloseAcquire = onCloseAcquire,
                     onAcquireBook = onAcquireBook,
                     onAddBookForAcquire = onAddBookForAcquire,
+                    onOpenScanner = onOpenScanner,
                 )
             }
         }
@@ -382,6 +384,36 @@ class ToReadSemanticsTest {
         assertEquals("wish", added?.entryId)
         composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
         assertEquals(1, closed)
+    }
+
+    @Test
+    fun isbnFieldShowsQuietFailureScanControlAndNotesHint() {
+        var scanned = 0
+        val editing =
+            ToReadEditState(
+                title = "",
+                lookupMessage = ToReadIsbnMessage.NotFound,
+                isbn = "9780143127741",
+            )
+        setPlainScreen(
+            state = { linkedState(editing = editing) },
+            onOpenScanner = { scanned += 1 },
+        )
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_lookup_not_found))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_notes_becomes_note))
+            .assertIsDisplayed()
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.capture_scan_open))
+            .onFirst()
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals(1, scanned)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_invalid_isbn))
+            .assertDoesNotExist()
     }
 
     @Test

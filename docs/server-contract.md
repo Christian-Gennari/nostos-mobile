@@ -52,8 +52,9 @@ A change to any of them changes the library revision and page ETag.
 The paired phone protocol adds these features, in order, after the existing
 ones: `book_edit`, `book_delete`, `cover_write`, `collections_write`,
 `editions_write`, `topics_write`, `topic_kinds_write`, `reading_list_link`,
-`assistant_voice`. The app does not require them to pair; it reads the stored
-feature list and refuses to queue an edit the server does not advertise.
+`assistant_voice`, `isbn_lookup`. The app does not require them to pair; it
+reads the stored feature list and refuses to queue an edit the server does not
+advertise.
 
 All write bodies are snake_case JSON. An absent or null PATCH/PUT field means
 no change; the web clearing rules apply (`rating` 0 clears, an empty string
@@ -146,6 +147,16 @@ are sent before link and acquired rows, link and acquired routes send before
 deletes and order, and a definite refusal is recorded and reverted by the next
 list pull. Reading list entries keep the server's `suggested_books`; locally
 dismissed suggestions are kept as local records until cleared.
+
+## ISBN lookup
+
+`isbn_lookup` adds `GET /books/lookup/{isbn}`. It answers 200 with the web
+app's lookup metadata in snake_case (`title`, `author`, `publisher`,
+`published_date`, `page_count`, ...), 400 for an invalid ISBN, 404 when no
+metadata is found and 503 when the metadata services are unavailable.
+
+The app calls this route when the server advertises the feature and the phone
+is online. Without the feature or offline it keeps its Open Library lookup.
 
 ## Rules
 

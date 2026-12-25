@@ -97,6 +97,7 @@ fun ToReadScreen(
     onOpenEntry: (ToReadEntry) -> Unit,
     onDelete: (String) -> Unit,
     onUndoDelete: () -> Unit,
+    modifier: Modifier = Modifier,
     onLinkSuggested: (String, String) -> Unit = { _, _ -> },
     onDismissSuggestion: (String, String) -> Unit = { _, _ -> },
     onUnlink: (String) -> Unit = {},
@@ -105,7 +106,9 @@ fun ToReadScreen(
     onCloseAcquire: () -> Unit = {},
     onAcquireBook: (String) -> Unit = {},
     onAddBookForAcquire: (ToReadAcquireState) -> Unit = {},
-    modifier: Modifier = Modifier,
+    onOpenScanner: () -> Unit = {},
+    onCloseScanner: () -> Unit = {},
+    onBarcodeScanned: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -280,6 +283,9 @@ fun ToReadScreen(
             onNextUpChange = onNextUpChange,
             onSelectBook = onSelectBook,
             onUnlink = { editing.id?.let(onUnlink) },
+            onOpenScanner = onOpenScanner,
+            onCloseScanner = onCloseScanner,
+            onBarcodeScanned = onBarcodeScanned,
         )
     }
     state.acquire?.let { acquire ->
@@ -461,6 +467,19 @@ private fun ToReadRow(
             onLink = { suggestion -> onLinkSuggested(suggestion.id) },
             onDismiss = { suggestion -> onDismissSuggestion(suggestion.id) },
         )
+        if (linkedId == null && canAcquire) {
+            NostosCompactButton(
+                text = stringResource(R.string.toread_acquire_action),
+                onClick = onAcquire,
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style =
+                    if (prominent) {
+                        NostosButtonStyle.Primary
+                    } else {
+                        NostosButtonStyle.Outline
+                    },
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
@@ -471,18 +490,6 @@ private fun ToReadRow(
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                if (linkedId == null && canAcquire) {
-                    NostosCompactButton(
-                        text = stringResource(R.string.toread_acquire_action),
-                        onClick = onAcquire,
-                        style =
-                            if (prominent) {
-                                NostosButtonStyle.Primary
-                            } else {
-                                NostosButtonStyle.Outline
-                            },
-                    )
-                }
                 NostosChip(
                     label = stringResource(R.string.toread_next_up_toggle),
                     selected = item.isNextUp,
@@ -617,6 +624,9 @@ private fun ToReadEditSheet(
     onNextUpChange: (Boolean) -> Unit,
     onSelectBook: (BookSummary?) -> Unit,
     onUnlink: () -> Unit,
+    onOpenScanner: () -> Unit,
+    onCloseScanner: () -> Unit,
+    onBarcodeScanned: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -666,6 +676,7 @@ private fun ToReadEditSheet(
                 value = editing.notes,
                 onValueChange = onNotesChange,
                 label = stringResource(R.string.toread_field_notes),
+                supportingText = stringResource(R.string.toread_notes_becomes_note),
             )
             Spacer(Modifier.height(NostosSpacing.medium))
             NostosTextField(
@@ -674,10 +685,12 @@ private fun ToReadEditSheet(
                 label = stringResource(R.string.toread_field_recommended_by),
             )
             Spacer(Modifier.height(NostosSpacing.medium))
-            NostosTextField(
-                value = editing.isbn,
-                onValueChange = onIsbnChange,
-                label = stringResource(R.string.toread_field_isbn),
+            ToReadIsbnField(
+                editing = editing,
+                onIsbnChange = onIsbnChange,
+                onOpenScanner = onOpenScanner,
+                onCloseScanner = onCloseScanner,
+                onBarcodeScanned = onBarcodeScanned,
             )
             Spacer(Modifier.height(NostosSpacing.medium))
             Row(

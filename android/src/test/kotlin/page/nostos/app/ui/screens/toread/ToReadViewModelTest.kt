@@ -1,5 +1,6 @@
 package page.nostos.app.ui.screens.toread
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -13,6 +14,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import page.nostos.app.data.IsbnMetadata
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.LibraryWriteFailure
@@ -55,6 +57,10 @@ class ToReadViewModelTest {
         val unlinked = mutableListOf<String>()
         val acquired = mutableListOf<Pair<String, String>>()
         val clearedFailures = mutableListOf<String>()
+        val lookupCalls = mutableListOf<String>()
+        var online = true
+        var lookupResult: IsbnMetadata? = IsbnMetadata(title = "Looked Up", author = "Found Author")
+        var lookupHandler: suspend (String) -> IsbnMetadata? = { lookupResult }
         val failures = MutableStateFlow(emptyList<LibraryWriteFailure>())
         val linkSupported = MutableStateFlow(true)
         var changes = 0
@@ -104,6 +110,11 @@ class ToReadViewModelTest {
                     acquireResult
                 },
                 clearFailure = { entityId -> clearedFailures += entityId },
+                lookupIsbn = { isbn ->
+                    lookupCalls += isbn
+                    lookupHandler(isbn)
+                },
+                isOnline = { online },
                 onLocalChange = { changes += 1 },
             )
     }
@@ -409,6 +420,170 @@ class ToReadViewModelTest {
             viewModel.closeAcquire()
             runCurrent()
             assertNull(viewModel.state.value.acquire)
+        }
+
+    @Test
+    fun typingOrScanningIsbnFillsTitleAndAuthor(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditAuthor("Typed Author")
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            val editing = viewModel.state.value.editing
+            assertNotNull(editing)
+            assertEquals("Looked Up", editing?.title)
+            assertEquals("Typed Author", editing?.author)
+            assertFalse(editing!!.lookupBusy)
+            assertNull(editing.lookupMessage)
+            assertEquals(listOf("9780143127741"), fixture.lookupCalls)
+
+            viewModel.openAdd()
+            viewModel.openEditScanner()
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.editing
+                    ?.scannerOpen == true,
+            )
+            viewModel.onEditBarcodeScanned("9780143127741")
+            runCurrent()
+            assertFalse(
+                viewModel.state.value.editing
+                    ?.scannerOpen == true,
+            )
+            assertEquals(
+                "9780143127741",
+                viewModel.state.value.editing
+                    ?.isbn,
+            )
+            assertEquals(
+                "Looked Up",
+                viewModel.state.value.editing
+                    ?.title,
+            )
+            assertEquals(
+                "Found Author",
+                viewModel.state.value.editing
+                    ?.author,
+            )
+            assertEquals(2, fixture.lookupCalls.size)
+
+            viewModel.onEditBarcodeScanned("not-a-barcode")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.InvalidIsbn,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+        }
+
+    @Test
+    fun isbnLookupFailuresAreQuietAndTypingGoesOn(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.lookupResult = null
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.NotFound,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            assertTrue(
+                viewModel.state.value.editing
+                    ?.title
+                    .orEmpty()
+                    .isEmpty(),
+            )
+            viewModel.updateEditTitle("Typed Title")
+            runCurrent()
+            assertNull(
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            assertEquals(
+                "Typed Title",
+                viewModel.state.value.editing
+                    ?.title,
+            )
+
+            fixture.online = false
+            fixture.lookupCalls.clear()
+            viewModel.updateEditIsbn("0143127748")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.Unavailable,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            assertTrue(fixture.lookupCalls.isEmpty())
+            assertEquals(
+                "Typed Title",
+                viewModel.state.value.editing
+                    ?.title,
+            )
+
+            fixture.online = true
+            fixture.lookupHandler = { throw IllegalStateException("server down") }
+            viewModel.updateEditIsbn("0143127748")
+            runCurrent()
+            assertEquals(
+                ToReadIsbnMessage.Unavailable,
+                viewModel.state.value.editing
+                    ?.lookupMessage,
+            )
+            viewModel.updateEditAuthor("Still typing")
+            runCurrent()
+            assertEquals(
+                "Still typing",
+                viewModel.state.value.editing
+                    ?.author,
+            )
+        }
+
+    @Test
+    fun staleIsbnLookupDoesNotOverwriteWhileTypingContinues(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val gate = CompletableDeferred<IsbnMetadata?>()
+            fixture.lookupHandler = { gate.await() }
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.updateEditIsbn("9780143127741")
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.editing
+                    ?.lookupBusy == true,
+            )
+            viewModel.updateEditIsbn("978014312774")
+            runCurrent()
+            assertFalse(
+                viewModel.state.value.editing
+                    ?.lookupBusy == true,
+            )
+            gate.complete(IsbnMetadata(title = "Stale Title", author = "Stale Author"))
+            runCurrent()
+            val editing = viewModel.state.value.editing
+            assertEquals("", editing?.title)
+            assertEquals("", editing?.author)
+            assertNull(editing?.lookupMessage)
+            viewModel.updateEditTitle("My Title")
+            viewModel.updateEditAuthor("My Author")
+            viewModel.updateEditIsbn("")
+            viewModel.saveEdit()
+            runCurrent()
+            val draft = fixture.savedDrafts.single()
+            assertEquals("My Title", draft.title)
+            assertEquals("My Author", draft.author)
         }
 
     @Test

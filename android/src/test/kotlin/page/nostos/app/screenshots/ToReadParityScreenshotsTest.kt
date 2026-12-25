@@ -21,6 +21,7 @@ import page.nostos.app.ui.screens.toread.ToReadAcquireChoice
 import page.nostos.app.ui.screens.toread.ToReadAcquireState
 import page.nostos.app.ui.screens.toread.ToReadEditState
 import page.nostos.app.ui.screens.toread.ToReadEntry
+import page.nostos.app.ui.screens.toread.ToReadIsbnMessage
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadUiState
 import page.nostos.app.ui.theme.ThemeMode
@@ -41,6 +42,7 @@ class ToReadParityScreenshotsTest {
         EditUnlink,
         Failure,
         Acquire,
+        IsbnLookup,
     }
 
     private var preview by mutableStateOf(Preview.Suggestions)
@@ -148,8 +150,18 @@ class ToReadParityScreenshotsTest {
                 ),
         )
 
+    private val isbnLookupState =
+        suggestionsState.copy(
+            editing =
+                ToReadEditState(
+                    id = null,
+                    isbn = "9780143127741",
+                    lookupMessage = ToReadIsbnMessage.NotFound,
+                ),
+        )
+
     @Composable
-    private fun toReadScreen(state: ToReadUiState) {
+    private fun ToReadScreenPreview(state: ToReadUiState) {
         ToReadScreen(
             state = state,
             onBack = {},
@@ -192,10 +204,11 @@ class ToReadParityScreenshotsTest {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
                 when (preview) {
-                    Preview.Suggestions -> toReadScreen(suggestionsState)
-                    Preview.EditUnlink -> toReadScreen(editUnlinkState)
-                    Preview.Failure -> toReadScreen(failureState)
-                    Preview.Acquire -> toReadScreen(acquireState)
+                    Preview.Suggestions -> ToReadScreenPreview(suggestionsState)
+                    Preview.EditUnlink -> ToReadScreenPreview(editUnlinkState)
+                    Preview.Failure -> ToReadScreenPreview(failureState)
+                    Preview.Acquire -> ToReadScreenPreview(acquireState)
+                    Preview.IsbnLookup -> ToReadScreenPreview(isbnLookupState)
                 }
             }
         }
@@ -216,5 +229,9 @@ class ToReadParityScreenshotsTest {
         capture("toread-acquire-light.png", ThemeMode.Light)
         capture("toread-acquire-dark.png", ThemeMode.Dark)
         capture("toread-acquire-200-light.png", ThemeMode.Light, scale = 2f)
+
+        composeRule.runOnIdle { preview = Preview.IsbnLookup }
+        capture("toread-isbn-lookup-light.png", ThemeMode.Light)
+        capture("toread-isbn-lookup-dark.png", ThemeMode.Dark)
     }
 }

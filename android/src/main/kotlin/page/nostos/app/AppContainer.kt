@@ -190,10 +190,22 @@ class AppContainer(
             .TesseractOcrEngine(appContext)
     }
 
-    /** Optional online ISBN metadata lookup; only called when a network exists. */
+    /** Online ISBN lookup: the paired server when it supports it, else Open Library. */
     val isbnLookup: page.nostos.app.data.IsbnLookup =
         page.nostos.app.data
-            .OpenLibraryIsbnLookup()
+            .ServerFirstIsbnLookup(
+                fallback =
+                    page.nostos.app.data
+                        .OpenLibraryIsbnLookup(),
+                isOnline = {
+                    page.nostos.app.data.NetworkStatus
+                        .isOnline(appContext)
+                },
+                supportsServerLookup = {
+                    this::serverFeatures.isInitialized && serverFeatures.supports(ServerFeatures.ISBN_LOOKUP)
+                },
+                apiProvider = { api },
+            )
 
     /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
     private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }

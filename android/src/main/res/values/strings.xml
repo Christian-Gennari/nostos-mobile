@@ -799,6 +799,10 @@
     <string name="toread_acquire_no_match">No matching books in your library.</string>
     <string name="toread_acquire_add_book">Add a paper book or file</string>
     <string name="toread_acquire_failed">The book could not be added to your list. Try again.</string>
+    <string name="toread_lookup_busy">Looking up…</string>
+    <string name="toread_lookup_not_found">No book was found for that ISBN. Type the title instead.</string>
+    <string name="toread_lookup_unavailable">Book lookup is not answering right now. Try again, or type the title.</string>
+    <string name="toread_invalid_isbn">Enter a valid ISBN-10 or ISBN-13.</string>
     <string name="settings_theme_true_black">True black</string>
     <string name="reader_theme_true_black">True black</string>
     <string name="state_not_selected">Not selected</string>

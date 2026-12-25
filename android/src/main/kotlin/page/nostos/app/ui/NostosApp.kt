@@ -693,6 +693,9 @@ private fun AppNavHost(
                                     onOpenAcquire = viewModel::openAcquire,
                                     onCloseAcquire = viewModel::closeAcquire,
                                     onAcquireBook = viewModel::acquireWithBook,
+                                    onOpenScanner = viewModel::openEditScanner,
+                                    onCloseScanner = viewModel::closeEditScanner,
+                                    onBarcodeScanned = viewModel::onEditBarcodeScanned,
                                     onAddBookForAcquire = { acquire ->
                                         viewModel.closeAcquire()
                                         navController.navigate(
