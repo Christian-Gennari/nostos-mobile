@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
+import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.HelpNotice
@@ -88,6 +89,8 @@ import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.reader.ListenWhileReadingSheet
 import page.nostos.app.ui.reader.PassageDraftSheet
 import page.nostos.app.ui.reader.PassageMarkPill
+import page.nostos.app.ui.reader.ReadAlongActions
+import page.nostos.app.ui.reader.ReadAlongBar
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReadAloudBar
 import page.nostos.app.ui.reader.RepinPill
@@ -178,6 +181,8 @@ fun PdfReaderScreen(
     webContent: @Composable (Modifier) -> Unit = {},
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongState: ReadAlongUiState = ReadAlongUiState(),
+    readAlongActions: ReadAlongActions = ReadAlongActions(),
     readAlongEnabled: Boolean = false,
 ) {
     LaunchedEffect(webController, state.highlights) {
@@ -238,6 +243,8 @@ fun PdfReaderScreen(
                 modifier = modifier,
                 readAloudState = readAloudState,
                 readAloudActions = readAloudActions,
+                readAlongState = readAlongState,
+                readAlongActions = readAlongActions,
                 readAlongEnabled = readAlongEnabled,
             )
         }
@@ -351,6 +358,8 @@ private fun PdfReaderChrome(
     modifier: Modifier = Modifier,
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongState: ReadAlongUiState = ReadAlongUiState(),
+    readAlongActions: ReadAlongActions = ReadAlongActions(),
     readAlongEnabled: Boolean = false,
 ) {
     val colors = NostosTheme.colors
@@ -378,6 +387,8 @@ private fun PdfReaderChrome(
                 actions = actions,
                 readAloudState = readAloudState,
                 readAloudActions = readAloudActions,
+                readAlongState = readAlongState,
+                readAlongActions = readAlongActions,
                 onOpenListen = { showListenSheet = true },
                 canListenAlong = canListenAlong,
                 hasOtherEditions = hasOtherEditions,
@@ -469,17 +480,29 @@ private fun PdfReaderChrome(
                             .padding(NostosSpacing.medium),
                 )
             }
-            ReadAloudBar(
-                state = readAloudState,
-                actions = readAloudActions,
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(
-                            horizontal = NostosSpacing.medium,
-                            vertical = NostosSpacing.small,
-                        ),
-            )
+            val barModifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        horizontal = NostosSpacing.medium,
+                        vertical = NostosSpacing.small,
+                    )
+            if (readAlongState.active) {
+                ReadAlongBar(
+                    state = readAlongState,
+                    actions = readAlongActions,
+                    editions = audiobooks,
+                    canSyncText = readAlongEnabled,
+                    canMatchPlace = true,
+                    modifier = barModifier,
+                )
+            } else {
+                ReadAloudBar(
+                    state = readAloudState,
+                    actions = readAloudActions,
+                    modifier = barModifier,
+                )
+            }
         }
     }
     val editor = state.editor
@@ -560,6 +583,8 @@ private fun PdfReaderTopBar(
     actions: PdfReaderActions,
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongState: ReadAlongUiState = ReadAlongUiState(),
+    readAlongActions: ReadAlongActions = ReadAlongActions(),
     onOpenListen: () -> Unit = {},
     canListenAlong: Boolean = false,
     hasOtherEditions: Boolean = false,
@@ -643,6 +668,7 @@ private fun PdfReaderTopBar(
                     painter = painterResource(R.drawable.ic_more_vertical),
                     contentDescription = stringResource(R.string.pdf_more_actions),
                     onClick = { menuExpanded = true },
+                    tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
                 )
                 NostosMenu(
                     expanded = menuExpanded,
@@ -699,10 +725,19 @@ private fun PdfReaderTopBar(
                             actions.toggleSinglePage()
                         },
                     )
-                    if (readAloudState.available || readAloudState.active || canListenAlong) {
+                    if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
                         NostosMenuSeparator()
                         NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
-                        if (readAloudState.active) {
+                        if (readAlongState.active) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.reader_more_stop_listening_along),
+                                painter = painterResource(R.drawable.ic_stop),
+                                onClick = {
+                                    menuExpanded = false
+                                    readAlongActions.onStop()
+                                },
+                            )
+                        } else if (readAloudState.active) {
                             NostosMenuItem(
                                 text = stringResource(R.string.reader_more_stop_read_aloud),
                                 painter = painterResource(R.drawable.ic_stop),

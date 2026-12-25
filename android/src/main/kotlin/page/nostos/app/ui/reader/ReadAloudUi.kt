@@ -234,7 +234,7 @@ private fun ReadAloudTransport(
 }
 
 @Composable
-private fun TransportDivider(modifier: Modifier = Modifier) {
+internal fun TransportDivider(modifier: Modifier = Modifier) {
     val colors = NostosTheme.colors
     Box(
         modifier =
@@ -384,19 +384,44 @@ private fun ToggleButton(
     state: ReadAloudUiState,
     actions: ReadAloudActions,
 ) {
+    val pauseLabel = stringResource(R.string.read_aloud_pause)
+    val resumeLabel = stringResource(R.string.read_aloud_resume)
+    val busyLabel = stringResource(R.string.read_aloud_busy)
+    TransportToggle(
+        playing = state.playing,
+        buffering = state.buffering,
+        pauseLabel = pauseLabel,
+        playLabel = resumeLabel,
+        busyLabel = busyLabel,
+        onClick = { if (state.playing) actions.onPause() else actions.onResume() },
+        tag = "read-aloud-toggle",
+    )
+}
+
+/** The round play/pause control both reader transports share. */
+@Composable
+internal fun TransportToggle(
+    playing: Boolean,
+    buffering: Boolean,
+    pauseLabel: String,
+    playLabel: String,
+    busyLabel: String,
+    onClick: () -> Unit,
+    tag: String,
+    modifier: Modifier = Modifier,
+) {
     val colors = NostosTheme.colors
     val reducedMotion = LocalReducedMotion.current
     var waiting by remember { mutableStateOf(false) }
-    LaunchedEffect(state.buffering) {
+    LaunchedEffect(buffering) {
         waiting = false
-        if (state.buffering) {
+        if (buffering) {
             delay(ReaderSizes.READ_ALOUD_RING_DELAY_MS)
             waiting = true
         }
     }
-    val label = stringResource(if (state.playing) R.string.read_aloud_pause else R.string.read_aloud_resume)
-    val busyLabel = stringResource(R.string.read_aloud_busy)
-    Box(modifier = Modifier.size(NostosSizes.touchTarget), contentAlignment = Alignment.Center) {
+    val label = if (playing) pauseLabel else playLabel
+    Box(modifier = modifier.size(NostosSizes.touchTarget), contentAlignment = Alignment.Center) {
         if (waiting) {
             if (reducedMotion) {
                 Box(
@@ -426,15 +451,15 @@ private fun ToggleButton(
                     .clickable(
                         role = Role.Button,
                         onClickLabel = label,
-                        onClick = { if (state.playing) actions.onPause() else actions.onResume() },
+                        onClick = onClick,
                     ).semantics {
                         contentDescription = label
                         if (waiting) stateDescription = busyLabel
-                    }.testTag("read-aloud-toggle"),
+                    }.testTag(tag),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(if (state.playing) R.drawable.ic_pause else R.drawable.ic_play),
+                painter = painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play),
                 contentDescription = null,
                 modifier = Modifier.size(ReaderSizes.readAloudToggleIcon),
                 tint = colors.onPrimary,
@@ -512,7 +537,7 @@ fun ListenWhileReadingSheet(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
-            paired.forEachIndexed { index, edition ->
+            paired.forEach { edition ->
                 val details =
                     audiobookDetails(
                         edition = edition,
@@ -539,7 +564,7 @@ fun ListenWhileReadingSheet(
                         )
                     },
                     onClick = { onAudiobook(edition.id) },
-                    modifier = Modifier.testTag("listen-dialog-audiobook-$index"),
+                    modifier = Modifier.testTag("listen-dialog-audiobook"),
                 )
             }
             if (readAloudOffered) {

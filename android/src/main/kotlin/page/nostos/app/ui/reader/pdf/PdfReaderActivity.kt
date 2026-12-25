@@ -33,15 +33,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import page.nostos.app.AppContainer
+import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.SharedPrefsPdfViewPreferencesStore
 import page.nostos.app.data.wrapWithAppLanguage
+import page.nostos.app.readalong.READ_ALONG_SKIP_SECONDS
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.reader.EditionSwitchLauncher
+import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.theme.NostosTheme
@@ -82,6 +85,7 @@ class PdfReaderActivity :
     private var askContext by mutableStateOf<AskNostosContext?>(null)
 
     private var readAloud: PdfReadAloud? = null
+    private var readAlongReader: PdfReadAlongSync? = null
     private var pdfWebController: PdfWebController? = null
     private val readAloudMoves = AtomicInteger(0)
     private val pendingPageText = mutableMapOf<Int, MutableList<CompletableDeferred<PdfPageContent?>>>()
@@ -104,6 +108,8 @@ class PdfReaderActivity :
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val session = container.readAloudSession
                 val readAloudState by session.state.collectAsStateWithLifecycle()
+                val readAlongSession = container.readAlongSession
+                val readAlongState by readAlongSession.state.collectAsStateWithLifecycle()
                 val readAlongEnabled by
                     container.serverFeatures
                         .observeSupports(ServerFeatures.READ_ALONG)
@@ -120,6 +126,25 @@ class PdfReaderActivity :
                             onVoice = session::setVoice,
                             onDismissNotice = session::dismissNotice,
                             onReadAloud = session::chooseReadAloud,
+                        )
+                    }
+                val readAlongActions =
+                    remember(readAlongSession) {
+                        ReadAlongActions(
+                            onTogglePlay = readAlongSession::togglePlay,
+                            onSkipBack = { readAlongSession.skip(-READ_ALONG_SKIP_SECONDS) },
+                            onSkipForward = { readAlongSession.skip(READ_ALONG_SKIP_SECONDS) },
+                            onRate = readAlongSession::setRate,
+                            onPrepareSync = { readAlongSession.prepareSync() },
+                            onMatchPageToAudio = readAlongSession::matchPageToAudio,
+                            onMatchAudioToPage = readAlongSession::matchAudioToPage,
+                            onSelectEdition = readAlongSession::start,
+                            onOpenInPlayer = { openReadAlongInPlayer() },
+                            onReturnToAudio = readAlongSession::returnToAudio,
+                            onPlayFromHere = readAlongSession::playFromHere,
+                            onStop = readAlongSession::stop,
+                            onDismissNotice = readAlongSession::dismissNotice,
+                            onRetryLoad = readAlongSession::retryLoad,
                         )
                     }
                 val colors = NostosTheme.colors
@@ -220,6 +245,7 @@ class PdfReaderActivity :
                                     )
                                 }
                             },
+                            listenAlong = { audioBookId -> container.readAlongSession.start(audioBookId) },
                         )
                     }
                 val controller =
@@ -239,6 +265,8 @@ class PdfReaderActivity :
                         webController = webController,
                         readAloudState = readAloudState,
                         readAloudActions = readAloudActions,
+                        readAlongState = readAlongState,
+                        readAlongActions = readAlongActions,
                         readAlongEnabled = readAlongEnabled,
                         modifier = Modifier.fillMaxSize(),
                         webContent = { modifier ->
@@ -321,7 +349,10 @@ class PdfReaderActivity :
         numPages: Int,
     ) {
         viewModel.onPositionChanged(pageNumber, yPercent, numPages)
-        if (readAloudMoves.get() == 0) readAloud?.notifyUserMoved()
+        if (readAloudMoves.get() == 0) {
+            readAloud?.notifyUserMoved()
+            container.readAlongSession.onReaderMoved()
+        }
     }
 
     override fun onSelectionChanged(payload: String) {
@@ -360,7 +391,8 @@ class PdfReaderActivity :
 
     private fun attachReadAloud() {
         if (readAloud != null) return
-        val cursor = PdfReadAloud(createReadAloudHost(), lifecycleScope)
+        val textHost = createReadAloudHost()
+        val cursor = PdfReadAloud(textHost, lifecycleScope)
         readAloud = cursor
         container.readAloudSession.attach(
             source = cursor,
@@ -368,6 +400,23 @@ class PdfReaderActivity :
                 viewModel.state.value.title
                     .takeIf { it.isNotBlank() },
         )
+        val syncReader =
+            PdfReadAlongSync(
+                host = createReadAlongHost(textHost),
+                textBookId = viewModel.state.value.bookId,
+            )
+        readAlongReader = syncReader
+        container.readAlongSession.attach(syncReader)
+    }
+
+    private fun openReadAlongInPlayer() {
+        val audioBookId = container.readAlongSession.handoffToPlayer() ?: return
+        container.requestPlayer(audioBookId)
+        startActivity(
+            Intent(this@PdfReaderActivity, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        finish()
     }
 
     private fun detachReadAloud() {
@@ -375,12 +424,34 @@ class PdfReaderActivity :
             container.readAloudSession.detach(readAloud)
             readAloud = null
         }
+        if (readAlongReader != null) {
+            container.readAlongSession.detach(readAlongReader)
+            readAlongReader = null
+        }
         val waiters =
             synchronized(pendingPageText) {
                 pendingPageText.values.flatten().also { pendingPageText.clear() }
             }
         waiters.forEach { it.complete(null) }
     }
+
+    private fun createReadAlongHost(readAloudHost: PdfReadAloudHost): PdfReadAlongSyncHost =
+        object : PdfReadAlongSyncHost {
+            override fun pageCount(): Int = readAloudHost.pageCount()
+
+            override fun currentPage(): Int = readAloudHost.currentPage()
+
+            override suspend fun loadPage(pageNumber: Int): PdfPageContent? = readAloudHost.loadPage(pageNumber)
+
+            override fun goToPage(pageNumber: Int) = readAloudHost.goToPage(pageNumber)
+
+            override fun showMark(
+                pageNumber: Int,
+                rects: List<PageRect>,
+            ) = readAloudHost.showMark(pageNumber, rects)
+
+            override fun clearMark() = readAloudHost.clearMark()
+        }
 
     private fun createReadAloudHost(): PdfReadAloudHost =
         object : PdfReadAloudHost {

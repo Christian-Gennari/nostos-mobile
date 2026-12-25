@@ -90,6 +90,7 @@ class ReadAloudSession(
     audioPlayer: ReadAloudAudioPlayer,
     speechEngine: DeviceSpeechEngine,
     private val pauseAudiobook: () -> Unit = {},
+    private val stopReadAlong: () -> Unit = {},
 ) {
     val controller =
         ReadAloudController(
@@ -175,6 +176,7 @@ class ReadAloudSession(
         startJob =
             scope.launch {
                 try {
+                    stopReadAlong()
                     pauseAudiobook()
                     // Inside the tap: prime before asking the server which voices exist.
                     serverVoice.prime()

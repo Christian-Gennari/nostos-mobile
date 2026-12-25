@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
+import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.HelpNotice
@@ -60,6 +61,8 @@ fun EpubReaderOverlay(
     modifier: Modifier = Modifier,
     readAloudState: ReadAloudUiState = ReadAloudUiState(),
     readAloudActions: ReadAloudActions = ReadAloudActions(),
+    readAlongState: ReadAlongUiState = ReadAlongUiState(),
+    readAlongActions: ReadAlongActions = ReadAlongActions(),
     readAlongEnabled: Boolean = false,
 ) {
     var listenSheetOpen by remember { mutableStateOf(false) }
@@ -174,6 +177,8 @@ fun EpubReaderOverlay(
                                 onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
                                 readAloudState = readAloudState,
                                 readAloudActions = readAloudActions,
+                                readAlongState = readAlongState,
+                                readAlongActions = readAlongActions,
                                 onOpenListen = { listenSheetOpen = true },
                                 canListenAlong = canListenAlong,
                                 hasOtherEditions = hasOtherEditions,
@@ -194,21 +199,34 @@ fun EpubReaderOverlay(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    ReadAloudBar(
-                        state = readAloudState,
-                        actions = readAloudActions,
-                        resting = !showChrome,
-                        modifier =
-                            Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .then(if (!showChrome) Modifier.navigationBarsPadding() else Modifier)
-                                .padding(
-                                    start = NostosSpacing.xSmall,
-                                    end = NostosSpacing.xSmall,
-                                    top = NostosSpacing.xSmall,
-                                    bottom = NostosSpacing.small,
-                                ),
-                    )
+                    val barModifier =
+                        Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .then(if (!showChrome) Modifier.navigationBarsPadding() else Modifier)
+                            .padding(
+                                start = NostosSpacing.xSmall,
+                                end = NostosSpacing.xSmall,
+                                top = NostosSpacing.xSmall,
+                                bottom = NostosSpacing.small,
+                            )
+                    if (readAlongState.active) {
+                        ReadAlongBar(
+                            state = readAlongState,
+                            actions = readAlongActions,
+                            editions = audiobooks,
+                            canSyncText = readAlongEnabled,
+                            canMatchPlace = true,
+                            resting = !showChrome,
+                            modifier = barModifier,
+                        )
+                    } else {
+                        ReadAloudBar(
+                            state = readAloudState,
+                            actions = readAloudActions,
+                            resting = !showChrome,
+                            modifier = barModifier,
+                        )
+                    }
                     if (showChrome) {
                         ReaderFooter(
                             state = state,
@@ -331,6 +349,8 @@ private fun ReaderTopBar(
     onSearch: () -> Unit,
     readAloudState: ReadAloudUiState,
     readAloudActions: ReadAloudActions,
+    readAlongState: ReadAlongUiState,
+    readAlongActions: ReadAlongActions,
     onOpenListen: () -> Unit,
     canListenAlong: Boolean,
     hasOtherEditions: Boolean,
@@ -373,21 +393,30 @@ private fun ReaderTopBar(
                 onClick = onSearch,
                 tint = colors.text,
             )
-            if (readAloudState.available || readAloudState.active || canListenAlong || hasOtherEditions) {
+            if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong || hasOtherEditions) {
                 Box {
                     NostosIconButton(
                         painter = painterResource(R.drawable.ic_more_vertical),
                         contentDescription = stringResource(R.string.reader_more_actions),
                         onClick = { menuExpanded = true },
-                        tint = if (readAloudState.active) colors.accent else colors.text,
+                        tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
                     )
                     NostosMenu(
                         expanded = menuExpanded,
                         onDismissRequest = { menuExpanded = false },
                     ) {
-                        if (readAloudState.available || readAloudState.active || canListenAlong) {
+                        if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
                             NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
-                            if (readAloudState.active) {
+                            if (readAlongState.active) {
+                                NostosMenuItem(
+                                    text = stringResource(R.string.reader_more_stop_listening_along),
+                                    painter = painterResource(R.drawable.ic_stop),
+                                    onClick = {
+                                        menuExpanded = false
+                                        readAlongActions.onStop()
+                                    },
+                                )
+                            } else if (readAloudState.active) {
                                 NostosMenuItem(
                                     text = stringResource(R.string.reader_more_stop_read_aloud),
                                     painter = painterResource(R.drawable.ic_stop),
@@ -423,7 +452,11 @@ private fun ReaderTopBar(
                             }
                         }
                         if (hasOtherEditions) {
-                            if (readAloudState.available || readAloudState.active || canListenAlong) NostosMenuSeparator()
+                            if (readAloudState.available || readAloudState.active || readAlongState.active ||
+                                canListenAlong
+                            ) {
+                                NostosMenuSeparator()
+                            }
                             NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
                             NostosMenuItem(
                                 text = stringResource(R.string.switch_edition_title),

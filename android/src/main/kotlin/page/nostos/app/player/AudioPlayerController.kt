@@ -520,10 +520,14 @@ class AudioPlayerController(
 
     /** Stops playback, saves the playhead and stops the foreground service. */
     fun stop() {
-        val exo = player ?: return
-        exo.pause()
-        clearSleepTimer()
-        persistPositionAsync()
+        loadJob?.cancel()
+        loadJob = null
+        val exo = player
+        if (exo != null) {
+            exo.pause()
+            clearSleepTimer()
+            persistPositionAsync()
+        }
         runCatching { appContext.stopService(Intent(appContext, NostosAudioService::class.java)) }
     }
 

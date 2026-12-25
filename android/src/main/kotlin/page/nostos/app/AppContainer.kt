@@ -68,6 +68,8 @@ import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
 import page.nostos.app.player.AudioPlayerController
 import page.nostos.app.player.ClipPlayerController
+import page.nostos.app.readalong.ControllerReadAlongAudio
+import page.nostos.app.readalong.ReadAlongSession
 import page.nostos.app.readaloud.AndroidDeviceSpeechEngine
 import page.nostos.app.readaloud.AndroidReadAloudAudioPlayer
 import page.nostos.app.readaloud.ReadAloudAudioFocus
@@ -296,6 +298,10 @@ class AppContainer(
     lateinit var readAloudSession: ReadAloudSession
         private set
 
+    /** The paired companion audiobook for the open reader. */
+    lateinit var readAlongSession: ReadAlongSession
+        private set
+
     private lateinit var readAloudAudioFocus: ReadAloudAudioFocus
     private var readAloudPlaybackJob: Job? = null
     private var readAloudAudiobookJob: Job? = null
@@ -440,6 +446,7 @@ class AppContainer(
         if (::clipPlayerController.isInitialized) clipPlayerController.release()
         readAloudPlaybackJob?.cancel()
         readAloudAudiobookJob?.cancel()
+        if (::readAlongSession.isInitialized) readAlongSession.close()
         if (::readAloudSession.isInitialized) readAloudSession.stop()
         libraryRepository = LibraryRepository(database)
         serverFeatures = ServerFeatures(database)
@@ -559,6 +566,26 @@ class AppContainer(
                 audioPlayer = AndroidReadAloudAudioPlayer(appContext),
                 speechEngine = AndroidDeviceSpeechEngine(appContext),
                 pauseAudiobook = { playerController.pause() },
+                stopReadAlong = { if (::readAlongSession.isInitialized) readAlongSession.stopForReadAloud() },
+            )
+        readAlongSession =
+            ReadAlongSession(
+                scope = scope,
+                audio = ControllerReadAlongAudio(playerController),
+                featureEnabled = { serverFeatures.supports(ServerFeatures.READ_ALONG) },
+                readStatus = { textBookId, audioBookId ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.readAlongStatus(textBookId, audioBookId)
+                },
+                prepareSync = { textBookId, audioBookId, request ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.prepareReadAlong(textBookId, audioBookId, request)
+                },
+                fetchMap = { textBookId, audioBookId, ifNoneMatch ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.readAlongMap(textBookId, audioBookId, ifNoneMatch)
+                },
+                stopReadAloud = { readAloudSession.stop() },
             )
         readAloudPlaybackJob =
             scope.launch {
