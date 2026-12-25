@@ -42,6 +42,8 @@ sealed interface ReadAloudVoiceNote {
 
 /** Everything the read-aloud bar and voice menu draw. */
 data class ReadAloudUiState(
+    /** True while a text reader is attached and can be read. */
+    val available: Boolean = false,
     val status: ReadAloudStatus = ReadAloudStatus.Idle,
     val rate: Double = 1.0,
     val notice: ReadAloudNotice? = null,
@@ -99,6 +101,7 @@ class ReadAloudSession(
     private val serverStatus = MutableStateFlow<ReadAloudStatusDto?>(null)
     private val voiceChoice = MutableStateFlow(preferences.voice())
     private val bookTitle = MutableStateFlow<String?>(null)
+    private val attached = MutableStateFlow(false)
     private var statusRequest: Deferred<ReadAloudStatusDto>? = null
     private var startJob: Job? = null
 
@@ -116,20 +119,17 @@ class ReadAloudSession(
             controllerState = controller.state.value,
             server = serverStatus.value,
             choice = voiceChoice.value,
+            available = false,
         )
 
     /** What the bar and voice menu show. */
     val state: StateFlow<ReadAloudUiState> =
-        combine(controller.state, serverStatus, voiceChoice, bookTitle) { controllerState, server, choice, _ ->
-            readAloudUiState(controllerState, server, choice)
+        combine(controller.state, serverStatus, voiceChoice, bookTitle, attached) { controllerState, server, choice, _, isAttached ->
+            readAloudUiState(controllerState, server, choice, isAttached)
         }.stateIn(scope, SharingStarted.Eagerly, initial)
 
     /** The open book's title, for the playback notification. */
     val currentTitle: StateFlow<String?> = bookTitle
-
-    /** The current speed offered by the voice or player that is speaking. */
-    val currentVoiceCount: Int
-        get() = state.value.voices.size
 
     /**
      * Makes the open reader's text readable. A new reader resets the server
@@ -148,6 +148,7 @@ class ReadAloudSession(
             controller.attach(source)
         }
         bookTitle.value = title
+        attached.value = source != null
     }
 
     /** From the Listen while reading sheet: starts or stops reading inside the tap. */
@@ -293,6 +294,7 @@ class ReadAloudSession(
         controllerState: ReadAloudControllerState,
         server: ReadAloudStatusDto?,
         choice: String?,
+        available: Boolean,
     ): ReadAloudUiState {
         val voices =
             if (server?.available == true) {
@@ -302,6 +304,7 @@ class ReadAloudSession(
             }
         val serverId = serverVoiceId(server, choice)
         return ReadAloudUiState(
+            available = available,
             status = controllerState.status,
             rate = controllerState.rate,
             notice = controllerState.notice,

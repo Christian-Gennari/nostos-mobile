@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -24,10 +28,14 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
+import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
@@ -49,7 +57,10 @@ fun EpubReaderOverlay(
     state: EpubReaderUiState,
     actions: EpubReaderActions,
     modifier: Modifier = Modifier,
+    readAloudState: ReadAloudUiState = ReadAloudUiState(),
+    readAloudActions: ReadAloudActions = ReadAloudActions(),
 ) {
+    var listenSheetOpen by remember { mutableStateOf(false) }
     val modal =
         state.sheet != ReaderSheet.None ||
             state.selection != null ||
@@ -57,8 +68,15 @@ fun EpubReaderOverlay(
             state.annotationEditor != null ||
             state.footnoteText != null ||
             state.imageInspect != null ||
-            state.passageDraft != null
-    BackHandler(enabled = modal) { actions.onBack() }
+            state.passageDraft != null ||
+            listenSheetOpen
+    BackHandler(enabled = modal) {
+        if (listenSheetOpen) {
+            listenSheetOpen = false
+        } else {
+            actions.onBack()
+        }
+    }
     Box(modifier = modifier.fillMaxSize()) {
         when {
             state.error -> {
@@ -141,6 +159,9 @@ fun EpubReaderOverlay(
                                 title = state.bookTitle,
                                 onBack = actions.onBack,
                                 onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
+                                readAloudState = readAloudState,
+                                readAloudActions = readAloudActions,
+                                onOpenListen = { listenSheetOpen = true },
                             )
                         }
                         if (state.remotePercent != null) {
@@ -153,14 +174,44 @@ fun EpubReaderOverlay(
                         }
                     }
                 }
-                if (showChrome) {
-                    ReaderFooter(
-                        state = state,
-                        actions = actions,
-                        modifier = Modifier.align(Alignment.BottomCenter),
+                Column(
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ReadAloudBar(
+                        state = readAloudState,
+                        actions = readAloudActions,
+                        resting = !showChrome,
+                        modifier =
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .then(if (!showChrome) Modifier.navigationBarsPadding() else Modifier)
+                                .padding(
+                                    start = NostosSpacing.xSmall,
+                                    end = NostosSpacing.xSmall,
+                                    top = NostosSpacing.xSmall,
+                                    bottom = NostosSpacing.small,
+                                ),
                     )
+                    if (showChrome) {
+                        ReaderFooter(
+                            state = state,
+                            actions = actions,
+                        )
+                    }
                 }
             }
+        }
+        if (listenSheetOpen) {
+            ListenWhileReadingSheet(
+                bookTitle = state.bookTitle,
+                readAloudOffered = readAloudState.available,
+                onReadAloud = {
+                    listenSheetOpen = false
+                    readAloudActions.onReadAloud()
+                },
+                onDismiss = { listenSheetOpen = false },
+            )
         }
         state.passageMark?.let { mark ->
             val showPill =
@@ -246,9 +297,13 @@ private fun ReaderTopBar(
     title: String,
     onBack: () -> Unit,
     onSearch: () -> Unit,
+    readAloudState: ReadAloudUiState,
+    readAloudActions: ReadAloudActions,
+    onOpenListen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    var menuExpanded by remember { mutableStateOf(false) }
     Column(
         modifier =
             modifier
@@ -283,6 +338,42 @@ private fun ReaderTopBar(
                 onClick = onSearch,
                 tint = colors.text,
             )
+            if (readAloudState.available || readAloudState.active) {
+                Box {
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_more_vertical),
+                        contentDescription = stringResource(R.string.reader_more_actions),
+                        onClick = { menuExpanded = true },
+                        tint = if (readAloudState.active) colors.accent else colors.text,
+                    )
+                    NostosMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
+                        if (readAloudState.active) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.reader_more_stop_read_aloud),
+                                painter = painterResource(R.drawable.ic_stop),
+                                onClick = {
+                                    menuExpanded = false
+                                    readAloudActions.onStop()
+                                },
+                            )
+                        } else {
+                            NostosMenuItem(
+                                text = stringResource(R.string.reader_more_listen),
+                                hint = stringResource(R.string.reader_more_listen_hint),
+                                painter = painterResource(R.drawable.ic_headphones),
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenListen()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
         LineDivider()
     }

@@ -28,4 +28,26 @@ object ReaderSizes {
     const val SHEET_HEIGHT_FRACTION = 0.78f
     const val SCRIM_ALPHA = 0.32f
     const val IMAGE_SCRIM_ALPHA = 0.88f
+
+    // Read aloud transport, voice menu and Listen while reading sheet.
+    val readAloudBarShadow = 6.dp
+    val readAloudBarPaddingHorizontal = 6.dp
+    val readAloudBarPaddingVertical = 4.dp
+    val readAloudDividerWidth = 1.dp
+    val readAloudDividerHeight = 22.dp
+    val readAloudDividerGap = 3.dp
+    val readAloudToggleSize = 44.dp
+    val readAloudToggleIcon = 20.dp
+    val readAloudToggleRingSize = 50.dp
+    val readAloudRingWidth = 2.dp
+    val readAloudVoiceMaxWidth = 140.dp
+    val readAloudCompactWidth = 400.dp
+    val readAloudBarWrapWidth = 336.dp
+    val readAloudCaretSize = 12.dp
+    val readAloudNoticeShadow = 2.dp
+    val readAloudNoticePaddingHorizontal = 12.dp
+    val readAloudNoticePaddingVertical = 6.dp
+    val readAloudNoticeIconSize = 16.dp
+    val readAloudNoticeGap = 8.dp
+    const val READ_ALOUD_RING_DELAY_MS = 1000L
 }

@@ -89,6 +89,7 @@ import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.reader.EpubReaderActions
 import page.nostos.app.ui.reader.EpubReaderOverlay
 import page.nostos.app.ui.reader.PixelBounds
+import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.reader.ReadingStartMath
 import page.nostos.app.ui.reader.nostosColors
@@ -277,8 +278,22 @@ class EpubReaderActivity : FragmentActivity() {
         )
         setContentView(root)
         val actions = buildActions()
+        val readAloudSession = (application as NostosApplication).container.readAloudSession
+        val readAloudActions =
+            ReadAloudActions(
+                onPause = readAloudSession::pause,
+                onResume = readAloudSession::resume,
+                onPrevious = readAloudSession::previous,
+                onNext = readAloudSession::next,
+                onRate = readAloudSession::setRate,
+                onStop = readAloudSession::stop,
+                onVoice = readAloudSession::setVoice,
+                onDismissNotice = readAloudSession::dismissNotice,
+                onReadAloud = readAloudSession::chooseReadAloud,
+            )
         overlay.setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val readAloudState by readAloudSession.state.collectAsStateWithLifecycle()
             val themeMode = state.preferences.theme.themeMode()
             val darkMode = state.preferences.theme.isDark
             val view = LocalView.current
@@ -300,6 +315,8 @@ class EpubReaderActivity : FragmentActivity() {
                     EpubReaderOverlay(
                         state = state,
                         actions = remember { actions },
+                        readAloudState = readAloudState,
+                        readAloudActions = readAloudActions,
                     )
                     askContext?.let { context ->
                         AskNostosHost(

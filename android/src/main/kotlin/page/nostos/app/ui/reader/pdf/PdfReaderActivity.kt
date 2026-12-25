@@ -41,6 +41,7 @@ import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
+import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
@@ -99,6 +100,22 @@ class PdfReaderActivity :
             val themeMode by container.themeStore.themeMode.collectAsStateWithLifecycle()
             NostosTheme(themeMode = themeMode) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
+                val session = container.readAloudSession
+                val readAloudState by session.state.collectAsStateWithLifecycle()
+                val readAloudActions =
+                    remember(session) {
+                        ReadAloudActions(
+                            onPause = session::pause,
+                            onResume = session::resume,
+                            onPrevious = session::previous,
+                            onNext = session::next,
+                            onRate = session::setRate,
+                            onStop = session::stop,
+                            onVoice = session::setVoice,
+                            onDismissNotice = session::dismissNotice,
+                            onReadAloud = session::chooseReadAloud,
+                        )
+                    }
                 val colors = NostosTheme.colors
                 val view = LocalView.current
                 val isDarkTheme = !colors.isLight
@@ -197,6 +214,8 @@ class PdfReaderActivity :
                         webViewMajor = webViewMajor,
                         actions = controller,
                         webController = webController,
+                        readAloudState = readAloudState,
+                        readAloudActions = readAloudActions,
                         modifier = Modifier.fillMaxSize(),
                         webContent = { modifier ->
                             val assetServer = server
