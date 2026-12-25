@@ -285,7 +285,7 @@ class CaptureRepository(
                     kind = if (cleanQuote != null) AnnotationKind.Passage else AnnotationKind.Note,
                     selectedText = cleanQuote,
                     content = cleanNote,
-                    sourceAnchorKind = if (page != null) "page" else "unknown",
+                    sourceAnchorKind = if (page != null) "physical_page" else "unknown",
                     sourceAnchorValue = page?.toString(),
                     topicIds = topicIds,
                 ),
