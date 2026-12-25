@@ -1046,7 +1046,7 @@
     <string name="brain_kinds_editor_lead">Vad ett ämne är: en person, en plats, en idé. Högst tolv, en färg var.</string>
     <string name="brain_kinds_empty">Inga typer än.</string>
     <string name="brain_kinds_new">Ny typ</string>
-    <string name="brain_kinds_at_limit">Alla %1$d typer används. Ta bort en för att lägga till en till.</string>
+    <string name="brain_kinds_at_limit">Alla 12 typer används. Ta bort en för att lägga till en till.</string>
     <string name="brain_kinds_new_title">Ny typ</string>
     <string name="brain_kinds_new_body">En ledig färg väljs åt den.</string>
     <string name="brain_kinds_name_label">Typens namn</string>
@@ -1080,6 +1080,17 @@
         <item quantity="one">%1$d ämne</item>
         <item quantity="other">%1$d ämnen</item>
     </plurals>
+    <string name="brain_kinds_sorter_title">Ämnen</string>
+    <string name="brain_kinds_sorter_lead">Markera ämnen för att sätta eller rensa deras typ på en gång.</string>
+    <string name="brain_kinds_sorter_all">Alla ämnen</string>
+    <string name="brain_kinds_sorter_no_topics">Ämnen visas här när en anteckning har ett.</string>
+    <string name="brain_kinds_select_topic">Markera %1$s</string>
+    <string name="brain_kinds_select_all">Välj alla</string>
+    <string name="brain_kinds_clear_selection">Rensa valet</string>
+    <string name="brain_kinds_set_kind">Sätt typ…</string>
+    <string name="brain_kinds_clear_kind">Rensa typ</string>
+    <string name="brain_kinds_set_kind_title">Sätt typ</string>
+    <string name="brain_kinds_bulk_failed">Kunde inte sätta typerna. Försök igen.</string>
 
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Välj</string>

@@ -7,12 +7,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -69,6 +72,7 @@ class BrainKindsTest {
 
     private fun kindsState(
         canWriteKinds: Boolean = true,
+        canWriteTopics: Boolean = true,
         kinds: List<TopicKind> = listOf(personKind, placeKind),
     ): NotesUiState {
         val topics =
@@ -134,7 +138,7 @@ class BrainKindsTest {
             topics = summaries,
             allEntries = entries,
             topicIdsByName = topicIdsByName(topics),
-            canWriteTopics = true,
+            canWriteTopics = canWriteTopics,
             canWriteKinds = canWriteKinds,
         )
     }
@@ -146,6 +150,7 @@ class BrainKindsTest {
         onUpdateKind: (String, String?, String?, Boolean, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _, _, _ -> },
         onReorderKinds: (List<String>, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
         onDeleteKind: (String, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
+        onSetTopicKinds: (List<String>, String?, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
     ) {
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
@@ -192,9 +197,15 @@ class BrainKindsTest {
                     onUpdateKind = onUpdateKind,
                     onReorderKinds = onReorderKinds,
                     onDeleteKind = onDeleteKind,
+                    onSetTopicKinds = onSetTopicKinds,
                 )
             }
         }
+    }
+
+    private fun scrollToSorter() {
+        composeRule.onNodeWithTag("brain-kinds-list").performScrollToNode(hasTestTag("brain-kinds-sorter"))
+        composeRule.waitForIdle()
     }
 
     @Test
@@ -352,6 +363,111 @@ class BrainKindsTest {
     }
 
     @Test
+    fun sorterFiltersSearchesSelectsTopicsAndSetsOrClearsAKind() {
+        val updates = mutableListOf<Pair<List<String>, String?>>()
+        state = kindsState()
+        setKindsContent(
+            onSetTopicKinds = { ids, kindId, onResult ->
+                updates += ids to kindId
+                onResult(LibraryWriteResult.Queued())
+            },
+        )
+        scrollToSorter()
+        composeRule.onNodeWithTag("brain-kinds-filter-all").assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-kinds-filter-none").assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-kinds-filter-kind-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_ATTENTION}").assertExists()
+
+        // A tick on a row the filter hides is pruned.
+        composeRule.onNodeWithTag("brain-sorter-check-${SampleData.TOPIC_ATTENTION}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kinds-selection-bar").assertExists()
+        composeRule.onNodeWithTag("brain-kinds-filter-none").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kinds-selection-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_ATTENTION}").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_FREEDOM}").assertExists()
+        composeRule
+            .onNodeWithTag("brain-kinds-list")
+            .performScrollToNode(hasTestTag("brain-sorter-row-${SampleData.TOPIC_MORAL_LUCK}"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_MORAL_LUCK}").assertExists()
+
+        // Select all visible, then give both a kind.
+        composeRule.onNodeWithTag("brain-kinds-select-all").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kinds-selection-count").assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-kinds-set-kind").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kinds-bulk-sheet").assertExists()
+        composeRule.onNodeWithTag("brain-kind-option-kind-1").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(listOf(SampleData.TOPIC_FREEDOM, SampleData.TOPIC_MORAL_LUCK) to personKind.id),
+            updates.map { it.first to it.second },
+        )
+        composeRule.onNodeWithTag("brain-kinds-selection-bar").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-kinds-bulk-sheet").assertDoesNotExist()
+
+        // Filter back to all, search, tick one and clear its kind.
+        composeRule.onNodeWithTag("brain-kinds-filter-all").performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithContentDescription(app.getString(R.string.brain_topics_search_placeholder))
+            .performTextInput("mem")
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithTag("brain-kinds-list")
+            .performScrollToNode(hasTestTag("brain-sorter-row-${SampleData.TOPIC_MEMORY}"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_MEMORY}").assertExists()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_ATTENTION}").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-sorter-check-${SampleData.TOPIC_MEMORY}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kinds-clear-kind").performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(SampleData.TOPIC_MEMORY) to null,
+            updates.last(),
+        )
+        composeRule.onNodeWithTag("brain-kinds-selection-bar").assertDoesNotExist()
+    }
+
+    @Test
+    fun sorterShowsAnEmptyStateAndClearsTheFilters() {
+        state = kindsState()
+        setKindsContent()
+        scrollToSorter()
+        composeRule
+            .onNodeWithContentDescription(app.getString(R.string.brain_topics_search_placeholder))
+            .performTextInput("no such topic")
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithTag("brain-kinds-list")
+            .performScrollToNode(hasTestTag("brain-kinds-sorter-empty"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(app.getString(R.string.brain_topics_no_matches_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.brain_topics_clear_filters)).performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithTag("brain-kinds-list")
+            .performScrollToNode(hasTestTag("brain-sorter-row-${SampleData.TOPIC_ATTENTION}"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_ATTENTION}").assertExists()
+    }
+
+    @Test
+    fun sorterBulkControlsAreHiddenWithoutTopicsWrite() {
+        state = kindsState(canWriteTopics = false, canWriteKinds = true)
+        setKindsContent()
+        scrollToSorter()
+        composeRule.onNodeWithTag("brain-kinds-select-all").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-sorter-check-${SampleData.TOPIC_ATTENTION}").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-sorter-row-${SampleData.TOPIC_ATTENTION}").assertExists()
+        composeRule.onNodeWithTag("brain-kinds-filter-all").assertIsDisplayed()
+    }
+
+    @Test
     fun kindsWriteControlsAreHiddenWithoutTheFeature() {
         state = kindsState(canWriteKinds = false)
         setKindsContent()
@@ -361,8 +477,8 @@ class BrainKindsTest {
         composeRule.onNodeWithTag("brain-kind-name-kind-1").assertDoesNotExist()
         composeRule.onNodeWithTag("brain-kind-up-kind-1").assertDoesNotExist()
         composeRule.onNodeWithTag("brain-kind-delete-kind-1").assertDoesNotExist()
-        composeRule.onNodeWithText("Person").assertIsDisplayed()
-        composeRule.onNodeWithText("Place").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithText("Person").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(composeRule.onAllNodesWithText("Place").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -380,7 +496,7 @@ class BrainKindsTest {
         state = kindsState(kinds = kinds)
         setKindsContent()
         composeRule.onNodeWithTag("brain-kinds-limit").assertIsDisplayed()
-        composeRule.onNodeWithText(app.getString(R.string.brain_kinds_at_limit, 12)).assertIsDisplayed()
+        composeRule.onNodeWithText(app.getString(R.string.brain_kinds_at_limit)).assertIsDisplayed()
         composeRule.onNodeWithTag("brain-kinds-new").assertDoesNotExist()
     }
 }

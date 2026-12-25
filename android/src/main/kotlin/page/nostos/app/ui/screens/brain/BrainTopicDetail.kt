@@ -104,9 +104,12 @@ fun BrainKindPickerSheet(
     selectedKindId: String?,
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.brain_topic_kind_picker_title),
+    showNone: Boolean = true,
 ) {
     val colors = NostosTheme.colors
-    NostosSheet(onDismissRequest = onDismiss) {
+    NostosSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(
             modifier =
                 Modifier
@@ -117,24 +120,28 @@ fun BrainKindPickerSheet(
                     .padding(bottom = NostosSpacing.large),
         ) {
             Text(
-                text = stringResource(R.string.brain_topic_kind_picker_title),
+                text = title,
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
             )
             Spacer(Modifier.padding(top = NostosSpacing.small))
-            KindPickerRow(
-                label = stringResource(R.string.brain_topic_kind_none),
-                swatch = topicKindColor(null, colors.isLight),
-                selected = selectedKindId == null,
-                onClick = { onSelect(null) },
-            )
+            if (showNone) {
+                KindPickerRow(
+                    label = stringResource(R.string.brain_topic_kind_none),
+                    swatch = topicKindColor(null, colors.isLight),
+                    selected = selectedKindId == null,
+                    onClick = { onSelect(null) },
+                    testTag = "brain-kind-option-none",
+                )
+            }
             kinds.forEach { kind ->
                 KindPickerRow(
                     label = kind.name,
                     swatch = topicKindColor(kind.colorKey, colors.isLight),
                     selected = selectedKindId == kind.id,
                     onClick = { onSelect(kind.id) },
+                    testTag = "brain-kind-option-${kind.id}",
                 )
             }
         }
@@ -147,6 +154,7 @@ private fun KindPickerRow(
     swatch: Color,
     selected: Boolean,
     onClick: () -> Unit,
+    testTag: String,
 ) {
     val colors = NostosTheme.colors
     val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
@@ -160,7 +168,8 @@ private fun KindPickerRow(
                     role = Role.Button
                     this.selected = selected
                     stateDescription = state
-                }.padding(vertical = NostosSpacing.small),
+                }.testTag(testTag)
+                .padding(vertical = NostosSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

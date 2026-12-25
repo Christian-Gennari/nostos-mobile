@@ -1046,7 +1046,7 @@
     <string name="brain_kinds_editor_lead">What a topic is: a Person, a Place, an Idea. Twelve at most, one colour each.</string>
     <string name="brain_kinds_empty">No kinds yet.</string>
     <string name="brain_kinds_new">New kind</string>
-    <string name="brain_kinds_at_limit">All %1$d kinds are in use. Delete one to add another.</string>
+    <string name="brain_kinds_at_limit">All 12 kinds are in use. Delete one to add another.</string>
     <string name="brain_kinds_new_title">New kind</string>
     <string name="brain_kinds_new_body">A free colour is chosen for it.</string>
     <string name="brain_kinds_name_label">Kind name</string>
@@ -1080,6 +1080,17 @@
         <item quantity="one">%1$d topic</item>
         <item quantity="other">%1$d topics</item>
     </plurals>
+    <string name="brain_kinds_sorter_title">Topics</string>
+    <string name="brain_kinds_sorter_lead">Tick topics to set or clear their kind at once.</string>
+    <string name="brain_kinds_sorter_all">All topics</string>
+    <string name="brain_kinds_sorter_no_topics">Topics appear here when a note carries one.</string>
+    <string name="brain_kinds_select_topic">Select %1$s</string>
+    <string name="brain_kinds_select_all">Select all</string>
+    <string name="brain_kinds_clear_selection">Clear selection</string>
+    <string name="brain_kinds_set_kind">Set kind…</string>
+    <string name="brain_kinds_clear_kind">Clear kind</string>
+    <string name="brain_kinds_set_kind_title">Set kind</string>
+    <string name="brain_kinds_bulk_failed">Could not set the kinds. Try again.</string>
 
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Select</string>

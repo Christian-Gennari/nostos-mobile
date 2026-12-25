@@ -149,6 +149,7 @@ fun BrainScreen(
     onUpdateKind: (String, String?, String?, Boolean, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _, _, _ -> },
     onReorderKinds: (List<String>, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
     onDeleteKind: (String, (LibraryWriteResult) -> Unit) -> Unit = { _, _ -> },
+    onSetTopicKinds: (List<String>, String?, (LibraryWriteResult) -> Unit) -> Unit = { _, _, _ -> },
 ) {
     val colors = NostosTheme.colors
     val expanded = isExpandedLayout()
@@ -257,39 +258,12 @@ fun BrainScreen(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
-                state.place == BrainPlace.Map -> {
-                    BrainMapScreen(
-                        state = state,
-                        aroundTopicId = mapAroundId,
-                        depth = mapDepth,
-                        minSharedNotes = mapMinShared,
-                        onClearScope = { mapAroundId = null },
-                        onDepthSelect = { mapDepth = it },
-                        onStrengthSelect = { mapMinShared = it },
-                        onMapAround = { topicId ->
-                            mapAroundId = topicId
-                            mapDepth = 1
-                        },
-                        onOpenTopic = onOpenTopic,
-                        onSetTopicKind = onSetTopicKind,
-                        focusMode = mapFocusMode,
-                        onToggleFocusMode = { mapFocusMode = !mapFocusMode },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                state.selectedTopicId != null &&
+                    (state.place == BrainPlace.Map || state.place == BrainPlace.Kinds) -> {
+                    topicDetail()
                 }
 
-                state.place == BrainPlace.Kinds -> {
-                    BrainKindsScreen(
-                        state = state,
-                        onCreateKind = onCreateKind,
-                        onUpdateKind = onUpdateKind,
-                        onReorderKinds = onReorderKinds,
-                        onDeleteKind = onDeleteKind,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-
-                expanded -> {
+                expanded && state.place != BrainPlace.Map && state.place != BrainPlace.Kinds -> {
                     BrainExpandedContent(
                         state = state,
                         onOrderSelect = onOrderSelect,
@@ -332,6 +306,40 @@ fun BrainScreen(
 
                 state.selectedTopicId != null -> {
                     topicDetail()
+                }
+
+                state.place == BrainPlace.Map -> {
+                    BrainMapScreen(
+                        state = state,
+                        aroundTopicId = mapAroundId,
+                        depth = mapDepth,
+                        minSharedNotes = mapMinShared,
+                        onClearScope = { mapAroundId = null },
+                        onDepthSelect = { mapDepth = it },
+                        onStrengthSelect = { mapMinShared = it },
+                        onMapAround = { topicId ->
+                            mapAroundId = topicId
+                            mapDepth = 1
+                        },
+                        onOpenTopic = onOpenTopic,
+                        onSetTopicKind = onSetTopicKind,
+                        focusMode = mapFocusMode,
+                        onToggleFocusMode = { mapFocusMode = !mapFocusMode },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                state.place == BrainPlace.Kinds -> {
+                    BrainKindsScreen(
+                        state = state,
+                        onOpenTopic = onOpenTopic,
+                        onCreateKind = onCreateKind,
+                        onUpdateKind = onUpdateKind,
+                        onReorderKinds = onReorderKinds,
+                        onDeleteKind = onDeleteKind,
+                        onSetTopicKinds = onSetTopicKinds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
 
                 state.place == BrainPlace.Topics -> {

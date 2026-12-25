@@ -5,12 +5,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -195,6 +197,9 @@ class BrainTopicsScreenshotsTest {
         onDeleteKind: (String, (LibraryWriteResult) -> Unit) -> Unit = { id, onResult ->
             onResult(LibraryWriteResult.Queued(id))
         },
+        onSetTopicKinds: (List<String>, String?, (LibraryWriteResult) -> Unit) -> Unit = { _, _, onResult ->
+            onResult(LibraryWriteResult.Queued())
+        },
     ) {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
@@ -249,6 +254,7 @@ class BrainTopicsScreenshotsTest {
                     onUpdateKind = onUpdateKind,
                     onReorderKinds = onReorderKinds,
                     onDeleteKind = onDeleteKind,
+                    onSetTopicKinds = onSetTopicKinds,
                 )
             }
         }
@@ -384,6 +390,49 @@ class BrainTopicsScreenshotsTest {
         setContent()
         capture("brain-kinds-tablet-light.png", ThemeMode.Light)
         capture("brain-kinds-tablet-dark.png", ThemeMode.Dark)
+        scrollKindsTo("brain-kinds-sorter")
+        capture("brain-kinds-sorter-tablet-light.png", ThemeMode.Light)
+        capture("brain-kinds-sorter-tablet-dark.png", ThemeMode.Dark)
+    }
+
+    private fun scrollKindsTo(tag: String) {
+        composeRule.onNodeWithTag("brain-kinds-list").performScrollToNode(hasTestTag(tag))
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun kindsSorterScreenshots() {
+        state = kindsState()
+        setContent()
+        scrollKindsTo("brain-kinds-sorter")
+        capture("brain-kinds-sorter-light.png", ThemeMode.Light)
+        capture("brain-kinds-sorter-dark.png", ThemeMode.Dark)
+        composeRule.runOnIdle {
+            theme = ThemeMode.Light
+            fontScale = 2f
+        }
+        composeRule.waitForIdle()
+        scrollKindsTo("brain-kinds-sorter")
+        composeRule.onRoot().captureRoboImage("screenshots/brain-kinds-sorter-200-light.png")
+    }
+
+    @Test
+    fun kindsSorterSelectionAndKindSheetScreenshots() {
+        state = kindsState()
+        setContent()
+        scrollKindsTo("brain-kinds-sorter")
+        composeRule.onNodeWithTag("brain-sorter-check-${SampleData.TOPIC_ATTENTION}").performClick()
+        composeRule.waitForIdle()
+        scrollKindsTo("brain-sorter-row-${SampleData.TOPIC_FREEDOM}")
+        composeRule.onNodeWithTag("brain-sorter-check-${SampleData.TOPIC_FREEDOM}").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-kinds-selection-bar").assertExists()
+        capture("brain-kinds-selection-light.png", ThemeMode.Light)
+        capture("brain-kinds-selection-dark.png", ThemeMode.Dark)
+        composeRule.onNodeWithTag("brain-kinds-set-kind").performClick()
+        composeRule.waitForIdle()
+        captureNode("brain-kinds-bulk-sheet", "brain-kinds-bulk-sheet-light.png", ThemeMode.Light)
+        captureNode("brain-kinds-bulk-sheet", "brain-kinds-bulk-sheet-dark.png", ThemeMode.Dark)
     }
 
     @Test

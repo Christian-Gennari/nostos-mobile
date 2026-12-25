@@ -1140,6 +1140,17 @@ class NotesViewModel(
         }
     }
 
+    /** Assigns [kindId] to several topics at once, or clears their kind when null. */
+    fun setTopicKinds(
+        ids: List<String>,
+        kindId: String?,
+        onResult: (LibraryWriteResult) -> Unit,
+    ) {
+        viewModelScope.launch {
+            onResult(runWrite { writes.setKind(ids, kindId) })
+        }
+    }
+
     /** Creates a topic kind; the repository picks a client id and queues it. */
     fun createKind(
         name: String,

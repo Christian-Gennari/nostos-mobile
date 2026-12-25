@@ -677,6 +677,38 @@ class BrainViewModelTest {
         }
 
     @Test
+    fun bulkKindAssignmentSetsOrClearsSeveralTopics(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            fake.features.value = setOf(ServerFeatures.TOPICS_WRITE)
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            var result: LibraryWriteResult? = null
+            viewModel.setTopicKinds(
+                listOf(SampleData.TOPIC_ATTENTION, SampleData.TOPIC_MEMORY),
+                personKind.id,
+            ) { result = it }
+            runCurrent()
+            assertEquals(
+                listOf(listOf(SampleData.TOPIC_ATTENTION, SampleData.TOPIC_MEMORY) to personKind.id),
+                fake.kindAssignments,
+            )
+            assertEquals(LibraryWriteResult.Queued(), result)
+
+            viewModel.setTopicKinds(listOf(SampleData.TOPIC_FREEDOM), null) { result = it }
+            runCurrent()
+            assertEquals(listOf(SampleData.TOPIC_FREEDOM) to null, fake.kindAssignments.last())
+            assertEquals(LibraryWriteResult.Queued(), result)
+
+            fake.setKindResult = { _, _ -> LibraryWriteResult.Invalid("unknown topic") }
+            viewModel.setTopicKinds(listOf(SampleData.TOPIC_FREEDOM), null) { result = it }
+            runCurrent()
+            assertEquals(LibraryWriteResult.Invalid("unknown topic"), result)
+        }
+
+    @Test
     fun kindCreateRenameRecolourReorderAndDeleteCallTheWrites(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val fake = FakeBrain()

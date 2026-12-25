@@ -873,6 +873,7 @@ private fun AppNavHost(
                                     onUpdateKind = viewModel::updateKind,
                                     onReorderKinds = viewModel::reorderKinds,
                                     onDeleteKind = viewModel::deleteKind,
+                                    onSetTopicKinds = viewModel::setTopicKinds,
                                 )
                             }
 
