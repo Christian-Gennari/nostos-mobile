@@ -71,6 +71,7 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit = {},
     onLanguageSelect: (AppLanguage) -> Unit = {},
     onOpenBilling: (() -> Unit)? = null,
+    onOpenWebSettings: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -267,6 +268,15 @@ fun SettingsScreen(
                 value = appVersion,
             )
         }
+
+        WebSettingsSectionView(
+            links = state.webSettings,
+            feedbackUrl = state.feedbackUrl,
+            onOpenUrl = { url ->
+                haptics.tapSelection()
+                onOpenWebSettings(url)
+            },
+        )
 
         SectionHeading(text = stringResource(R.string.settings_section_unpair))
         when (val prompt = state.prompt) {

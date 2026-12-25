@@ -19,6 +19,7 @@ import page.nostos.app.data.addRecentSearch
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.AnnotationSearchHit
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.SearchResults
 import page.nostos.shared.repository.Topic
 
@@ -30,6 +31,37 @@ data class SearchNoteResult(
     val bookFormat: String? = null,
 )
 
+/** What the typed text is restricted to; `>`, `#` and `@` select a scope. */
+enum class SearchScope {
+    All,
+    Commands,
+    Topics,
+    Books,
+}
+
+/** Splits a leading scope sign from the words to search. */
+data class ParsedSearchQuery(
+    val scope: SearchScope,
+    val term: String,
+)
+
+private const val SCOPE_COMMANDS = '>'
+private const val SCOPE_TOPICS = '#'
+private const val SCOPE_BOOKS = '@'
+
+fun parseSearchQuery(raw: String): ParsedSearchQuery {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return ParsedSearchQuery(SearchScope.All, "")
+    val scope =
+        when (trimmed[0]) {
+            SCOPE_COMMANDS -> SearchScope.Commands
+            SCOPE_TOPICS -> SearchScope.Topics
+            SCOPE_BOOKS -> SearchScope.Books
+            else -> return ParsedSearchQuery(SearchScope.All, trimmed)
+        }
+    return ParsedSearchQuery(scope, trimmed.substring(1).trim())
+}
+
 /** One immutable state for the Search tab. */
 data class SearchUiState(
     val query: String = "",
@@ -40,11 +72,14 @@ data class SearchUiState(
     val books: List<BookSummary> = emptyList(),
     val notes: List<SearchNoteResult> = emptyList(),
     val topics: List<Topic> = emptyList(),
+    val collections: List<Collection> = emptyList(),
     val allTopicIdsByName: Map<String, String> = emptyMap(),
     val recentSearches: List<String> = emptyList(),
+    val scope: SearchScope = SearchScope.All,
+    val term: String = "",
 ) {
     val isEmpty: Boolean
-        get() = searched && books.isEmpty() && notes.isEmpty() && topics.isEmpty()
+        get() = searched && books.isEmpty() && notes.isEmpty() && topics.isEmpty() && collections.isEmpty()
 }
 
 class SearchViewModel(
@@ -53,6 +88,7 @@ class SearchViewModel(
     private val recentStore: RecentSearchStore,
     private val savedState: SavedStateHandle,
     observeAllTopics: () -> Flow<List<Topic>> = { flowOf(emptyList()) },
+    observeCollections: () -> Flow<List<Collection>> = { flowOf(emptyList()) },
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val results = MutableStateFlow<SearchResults?>(null)
@@ -62,6 +98,7 @@ class SearchViewModel(
     private val recent = MutableStateFlow(recentStore.load())
     private val books = MutableStateFlow<List<BookSummary>>(emptyList())
     private val allTopics = MutableStateFlow<List<Topic>>(emptyList())
+    private val collections = MutableStateFlow<List<Collection>>(emptyList())
     private var searchJob: Job? = null
     private var loadingJob: Job? = null
 
@@ -84,38 +121,59 @@ class SearchViewModel(
                 // Topic links in notes still show without ids; search results still work.
             }
         }
-        val current = query.value.trim()
-        if (current.isNotEmpty()) runSearch(current)
+        viewModelScope.launch {
+            try {
+                observeCollections().collect { collections.value = it }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // Collections are optional; the rest of the results still work.
+            }
+        }
+        val initial = parseSearchQuery(query.value)
+        if (initial.term.isNotEmpty() && initial.scope != SearchScope.Commands) runSearch(initial.term)
+    }
+
+    private fun currentSearchTerm(): String? {
+        val parsed = parseSearchQuery(query.value)
+        if (parsed.term.isEmpty() || parsed.scope == SearchScope.Commands) return null
+        return parsed.term
+    }
+
+    private fun cancelSearchJobs() {
+        searchJob?.cancel()
+        loadingJob?.cancel()
+        searchJob = null
+        loadingJob = null
     }
 
     private fun runSearch(text: String) {
-        searchJob?.cancel()
-        loadingJob?.cancel()
+        cancelSearchJobs()
         error.value = false
         loadingVisible.value = false
         searching.value = true
         loadingJob =
             viewModelScope.launch {
                 delay(LOADING_DELAY_MILLIS)
-                if (query.value.trim() == text && searching.value) loadingVisible.value = true
+                if (currentSearchTerm() == text && searching.value) loadingVisible.value = true
             }
         searchJob =
             viewModelScope.launch {
                 try {
                     val found = search(text)
-                    if (query.value.trim() == text) {
+                    if (currentSearchTerm() == text) {
                         results.value = found
                         error.value = false
                     }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (_: Throwable) {
-                    if (query.value.trim() == text) {
+                    if (currentSearchTerm() == text) {
                         error.value = true
                         results.value = null
                     }
                 } finally {
-                    if (query.value.trim() == text) {
+                    if (currentSearchTerm() == text) {
                         searching.value = false
                         loadingVisible.value = false
                     }
@@ -128,22 +186,39 @@ class SearchViewModel(
         currentResults: SearchResults?,
         currentBooks: List<BookSummary>,
         currentTopics: List<Topic>,
+        currentCollections: List<Collection>,
         currentRecent: List<String>,
         isSearching: Boolean,
         showLoading: Boolean,
         hasError: Boolean,
     ): SearchUiState {
-        val trimmed = currentQuery.trim()
+        val parsed = parseSearchQuery(currentQuery)
+        val term = parsed.term
+        val scope = parsed.scope
         val booksById = currentBooks.associateBy { it.id }
-        val active = if (trimmed.isEmpty()) null else currentResults
-        return SearchUiState(
-            query = currentQuery,
-            searched = active != null,
-            searching = trimmed.isNotEmpty() && isSearching,
-            loading = showLoading && isSearching && trimmed.isNotEmpty(),
-            error = hasError && trimmed.isNotEmpty(),
-            books = active?.books.orEmpty(),
-            notes =
+        val active = if (term.isEmpty() || scope == SearchScope.Commands) null else currentResults
+        val searchingNow = term.isNotEmpty() && scope != SearchScope.Commands && isSearching
+        val showBooks = scope == SearchScope.All || scope == SearchScope.Books
+        val showNotes = scope == SearchScope.All
+        val showTopics = scope == SearchScope.All || scope == SearchScope.Topics
+        val visibleBooks =
+            when {
+                !showBooks -> {
+                    emptyList()
+                }
+
+                term.isEmpty() && scope == SearchScope.Books -> {
+                    currentBooks.take(SCOPED_LIMIT)
+                }
+
+                else -> {
+                    active?.books.orEmpty()
+                }
+            }
+        val visibleNotes =
+            if (!showNotes) {
+                emptyList()
+            } else {
                 active?.annotations.orEmpty().map { hit ->
                     val book = booksById[hit.bookId]
                     SearchNoteResult(
@@ -152,22 +227,62 @@ class SearchViewModel(
                         bookDownloaded = book?.downloaded == true,
                         bookFormat = book?.format,
                     )
-                },
-            topics = active?.topics.orEmpty(),
+                }
+            }
+        val visibleTopics =
+            when {
+                !showTopics -> {
+                    emptyList()
+                }
+
+                term.isEmpty() && scope == SearchScope.Topics -> {
+                    currentTopics.take(SCOPED_LIMIT)
+                }
+
+                else -> {
+                    active?.topics.orEmpty()
+                }
+            }
+        val visibleCollections =
+            if (scope != SearchScope.All || term.isEmpty()) {
+                emptyList()
+            } else {
+                val needle = foldSearchText(term)
+                currentCollections
+                    .filter { collection -> foldSearchText(collection.name).contains(needle) }
+                    .take(COLLECTION_LIMIT)
+            }
+        val searched =
+            when {
+                scope == SearchScope.Commands -> currentQuery.isNotBlank()
+                term.isEmpty() -> scope != SearchScope.All
+                else -> active != null
+            }
+        return SearchUiState(
+            query = currentQuery,
+            searched = searched,
+            searching = searchingNow,
+            loading = showLoading && isSearching && term.isNotEmpty() && scope != SearchScope.Commands,
+            error = hasError && term.isNotEmpty() && scope != SearchScope.Commands,
+            books = visibleBooks,
+            notes = visibleNotes,
+            topics = visibleTopics,
+            collections = visibleCollections,
             allTopicIdsByName = topicIdsByName(currentTopics),
             recentSearches = currentRecent,
+            scope = scope,
+            term = term,
         )
     }
 
     val state: StateFlow<SearchUiState> =
         combine(
-            query,
-            results,
-            books,
-            error,
-            allTopics,
-        ) { currentQuery, currentResults, currentBooks, hasError, currentTopics ->
-            SearchContent(currentQuery, currentResults, currentBooks, hasError, currentTopics)
+            combine(query, results, books, error, allTopics) { currentQuery, currentResults, currentBooks, hasError, currentTopics ->
+                SearchContent(currentQuery, currentResults, currentBooks, hasError, currentTopics, emptyList())
+            },
+            collections,
+        ) { content, currentCollections ->
+            content.copy(collections = currentCollections)
         }.combine(
             combine(recent, searching, loadingVisible) { currentRecent, isSearching, showLoading ->
                 RecentAndStatus(currentRecent, isSearching, showLoading)
@@ -178,6 +293,7 @@ class SearchViewModel(
                 currentResults = content.results,
                 currentBooks = content.books,
                 currentTopics = content.topics,
+                currentCollections = content.collections,
                 currentRecent = status.recent,
                 isSearching = status.searching,
                 showLoading = status.loadingVisible,
@@ -196,22 +312,23 @@ class SearchViewModel(
     fun updateQuery(value: String) {
         query.value = value
         savedState[KEY_QUERY] = value
-        val trimmed = value.trim()
-        if (trimmed.isEmpty()) {
-            searchJob?.cancel()
-            loadingJob?.cancel()
+        val parsed = parseSearchQuery(value)
+        if (parsed.term.isEmpty() || parsed.scope == SearchScope.Commands) {
+            cancelSearchJobs()
             results.value = null
             searching.value = false
             loadingVisible.value = false
             error.value = false
         } else {
-            runSearch(trimmed)
+            runSearch(parsed.term)
         }
     }
 
     /** Keeps the current search in the phone's recent list, after a submit or opening a result. */
     fun recordSearch() {
-        val text = query.value.trim()
+        val parsed = parseSearchQuery(query.value)
+        if (parsed.scope == SearchScope.Commands) return
+        val text = parsed.term
         if (text.isEmpty()) return
         recentStore.add(text)
         recent.value = addRecentSearch(recent.value, text)
@@ -223,8 +340,8 @@ class SearchViewModel(
     }
 
     fun retry() {
-        val text = query.value.trim()
-        if (text.isNotEmpty()) runSearch(text)
+        val term = currentSearchTerm() ?: return
+        runSearch(term)
     }
 
     private data class SearchContent(
@@ -233,6 +350,7 @@ class SearchViewModel(
         val books: List<BookSummary>,
         val error: Boolean,
         val topics: List<Topic>,
+        val collections: List<Collection>,
     )
 
     private data class RecentAndStatus(
@@ -244,5 +362,7 @@ class SearchViewModel(
     companion object {
         const val KEY_QUERY = "search_query"
         const val LOADING_DELAY_MILLIS = 300L
+        private const val SCOPED_LIMIT = 8
+        private const val COLLECTION_LIMIT = 4
     }
 }

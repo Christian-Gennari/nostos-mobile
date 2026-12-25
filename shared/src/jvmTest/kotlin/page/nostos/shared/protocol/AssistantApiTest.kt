@@ -60,6 +60,17 @@ class AssistantApiTest {
             assertTrue(status.available)
             assertEquals("/mobile/v1/assistant/status", path)
             assertEquals("Bearer device-token", authorization)
+            assertFalse(status.voiceAvailable)
+
+            val withVoice =
+                api { _ ->
+                    respond(
+                        """{"available":true,"voiceAvailable":true}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            assertTrue(withVoice.assistantStatus().voiceAvailable)
 
             val unavailable =
                 api { _ ->
@@ -283,6 +294,89 @@ class AssistantApiTest {
             )
             assertEquals("token-1", requests[2].third["actionToken"]?.jsonPrimitive?.content)
             assertEquals("token-1", requests[3].third["actionToken"]?.jsonPrimitive?.content)
+        }
+
+    @Test
+    fun transcribeUploadsMultipartAudioWithBearerTokenAndMapsErrors(): Unit =
+        runBlocking {
+            var path = ""
+            var authorization = ""
+            var contentType = ""
+            var sentBody = ""
+            val audio = byteArrayOf(1, 2, 3, 4, 5)
+            val client =
+                api { request ->
+                    path = request.url.encodedPath
+                    authorization = request.headers[HttpHeaders.Authorization].orEmpty()
+                    contentType =
+                        request.body.contentType
+                            ?.toString()
+                            .orEmpty()
+                    sentBody = request.body.toByteArray().decodeToString()
+                    respond(
+                        """{"text":"  a quiet thought  ","language":"en","durationSeconds":1.5}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            val answer = client.transcribeAssistantAudio(audio, "voice-note.m4a", "audio/mp4", language = "en")
+            assertEquals("/mobile/v1/assistant/transcribe", path)
+            assertEquals("Bearer device-token", authorization)
+            assertTrue(contentType.startsWith("multipart/form-data"), "content type was $contentType")
+            assertTrue(sentBody.contains("name=\"file\""))
+            assertTrue(sentBody.contains("filename=\"voice-note.m4a\""))
+            assertTrue(sentBody.contains("Content-Type: audio/mp4", ignoreCase = true))
+            assertTrue(sentBody.contains("name=\"language\""))
+            assertEquals("  a quiet thought  ", answer.text)
+            assertEquals("en", answer.language)
+            assertEquals(1.5, answer.durationSeconds)
+
+            val notConfigured =
+                api { _ ->
+                    respond(
+                        """{"error":"Speech-to-text is not configured."}""",
+                        HttpStatusCode.ServiceUnavailable,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            val error =
+                assertFailsWith<NostosError.ServerError> {
+                    notConfigured.transcribeAssistantAudio(audio, "voice-note.m4a", "audio/mp4")
+                }
+            assertEquals(503, error.status)
+            assertEquals("Speech-to-text is not configured.", error.detail)
+        }
+
+    @Test
+    fun repositoryReportsVoiceStatusAndTranscribes(): Unit =
+        runBlocking {
+            val repository =
+                AssistantRepository(
+                    apiProvider = {
+                        api { request ->
+                            val json = headersOf(HttpHeaders.ContentType, "application/json")
+                            when (request.url.encodedPath) {
+                                "/mobile/v1/assistant/status" -> {
+                                    respond("""{"available":true,"voiceAvailable":true}""", HttpStatusCode.OK, json)
+                                }
+
+                                "/mobile/v1/assistant/transcribe" -> {
+                                    respond("""{"text":"spoken words"}""", HttpStatusCode.OK, json)
+                                }
+
+                                else -> {
+                                    respond("", HttpStatusCode.NotFound, headersOf())
+                                }
+                            }
+                        }
+                    },
+                    sessionStore = InMemorySessionStore(Session("https://nostos.test", "Pixel", AccountState.SignedIn)),
+                    tokenStore = InMemoryTokenStore("device-token"),
+                )
+            val status = repository.checkStatus()
+            assertEquals(AssistantAvailability.Available, status.availability)
+            assertTrue(status.voiceAvailable)
+            assertEquals("spoken words", repository.transcribe(byteArrayOf(9), "voice-note.m4a", "audio/mp4").text)
         }
 
     @Test

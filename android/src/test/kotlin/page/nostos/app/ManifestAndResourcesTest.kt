@@ -40,6 +40,7 @@ class ManifestAndResourcesTest {
                 "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
                 "android.permission.WAKE_LOCK",
                 "android.permission.CAMERA",
+                "android.permission.RECORD_AUDIO",
             ).sorted(),
             names.sorted(),
         )

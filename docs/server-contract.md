@@ -180,6 +180,19 @@ optimistic kept note; a 404 for a document deleted on the web drops the local
 copy. Without `writings` the app hides the Documents entry and refuses to
 queue document writes.
 
+## Assistant voice
+
+`assistant_voice` adds `POST /assistant/transcribe` as multipart with a `file`
+part (and optional `language`), answering the same camelCase body as the web
+(`text`, `language`, `durationSeconds`). Failures use the mobile `{ "error":
+"..." }` envelope; `503` means transcription is disabled or not configured.
+`GET /assistant/status` adds `voiceAvailable`. The app shows the microphone
+only when the paired server lists `assistant_voice` and `voiceAvailable` is
+true. A recording stops at the web default maximum of 300 seconds; audio lives
+only in the app cache and is deleted after transcription, on cancel and at app
+start. A `503` shows the server's message and hides the microphone for the
+session.
+
 ## ISBN lookup
 
 `isbn_lookup` adds `GET /books/lookup/{isbn}`. It answers 200 with the web

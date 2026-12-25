@@ -565,6 +565,7 @@ class AppViewModelFactory(
                         recentStore = container.recentSearchStore,
                         savedState = savedState,
                         observeAllTopics = { container.topicRepository.observeAll() },
+                        observeCollections = { container.libraryRepository.observeCollections() },
                     )
                 }
 
