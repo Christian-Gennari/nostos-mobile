@@ -266,8 +266,10 @@
     <string name="library_show_list">Visa som lista</string>
     <string name="library_sort_added">Tillagda</string>
     <string name="library_sort_author">Författare</string>
+    <string name="library_sort_highest_rated">Högst betygsatta</string>
     <string name="library_sort_label">Sortera</string>
     <string name="library_sort_recent">Senaste</string>
+    <string name="library_sort_recently_finished">Senast avslutade</string>
     <string name="library_sort_title">Titel</string>
     <plurals name="library_show_books">
         <item quantity="one">Visa %1$d bok</item>

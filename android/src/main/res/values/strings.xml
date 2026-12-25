@@ -266,8 +266,10 @@
     <string name="library_show_list">Show as list</string>
     <string name="library_sort_added">Added</string>
     <string name="library_sort_author">Author</string>
+    <string name="library_sort_highest_rated">Highest rated</string>
     <string name="library_sort_label">Sort</string>
     <string name="library_sort_recent">Recent</string>
+    <string name="library_sort_recently_finished">Recently finished</string>
     <string name="library_sort_title">Title</string>
     <plurals name="library_show_books">
         <item quantity="one">Show %1$d book</item>

@@ -1158,6 +1158,8 @@ private fun sortLabel(sort: LibrarySort): String =
             LibrarySort.Title -> R.string.library_sort_title
             LibrarySort.Author -> R.string.library_sort_author
             LibrarySort.Added -> R.string.library_sort_added
+            LibrarySort.RecentlyFinished -> R.string.library_sort_recently_finished
+            LibrarySort.HighestRated -> R.string.library_sort_highest_rated
         },
     )
 
