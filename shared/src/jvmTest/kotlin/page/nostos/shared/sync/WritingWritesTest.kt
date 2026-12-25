@@ -307,8 +307,8 @@ class WritingWritesTest {
                     FakeWriting(id = writingId, name = "Essay", content = "<p>Text</p>", updatedAt = harness.clock.nowMillis()),
                 )
                 assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
-                harness.device.annotations.save(AnnotationDraft(id = noteB, bookId = bookId, content = "Made on the train"))
-                assertEquals(LibraryWriteResult.Queued(writingId), harness.repository.attachNote(writingId, noteB))
+                val newNote = harness.device.annotations.save(AnnotationDraft(bookId = bookId, content = "Made on the train"))
+                assertEquals(LibraryWriteResult.Queued(writingId), harness.repository.attachNote(writingId, newNote))
 
                 // The server does not know the note yet: nothing is sent, refused or lost.
                 assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
@@ -319,11 +319,11 @@ class WritingWritesTest {
                         .first()
                         .isEmpty(),
                 )
-                assertEquals(setOf(noteB), harness.repository.keptNoteIds(writingId))
+                assertEquals(setOf(newNote), harness.repository.keptNoteIds(writingId))
 
                 assertIs<SyncResult.Success>(harness.device.engine.syncNow())
                 assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
-                assertEquals(setOf(noteB), harness.server.keptNotesSnapshot(writingId).keys)
+                assertEquals(setOf(newNote), harness.server.keptNotesSnapshot(writingId).keys)
             } finally {
                 harness.close()
             }
