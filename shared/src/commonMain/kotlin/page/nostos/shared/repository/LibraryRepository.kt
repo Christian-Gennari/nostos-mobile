@@ -3,10 +3,13 @@ package page.nostos.shared.repository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.store.BookSummaryRow
+import page.nostos.shared.store.LibraryCountsRow
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.toBook
 import page.nostos.shared.store.toCollection
@@ -58,6 +61,13 @@ class LibraryRepository(
                 type = filter.type?.wire,
                 status = filter.status?.wire,
                 downloaded = filter.downloaded?.let { if (it) 1 else 0 },
+                favourite = filter.favourites?.let { if (it) 1 else 0 },
+                unsorted = filter.unsorted?.let { if (it) 1 else 0 },
+                format =
+                    filter.format
+                        ?.trim()
+                        ?.lowercase()
+                        ?.takeIf { it.isNotEmpty() },
             ).map { rows ->
                 val collapsed =
                     rows
@@ -72,6 +82,10 @@ class LibraryRepository(
                                         it != Long.MIN_VALUE
                                     },
                                 maxAddedAtMillis = members.maxOf { it.addedAtMillis },
+                                maxFinishedAtMillis =
+                                    members.maxOfOrNull { it.finishedAtMillis ?: Long.MIN_VALUE }?.takeIf {
+                                        it != Long.MIN_VALUE
+                                    },
                             )
                         }.sortedWith(librarySortComparator(sort))
                 val start = offset.coerceAtLeast(0)
@@ -82,6 +96,17 @@ class LibraryRepository(
 
     /** How many distinct works the phone has in total, regardless of any filter. */
     fun observeBookCount(): Flow<Int> = db.bookDao().observeCount()
+
+    /** Counts of distinct works per reading state, favourite, collection state and type. */
+    fun observeCounts(): Flow<LibraryCounts> = db.bookDao().observeCounts().map { it.toCounts() }
+
+    /** One snapshot of the library counts. */
+    suspend fun counts(): LibraryCounts =
+        db
+            .bookDao()
+            .observeCounts()
+            .first()
+            .toCounts()
 
     /** All collections, ordered by name. */
     fun observeCollections(): Flow<List<Collection>> = db.collectionDao().observeAll().map { rows -> rows.map { it.toCollection() } }
@@ -222,7 +247,21 @@ private data class CollapsedWork(
     val summary: BookSummary,
     val maxLastReadAtMillis: Long?,
     val maxAddedAtMillis: Long,
+    val maxFinishedAtMillis: Long?,
 )
+
+private fun LibraryCountsRow.toCounts(): LibraryCounts =
+    LibraryCounts(
+        all = allCount,
+        notStarted = notStarted,
+        reading = reading,
+        favourites = favourites,
+        finished = finished,
+        unsorted = unsorted,
+        audiobooks = audiobooks,
+        ebooks = ebooks,
+        pdfs = pdfs,
+    )
 
 /** The shared key of editions of one work; a blank work id leaves the edition alone. */
 internal fun workKeyOf(
@@ -305,6 +344,19 @@ private fun librarySortComparator(sort: LibrarySort): Comparator<CollapsedWork> 
 
         LibrarySort.Added -> {
             compareByDescending<CollapsedWork> { it.maxAddedAtMillis }
+                .thenBy { it.summary.title.lowercase() }
+                .thenBy { it.summary.id }
+        }
+
+        LibrarySort.RecentlyFinished -> {
+            compareBy<CollapsedWork> { it.maxFinishedAtMillis == null }
+                .thenByDescending { it.maxFinishedAtMillis ?: Long.MIN_VALUE }
+                .thenBy { it.summary.title.lowercase() }
+                .thenBy { it.summary.id }
+        }
+
+        LibrarySort.HighestRated -> {
+            compareByDescending<CollapsedWork> { it.summary.rating }
                 .thenBy { it.summary.title.lowercase() }
                 .thenBy { it.summary.id }
         }

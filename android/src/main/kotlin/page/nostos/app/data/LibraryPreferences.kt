@@ -45,6 +45,9 @@ class SharedPrefsLibraryChoicesStore(
                         ReadingStatus.entries.firstOrNull { it.name == stored }
                     },
                 downloaded = if (prefs.contains(KEY_DOWNLOADED)) prefs.getBoolean(KEY_DOWNLOADED, false) else null,
+                favourites = if (prefs.contains(KEY_FAVOURITES)) prefs.getBoolean(KEY_FAVOURITES, false) else null,
+                unsorted = if (prefs.contains(KEY_UNSORTED)) prefs.getBoolean(KEY_UNSORTED, false) else null,
+                format = prefs.getString(KEY_FORMAT, null),
             )
         return LibraryChoices(view = view, sort = sort, filter = filter)
     }
@@ -56,12 +59,26 @@ class SharedPrefsLibraryChoicesStore(
             putString(KEY_COLLECTION, choices.filter.collectionId)
             putString(KEY_TYPE, choices.filter.type?.name)
             putString(KEY_STATUS, choices.filter.status?.name)
+            putBooleanOrRemove(KEY_FAVOURITES, choices.filter.favourites)
+            putBooleanOrRemove(KEY_UNSORTED, choices.filter.unsorted)
+            putString(KEY_FORMAT, choices.filter.format)
             val downloaded = choices.filter.downloaded
             if (downloaded == null) {
                 remove(KEY_DOWNLOADED)
             } else {
                 putBoolean(KEY_DOWNLOADED, downloaded)
             }
+        }
+    }
+
+    private fun android.content.SharedPreferences.Editor.putBooleanOrRemove(
+        key: String,
+        value: Boolean?,
+    ) {
+        if (value == null) {
+            remove(key)
+        } else {
+            putBoolean(key, value)
         }
     }
 
@@ -73,5 +90,8 @@ class SharedPrefsLibraryChoicesStore(
         const val KEY_TYPE = "library_filter_type"
         const val KEY_STATUS = "library_filter_status"
         const val KEY_DOWNLOADED = "library_filter_downloaded"
+        const val KEY_FAVOURITES = "library_filter_favourites"
+        const val KEY_UNSORTED = "library_filter_unsorted"
+        const val KEY_FORMAT = "library_filter_format"
     }
 }

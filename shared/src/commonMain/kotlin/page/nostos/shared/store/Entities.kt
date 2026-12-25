@@ -78,6 +78,26 @@ internal data class BookEntity(
     val tracksJson: String? = null,
     /** JSON array of audio chapters, persisted as received. */
     val chaptersJson: String? = null,
+    /** Paper and PDF page count, when the server knows one. */
+    val pageCount: Int? = null,
+    /** The work's personal review. */
+    val personalReview: String? = null,
+    /** This edition's own rating exception, 0 when none. */
+    @ColumnInfo(defaultValue = "0")
+    val editionRating: Int = 0,
+    /** This edition's own review exception. */
+    val editionReview: String? = null,
+    val publisher: String? = null,
+    val placeOfPublication: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val edition: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val categories: String? = null,
+    val firstPublished: String? = null,
+    val editionDescription: String? = null,
+    val editionSubtitle: String? = null,
 )
 
 @Entity(
@@ -247,6 +267,23 @@ internal data class OutboxEntity(
     /** Incremented by every edit so a response never clears a newer edit. */
     val generation: Long,
     val queuedAtMillis: Long,
+    /** Small JSON payload for the library write kinds; null for the older kinds. */
+    val payload: String? = null,
+)
+
+/** The last definite server refusal of a queued library write, until dismissed. */
+@Entity(
+    tableName = "write_failures",
+    primaryKeys = ["kind", "entityId"],
+    indices = [Index("entityId")],
+)
+internal data class WriteFailureEntity(
+    /** [OutboxKinds] value. */
+    val kind: String,
+    val entityId: String,
+    val status: Int,
+    val message: String? = null,
+    val failedAtMillis: Long,
 )
 
 @Entity(tableName = "sync_cursors")
@@ -313,6 +350,10 @@ internal object OutboxKinds {
     const val TOPIC = "TOPIC"
     const val ANNOTATION = "ANNOTATION"
     const val PROGRESS = "PROGRESS"
+    const val COLLECTION = "COLLECTION"
+    const val BOOK_EDIT = "BOOK_EDIT"
+    const val COVER = "COVER"
+    const val BOOK_DELETE = "BOOK_DELETE"
 }
 
 internal object LocalFileStates {

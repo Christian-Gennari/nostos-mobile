@@ -9,10 +9,12 @@ import page.nostos.shared.auth.InMemoryTokenStore
 import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
 import page.nostos.shared.repository.SearchRepository
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.TopicRepository
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.configureNostosDatabase
@@ -59,6 +61,8 @@ class TestDevice(
     val openBooks: OpenBooks,
 ) {
     val library = LibraryRepository(database)
+    val bookEdit = BookEditRepository(database, clock, apiProvider = { api }, openBooks = openBooks)
+    val serverFeatures = ServerFeatures(database)
     val annotations = AnnotationRepository(database, clock)
     val topics = TopicRepository(database, clock)
     val progress = ProgressRepository(database, clock, openBooks)
@@ -82,8 +86,8 @@ fun createTestDevice(
     accountId: String? = null,
     captureSourceFor: suspend (String) -> String? = { null },
     pendingBookLocalIds: suspend () -> Set<String> = { emptySet() },
+    database: NostosDatabase = newInMemoryDatabase(),
 ): TestDevice {
-    val database = newInMemoryDatabase()
     val tokenStore = InMemoryTokenStore(token)
     val sessionStore =
         InMemorySessionStore(

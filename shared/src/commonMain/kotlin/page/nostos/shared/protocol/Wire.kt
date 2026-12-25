@@ -110,6 +110,100 @@ data class LibraryBookDto(
     val durationSeconds: Double? = null,
     val tracks: List<AudioTrackDto>? = null,
     val chapters: List<AudioChapterDto>? = null,
+    @SerialName("page_count")
+    val pageCount: Int? = null,
+    @SerialName("personal_review")
+    val personalReview: String? = null,
+    @SerialName("edition_rating")
+    val editionRating: Int = 0,
+    @SerialName("edition_review")
+    val editionReview: String? = null,
+    val publisher: String? = null,
+    @SerialName("place_of_publication")
+    val placeOfPublication: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val edition: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val categories: String? = null,
+    @SerialName("first_published")
+    val firstPublished: String? = null,
+    @SerialName("edition_description")
+    val editionDescription: String? = null,
+    @SerialName("edition_subtitle")
+    val editionSubtitle: String? = null,
+)
+
+@Serializable
+data class BookEditRequest(
+    val title: String? = null,
+    val subtitle: String? = null,
+    val author: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val narrator: String? = null,
+    val description: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val publisher: String? = null,
+    @SerialName("place_of_publication")
+    val placeOfPublication: String? = null,
+    @SerialName("published_date")
+    val publishedDate: String? = null,
+    val edition: String? = null,
+    @SerialName("page_count")
+    val pageCount: Int? = null,
+    val language: String? = null,
+    val categories: String? = null,
+    val series: String? = null,
+    val volume: String? = null,
+    @SerialName("first_published")
+    val firstPublished: String? = null,
+    @SerialName("edition_description")
+    val editionDescription: String? = null,
+    @SerialName("edition_subtitle")
+    val editionSubtitle: String? = null,
+    val rating: Int? = null,
+    val favourite: Boolean? = null,
+    @SerialName("personal_review")
+    val personalReview: String? = null,
+    @SerialName("edition_rating")
+    val editionRating: Int? = null,
+    @SerialName("edition_review")
+    val editionReview: String? = null,
+    @SerialName("finished_at")
+    val finishedAt: String? = null,
+    @SerialName("is_finished")
+    val isFinished: Boolean? = null,
+    @SerialName("collection_ids")
+    val collectionIds: List<String>? = null,
+)
+
+@Serializable
+data class CreateCollectionRequest(
+    val id: String? = null,
+    val name: String = "",
+    @SerialName("parent_id")
+    val parentId: String? = null,
+)
+
+@Serializable
+data class UpdateCollectionRequest(
+    val name: String = "",
+    @SerialName("parent_id")
+    val parentId: String? = null,
+)
+
+@Serializable
+data class LinkWorkRequest(
+    @SerialName("target_book_id")
+    val targetBookId: String = "",
+)
+
+@Serializable
+data class WorkSuggestionsResponse(
+    val books: List<LibraryBookDto> = emptyList(),
 )
 
 @Serializable

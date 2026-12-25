@@ -10,11 +10,14 @@ import page.nostos.shared.repository.AudioAnchorKind
 import page.nostos.shared.repository.AudioChapter
 import page.nostos.shared.repository.AudioTrack
 import page.nostos.shared.repository.Book
+import page.nostos.shared.repository.BookPatch
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.DownloadedBook
 import page.nostos.shared.repository.DownloadedCollectionLink
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.LocalTrackInfo
@@ -67,6 +70,7 @@ internal suspend fun OutboxDao.enqueue(
     kind: String,
     entityId: String,
     atMillis: Long,
+    payload: String? = null,
 ) {
     val existing = get(kind, entityId)
     upsert(
@@ -75,6 +79,7 @@ internal suspend fun OutboxDao.enqueue(
             entityId = entityId,
             generation = (existing?.generation ?: 0L) + 1L,
             queuedAtMillis = atMillis,
+            payload = payload,
         ),
     )
 }
@@ -211,7 +216,10 @@ internal fun placedStateFor(
     when {
         !cfiRange.isNullOrBlank() -> PlacedState.Placed
 
-        (sourceAnchorKind == "pdf_page" || sourceAnchorKind == "page") &&
+        (
+            sourceAnchorKind == "pdf_page" || sourceAnchorKind == "page" ||
+                sourceAnchorKind == "paper_page" || sourceAnchorKind == "physical_page"
+        ) &&
             (sourceAnchorValue?.toIntOrNull() ?: 0) > 0 -> PlacedState.Placed
 
         AudioAnchorKind.isAudio(sourceAnchorKind) && parseAudioSeconds(sourceAnchorValue) != null -> PlacedState.Placed
@@ -280,6 +288,22 @@ internal fun BookSummaryRow.toSummary(): BookSummary =
         lastReadAtMillis = lastReadAtMillis,
         favourite = favourite,
         rating = rating,
+        finishedAtMillis = finishedAtMillis,
+        pageCount = pageCount,
+        personalReview = personalReview,
+        editionRating = editionRating,
+        editionReview = editionReview,
+        publisher = publisher,
+        placeOfPublication = placeOfPublication,
+        isbn = isbn,
+        asin = asin,
+        edition = edition,
+        editor = editor,
+        translator = translator,
+        categories = categories,
+        firstPublished = firstPublished,
+        editionDescription = editionDescription,
+        editionSubtitle = editionSubtitle,
     )
 
 internal fun BookSearchRow.toSummary(): BookSummary =
@@ -337,6 +361,21 @@ internal fun BookEntity.toBook(): Book =
         durationSeconds = durationSeconds,
         tracks = decodeAudioTracks(tracksJson),
         chapters = decodeAudioChapters(chaptersJson),
+        pageCount = pageCount,
+        personalReview = personalReview,
+        editionRating = editionRating,
+        editionReview = editionReview,
+        publisher = publisher,
+        placeOfPublication = placeOfPublication,
+        isbn = isbn,
+        asin = asin,
+        edition = edition,
+        editor = editor,
+        translator = translator,
+        categories = categories,
+        firstPublished = firstPublished,
+        editionDescription = editionDescription,
+        editionSubtitle = editionSubtitle,
     )
 
 internal fun BookEntity.toSummary(): BookSummary =
@@ -357,6 +396,22 @@ internal fun BookEntity.toSummary(): BookSummary =
         lastReadAtMillis = lastReadAtMillis,
         favourite = favourite,
         rating = rating,
+        finishedAtMillis = finishedAtMillis,
+        pageCount = pageCount,
+        personalReview = personalReview,
+        editionRating = editionRating,
+        editionReview = editionReview,
+        publisher = publisher,
+        placeOfPublication = placeOfPublication,
+        isbn = isbn,
+        asin = asin,
+        edition = edition,
+        editor = editor,
+        translator = translator,
+        categories = categories,
+        firstPublished = firstPublished,
+        editionDescription = editionDescription,
+        editionSubtitle = editionSubtitle,
     )
 
 /**
@@ -390,7 +445,7 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         }
     val finishedValue =
         if (localProgress != null) {
-            if (parsedStatus == ReadingStatus.Finished) localProgress.updatedAtMillis else null
+            if (parsedStatus == ReadingStatus.Finished) wireFinished ?: localProgress.updatedAtMillis else null
         } else {
             wireFinished
         }
@@ -424,6 +479,21 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         fileUpdatedAt = fileUpdatedAt,
         mediaType = mediaType ?: "audiobook".takeIf { type == "audiobook" },
         durationSeconds = durationSeconds,
+        pageCount = pageCount,
+        personalReview = personalReview,
+        editionRating = editionRating,
+        editionReview = editionReview,
+        publisher = publisher,
+        placeOfPublication = placeOfPublication,
+        isbn = isbn,
+        asin = asin,
+        edition = edition,
+        editor = editor,
+        translator = translator,
+        categories = categories,
+        firstPublished = firstPublished,
+        editionDescription = editionDescription,
+        editionSubtitle = editionSubtitle,
         tracksJson =
             encodeAudioTracks(
                 tracks.orEmpty().map { track ->
@@ -454,6 +524,73 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
 internal fun LibraryBookDto.toEntity(): BookEntity = toEntity(localProgress = null)
 
 internal fun CollectionEntity.toCollection(): Collection = Collection(id, name, parentId)
+
+internal fun WriteFailureEntity.toModel(): LibraryWriteFailure? {
+    val kind = LibraryWriteKind.fromWire(kind) ?: return null
+    return LibraryWriteFailure(
+        kind = kind,
+        entityId = entityId,
+        status = status,
+        message = message,
+        failedAtMillis = failedAtMillis,
+    )
+}
+
+private fun String?.cleared(): String? = this?.takeIf { it.isNotEmpty() }
+
+/** Applies every field named in [patch] to this row; work-wide fields included. */
+internal fun BookEntity.withBookPatch(
+    patch: BookPatch,
+    nowMillis: Long,
+): BookEntity {
+    val updated = this
+    val clearedFinishedAt =
+        when {
+            patch.finishedAtMillis != null -> patch.finishedAtMillis
+            patch.isFinished == false -> null
+            patch.isFinished == true -> finishedAtMillis ?: nowMillis
+            else -> finishedAtMillis
+        }
+    return updated.copy(
+        title = patch.title ?: title,
+        author = patch.author.clearedOrKeep(author),
+        subtitle = patch.subtitle.clearedOrKeep(subtitle),
+        series = patch.series.clearedOrKeep(series),
+        volume = patch.volume.clearedOrKeep(volume),
+        language = patch.language.clearedOrKeep(language),
+        published = patch.publishedDate.clearedOrKeep(published),
+        description = patch.description.clearedOrKeep(description),
+        narrator = patch.narrator.clearedOrKeep(narrator),
+        rating = patch.rating?.coerceIn(0, 5) ?: rating,
+        favourite = patch.favourite ?: favourite,
+        finishedAtMillis = clearedFinishedAt,
+        pageCount = patch.pageCount ?: pageCount,
+        personalReview = patch.personalReview.clearedOrKeep(personalReview),
+        editionRating = patch.editionRating?.coerceIn(0, 5) ?: editionRating,
+        editionReview = patch.editionReview.clearedOrKeep(editionReview),
+        publisher = patch.publisher.clearedOrKeep(publisher),
+        placeOfPublication = patch.placeOfPublication.clearedOrKeep(placeOfPublication),
+        isbn = patch.isbn.clearedOrKeep(isbn),
+        asin = patch.asin.clearedOrKeep(asin),
+        edition = patch.edition.clearedOrKeep(edition),
+        editor = patch.editor.clearedOrKeep(editor),
+        translator = patch.translator.clearedOrKeep(translator),
+        categories = patch.categories.clearedOrKeep(categories),
+        firstPublished = patch.firstPublished.clearedOrKeep(firstPublished),
+        editionDescription = patch.editionDescription.clearedOrKeep(editionDescription),
+        editionSubtitle = patch.editionSubtitle.clearedOrKeep(editionSubtitle),
+    )
+}
+
+/** Applies only the work-wide fields of [patch] (rating, favourite, review). */
+internal fun BookEntity.withWorkPatch(patch: BookPatch): BookEntity =
+    copy(
+        rating = patch.rating?.coerceIn(0, 5) ?: rating,
+        favourite = patch.favourite ?: favourite,
+        personalReview = if (patch.personalReview != null) patch.personalReview.cleared() else personalReview,
+    )
+
+private fun String?.clearedOrKeep(existing: String?): String? = if (this == null) existing else this.takeIf { it.isNotEmpty() }
 
 internal fun AnnotationWithTopics.toAnnotation(): Annotation = annotation.toAnnotation(topicLinks.map { it.topicId })
 

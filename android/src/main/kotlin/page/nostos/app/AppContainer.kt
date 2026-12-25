@@ -80,6 +80,7 @@ import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.AssistantRepository
 import page.nostos.shared.repository.AudioRepository
+import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
 import page.nostos.shared.repository.EditionHandoff
@@ -90,6 +91,7 @@ import page.nostos.shared.repository.ProgressRepository
 import page.nostos.shared.repository.ReadingListRepository
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.TopicRepository
 import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.CaptureDatabase
@@ -233,6 +235,10 @@ class AppContainer(
     private var captureDatabase: CaptureDatabase = openCaptureDatabase(appContext, captureDatabaseName)
 
     lateinit var libraryRepository: LibraryRepository
+        private set
+    lateinit var bookEditRepository: BookEditRepository
+        private set
+    lateinit var serverFeatures: ServerFeatures
         private set
     lateinit var readingListRepository: ReadingListRepository
         private set
@@ -400,6 +406,14 @@ class AppContainer(
         if (::playerController.isInitialized) playerController.release()
         if (::clipPlayerController.isInitialized) clipPlayerController.release()
         libraryRepository = LibraryRepository(database)
+        serverFeatures = ServerFeatures(database)
+        bookEditRepository =
+            BookEditRepository(
+                db = database,
+                clock = clock,
+                apiProvider = { api },
+                openBooks = openBooks,
+            )
         annotationRepository = AnnotationRepository(database, clock)
         topicRepository = TopicRepository(database, clock)
         progressRepository = ProgressRepository(database, clock, openBooks)
