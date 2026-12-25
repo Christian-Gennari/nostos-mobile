@@ -1203,7 +1203,6 @@ class BookViewModel(
 
     override fun onCleared() {
         notesEditor?.viewModelScope?.cancel()
-        super.onCleared()
     }
 
     private fun NostosError.isOfflineLike(): Boolean =

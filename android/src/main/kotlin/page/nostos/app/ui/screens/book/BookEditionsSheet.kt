@@ -288,7 +288,11 @@ internal fun BookEditionsSheet(
             val candidates = localLinkCandidates(libraryBooks, book, state.query)
             if (candidates.truncated) {
                 Text(
-                    text = stringResource(R.string.book_editions_most_recent, candidates.shown.size),
+                    text = pluralStringResource(
+                            R.plurals.book_editions_most_recent,
+                            candidates.shown.size,
+                            candidates.shown.size,
+                        ),
                     modifier = Modifier.padding(bottom = NostosSpacing.small),
                     style = NostosType.detailMuted,
                     color = colors.muted,

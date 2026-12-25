@@ -1060,11 +1060,13 @@
     <string name="book_menu_replace_file">Replace file</string>
     <string name="book_favourite_add">Add to favourites</string>
 
-    <string name="book_status_change_title">Change reading status</string>
     <string name="book_reset_title">Reset to not started?</string>
     <string name="book_reset_place_single">clear your saved page position</string>
     <string name="book_reset_place_both">clear your place in both editions of this book</string>
-    <string name="book_reset_place_many">clear your place in all %1$d editions of this book</string>
+    <plurals name="book_reset_place_many">
+        <item quantity="one">clear your place in %1$d edition of this book</item>
+        <item quantity="other">clear your place in all %1$d editions of this book</item>
+    </plurals>
     <string name="book_reset_body">This will override your current progress and %1$s. The next time you open this book, it will start from the beginning.</string>
     <string name="book_reset_confirm">Reset progress</string>
     <string name="book_finish_prompt_title">Finish the other editions too?</string>
@@ -1108,9 +1110,15 @@
     <string name="book_edition_clear_this">Clear edition rating</string>
 
     <string name="book_edit_title">Edit book</string>
-    <string name="book_edit_subtitle_multi">%1$s · %2$d editions</string>
+    <plurals name="book_edit_subtitle_multi">
+        <item quantity="one">%1$s · %2$d edition</item>
+        <item quantity="other">%1$s · %2$d editions</item>
+    </plurals>
     <string name="book_edit_tab_book">The book</string>
-    <string name="book_edit_tab_book_hint">all %1$d editions</string>
+    <plurals name="book_edit_tab_book_hint">
+        <item quantity="one">%1$d edition</item>
+        <item quantity="other">all %1$d editions</item>
+    </plurals>
     <string name="book_edit_tab_edition">This edition</string>
     <string name="book_edit_author">Author</string>
     <string name="book_edit_subtitle">Subtitle</string>
@@ -1132,7 +1140,6 @@
     <string name="book_edit_placeholder_title">Book title</string>
     <string name="book_edit_placeholder_author">Primary author</string>
     <string name="book_edit_placeholder_subtitle">Subtitle</string>
-    <string name="book_edit_placeholder_description">Description</string>
     <string name="book_edit_placeholder_categories">Fiction, sci-fi…</string>
     <string name="book_edit_placeholder_series">Series name</string>
     <string name="book_edit_placeholder_volume">e.g. 1</string>
@@ -1161,7 +1168,6 @@
     <string name="book_edit_add_detail">Add a detail</string>
     <string name="book_edit_add_detail_label">Add %1$s</string>
     <string name="book_edit_change_cover">Change cover</string>
-    <string name="book_edit_uploading">Uploading…</string>
     <string name="book_edit_fill_isbn">Fill in from ISBN</string>
     <string name="book_edit_lookup_filled">Filled in empty fields.</string>
     <string name="book_edit_lookup_nothing">Every field the lookup knows already has a value.</string>
@@ -1185,7 +1191,10 @@
     <string name="book_editions_unlink">Unlink</string>
     <string name="book_editions_link_another">Link another book</string>
     <string name="book_editions_search_placeholder">Search your library…</string>
-    <string name="book_editions_most_recent">Showing the %1$d most recent. Search to narrow.</string>
+    <plurals name="book_editions_most_recent">
+        <item quantity="one">Showing the most recent. Search to narrow.</item>
+        <item quantity="other">Showing the %1$d most recent. Search to narrow.</item>
+    </plurals>
     <string name="book_editions_searching">Searching…</string>
     <string name="book_editions_no_matching">No matching books to link.</string>
     <string name="book_editions_no_other">No other books to link.</string>

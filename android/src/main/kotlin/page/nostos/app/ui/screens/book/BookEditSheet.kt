@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -203,7 +204,12 @@ internal fun BookEditScreen(
             Text(
                 text =
                     if (edit.editionCount > 1) {
-                        stringResource(R.string.book_edit_subtitle_multi, book.title, edit.editionCount)
+                        pluralStringResource(
+                            R.plurals.book_edit_subtitle_multi,
+                            edit.editionCount,
+                            book.title,
+                            edit.editionCount,
+                        )
                     } else {
                         book.title
                     },
@@ -256,7 +262,11 @@ internal fun BookEditScreen(
                 }
                 val editionHint =
                     if (edit.activeTab == BookEditTab.Book) {
-                        stringResource(R.string.book_edit_tab_book_hint, edit.editionCount)
+                        pluralStringResource(
+                            R.plurals.book_edit_tab_book_hint,
+                            edit.editionCount,
+                            edit.editionCount,
+                        )
                     } else {
                         val format = editionFormatLabel(edit.draft.type, book.format)
                         val statement = edit.draft.edition.trim()

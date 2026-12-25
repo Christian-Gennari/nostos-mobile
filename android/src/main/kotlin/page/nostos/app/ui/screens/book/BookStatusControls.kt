@@ -424,14 +424,20 @@ internal fun ResetProgressDialog(
     onDismiss: () -> Unit,
 ) {
     val place =
-        stringResource(
-            when {
-                otherEditionCount == 0 -> R.string.book_reset_place_single
-                otherEditionCount == 1 -> R.string.book_reset_place_both
-                else -> R.string.book_reset_place_many
-            },
-            otherEditionCount + 1,
-        )
+        when (otherEditionCount) {
+            0 -> {
+                stringResource(R.string.book_reset_place_single)
+            }
+
+            1 -> {
+                stringResource(R.string.book_reset_place_both)
+            }
+
+            else -> {
+                val count = otherEditionCount + 1
+                pluralStringResource(R.plurals.book_reset_place_many, count, count)
+            }
+        }
     NostosDialog(
         title = stringResource(R.string.book_reset_title),
         body = stringResource(R.string.book_reset_body, place),

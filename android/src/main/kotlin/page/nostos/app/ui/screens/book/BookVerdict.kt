@@ -330,6 +330,7 @@ internal fun BookReviewSheet(
                 value = editor.draft,
                 onValueChange = actions.onReviewDraftChange,
                 label = stringResource(R.string.book_my_review),
+                placeholder = stringResource(R.string.book_review_placeholder),
                 modifier = Modifier.testTag("book-review-field"),
             )
             if (editor.hadReview) {
