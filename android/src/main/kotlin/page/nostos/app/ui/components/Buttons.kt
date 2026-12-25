@@ -3,7 +3,9 @@ package page.nostos.app.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -13,7 +15,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -41,13 +42,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -125,96 +123,60 @@ private fun NostosButtonImpl(
         } else {
             MaterialTheme.typography.labelLarge
         }
-    val elevation = if (style == NostosButtonStyle.Primary && enabled) 1.dp else 0.dp
+    val elevation = if (style == NostosButtonStyle.Primary && enabled) NostosSizes.buttonShadow else 0.dp
+    val width = if (compact) Modifier else Modifier.fillMaxWidth()
+    // The outer box is the 48 dp touch target; the inner one is the button as drawn.
     Box(
         modifier =
             modifier
-                .then(if (compact) Modifier else Modifier.fillMaxWidth())
+                .then(width)
                 .heightIn(min = NostosSizes.touchTarget)
                 .widthIn(min = NostosSizes.touchTarget)
-                .alpha(if (enabled) 1f else DISABLED_ALPHA)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
+        Row(
             modifier =
                 Modifier
-                    .then(if (compact) Modifier else Modifier.fillMaxWidth())
-                    .clearAndSetSemantics {},
-        ) {
-            Button(
-                onClick = {},
-                enabled = false,
-                modifier =
-                    Modifier
-                        .then(if (compact) Modifier else Modifier.fillMaxWidth())
-                        .heightIn(min = height),
-                shape = shape,
-                colors =
-                    ButtonDefaults.buttonColors(
-                        containerColor = containerColor,
-                        contentColor = contentColor,
-                        disabledContainerColor = containerColor,
-                        disabledContentColor = contentColor,
-                    ),
-                elevation =
-                    ButtonDefaults.buttonElevation(
-                        defaultElevation = elevation,
-                        pressedElevation = elevation,
-                        focusedElevation = elevation,
-                        hoveredElevation = elevation,
-                        disabledElevation = elevation,
-                    ),
-                border = border,
-                contentPadding = contentPadding,
-            ) {
-                if (leadingIcon == null) {
-                    Text(
-                        text = text,
-                        style = textStyle,
-                        textAlign = TextAlign.Center,
-                        maxLines = maxLines,
-                        softWrap = softWrap,
-                        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
-                    )
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            painter = leadingIcon,
-                            contentDescription = null,
-                            modifier = Modifier.size(NostosSizes.iconSmall),
-                        )
-                        Spacer(Modifier.widthIn(min = leadingIconSpacing))
-                        Text(
-                            text = text,
-                            style = textStyle,
-                            textAlign = TextAlign.Center,
-                            maxLines = maxLines,
-                            softWrap = softWrap,
-                            overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
-                        )
-                    }
-                }
-            }
-        }
-        Box(
-            modifier =
-                Modifier
-                    .matchParentSize()
+                    .then(width)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = if (enabled) 1f else DISABLED_ALPHA
+                    }.shadow(elevation, shape)
+                    .background(containerColor, shape)
+                    .then(if (border == null) Modifier else Modifier.border(border, shape))
                     .clip(shape)
-                    .clickable(
-                        enabled = enabled,
-                        role = Role.Button,
-                        interactionSource = interactionSource,
-                        indication = ripple(),
-                        onClick = onClick,
-                    ).semantics {
-                        this[SemanticsProperties.Text] = listOf(AnnotatedString(text))
-                    },
-        )
+                    .indication(interactionSource, ripple())
+                    .heightIn(min = height)
+                    .padding(contentPadding),
+            horizontalArrangement = Arrangement.spacedBy(leadingIconSpacing, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    painter = leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(NostosSizes.iconSmall),
+                    tint = contentColor,
+                )
+            }
+            Text(
+                text = text,
+                style = textStyle,
+                color = contentColor,
+                textAlign = TextAlign.Center,
+                maxLines = maxLines,
+                softWrap = softWrap,
+                overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
+            )
+        }
     }
 }
 

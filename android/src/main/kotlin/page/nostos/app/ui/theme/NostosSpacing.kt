@@ -20,6 +20,7 @@ object NostosSpacing {
 object NostosSizes {
     val buttonHeight = 44.dp
     val buttonCompactHeight = 36.dp
+    val buttonShadow = 1.dp
     val buttonCompactPaddingHorizontal = 14.dp
     val corner = 8.dp
     val iconButtonCorner = 6.dp
@@ -74,7 +75,7 @@ object NostosSizes {
 
     // Chips and notices.
     val chipCloseIcon = 12.dp
-    const val CHIP_SELECTED_FILL_ALPHA = 0.12f
+    const val CHIP_SELECTED_FILL_ALPHA = 0.10f
     const val CHIP_SELECTED_BORDER_ALPHA = 0.35f
     val noticePadding = NostosSpacing.large
     const val NOTICE_DANGER_FILL_ALPHA = 0.07f

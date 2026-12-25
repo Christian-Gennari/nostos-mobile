@@ -28,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -221,13 +217,6 @@ private fun NostosField(
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(NostosSizes.corner)
     var focused by remember { mutableStateOf(false) }
-    var rootFocused by remember { mutableStateOf(false) }
-    val fieldFocus = remember { FocusRequester() }
-    LaunchedEffect(rootFocused) {
-        if (rootFocused) {
-            runCatching { fieldFocus.requestFocus() }
-        }
-    }
     val borderColor =
         when {
             isError -> colors.error
@@ -240,10 +229,7 @@ private fun NostosField(
     val verticalPadding = if (multiline) NostosSizes.fieldPaddingVertical else NostosSpacing.none
     Column(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .onFocusChanged { rootFocused = it.isFocused }
-                .focusTarget(),
+            modifier.fillMaxWidth(),
     ) {
         if (label != null) {
             Text(
@@ -286,7 +272,6 @@ private fun NostosField(
                     Modifier
                         .weight(1f)
                         .heightIn(min = minHeight)
-                        .focusRequester(fieldFocus)
                         .onFocusChanged { focused = it.isFocused }
                         .semantics {
                             if (contentDescription != null) this.contentDescription = contentDescription
@@ -475,7 +460,7 @@ fun NostosCheckbox(
 
 /**
  * The design's filter chip inside a 48 dp touch target. The pill is drawn
- * 32 dp high and gets a 12% accent fill when selected.
+ * 32 dp high and gets a 10% accent fill when selected.
  */
 @Composable
 fun NostosChip(

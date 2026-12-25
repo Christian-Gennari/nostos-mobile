@@ -115,7 +115,7 @@ class ThemeContrastTest {
     @Test
     fun chipsAndHighlightPensStayReadable() {
         for ((name, colors) in themes()) {
-            val selectedChipBackground = blendOver(colors.accent.copy(alpha = 0.12f), colors.surface)
+            val selectedChipBackground = blendOver(colors.accent.copy(alpha = NostosSizes.CHIP_SELECTED_FILL_ALPHA), colors.surface)
             assertAtLeast("$name selected chip label", contrast(colors.accent, selectedChipBackground), 4.5)
             assertAtLeast("$name unselected chip label", contrast(colors.lightText, colors.hover), 4.5)
             assertAtLeast(
