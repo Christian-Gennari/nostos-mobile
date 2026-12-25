@@ -25,6 +25,14 @@ val AssistantJson: Json =
 @Serializable
 data class AssistantStatusWire(
     val available: Boolean = false,
+    val voiceAvailable: Boolean = false,
+)
+
+@Serializable
+data class AssistantTranscriptionResponseWire(
+    val text: String = "",
+    val language: String? = null,
+    val durationSeconds: Double? = null,
 )
 
 @Serializable

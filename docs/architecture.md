@@ -131,6 +131,8 @@ about 64 characters before and after it.
 - Unpairing deletes books, notes and the token from the phone. If changes have
   not synced, the app says so first.
 - No analytics or trackers. Crash reports are shared only if the person chooses to.
+- Ask Nostos voice notes are recorded only into the app cache and deleted after transcription, on cancel and at app start. The app asks for `RECORD_AUDIO` on the first tap and never logs audio or text.
+- Settings links to the web app carry only the paired server's origin and a fixed section path; feedback opens `https://nostos.page/feedback?from=app` only on Nostos Cloud. No token, email or personal value goes in a URL.
 
 ## Tests
 

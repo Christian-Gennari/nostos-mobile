@@ -8,6 +8,9 @@ const val NOSTOS_CLOUD_ORIGIN: String = "https://app.nostos.page"
 /** The Nostos Cloud account and billing management page. */
 const val NOSTOS_CLOUD_ACCOUNT_URL: String = "https://nostos.page/account"
 
+/** Where Nostos Cloud accounts send feedback from the app; never carries personal data. */
+const val NOSTOS_FEEDBACK_URL: String = "https://nostos.page/feedback?from=app"
+
 /** Returns true when [origin] points at Nostos Cloud (`nostos.page` or any subdomain). */
 fun isNostosCloudOrigin(origin: String?): Boolean {
     val host = formatOriginHost(origin)?.lowercase() ?: return false

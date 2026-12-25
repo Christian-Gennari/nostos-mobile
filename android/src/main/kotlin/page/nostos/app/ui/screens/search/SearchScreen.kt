@@ -63,6 +63,7 @@ import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.util.topicNameKey
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.Topic
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -80,10 +81,33 @@ fun SearchScreen(
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     onAskQuery: ((String) -> Unit)? = null,
+    onOpenCollection: (String) -> Unit = {},
+    onCommand: (SearchCommandId) -> Unit = {},
+    assistantAvailable: Boolean = false,
 ) {
     val colors = NostosTheme.colors
     val keyboard = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
+    val darkTheme = !colors.isLight
+    val parsedQuery = parseSearchQuery(state.query)
+    val effectiveScope = if (state.term.isEmpty() && state.query.isNotBlank()) parsedQuery.scope else state.scope
+    val effectiveTerm = if (state.term.isEmpty() && state.query.isNotBlank()) parsedQuery.term else state.term
+    val commandEntries =
+        searchCommandSpecs(darkTheme = darkTheme, assistantAvailable = assistantAvailable).map { spec ->
+            SearchCommandEntry(
+                id = spec.id,
+                label = stringResource(spec.labelRes),
+                sub = stringResource(spec.subRes),
+                keywords = stringResource(spec.keywordsRes),
+                iconRes = spec.iconRes,
+            )
+        }
+    val visibleCommands =
+        if (effectiveScope == SearchScope.All || effectiveScope == SearchScope.Commands) {
+            matchSearchCommands(effectiveTerm, commandEntries)
+        } else {
+            emptyList()
+        }
     LaunchedEffect(onBack) {
         if (onBack != null && state.query.isBlank()) {
             runCatching { focusRequester.requestFocus() }
@@ -124,6 +148,12 @@ fun SearchScreen(
                             onSubmitSearch()
                         },
                         modifier = Modifier.focusRequester(focusRequester),
+                    )
+                    Text(
+                        text = stringResource(R.string.search_scope_hint),
+                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
                     )
                 }
             }
@@ -174,6 +204,52 @@ fun SearchScreen(
                             SearchPrompt()
                         }
                     }
+                    if (visibleCommands.isNotEmpty()) {
+                        item(key = "search-commands-heading") {
+                            SearchGroupHeading(
+                                title = stringResource(R.string.search_group_commands),
+                                count = visibleCommands.size,
+                            )
+                        }
+                        items(
+                            items = visibleCommands,
+                            key = { command -> "command-${command.id.name}" },
+                        ) { command ->
+                            SearchCommandRow(
+                                command = command,
+                                onClick = { onCommand(command.id) },
+                            )
+                        }
+                    }
+                }
+
+                effectiveScope == SearchScope.Commands -> {
+                    if (visibleCommands.isNotEmpty()) {
+                        item(key = "search-commands-heading") {
+                            SearchGroupHeading(
+                                title = stringResource(R.string.search_group_commands),
+                                count = visibleCommands.size,
+                            )
+                        }
+                        items(
+                            items = visibleCommands,
+                            key = { command -> "command-${command.id.name}" },
+                        ) { command ->
+                            SearchCommandRow(
+                                command = command,
+                                onClick = { onCommand(command.id) },
+                            )
+                        }
+                    } else {
+                        item(key = "search-empty") {
+                            SearchEmptyState(
+                                body = stringResource(R.string.search_no_matches_commands_body, effectiveTerm),
+                                askLabel = null,
+                                onAsk = null,
+                                onClear = { onQueryChange("") },
+                            )
+                        }
+                    }
                 }
 
                 state.error -> {
@@ -207,30 +283,47 @@ fun SearchScreen(
                     // Searching is quick on this phone; nothing is shown for the first 300 ms.
                 }
 
-                state.isEmpty -> {
+                state.isEmpty && visibleCommands.isEmpty() -> {
                     item(key = "search-empty") {
-                        val trimmed = state.query.trim()
-                        EmptyState(
-                            title = stringResource(R.string.search_no_matches_title),
-                            body = stringResource(R.string.search_no_matches_body, trimmed),
-                        ) {
-                            if (onAskQuery != null && trimmed.isNotEmpty()) {
-                                NostosButton(
-                                    text = stringResource(R.string.search_ask_nostos, trimmed),
-                                    onClick = {
+                        val trimmed = effectiveTerm
+                        val body =
+                            when (effectiveScope) {
+                                SearchScope.Topics -> {
+                                    stringResource(R.string.search_no_matches_topics_body, trimmed)
+                                }
+
+                                SearchScope.Books -> {
+                                    stringResource(R.string.search_no_matches_books_body, trimmed)
+                                }
+
+                                SearchScope.Commands -> {
+                                    stringResource(R.string.search_no_matches_commands_body, trimmed)
+                                }
+
+                                SearchScope.All -> {
+                                    stringResource(R.string.search_no_matches_body, trimmed)
+                                }
+                            }
+                        val askLabel =
+                            if (effectiveScope == SearchScope.All && onAskQuery != null && trimmed.isNotEmpty()) {
+                                stringResource(R.string.search_ask_nostos, trimmed)
+                            } else {
+                                null
+                            }
+                        SearchEmptyState(
+                            body = body,
+                            askLabel = askLabel,
+                            onAsk =
+                                if (askLabel != null && onAskQuery != null) {
+                                    {
                                         keyboard?.hide()
                                         onAskQuery(trimmed)
-                                    },
-                                    leadingIcon = painterResource(R.drawable.ic_sparkle),
-                                )
-                                Spacer(Modifier.height(NostosSpacing.small))
-                            }
-                            NostosButton(
-                                text = stringResource(R.string.search_clear),
-                                onClick = { onQueryChange("") },
-                                style = NostosButtonStyle.Outline,
-                            )
-                        }
+                                    }
+                                } else {
+                                    null
+                                },
+                            onClear = { onQueryChange("") },
+                        )
                     }
                 }
 
@@ -248,7 +341,7 @@ fun SearchScreen(
                         ) { book ->
                             SearchBookRow(
                                 book = book,
-                                query = state.query,
+                                query = effectiveTerm,
                                 onClick = {
                                     onRecordSearch()
                                     onOpenBook(book.id)
@@ -269,7 +362,7 @@ fun SearchScreen(
                         ) { note ->
                             SearchNoteRow(
                                 note = note,
-                                query = state.query,
+                                query = effectiveTerm,
                                 topicIdsByName = state.allTopicIdsByName,
                                 onOpenTopic = onOpenTopic,
                                 onClick = {
@@ -292,7 +385,7 @@ fun SearchScreen(
                         ) { topic ->
                             SearchTopicRow(
                                 topic = topic,
-                                query = state.query,
+                                query = effectiveTerm,
                                 onClick = {
                                     onRecordSearch()
                                     onOpenTopic(topic.id)
@@ -300,10 +393,163 @@ fun SearchScreen(
                             )
                         }
                     }
+                    if (state.collections.isNotEmpty()) {
+                        item(key = "search-collections-heading") {
+                            SearchGroupHeading(
+                                title = stringResource(R.string.search_group_collections),
+                                count = state.collections.size,
+                            )
+                        }
+                        items(
+                            items = state.collections,
+                            key = { collection -> "collection-${collection.id}" },
+                        ) { collection ->
+                            SearchCollectionRow(
+                                collection = collection,
+                                query = effectiveTerm,
+                                onClick = {
+                                    onRecordSearch()
+                                    onOpenCollection(collection.id)
+                                },
+                            )
+                        }
+                    }
+                    if (visibleCommands.isNotEmpty()) {
+                        item(key = "search-commands-heading") {
+                            SearchGroupHeading(
+                                title = stringResource(R.string.search_group_commands),
+                                count = visibleCommands.size,
+                            )
+                        }
+                        items(
+                            items = visibleCommands,
+                            key = { command -> "command-${command.id.name}" },
+                        ) { command ->
+                            SearchCommandRow(
+                                command = command,
+                                onClick = { onCommand(command.id) },
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SearchEmptyState(
+    body: String,
+    askLabel: String?,
+    onAsk: (() -> Unit)?,
+    onClear: () -> Unit,
+) {
+    EmptyState(
+        title = stringResource(R.string.search_no_matches_title),
+        body = body,
+    ) {
+        if (onAsk != null && askLabel != null) {
+            NostosButton(
+                text = askLabel,
+                onClick = onAsk,
+                leadingIcon = painterResource(R.drawable.ic_sparkle),
+            )
+            Spacer(Modifier.height(NostosSpacing.small))
+        }
+        NostosButton(
+            text = stringResource(R.string.search_clear),
+            onClick = onClear,
+            style = NostosButtonStyle.Outline,
+        )
+    }
+}
+
+@Composable
+private fun SearchCollectionRow(
+    collection: Collection,
+    query: String,
+    onClick: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val openLabel = stringResource(R.string.search_open_collection, collection.name)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = openLabel,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) { role = Role.Button }
+                .padding(vertical = NostosSizes.listRowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_folder),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            SearchMarkedText(
+                text = collection.name,
+                query = query,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                text = stringResource(R.string.search_collection_sub),
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
+    }
+    LineDivider()
+}
+
+@Composable
+private fun SearchCommandRow(
+    command: SearchCommandEntry,
+    onClick: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = command.label,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) { role = Role.Button }
+                .padding(vertical = NostosSizes.listRowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+    ) {
+        Icon(
+            painter = painterResource(command.iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = command.label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+            Text(
+                text = command.sub,
+                modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
+    }
+    LineDivider()
 }
 
 @Composable
