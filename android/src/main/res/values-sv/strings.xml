@@ -929,6 +929,7 @@
     <string name="brain_topic_often_empty">Inget annat ämne delar anteckningar med det här än.</string>
     <string name="brain_topic_show_on_map">Visa på kartan</string>
     <string name="brain_topic_used_in">Används i</string>
+    <string name="brain_topic_used_in_more_chip">+%1$d</string>
     <plurals name="brain_topic_used_in_more">
         <item quantity="one">%1$d dokument till</item>
         <item quantity="other">%1$d dokument till</item>

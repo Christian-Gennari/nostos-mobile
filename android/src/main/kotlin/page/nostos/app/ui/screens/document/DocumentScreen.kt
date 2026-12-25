@@ -255,11 +255,22 @@ private fun KeptNoteRow(
                 color = if (quote != null) colors.muted else colors.text,
             )
         }
+        val bookTitle = note.bookTitle?.takeIf { it.isNotBlank() }
+        val bookAuthor = note.bookAuthor?.takeIf { it.isNotBlank() }
         val meta =
-            listOfNotNull(
-                note.bookTitle?.takeIf { it.isNotBlank() },
-                note.bookAuthor?.takeIf { it.isNotBlank() },
-            ).joinToString(" · ")
+            when {
+                bookTitle != null && bookAuthor != null -> {
+                    stringResource(R.string.book_meta_join, bookTitle, bookAuthor)
+                }
+
+                bookTitle != null -> {
+                    bookTitle
+                }
+
+                else -> {
+                    bookAuthor.orEmpty()
+                }
+            }
         if (meta.isNotEmpty()) {
             Text(
                 text = meta,

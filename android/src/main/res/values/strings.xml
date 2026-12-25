@@ -929,6 +929,7 @@
     <string name="brain_topic_often_empty">No other topic shares notes with this one yet.</string>
     <string name="brain_topic_show_on_map">Show on map</string>
     <string name="brain_topic_used_in">Used in</string>
+    <string name="brain_topic_used_in_more_chip">+%1$d</string>
     <plurals name="brain_topic_used_in_more">
         <item quantity="one">%1$d more document</item>
         <item quantity="other">%1$d more documents</item>

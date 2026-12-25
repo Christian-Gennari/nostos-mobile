@@ -71,7 +71,7 @@ fun BrainTopicUsedIn(
             val moreLabel = pluralStringResource(R.plurals.brain_topic_used_in_more, rest.size, rest.size)
             Box {
                 NostosChip(
-                    label = "+${rest.size}",
+                    label = stringResource(R.string.brain_topic_used_in_more_chip, rest.size),
                     selected = false,
                     onClick = { menuOpen = true },
                     modifier =
