@@ -114,7 +114,7 @@ fun SettingsScreen(
             state.prompt !is UnpairPrompt.SyncFailed
         ) {
             Spacer(Modifier.height(NostosSpacing.large))
-            HelpTextNotice(help = errorHelp(lastError)) {
+            HelpTextNotice(help = errorHelp(lastError), danger = true) {
                 NostosButton(
                     text = stringResource(R.string.action_try_again),
                     onClick = onSyncNow,
@@ -274,7 +274,7 @@ fun SettingsScreen(
                 NostosButton(
                     text = stringResource(R.string.settings_unpair),
                     onClick = onUnpairClicked,
-                    style = NostosButtonStyle.Outline,
+                    style = NostosButtonStyle.Danger,
                 )
             }
 
@@ -286,6 +286,7 @@ fun SettingsScreen(
                     NostosButton(
                         text = stringResource(R.string.settings_unpair_action),
                         onClick = onUnpairAnyway,
+                        style = NostosButtonStyle.Danger,
                     )
                     Spacer(Modifier.height(NostosSpacing.small))
                     NostosButton(
@@ -314,7 +315,7 @@ fun SettingsScreen(
                     NostosButton(
                         text = stringResource(R.string.settings_unpair_anyway),
                         onClick = onUnpairAnyway,
-                        style = NostosButtonStyle.Outline,
+                        style = NostosButtonStyle.Danger,
                     )
                     Spacer(Modifier.height(NostosSpacing.small))
                     NostosButton(
@@ -347,6 +348,7 @@ fun SettingsScreen(
                 HelpNotice(
                     title = title,
                     body = stringResource(R.string.settings_sentence_join, errorBody, stringResource(R.string.settings_unpair_sync_failed)),
+                    danger = true,
                 ) {
                     NostosButton(
                         text = stringResource(R.string.settings_sync_first),
@@ -356,7 +358,7 @@ fun SettingsScreen(
                     NostosButton(
                         text = stringResource(R.string.settings_unpair_anyway),
                         onClick = onUnpairAnyway,
-                        style = NostosButtonStyle.Outline,
+                        style = NostosButtonStyle.Danger,
                     )
                     Spacer(Modifier.height(NostosSpacing.small))
                     NostosButton(

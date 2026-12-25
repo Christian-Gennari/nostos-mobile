@@ -76,8 +76,8 @@ fun QuietNotice(
 @Composable
 fun HelpNotice(
     title: String,
-    body: String,
     modifier: Modifier = Modifier,
+    body: String? = null,
     danger: Boolean = false,
     actions: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
@@ -97,12 +97,14 @@ fun HelpNotice(
             style = MaterialTheme.typography.titleMedium,
             color = if (danger) colors.error else colors.text,
         )
-        Spacer(Modifier.height(NostosSpacing.xSmall))
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
-        )
+        if (body != null) {
+            Spacer(Modifier.height(NostosSpacing.xSmall))
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.muted,
+            )
+        }
         if (actions != null) {
             Column(
                 modifier = Modifier.padding(top = NostosSpacing.medium),
