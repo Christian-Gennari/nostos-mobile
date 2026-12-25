@@ -60,18 +60,34 @@ asks for it.
 5. **Position moves by most recent time.** If another device is ahead while the
    book is open in the reader, the reader offers a quiet "Jump to 42%". When the
    book is closed, the newer position is applied to the local progress at once.
-6. **Order of a sync:** topics, annotations, progress, library, downloads.
-7. **Capture has its own database and queues.** To read list entries, offline
+6. **Order of a sync:** topics, annotations, collections created or changed,
+   progress, book edits, covers, deletes, library, downloads. Progress goes
+   before book edits so an explicit finished date applies after the status.
+   Rating, favourite and review are the work's: a local edit writes every local
+   edition with the same work id, and a pending edit wins over the library
+   snapshot until the server confirms it.
+7. **Library writes are optimistic and safe to reject.** Books, covers and
+   collections are written to Room with an outbox row in one transaction, and
+   repeated edits merge into one pending patch. A network error keeps the row;
+   a definite server rejection (400, 404, 409, 422) drops the row without
+   blocking the queue, records the refusal for a screen to show, and makes the
+   next snapshot restore the server's version. Editions link, unlink and
+   suggestions use the network directly and refresh the library afterwards.
+   A paper book's page is saved as locator `{"page":n}` with
+   `floor(page / pageCount * 100)` percent (clamped 1..100, 0 without a page
+   count); the last page counts as finished. A paper note anchor is sent as
+   `physical_page`; older local `page` rows still read and sync the same way.
+8. **Capture has its own database and queues.** To read list entries, offline
    paper book creation and resumable shared-file uploads live in
    `CaptureDatabase` (`nostos-capture.db`). Notes still go through the
    `AnnotationRepository` outbox; their capture source and any pending local
    book id travel with the note when it syncs. An offline paper book is an
    optimistic local book until `POST /mobile/v1/books` returns the server id,
    then its notes and list links move to that id before they sync.
-8. **Capture tools stay offline and free of Google Play Services.** Photo OCR
+9. **Capture tools stay offline and free of Google Play Services.** Photo OCR
    uses bundled Tesseract fast models (`eng` and `swe`) and barcode scanning
    uses ZXing with CameraX `ImageAnalysis`.
-9. **Downloads are a persistent local queue.** Each book has one row in
+10. **Downloads are a persistent local queue.** Each book has one row in
    `local_files` with its state (`QUEUED`, `RUNNING`, `PAUSED`,
    `WAITING_WIFI`, `FAILED`, `DONE`), bytes, total, etag and `.part` path.
    Resuming sends an HTTP Range request, completion renames the `.part` file

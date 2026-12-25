@@ -199,7 +199,7 @@ class CaptureRepositoryTest {
                         .get(annotationId)
                 assertNotNull(localNote)
                 assertEquals(localBookId, localNote.bookId)
-                assertEquals("page", localNote.sourceAnchorKind)
+                assertEquals("physical_page", localNote.sourceAnchorKind)
                 assertEquals("42", localNote.sourceAnchorValue)
 
                 // A main sync before the capture sync must not drop the note.
@@ -242,7 +242,7 @@ class CaptureRepositoryTest {
                 val serverNote = harness.server.notesSnapshot().firstOrNull { it.id == annotationId }
                 assertNotNull(serverNote)
                 assertEquals(created.id, serverNote.bookId)
-                assertEquals("unknown", serverNote.sourceAnchorKind)
+                assertEquals("physical_page", serverNote.sourceAnchorKind)
                 assertEquals("42", serverNote.sourceAnchorValue)
                 assertEquals(CaptureSources.QUICK_NOTE, serverNote.captureSource)
                 assertNull(

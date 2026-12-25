@@ -94,6 +94,8 @@ enum class LibrarySort {
     Author,
     Recent,
     Added,
+    RecentlyFinished,
+    HighestRated,
 }
 
 /** Filters of the library grid; null members do not filter. */
@@ -102,6 +104,28 @@ data class LibraryFilter(
     val type: BookType? = null,
     val status: ReadingStatus? = null,
     val downloaded: Boolean? = null,
+    val favourites: Boolean? = null,
+    /** True keeps books in no collection; false keeps books in at least one. */
+    val unsorted: Boolean? = null,
+    /** Format such as `pdf`; see [FORMAT_PDF]. */
+    val format: String? = null,
+) {
+    companion object {
+        const val FORMAT_PDF = "pdf"
+    }
+}
+
+/** Counts of distinct works for the library sidebar, matching the web status counts. */
+data class LibraryCounts(
+    val all: Int = 0,
+    val notStarted: Int = 0,
+    val reading: Int = 0,
+    val favourites: Int = 0,
+    val finished: Int = 0,
+    val unsorted: Int = 0,
+    val audiobooks: Int = 0,
+    val ebooks: Int = 0,
+    val pdfs: Int = 0,
 )
 
 /** Light book data for a grid, desk or edition list; never note bodies. */
@@ -129,6 +153,22 @@ data class BookSummary(
     val editionCount: Int = 1,
     /** Distinct edition types of this work, in a stable order. */
     val editionTypes: List<BookType> = listOf(type),
+    val finishedAtMillis: Long? = null,
+    val pageCount: Int? = null,
+    val personalReview: String? = null,
+    val editionRating: Int = 0,
+    val editionReview: String? = null,
+    val publisher: String? = null,
+    val placeOfPublication: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val edition: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val categories: String? = null,
+    val firstPublished: String? = null,
+    val editionDescription: String? = null,
+    val editionSubtitle: String? = null,
 )
 
 /** The home desk: the book to continue and the other open books. */
@@ -254,6 +294,21 @@ data class Book(
     val durationSeconds: Double? = null,
     val tracks: List<AudioTrack> = emptyList(),
     val chapters: List<AudioChapter> = emptyList(),
+    val pageCount: Int? = null,
+    val personalReview: String? = null,
+    val editionRating: Int = 0,
+    val editionReview: String? = null,
+    val publisher: String? = null,
+    val placeOfPublication: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val edition: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val categories: String? = null,
+    val firstPublished: String? = null,
+    val editionDescription: String? = null,
+    val editionSubtitle: String? = null,
 ) {
     /** The server file fingerprint this book row was synced with, if any. */
     val fileFingerprint: String?
@@ -389,6 +444,239 @@ data class TopicDraft(
     val kindId: String? = null,
     val kindSource: String? = null,
 )
+
+/**
+ * A patch for one book. Only fields that are not null change; a text field
+ * clears with an empty string, [rating] and [editionRating] clear with 0 and
+ * [collectionIds] replaces the whole set (an empty list clears it).
+ */
+@Serializable
+data class BookPatch(
+    val title: String? = null,
+    val subtitle: String? = null,
+    val author: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val narrator: String? = null,
+    val description: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val publisher: String? = null,
+    @SerialName("place_of_publication")
+    val placeOfPublication: String? = null,
+    @SerialName("published_date")
+    val publishedDate: String? = null,
+    val edition: String? = null,
+    @SerialName("page_count")
+    val pageCount: Int? = null,
+    val language: String? = null,
+    val categories: String? = null,
+    val series: String? = null,
+    val volume: String? = null,
+    @SerialName("first_published")
+    val firstPublished: String? = null,
+    @SerialName("edition_description")
+    val editionDescription: String? = null,
+    @SerialName("edition_subtitle")
+    val editionSubtitle: String? = null,
+    val rating: Int? = null,
+    val favourite: Boolean? = null,
+    @SerialName("personal_review")
+    val personalReview: String? = null,
+    @SerialName("edition_rating")
+    val editionRating: Int? = null,
+    @SerialName("edition_review")
+    val editionReview: String? = null,
+    val finishedAtMillis: Long? = null,
+    val isFinished: Boolean? = null,
+    @SerialName("collection_ids")
+    val collectionIds: List<String>? = null,
+) {
+    /** True when at least one field is named. */
+    val hasChanges: Boolean
+        get() =
+            listOf(
+                title,
+                subtitle,
+                author,
+                editor,
+                translator,
+                narrator,
+                description,
+                isbn,
+                asin,
+                publisher,
+                placeOfPublication,
+                publishedDate,
+                edition,
+                pageCount,
+                language,
+                categories,
+                series,
+                volume,
+                firstPublished,
+                editionDescription,
+                editionSubtitle,
+                rating,
+                favourite,
+                personalReview,
+                editionRating,
+                editionReview,
+                finishedAtMillis,
+                isFinished,
+                collectionIds,
+            ).any { it != null }
+
+    /** Merges a newer edit over this one; named fields in [newer] win. */
+    fun merge(newer: BookPatch): BookPatch =
+        BookPatch(
+            title = newer.title ?: title,
+            subtitle = newer.subtitle ?: subtitle,
+            author = newer.author ?: author,
+            editor = newer.editor ?: editor,
+            translator = newer.translator ?: translator,
+            narrator = newer.narrator ?: narrator,
+            description = newer.description ?: description,
+            isbn = newer.isbn ?: isbn,
+            asin = newer.asin ?: asin,
+            publisher = newer.publisher ?: publisher,
+            placeOfPublication = newer.placeOfPublication ?: placeOfPublication,
+            publishedDate = newer.publishedDate ?: publishedDate,
+            edition = newer.edition ?: edition,
+            pageCount = newer.pageCount ?: pageCount,
+            language = newer.language ?: language,
+            categories = newer.categories ?: categories,
+            series = newer.series ?: series,
+            volume = newer.volume ?: volume,
+            firstPublished = newer.firstPublished ?: firstPublished,
+            editionDescription = newer.editionDescription ?: editionDescription,
+            editionSubtitle = newer.editionSubtitle ?: editionSubtitle,
+            rating = newer.rating ?: rating,
+            favourite = newer.favourite ?: favourite,
+            personalReview = newer.personalReview ?: personalReview,
+            editionRating = newer.editionRating ?: editionRating,
+            editionReview = newer.editionReview ?: editionReview,
+            finishedAtMillis =
+                when {
+                    newer.finishedAtMillis != null -> newer.finishedAtMillis
+                    newer.isFinished == false -> null
+                    else -> finishedAtMillis
+                },
+            isFinished =
+                when {
+                    newer.finishedAtMillis != null -> null
+                    newer.isFinished != null -> newer.isFinished
+                    else -> isFinished
+                },
+            collectionIds = newer.collectionIds ?: collectionIds,
+        )
+}
+
+/** The result of a library write. */
+sealed interface LibraryWriteResult {
+    /** Saved locally and queued in the outbox for sync. [id] is the book or collection id. */
+    data class Queued(
+        val id: String = "",
+    ) : LibraryWriteResult
+
+    /** Applied directly on the server and refreshed locally. */
+    data class Applied(
+        val id: String = "",
+    ) : LibraryWriteResult
+
+    /** The server does not advertise [feature]; nothing changed and nothing was queued. */
+    data class Unsupported(
+        val feature: String,
+    ) : LibraryWriteResult
+
+    /** The server refused a direct change with [status]. */
+    data class Rejected(
+        val status: Int,
+        val message: String? = null,
+    ) : LibraryWriteResult
+
+    /** The request failed in a way that may succeed later. */
+    data class Failed(
+        val error: page.nostos.shared.protocol.NostosError,
+    ) : LibraryWriteResult
+
+    /** The input was not valid; nothing changed. */
+    data class Invalid(
+        val message: String,
+    ) : LibraryWriteResult
+}
+
+/** The result of asking the server for edition suggestions. */
+sealed interface EditionSuggestionsResult {
+    data class Found(
+        val books: List<BookSummary>,
+    ) : EditionSuggestionsResult
+
+    data class Unsupported(
+        val feature: String,
+    ) : EditionSuggestionsResult
+
+    data class Failed(
+        val error: page.nostos.shared.protocol.NostosError,
+    ) : EditionSuggestionsResult
+}
+
+/** One kind of queued library write whose last send the server refused. */
+enum class LibraryWriteKind(
+    val wire: String,
+) {
+    BookEdit("BOOK_EDIT"),
+    Cover("COVER"),
+    BookDelete("BOOK_DELETE"),
+    Collection("COLLECTION"),
+    ;
+
+    companion object {
+        fun fromWire(value: String?): LibraryWriteKind? = entries.firstOrNull { it.wire == value }
+    }
+}
+
+/** A refused queued write, kept for the screen to show until dismissed. */
+data class LibraryWriteFailure(
+    val kind: LibraryWriteKind,
+    val entityId: String,
+    val status: Int,
+    val message: String?,
+    val failedAtMillis: Long,
+)
+
+/** The page in a paper book's locator `{"page":n}`, or null when it holds none. */
+fun readPaperPage(location: String?): Int? {
+    val text = location?.trim()?.takeIf { it.startsWith("{") } ?: return null
+    val match = Regex("\"page\"\\s*:\\s*(\\d+)").find(text) ?: return null
+    return match.groupValues[1].toIntOrNull()?.takeIf { it >= 1 }
+}
+
+/** The locator for a paper book's page, the same JSON shape as the web and PDF reader. */
+fun writePaperPage(page: Int): String = "{\"page\":$page}"
+
+/** A page kept inside the book: 1..pageCount, or 1.. without a page count. */
+fun clampPaperPage(
+    page: Int,
+    pageCount: Int?,
+): Int {
+    val upper = if (pageCount != null && pageCount > 0) pageCount else Int.MAX_VALUE
+    return page.coerceIn(1, upper)
+}
+
+/**
+ * The percentage for a paper page: floor(page / pageCount * 100), clamped to
+ * 1..100; without a positive page count there is no honest percentage (0).
+ */
+fun paperPagePercent(
+    page: Int,
+    pageCount: Int?,
+): Double {
+    if (pageCount == null || pageCount <= 0) return 0.0
+    val bounded = page.coerceAtMost(pageCount)
+    val percent = (bounded.toLong() * 100L) / pageCount.toLong()
+    return percent.coerceIn(1L, 100L).toDouble()
+}
 
 /** A position another device saved that is newer than the local one. */
 data class RemotePosition(

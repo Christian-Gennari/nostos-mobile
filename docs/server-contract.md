@@ -41,6 +41,53 @@ with each downloaded file; when a later snapshot changes it, the app refreshes
 the local file from a `.part` file and replaces it atomically without touching
 notes, reading progress or the outbox.
 
+Library book entries also carry the additive metadata fields `page_count`,
+`personal_review`, `edition_rating`, `edition_review`, `publisher`,
+`place_of_publication`, `isbn`, `asin`, `edition`, `editor`, `translator`,
+`categories`, `first_published`, `edition_description` and `edition_subtitle`.
+A change to any of them changes the library revision and page ETag.
+
+## Library writes
+
+The paired phone protocol adds these features, in order, after the existing
+ones: `book_edit`, `book_delete`, `cover_write`, `collections_write`,
+`editions_write`, `topics_write`, `topic_kinds_write`, `reading_list_link`,
+`assistant_voice`. The app does not require them to pair; it reads the stored
+feature list and refuses to queue an edit the server does not advertise.
+
+All write bodies are snake_case JSON. An absent or null PATCH/PUT field means
+no change; the web clearing rules apply (`rating` 0 clears, an empty string
+clears text, `collection_ids: []` empties membership). Every route stays in
+the owner scope and uses the same auth and filters as the other `/mobile/v1`
+routes.
+
+- `PATCH /books/{id}` edits metadata, work-level `rating`, `favourite` and
+  `personal_review` (shared by every edition), per-edition `edition_rating`,
+  `edition_review`, `finished_at`, `is_finished` and the full replacement
+  `collection_ids`. It returns the full library book; unknown book is 404 and
+  invalid input is 400.
+- `DELETE /books/{id}` answers 204 and also answers 204 when the book is
+  already gone.
+- `PUT /books/{id}/cover` sends raw `image/jpeg`, `image/png` or `image/webp`
+  bytes and returns the book with its new `cover_version`.
+  `DELETE /books/{id}/cover` removes the cover and returns the book.
+- `POST /collections` takes `{id?, name, parent_id?}`; a client-made UUID lets
+  a retry answer 200 with the existing collection. `PUT /collections/{id}`
+  always carries `{name, parent_id}` (null moves to the root).
+  `DELETE /collections/{id}` answers 204, also when gone, and never deletes
+  books. Moving under a descendant is rejected as on the web.
+- `POST /books/{id}/work/link`, `POST /books/{id}/work/unlink` and
+  `GET /books/{id}/work/suggestions` link, split and suggest editions.
+
+The app writes optimistically to Room and queues an outbox row in the same
+transaction. Repeated edits merge into one pending patch; a pending edit wins
+over the library snapshot until the server confirms it. Sending order is
+collections created or changed, progress, book edits, covers, then deletes;
+progress goes before book edits so `finished_at` applies after status. A
+network error keeps the row. A definite rejection (400, 404, 409, 422) drops
+the row without blocking the queue, exposes the refusal to the screen and
+makes the next snapshot restore the server's version.
+
 ## Rules
 
 1. Within `v1`, changes only add. A field is never removed or given a new meaning.

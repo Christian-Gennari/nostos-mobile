@@ -20,14 +20,17 @@ import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
 import page.nostos.shared.protocol.AudioChapterDto
 import page.nostos.shared.protocol.AudioTrackDto
+import page.nostos.shared.protocol.BookEditRequest
 import page.nostos.shared.protocol.CapabilitiesResponse
 import page.nostos.shared.protocol.CollectionDto
 import page.nostos.shared.protocol.CollectionsResponse
 import page.nostos.shared.protocol.CreateBookRequest
 import page.nostos.shared.protocol.CreateBookResponse
+import page.nostos.shared.protocol.CreateCollectionRequest
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
 import page.nostos.shared.protocol.LibraryRevisionResponse
+import page.nostos.shared.protocol.LinkWorkRequest
 import page.nostos.shared.protocol.PairPollResponse
 import page.nostos.shared.protocol.PairStartResponse
 import page.nostos.shared.protocol.ProgressEntryDto
@@ -41,9 +44,11 @@ import page.nostos.shared.protocol.TopicDto
 import page.nostos.shared.protocol.TopicKindDto
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
+import page.nostos.shared.protocol.UpdateCollectionRequest
 import page.nostos.shared.protocol.UploadCompleteResponse
 import page.nostos.shared.protocol.UploadCreateRequest
 import page.nostos.shared.protocol.UploadStatusResponse
+import page.nostos.shared.protocol.WorkSuggestionsResponse
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.UuidV7
@@ -107,6 +112,20 @@ data class FakeBook(
     var durationSeconds: Double? = null,
     var tracks: List<AudioTrackDto> = emptyList(),
     var chapters: List<AudioChapterDto> = emptyList(),
+    var pageCount: Int? = null,
+    var personalReview: String? = null,
+    var editionRating: Int = 0,
+    var editionReview: String? = null,
+    var publisher: String? = null,
+    var placeOfPublication: String? = null,
+    var asin: String? = null,
+    var edition: String? = null,
+    var editor: String? = null,
+    var translator: String? = null,
+    var categories: String? = null,
+    var firstPublished: String? = null,
+    var editionDescription: String? = null,
+    var editionSubtitle: String? = null,
 )
 
 data class FakeProgress(
@@ -251,7 +270,22 @@ class FakeNostosServer(
 
     /** If set, replaces the feature list the capabilities route returns. */
     var capabilitiesFeatures: List<String> =
-        listOf("pairing", "topics", "annotations", "progress", "files", "thumbnails", "library", "collections", "account")
+        listOf(
+            "pairing",
+            "topics",
+            "annotations",
+            "progress",
+            "files",
+            "thumbnails",
+            "library",
+            "collections",
+            "account",
+            "book_edit",
+            "book_delete",
+            "cover_write",
+            "collections_write",
+            "editions_write",
+        )
 
     /** The opaque account id `/mobile/v1/account` answers for this server. */
     var accountId: String = "account-1"
@@ -451,6 +485,8 @@ class FakeNostosServer(
 
     fun fileOf(bookId: String): FakeFile? = files[bookId]
 
+    fun coverOf(bookId: String): ByteArray? = covers[bookId]
+
     fun readingListSnapshot(): List<FakeReadingListEntry> = readingList.values.toList()
 
     fun uploadSnapshot(uploadId: String): FakeUploadSession? = uploads[uploadId]
@@ -507,6 +543,12 @@ class FakeNostosServer(
         if (cutKind == CutKind.BeforeRequest) {
             throw IOException("cut before request $index")
         }
+        val headerMap = request.headers.entries().associate { it.key.lowercase() to it.value.first() }
+        val bodyContentType =
+            request.body.contentType
+                ?.toString()
+                ?.substringBefore(';')
+                ?.trim()
         val fakeRequest =
             FakeRequest(
                 method = request.method.value,
@@ -515,7 +557,12 @@ class FakeNostosServer(
                     request.url.parameters
                         .entries()
                         .associate { it.key to it.value.first() },
-                headers = request.headers.entries().associate { it.key.lowercase() to it.value.first() },
+                headers =
+                    if (bodyContentType != null && "content-type" !in headerMap) {
+                        headerMap + ("content-type" to bodyContentType)
+                    } else {
+                        headerMap
+                    },
                 body = request.body.toByteArray(),
             )
         beforeHandle?.invoke(fakeRequest)
@@ -653,6 +700,46 @@ class FakeNostosServer(
                 bookCover(path)
             }
 
+            method == "PATCH" && path.matches(Regex("/mobile/v1/books/[^/]+")) -> {
+                editBookRoute(request, path)
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/books/[^/]+")) -> {
+                deleteBookRoute(path)
+            }
+
+            method == "PUT" && path.matches(Regex("/mobile/v1/books/[^/]+/cover")) -> {
+                putCoverRoute(request, path)
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/books/[^/]+/cover")) -> {
+                deleteCoverRoute(path)
+            }
+
+            method == "POST" && path == "/mobile/v1/collections" -> {
+                createCollectionRoute(request)
+            }
+
+            method == "PUT" && path.matches(Regex("/mobile/v1/collections/[^/]+")) -> {
+                updateCollectionRoute(request, path.substringAfterLast('/'))
+            }
+
+            method == "DELETE" && path.matches(Regex("/mobile/v1/collections/[^/]+")) -> {
+                deleteCollectionRoute(path.substringAfterLast('/'))
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/work/link")) -> {
+                linkWorkRoute(request, bookIdFromPath(path))
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/work/unlink")) -> {
+                unlinkWorkRoute(bookIdFromPath(path))
+            }
+
+            method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/work/suggestions")) -> {
+                workSuggestionsRoute(bookIdFromPath(path))
+            }
+
             else -> {
                 FakeResponse(404)
             }
@@ -674,7 +761,8 @@ class FakeNostosServer(
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
-                        path.matches(Regex("/mobile/v1/books/[^/]+/cover"))
+                        path.matches(Regex("/mobile/v1/books/[^/]+/cover")) ||
+                        path.matches(Regex("/mobile/v1/books/[^/]+/work/suggestions"))
                 )
         ) ||
             (
@@ -685,25 +773,37 @@ class FakeNostosServer(
                             path == "/mobile/v1/progress/sync" ||
                             path == "/mobile/v1/reading-list" ||
                             path == "/mobile/v1/books" ||
+                            path == "/mobile/v1/collections" ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads")) ||
-                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+/complete"))
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+/complete")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/work/link")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/work/unlink"))
                     )
             ) ||
             (
-                method == "PUT" && path == "/mobile/v1/reading-list/order"
+                method == "PUT" &&
+                    (
+                        path == "/mobile/v1/reading-list/order" ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/cover")) ||
+                            path.matches(Regex("/mobile/v1/collections/[^/]+"))
+                    )
             ) ||
             (
                 method == "PATCH" &&
                     (
                         path.matches(Regex("/mobile/v1/reading-list/[^/]+")) ||
-                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+"))
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+"))
                     )
             ) ||
             (
                 method == "DELETE" &&
                     (
                         path.matches(Regex("/mobile/v1/reading-list/[^/]+")) ||
-                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+"))
+                            path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/cover")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+")) ||
+                            path.matches(Regex("/mobile/v1/collections/[^/]+"))
                     )
             )
 
@@ -797,6 +897,21 @@ class FakeNostosServer(
             durationSeconds = book.durationSeconds,
             tracks = book.tracks.ifEmpty { null },
             chapters = book.chapters.ifEmpty { null },
+            pageCount = book.pageCount,
+            personalReview = book.personalReview,
+            editionRating = book.editionRating,
+            editionReview = book.editionReview,
+            publisher = book.publisher,
+            placeOfPublication = book.placeOfPublication,
+            isbn = book.isbn,
+            asin = book.asin,
+            edition = book.edition,
+            editor = book.editor,
+            translator = book.translator,
+            categories = book.categories,
+            firstPublished = book.firstPublished,
+            editionDescription = book.editionDescription,
+            editionSubtitle = book.editionSubtitle,
         )
     }
 
@@ -1505,6 +1620,250 @@ class FakeNostosServer(
                     "Cache-Control" to "no-store",
                 ),
             body = cover,
+        )
+    }
+
+    // ---- book, cover, collection and work writes ---------------------------
+
+    private fun bookIdFromPath(path: String): String = path.removePrefix("/mobile/v1/books/").substringBefore("/")
+
+    private fun emptyToNull(value: String?): String? = value?.takeIf { it.isNotEmpty() }
+
+    private fun workIdOf(book: FakeBook): String = book.workId ?: book.id
+
+    private fun workBooksOf(book: FakeBook): List<FakeBook> {
+        val workId = workIdOf(book)
+        return books.values.filter { workIdOf(it) == workId }
+    }
+
+    private fun editBookRoute(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val bookId = bookIdFromPath(path)
+        val book = books[bookId] ?: return errorJson(404, "Book not found.")
+        val body = decode(request, BookEditRequest.serializer()) ?: return errorJson(400, "invalid body")
+        if (body.title != null && body.title.isBlank()) return errorJson(400, "Title cannot be blank.")
+        val now = now()
+        val work = workBooksOf(book)
+        val oldTitle = book.title
+        body.title?.let { value ->
+            for (edition in work) {
+                if (edition.id == book.id || edition.title.trim() == oldTitle.trim()) edition.title = value
+            }
+        }
+        body.author?.let { value ->
+            val author = emptyToNull(value)
+            for (edition in work) edition.author = author
+        }
+        body.subtitle?.let { value ->
+            for (edition in work) edition.subtitle = emptyToNull(value)
+        }
+        body.description?.let { value ->
+            for (edition in work) edition.description = emptyToNull(value)
+        }
+        body.categories?.let { value ->
+            for (edition in work) edition.categories = emptyToNull(value)
+        }
+        body.series?.let { value ->
+            for (edition in work) edition.series = emptyToNull(value)
+        }
+        body.volume?.let { value ->
+            for (edition in work) edition.volume = emptyToNull(value)
+        }
+        body.firstPublished?.let { value ->
+            for (edition in work) edition.firstPublished = emptyToNull(value)
+        }
+        body.rating?.let { value ->
+            val clamped = value.coerceIn(0, 5)
+            for (edition in work) edition.rating = clamped
+        }
+        body.favourite?.let { value ->
+            for (edition in work) edition.favourite = value
+        }
+        body.personalReview?.let { value ->
+            val review = emptyToNull(value)
+            for (edition in work) edition.personalReview = review
+        }
+        body.editor?.let { book.editor = emptyToNull(it) }
+        body.translator?.let { book.translator = emptyToNull(it) }
+        body.narrator?.let { book.narrator = emptyToNull(it) }
+        body.isbn?.let { book.isbn = emptyToNull(it) }
+        body.asin?.let { book.asin = emptyToNull(it) }
+        body.publisher?.let { book.publisher = emptyToNull(it) }
+        body.placeOfPublication?.let { book.placeOfPublication = emptyToNull(it) }
+        body.publishedDate?.let { book.published = emptyToNull(it) }
+        body.edition?.let { book.edition = emptyToNull(it) }
+        body.language?.let { book.language = emptyToNull(it) }
+        body.pageCount?.let { book.pageCount = it }
+        body.editionDescription?.let { book.editionDescription = emptyToNull(it) }
+        body.editionSubtitle?.let { book.editionSubtitle = emptyToNull(it) }
+        body.editionRating?.let { book.editionRating = it.coerceIn(0, 5) }
+        body.editionReview?.let { book.editionReview = emptyToNull(it) }
+        val collectionIds = body.collectionIds
+        if (collectionIds != null) {
+            if (collectionIds.any { !collections.containsKey(it) }) {
+                return errorJson(400, "Collection not found.")
+            }
+            book.collectionIds = collectionIds.distinct()
+        }
+        val finishedAtText = body.finishedAt
+        if (finishedAtText != null) {
+            val finishedAt = IsoTime.parseOrNull(finishedAtText) ?: return errorJson(400, "Invalid finished_at.")
+            val record = progress.getOrPut(book.id) { FakeProgress() }
+            record.finishedAt = finishedAt
+        }
+        body.isFinished?.let { finished ->
+            val record = progress.getOrPut(book.id) { FakeProgress() }
+            if (finished) {
+                record.finishedAt = record.finishedAt ?: now
+                record.percent = 100
+                record.lastReadAt = record.lastReadAt ?: record.finishedAt
+            } else {
+                record.finishedAt = null
+            }
+        }
+        touchLibrary()
+        return json(200, libraryBookDto(book), LibraryBookDto.serializer())
+    }
+
+    private fun deleteBookRoute(path: String): FakeResponse {
+        val bookId = bookIdFromPath(path)
+        deleteBook(bookId)
+        return FakeResponse(204)
+    }
+
+    private fun putCoverRoute(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val bookId = bookIdFromPath(path)
+        val book = books[bookId] ?: return errorJson(404, "Book not found.")
+        val contentType =
+            request
+                .header("content-type")
+                ?.substringBefore(';')
+                ?.trim()
+                ?.lowercase()
+        if (contentType !in setOf("image/jpeg", "image/png", "image/webp")) {
+            return errorJson(400, "Unsupported cover image type.")
+        }
+        if (request.body.isEmpty()) return errorJson(400, "Cover image is empty.")
+        covers[bookId] = request.body
+        book.coverVersion = "c-${request.body.size}-${request.body.contentHashCode().toUInt()}"
+        touchLibrary()
+        return json(200, libraryBookDto(book), LibraryBookDto.serializer())
+    }
+
+    private fun deleteCoverRoute(path: String): FakeResponse {
+        val bookId = bookIdFromPath(path)
+        val book = books[bookId] ?: return errorJson(404, "Book not found.")
+        covers.remove(bookId)
+        book.coverVersion = null
+        touchLibrary()
+        return json(200, libraryBookDto(book), LibraryBookDto.serializer())
+    }
+
+    private fun createCollectionRoute(request: FakeRequest): FakeResponse {
+        val body = decode(request, CreateCollectionRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val name = body.name.trim()
+        if (name.isEmpty()) return errorJson(400, "A collection needs a name.")
+        val id = body.id?.trim()?.takeIf { it.isNotEmpty() } ?: UuidV7.newId(now())
+        collections[id]?.let { existing ->
+            return json(200, CollectionDto(existing.id, existing.name, existing.parentId), CollectionDto.serializer())
+        }
+        val parentId = body.parentId?.trim()?.takeIf { it.isNotEmpty() }
+        if (parentId != null && !collections.containsKey(parentId)) {
+            return errorJson(400, "Parent collection not found.")
+        }
+        val collection = FakeCollection(id = id, name = name, parentId = parentId)
+        collections[id] = collection
+        touchLibrary()
+        return json(201, CollectionDto(collection.id, collection.name, collection.parentId), CollectionDto.serializer())
+    }
+
+    private fun updateCollectionRoute(
+        request: FakeRequest,
+        id: String,
+    ): FakeResponse {
+        val collection = collections[id] ?: return errorJson(404, "Collection not found.")
+        val body = decode(request, UpdateCollectionRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val name = body.name.trim()
+        if (name.isEmpty()) return errorJson(400, "A collection needs a name.")
+        val parentId = body.parentId?.trim()?.takeIf { it.isNotEmpty() }
+        if (parentId != null) {
+            if (!collections.containsKey(parentId)) return errorJson(400, "Parent collection not found.")
+            var cursor: String? = parentId
+            var steps = 0
+            while (cursor != null && steps < 10_000) {
+                steps++
+                if (cursor == id) return errorJson(409, "A collection cannot move under its own descendant.")
+                cursor = collections[cursor]?.parentId
+            }
+        }
+        collection.name = name
+        collection.parentId = parentId
+        touchLibrary()
+        return json(200, CollectionDto(collection.id, collection.name, collection.parentId), CollectionDto.serializer())
+    }
+
+    private fun deleteCollectionRoute(id: String): FakeResponse {
+        val collection = collections[id] ?: return FakeResponse(204)
+        if (collections.values.any { it.parentId == id }) {
+            return errorJson(409, "Collection has children.")
+        }
+        collections.remove(id)
+        for (book in books.values) book.collectionIds = book.collectionIds.filter { it != id }
+        touchLibrary()
+        return FakeResponse(204)
+    }
+
+    private fun linkWorkRoute(
+        request: FakeRequest,
+        bookId: String,
+    ): FakeResponse {
+        val book = books[bookId] ?: return errorJson(404, "Book not found.")
+        val body = decode(request, LinkWorkRequest.serializer()) ?: return errorJson(400, "invalid body")
+        val target = books[body.targetBookId] ?: return errorJson(404, "Target book not found.")
+        if (book.id == target.id) return errorJson(400, "A book cannot be linked to itself.")
+        val sourceWork = workIdOf(book)
+        val survivorWork = workIdOf(target)
+        if (sourceWork != survivorWork) {
+            for (member in books.values) {
+                if (workIdOf(member) == sourceWork) member.workId = survivorWork
+            }
+            if (target.workId == null) target.workId = survivorWork
+            touchLibrary()
+        }
+        return json(200, libraryBookDto(book), LibraryBookDto.serializer())
+    }
+
+    private fun unlinkWorkRoute(bookId: String): FakeResponse {
+        val book = books[bookId] ?: return errorJson(404, "Book not found.")
+        val oldWork = workIdOf(book)
+        val siblings = books.values.filter { it.id != book.id && workIdOf(it) == oldWork }
+        if (siblings.isNotEmpty() || book.workId != null) {
+            book.workId = UuidV7.newId(now())
+            touchLibrary()
+        }
+        return json(200, libraryBookDto(book), LibraryBookDto.serializer())
+    }
+
+    private fun workSuggestionsRoute(bookId: String): FakeResponse {
+        val book = books[bookId] ?: return errorJson(404, "Book not found.")
+        val workId = workIdOf(book)
+        val suggestions =
+            books.values
+                .filter { it.id != book.id && workIdOf(it) != workId }
+                .filter { candidate -> candidate.title.trim().equals(book.title.trim(), ignoreCase = true) }
+                .groupBy { workIdOf(it) }
+                .values
+                .map { it.first() }
+                .take(5)
+        return json(
+            200,
+            WorkSuggestionsResponse(suggestions.map { libraryBookDto(it) }),
+            WorkSuggestionsResponse.serializer(),
         )
     }
 

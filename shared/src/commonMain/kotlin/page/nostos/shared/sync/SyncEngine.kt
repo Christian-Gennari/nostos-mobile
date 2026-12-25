@@ -21,47 +21,50 @@ import page.nostos.shared.auth.SessionStore
 import page.nostos.shared.auth.TokenStore
 import page.nostos.shared.protocol.AnnotationsSyncRequest
 import page.nostos.shared.protocol.AnnotationsSyncResponse
-import page.nostos.shared.protocol.CollectionsResult
-import page.nostos.shared.protocol.LibraryBookDto
-import page.nostos.shared.protocol.LibraryPageResult
+import page.nostos.shared.protocol.CreateCollectionRequest
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
-import page.nostos.shared.protocol.ProgressEntryDto
 import page.nostos.shared.protocol.ProgressSyncRequest
 import page.nostos.shared.protocol.ProgressSyncResponse
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
+import page.nostos.shared.protocol.UpdateCollectionRequest
 import page.nostos.shared.repository.AnnotationRepository
+import page.nostos.shared.repository.CollectionPayloadOps
+import page.nostos.shared.repository.CoverPayloadActions
 import page.nostos.shared.repository.OpenBooks
-import page.nostos.shared.repository.ReadingStatus
-import page.nostos.shared.repository.parseAudioSeconds
+import page.nostos.shared.repository.decodeBookPatch
+import page.nostos.shared.repository.decodeCollectionPayload
+import page.nostos.shared.repository.decodeCoverPayload
+import page.nostos.shared.repository.definiteWriteRejectionStatus
+import page.nostos.shared.repository.encodeBookPatch
+import page.nostos.shared.repository.encodeCollectionPayload
+import page.nostos.shared.repository.inferCoverContentType
+import page.nostos.shared.repository.toEditRequest
+import page.nostos.shared.repository.writeRejectionMessage
 import page.nostos.shared.store.AccountStates
 import page.nostos.shared.store.AnnotationEntity
 import page.nostos.shared.store.AnnotationFtsEntity
 import page.nostos.shared.store.AnnotationTopicEntity
 import page.nostos.shared.store.BookCollectionEntity
 import page.nostos.shared.store.CollectionEntity
-import page.nostos.shared.store.LibraryPageEntity
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.OutboxEntity
 import page.nostos.shared.store.OutboxKinds
-import page.nostos.shared.store.ProgressEntity
 import page.nostos.shared.store.ServerAccountEntity
 import page.nostos.shared.store.SyncCursorEntity
 import page.nostos.shared.store.TopicEntity
 import page.nostos.shared.store.TopicKindEntity
+import page.nostos.shared.store.WriteFailureEntity
 import page.nostos.shared.store.annotationSearchText
-import page.nostos.shared.store.bookIds
-import page.nostos.shared.store.bookSearchText
 import page.nostos.shared.store.effectiveNowMillis
-import page.nostos.shared.store.encodeLibraryBookIds
-import page.nostos.shared.store.fileFingerprint
-import page.nostos.shared.store.replaceAnnotationIndex
 import page.nostos.shared.store.replaceTopicIndex
 import page.nostos.shared.store.toEntity
 import page.nostos.shared.store.writeTransaction
 import page.nostos.shared.util.IsoTime
 import page.nostos.shared.util.LocalClock
+import page.nostos.shared.util.deleteFilePath
+import page.nostos.shared.util.readFileBytes
 import kotlin.random.Random
 
 /** What the sync engine is doing, for the screens' sync indicator. */
@@ -88,6 +91,10 @@ sealed interface SyncResult {
         val uploadedAnnotations: Int = 0,
         val uploadedProgress: Int = 0,
         val libraryChanged: Boolean = false,
+        val uploadedCollections: Int = 0,
+        val uploadedBookEdits: Int = 0,
+        val uploadedCovers: Int = 0,
+        val uploadedDeletes: Int = 0,
     ) : SyncResult
 
     /** The server refused the token; local data and outbox are kept. */
@@ -184,6 +191,11 @@ class SyncEngine(
 
     /** Live sync state for the UI. */
     val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
+
+    private val librarySync =
+        LibrarySync(db, clock, openBooks) { fetched, total ->
+            mutableStatus.update { it.copy(libraryBooksFetched = fetched, libraryBooksTotal = total) }
+        }
 
     private fun markPending() {
         while (true) {
@@ -470,8 +482,12 @@ class SyncEngine(
             ensureAccount(session)
             val uploadedTopics = syncTopicsStep()
             val uploadedAnnotations = syncAnnotationsStep()
+            val uploadedCollections = syncCollectionsStep()
             val uploadedProgress = syncProgressStep()
-            val libraryChanged = syncLibraryStep()
+            val uploadedBookEdits = syncBookEditsStep()
+            val uploadedCovers = syncCoversStep()
+            val uploadedDeletes = syncDeletesStep()
+            val libraryChanged = librarySync.syncLibraryStep(api)
             val now = clock.nowMillis()
             db.writeTransaction {
                 if (db.serverAccountDao().count() > 0) db.serverAccountDao().setLastSyncAt(now)
@@ -495,6 +511,10 @@ class SyncEngine(
                     uploadedAnnotations = uploadedAnnotations,
                     uploadedProgress = uploadedProgress,
                     libraryChanged = libraryChanged,
+                    uploadedCollections = uploadedCollections,
+                    uploadedBookEdits = uploadedBookEdits,
+                    uploadedCovers = uploadedCovers,
+                    uploadedDeletes = uploadedDeletes,
                 )
             lastResult = success
             return success
@@ -943,7 +963,7 @@ class SyncEngine(
                 val pending = db.outboxDao().get(OutboxKinds.PROGRESS, entry.bookId)
                 val sentGeneration = sentGenerations[entry.bookId]
                 if (pending != null && pending.generation != sentGeneration) continue
-                applyProgressEntry(entry, serverTime, hasUnsentProgress = false)
+                librarySync.applyProgressEntry(entry, serverTime, hasUnsentProgress = false)
             }
             for (entry in sent) {
                 db.outboxDao().deleteIfGeneration(OutboxKinds.PROGRESS, entry.entityId, entry.generation)
@@ -958,476 +978,274 @@ class SyncEngine(
         }
     }
 
-    private fun mergedProgress(
-        bookId: String,
-        existing: ProgressEntity?,
-        locator: String,
-        percent: Double,
-        readingStatus: String,
-        serverTime: Long,
-        directApply: Boolean,
-        positionSeconds: Double? = null,
-        playbackRate: Double? = null,
-    ): ProgressEntity {
-        val incomingSeconds = positionSeconds ?: parseAudioSeconds(locator)
-        if (existing == null) {
-            return ProgressEntity(
-                bookId = bookId,
-                locator = locator,
-                percent = percent,
-                readingStatus = readingStatus,
-                updatedAtMillis = serverTime,
-                serverUpdatedAtMillis = serverTime,
-                positionSeconds = incomingSeconds,
-                playbackRate = playbackRate,
-            )
-        }
-        return when {
-            serverTime > existing.updatedAtMillis -> {
-                if (directApply) {
-                    val remoteNewer = existing.remoteUpdatedAtMillis != null && existing.remoteUpdatedAtMillis > serverTime
-                    existing.copy(
-                        locator = locator,
-                        percent = percent,
-                        readingStatus = readingStatus,
-                        updatedAtMillis = serverTime,
-                        serverUpdatedAtMillis = serverTime,
-                        remoteLocator = if (remoteNewer) existing.remoteLocator else null,
-                        remotePercent = if (remoteNewer) existing.remotePercent else null,
-                        remoteReadingStatus = if (remoteNewer) existing.remoteReadingStatus else null,
-                        remoteUpdatedAtMillis = if (remoteNewer) existing.remoteUpdatedAtMillis else null,
-                        positionSeconds = incomingSeconds ?: existing.positionSeconds,
-                        playbackRate = playbackRate ?: existing.playbackRate,
-                    )
-                } else {
-                    // The book is open (or has unsent local progress): offer
-                    // the newer position, never apply it under the reader.
-                    existing.copy(
-                        remoteLocator = locator,
-                        remotePercent = percent,
-                        remoteReadingStatus = readingStatus,
-                        remoteUpdatedAtMillis = serverTime,
-                    )
-                }
+    private suspend fun syncCollectionsStep(): Int {
+        // Parents first: a rename moves a waiting parent behind its new child in the queue.
+        val parentOf = db.collectionDao().getAll().associate { it.id to it.parentId }
+        val queued =
+            db.outboxDao().forKind(OutboxKinds.COLLECTION).sortedBy { entry ->
+                generateSequence(parentOf[entry.entityId]) { parentOf[it] }.take(parentOf.size).count()
             }
-
-            serverTime < existing.updatedAtMillis -> {
-                // Local is newer; keep it.
-                existing
+        var uploaded = 0
+        for (entry in queued) {
+            val op = decodeCollectionPayload(entry.payload)?.op ?: CollectionPayloadOps.UPDATE
+            if (op == CollectionPayloadOps.DELETE) continue
+            val entity = db.collectionDao().get(entry.entityId)
+            if (entity == null) {
+                dropMalformedWrite(OutboxKinds.COLLECTION, entry, "collection_missing")
+                continue
             }
-
-            else -> {
-                val remoteNewer = existing.remoteUpdatedAtMillis != null && existing.remoteUpdatedAtMillis > serverTime
-                existing.copy(
-                    locator = locator,
-                    percent = percent,
-                    readingStatus = readingStatus,
-                    updatedAtMillis = serverTime,
-                    serverUpdatedAtMillis = serverTime,
-                    remoteLocator = if (remoteNewer) existing.remoteLocator else null,
-                    remotePercent = if (remoteNewer) existing.remotePercent else null,
-                    remoteReadingStatus = if (remoteNewer) existing.remoteReadingStatus else null,
-                    remoteUpdatedAtMillis = if (remoteNewer) existing.remoteUpdatedAtMillis else null,
-                    positionSeconds = incomingSeconds ?: existing.positionSeconds,
-                    playbackRate = playbackRate ?: existing.playbackRate,
-                )
-            }
-        }
-    }
-
-    private fun progressSummaryDiffers(
-        first: ProgressEntity,
-        second: ProgressEntity,
-    ): Boolean =
-        first.locator != second.locator ||
-            first.percent != second.percent ||
-            first.readingStatus != second.readingStatus ||
-            first.updatedAtMillis != second.updatedAtMillis
-
-    private suspend fun applyProgressEntry(
-        entry: ProgressEntryDto,
-        serverTime: Long,
-        hasUnsentProgress: Boolean,
-    ) {
-        val status = readingStatusOf(entry.readingStatus, entry.percent, entry.locator)
-        val clamped = entry.percent.coerceIn(0.0, 100.0)
-        val existing = db.progressDao().get(entry.bookId)
-        val merged =
-            mergedProgress(
-                bookId = entry.bookId,
-                existing = existing,
-                locator = entry.locator,
-                percent = clamped,
-                readingStatus = status,
-                serverTime = serverTime,
-                directApply = !openBooks.isOpen(entry.bookId) && !hasUnsentProgress,
-                positionSeconds = entry.positionSeconds ?: entry.audioSeconds,
-                playbackRate = entry.playbackRate,
-            )
-        if (merged == existing) return
-        db.progressDao().upsert(merged)
-        if (existing == null || progressSummaryDiffers(existing, merged)) {
-            updateBookProgress(entry.bookId, merged)
-        }
-    }
-
-    private suspend fun updateBookProgress(
-        bookId: String,
-        progress: ProgressEntity,
-    ) {
-        val book = db.bookDao().get(bookId) ?: return
-        val status = ReadingStatus.fromWire(progress.readingStatus)
-        if (status == ReadingStatus.Unread) {
-            db.bookDao().updateProgressSummary(bookId, ReadingStatus.Unread.wire, 0.0, null, null, null)
-        } else {
-            val finishedAt =
-                if (status == ReadingStatus.Finished) {
-                    book.finishedAtMillis ?: progress.updatedAtMillis
-                } else {
-                    null
-                }
-            db
-                .bookDao()
-                .updateProgressSummary(
-                    bookId = bookId,
-                    readingStatus = status.wire,
-                    percent = progress.percent,
-                    location = progress.locator,
-                    lastReadAtMillis = progress.updatedAtMillis,
-                    finishedAtMillis = finishedAt,
-                )
-        }
-    }
-
-    private data class FetchedLibraryPage(
-        val afterKey: String,
-        val pageLimit: Int,
-        val etag: String?,
-        val next: String?,
-        val bookIds: List<String>,
-        /** Null when the server answered 304. */
-        val books: List<LibraryBookDto>?,
-    )
-
-    private data class FetchedLibrarySnapshot(
-        val pages: List<FetchedLibraryPage>,
-        val collections: CollectionsResult,
-        val chainChanged: Boolean,
-        val revision: String,
-    )
-
-    private suspend fun syncLibraryStep(): Boolean {
-        val revision = api.libraryRevision()
-        val stored = db.syncCursorDao().get(CURSOR_LIBRARY_REVISION)
-        if (revision.isNotBlank() && revision == stored) return false
-
-        repeat(MAX_LIBRARY_ATTEMPTS) {
-            val snapshot = fetchLibrarySnapshot() ?: return@repeat
-            applyLibrarySnapshot(snapshot)
-            return true
-        }
-        return false
-    }
-
-    private suspend fun fetchLibrarySnapshot(): FetchedLibrarySnapshot? {
-        mutableStatus.update { it.copy(libraryBooksFetched = 0, libraryBooksTotal = null) }
-        val limit = NostosApi.DEFAULT_LIBRARY_PAGE_LIMIT
-        val cachedPages = db.libraryPageDao().getAll().associateBy { it.afterKey to it.pageLimit }
-        val localBookIds = db.bookDao().allIds().toSet()
-        val cachedBookIds = cachedPages.values.flatMap { it.bookIds() }
-        val cacheValid =
-            cachedPages.isNotEmpty() &&
-                cachedBookIds.all { it in localBookIds }
-        if (cachedPages.isNotEmpty() && !cacheValid) {
-            // The local library was rebuilt or rows are missing: the tags no longer describe it.
-            db.writeTransaction {
-                db.libraryPageDao().clear()
-                db.syncCursorDao().delete(CURSOR_COLLECTIONS_ETAG)
-            }
-        }
-        val pagesBefore = if (cacheValid) cachedPages else emptyMap()
-        var chainChanged = false
-        val collectionsEtag =
-            if (cacheValid) {
-                db.syncCursorDao().get(CURSOR_COLLECTIONS_ETAG)
-            } else {
-                null
-            }
-
-        val fetched = mutableListOf<FetchedLibraryPage>()
-        val visited = mutableSetOf<Pair<String, Int>>()
-        var after: String? = null
-        var firstRevision: String? = null
-        var lastRevision = ""
-        while (true) {
-            val afterKey = after.orEmpty()
-            val key = afterKey to limit
-            if (!visited.add(key) || fetched.size >= MAX_LIBRARY_PAGES) throw NostosError.MalformedAnswer()
-            val cached = pagesBefore[key]
-            val answer = api.libraryPage(after = after, limit = limit, ifNoneMatch = cached?.etag)
-            val pageRevision =
-                when (answer) {
-                    is LibraryPageResult.Modified -> {
-                        val next = answer.next
-                        if (pagesBefore.isNotEmpty() && cached == null) chainChanged = true
-                        if (cached != null && cached.next != next) chainChanged = true
-                        fetched +=
-                            FetchedLibraryPage(
-                                afterKey = afterKey,
-                                pageLimit = limit,
-                                etag = answer.etag,
-                                next = next,
-                                bookIds = answer.books.map { it.id },
-                                books = answer.books,
-                            )
-                        after = next
-                        answer.revision
-                    }
-
-                    is LibraryPageResult.NotModified -> {
-                        if (cached == null) throw NostosError.MalformedAnswer()
-                        fetched +=
-                            FetchedLibraryPage(
-                                afterKey = afterKey,
-                                pageLimit = limit,
-                                etag = answer.etag ?: cached.etag,
-                                next = cached.next,
-                                bookIds = cached.bookIds(),
-                                books = null,
-                            )
-                        after = cached.next
-                        answer.revision
-                    }
-                }
-            if (firstRevision == null) firstRevision = pageRevision
-            lastRevision = pageRevision
-            val fetchedBooks = fetched.sumOf { it.bookIds.size }
-            mutableStatus.update { it.copy(libraryBooksFetched = fetchedBooks) }
-            if (after == null) break
-        }
-        val totalBooks = fetched.sumOf { it.bookIds.size }
-        mutableStatus.update { it.copy(libraryBooksTotal = totalBooks) }
-        // A different set of page keys means the page chain changed.
-        if (visited != pagesBefore.keys) chainChanged = true
-        if (firstRevision != lastRevision) return null
-
-        val collectionsAnswer = api.collections(ifNoneMatch = if (chainChanged) null else collectionsEtag)
-        val collectionsRevision = collectionsAnswer.revision
-        if (
-            collectionsRevision.isNotBlank() &&
-            lastRevision.isNotBlank() &&
-            collectionsRevision != lastRevision
-        ) {
-            return null
-        }
-
-        return FetchedLibrarySnapshot(
-            pages = fetched,
-            collections = collectionsAnswer,
-            chainChanged = chainChanged,
-            revision = lastRevision.ifBlank { firstRevision.orEmpty() },
-        )
-    }
-
-    private suspend fun applyLibrarySnapshot(snapshot: FetchedLibrarySnapshot) {
-        val localNow = clock.nowMillis()
-        val progressNow = db.effectiveNowMillis(clock)
-        val modifiedBooks = snapshot.pages.flatMap { it.books.orEmpty() }
-        val modifiedIds = modifiedBooks.map { it.id }.toSet()
-        val presentIds = snapshot.pages.flatMap { it.bookIds }.toSet()
-        db.writeTransaction {
-            val oldIds = db.bookDao().allIds().toSet()
-            val progressByBook = mutableMapOf<String, ProgressEntity>()
-            for (chunk in modifiedIds.toList().chunked(400)) {
-                db.progressDao().getByIds(chunk).forEach { progressByBook[it.bookId] = it }
-            }
-            // Keep when a book first entered this phone; new books start now.
-            val addedAtByBook = mutableMapOf<String, Long>()
-            for (chunk in modifiedIds.toList().chunked(400)) {
-                db.bookDao().addedAtByIds(chunk).forEach { addedAtByBook[it.id] = it.addedAtMillis }
-            }
-
-            when (val collections = snapshot.collections) {
-                is CollectionsResult.Modified -> {
-                    db.collectionDao().clear()
-                    if (collections.collections.isNotEmpty()) {
-                        db
-                            .collectionDao()
-                            .upsertAll(
-                                collections.collections.map { CollectionEntity(it.id, it.name, it.parentId) },
-                            )
-                    }
-                    val etag = collections.etag
-                    if (etag.isNullOrBlank()) {
-                        db.syncCursorDao().delete(CURSOR_COLLECTIONS_ETAG)
-                    } else {
-                        db.syncCursorDao().put(SyncCursorEntity(CURSOR_COLLECTIONS_ETAG, etag, localNow))
-                    }
-                }
-
-                is CollectionsResult.NotModified -> {
-                    // The local collections already match the server list.
-                }
-            }
-
-            val entities =
-                modifiedBooks.map { dto ->
-                    val existingProgress = progressByBook[dto.id]
-                    val wireLastRead = IsoTime.parseOrNull(dto.lastReadAt)
-                    val mergedProgress =
-                        when {
-                            wireLastRead != null -> {
-                                mergeServerProgress(
-                                    bookId = dto.id,
-                                    locator = dto.location.orEmpty(),
-                                    percent = dto.progressPercent.toDouble(),
-                                    readingStatus = dto.readingStatus,
-                                    serverTime = wireLastRead,
-                                    hasUnsentProgress =
-                                        db.outboxDao().get(OutboxKinds.PROGRESS, dto.id) != null,
-                                )
-                            }
-
-                            existingProgress != null &&
-                                existingProgress.serverUpdatedAtMillis != null &&
-                                !openBooks.isOpen(dto.id) &&
-                                db.outboxDao().get(OutboxKinds.PROGRESS, dto.id) == null -> {
-                                // Start over on the web clears last_read_at. Reset
-                                // a previously confirmed local row to unread.
-                                val reset =
-                                    existingProgress.copy(
-                                        locator = "",
-                                        percent = 0.0,
-                                        readingStatus = ReadingStatus.Unread.wire,
-                                        updatedAtMillis = progressNow,
-                                        serverUpdatedAtMillis = null,
-                                        remoteLocator = null,
-                                        remotePercent = null,
-                                        remoteReadingStatus = null,
-                                        remoteUpdatedAtMillis = null,
-                                    )
-                                db.progressDao().upsert(reset)
-                                reset
-                            }
-
-                            else -> {
-                                existingProgress
-                            }
-                        }
-                    dto.toEntity(localProgress = mergedProgress).copy(
-                        addedAtMillis = addedAtByBook[dto.id]?.takeIf { it > 0L } ?: localNow,
-                    )
-                }
-            val previousBooksById = mutableMapOf<String, page.nostos.shared.store.BookEntity>()
-            for (chunk in modifiedIds.toList().chunked(400)) {
-                db.bookDao().getByIds(chunk).forEach { previousBooksById[it.id] = it }
-            }
-            val localFilesById = mutableMapOf<String, page.nostos.shared.store.LocalFileEntity>()
-            for (chunk in modifiedIds.toList().chunked(400)) {
-                db.localFileDao().getByIds(chunk).forEach { localFilesById[it.bookId] = it }
-            }
-            if (entities.isNotEmpty()) {
-                db.bookDao().upsertAll(entities)
-                // A downloaded file whose server file changed is marked for a
-                // background refresh. Notes, progress and the outbox stay untouched.
-                for (entity in entities) {
-                    val localFile = localFilesById[entity.id] ?: continue
-                    if (localFile.state != page.nostos.shared.store.LocalFileStates.DONE) continue
-                    if (!entity.hasFile) continue
-                    val fingerprint = entity.fileFingerprint()
-                    val previousFingerprint = previousBooksById[entity.id]?.fileFingerprint()
-                    val serverChanged = previousBooksById[entity.id] == null || previousFingerprint != fingerprint
-                    if (
-                        fingerprint != null &&
-                        serverChanged &&
-                        fingerprint != localFile.version
-                    ) {
-                        db
-                            .localFileDao()
-                            .markNeedsRefresh(entity.id, fingerprint, localNow)
-                    }
-                }
-                for (chunk in modifiedIds.toList().chunked(400)) {
-                    db.bookCollectionDao().deleteForBooks(chunk)
-                    db.searchDao().deleteBookFtsFor(chunk)
-                }
-                val links =
-                    modifiedBooks.flatMap { book ->
-                        book.collectionIds.distinct().map { collectionId ->
-                            BookCollectionEntity(book.id, collectionId)
-                        }
-                    }
-                if (links.isNotEmpty()) db.bookCollectionDao().insertAll(links)
-                for (entity in entities) {
-                    db
-                        .searchDao()
-                        .insertBookFts(
-                            entity.id,
-                            bookSearchText(
-                                entity.title,
-                                entity.author,
-                                entity.subtitle,
-                                entity.series,
-                                entity.description,
+            try {
+                val dto =
+                    if (op == CollectionPayloadOps.CREATE) {
+                        api.createCollection(
+                            CreateCollectionRequest(
+                                id = entry.entityId,
+                                name = entity.name,
+                                parentId = entity.parentId,
                             ),
                         )
+                    } else {
+                        api.updateCollection(
+                            entry.entityId,
+                            UpdateCollectionRequest(name = entity.name, parentId = entity.parentId),
+                        )
+                    }
+                db.writeTransaction {
+                    db.outboxDao().deleteIfGeneration(OutboxKinds.COLLECTION, entry.entityId, entry.generation)
+                    if (dto.id.isNotBlank() && dto.id != entry.entityId) {
+                        adoptServerCollection(entry.entityId, dto.id)
+                    }
+                    val savedId = dto.id.ifBlank { entry.entityId }
+                    val current = db.outboxDao().get(OutboxKinds.COLLECTION, savedId)
+                    if (current == null) {
+                        db.collectionDao().upsert(
+                            CollectionEntity(
+                                id = savedId,
+                                name = dto.name.ifBlank { entity.name },
+                                parentId = dto.parentId,
+                            ),
+                        )
+                    } else if (
+                        op == CollectionPayloadOps.CREATE &&
+                        decodeCollectionPayload(current.payload)?.op == CollectionPayloadOps.CREATE
+                    ) {
+                        // The server now has the collection, but a newer local edit
+                        // arrived while the create ran: send it as an update next.
+                        db.outboxDao().upsert(
+                            current.copy(payload = encodeCollectionPayload(CollectionPayloadOps.UPDATE)),
+                        )
+                    }
+                    db.writeFailureDao().clear(OutboxKinds.COLLECTION, entry.entityId)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(OutboxKinds.COLLECTION, entry, status, error.writeRejectionMessage())
+                } else {
+                    throw error
                 }
             }
+        }
+        return uploaded
+    }
 
-            for (missing in oldIds - presentIds) {
-                db.bookDao().deleteById(missing)
-                db.bookCollectionDao().deleteForBooks(listOf(missing))
-                db.searchDao().deleteBookFts(missing)
-            }
-
-            val cacheRows =
-                snapshot.pages.mapNotNull { page ->
-                    val etag = page.etag?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                    LibraryPageEntity(
-                        afterKey = page.afterKey,
-                        pageLimit = page.pageLimit,
-                        etag = etag,
-                        next = page.next,
-                        bookIdsCsv = encodeLibraryBookIds(page.bookIds),
-                    )
+    /**
+     * The server already had a collection with this name and place, so it
+     * answered with that one. Everything local that names our id moves to it.
+     */
+    private suspend fun adoptServerCollection(
+        localId: String,
+        serverId: String,
+    ) {
+        val bookIds = db.bookCollectionDao().bookIdsForCollections(listOf(localId))
+        db.bookCollectionDao().insertAll(bookIds.map { BookCollectionEntity(it, serverId) })
+        db.bookCollectionDao().deleteForCollection(localId)
+        for (child in db.collectionDao().getAll().filter { it.parentId == localId }) {
+            db.collectionDao().upsert(child.copy(parentId = serverId))
+        }
+        for (row in db.outboxDao().forKind(OutboxKinds.BOOK_EDIT)) {
+            val patch = decodeBookPatch(row.payload) ?: continue
+            val ids = patch.collectionIds ?: continue
+            if (localId !in ids) continue
+            val moved = ids.map { if (it == localId) serverId else it }.distinct()
+            db.outboxDao().upsert(row.copy(payload = encodeBookPatch(patch.copy(collectionIds = moved))))
+        }
+        val newer = db.outboxDao().get(OutboxKinds.COLLECTION, localId)
+        if (newer != null) {
+            val op =
+                if (decodeCollectionPayload(newer.payload)?.op == CollectionPayloadOps.DELETE) {
+                    CollectionPayloadOps.DELETE
+                } else {
+                    CollectionPayloadOps.UPDATE
                 }
-            if (snapshot.chainChanged) db.libraryPageDao().clear()
-            if (cacheRows.isNotEmpty()) db.libraryPageDao().upsertAll(cacheRows)
-            if (snapshot.revision.isNotBlank()) {
-                db
-                    .syncCursorDao()
-                    .put(SyncCursorEntity(CURSOR_LIBRARY_REVISION, snapshot.revision, localNow))
+            db.collectionDao().get(localId)?.let { db.collectionDao().upsert(it.copy(id = serverId)) }
+            db.outboxDao().delete(OutboxKinds.COLLECTION, localId)
+            db.outboxDao().upsert(newer.copy(entityId = serverId, payload = encodeCollectionPayload(op)))
+        }
+        db.collectionDao().delete(localId)
+    }
+
+    private suspend fun syncBookEditsStep(): Int {
+        val queued = db.outboxDao().forKind(OutboxKinds.BOOK_EDIT)
+        var uploaded = 0
+        for (entry in queued) {
+            val patch = decodeBookPatch(entry.payload)
+            if (patch == null || !patch.hasChanges) {
+                dropMalformedWrite(OutboxKinds.BOOK_EDIT, entry, "invalid_book_patch")
+                continue
+            }
+            try {
+                api.editBook(entry.entityId, patch.toEditRequest())
+                db.writeTransaction {
+                    db.outboxDao().deleteIfGeneration(OutboxKinds.BOOK_EDIT, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.BOOK_EDIT, entry.entityId)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(OutboxKinds.BOOK_EDIT, entry, status, error.writeRejectionMessage())
+                } else {
+                    throw error
+                }
+            }
+        }
+        return uploaded
+    }
+
+    private suspend fun syncCoversStep(): Int {
+        val queued = db.outboxDao().forKind(OutboxKinds.COVER)
+        var uploaded = 0
+        for (entry in queued) {
+            val payload = decodeCoverPayload(entry.payload)
+            if (payload == null) {
+                dropMalformedWrite(OutboxKinds.COVER, entry, "invalid_cover_payload")
+                continue
+            }
+            try {
+                if (payload.action == CoverPayloadActions.REMOVE) {
+                    api.deleteCover(entry.entityId)
+                } else {
+                    val path = payload.path
+                    val bytes = path?.let { readFileBytes(it) }
+                    if (bytes == null || bytes.isEmpty()) {
+                        dropMalformedWrite(OutboxKinds.COVER, entry, "cover_file_missing")
+                        continue
+                    }
+                    val contentType = payload.contentType ?: inferCoverContentType(path)
+                    if (contentType == null) {
+                        dropMalformedWrite(OutboxKinds.COVER, entry, "cover_type_unknown")
+                        continue
+                    }
+                    api.uploadCover(entry.entityId, bytes, contentType)
+                }
+                db.writeTransaction {
+                    db.outboxDao().deleteIfGeneration(OutboxKinds.COVER, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.COVER, entry.entityId)
+                }
+                payload.path?.let { deleteFilePath(it) }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(OutboxKinds.COVER, entry, status, error.writeRejectionMessage())
+                } else {
+                    throw error
+                }
+            }
+        }
+        return uploaded
+    }
+
+    private suspend fun syncDeletesStep(): Int {
+        var uploaded = 0
+        for (entry in db.outboxDao().forKind(OutboxKinds.BOOK_DELETE)) {
+            try {
+                api.deleteBook(entry.entityId)
+                db.writeTransaction {
+                    db.outboxDao().deleteIfGeneration(OutboxKinds.BOOK_DELETE, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.BOOK_DELETE, entry.entityId)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(OutboxKinds.BOOK_DELETE, entry, status, error.writeRejectionMessage())
+                } else {
+                    throw error
+                }
+            }
+        }
+        for (entry in db.outboxDao().forKind(OutboxKinds.COLLECTION)) {
+            val op = decodeCollectionPayload(entry.payload)?.op
+            if (op != CollectionPayloadOps.DELETE) continue
+            try {
+                api.deleteCollection(entry.entityId)
+                db.writeTransaction {
+                    db.outboxDao().deleteIfGeneration(OutboxKinds.COLLECTION, entry.entityId, entry.generation)
+                    db.writeFailureDao().clear(OutboxKinds.COLLECTION, entry.entityId)
+                    db.collectionDao().delete(entry.entityId)
+                    db.bookCollectionDao().deleteForCollection(entry.entityId)
+                }
+                uploaded++
+            } catch (error: NostosError) {
+                val status = error.definiteWriteRejectionStatus()
+                if (status != null) {
+                    handleWriteRejection(OutboxKinds.COLLECTION, entry, status, error.writeRejectionMessage())
+                } else {
+                    throw error
+                }
+            }
+        }
+        return uploaded
+    }
+
+    private suspend fun handleWriteRejection(
+        kind: String,
+        entry: OutboxEntity,
+        status: Int,
+        message: String?,
+    ) {
+        val now = clock.nowMillis()
+        db.writeTransaction {
+            val deleted = db.outboxDao().deleteIfGeneration(kind, entry.entityId, entry.generation)
+            if (deleted > 0) {
+                db.writeFailureDao().upsert(
+                    WriteFailureEntity(
+                        kind = kind,
+                        entityId = entry.entityId,
+                        status = status,
+                        message = message,
+                        failedAtMillis = now,
+                    ),
+                )
+                db.invalidateLibraryCache()
             }
         }
     }
 
-    private suspend fun mergeServerProgress(
-        bookId: String,
-        locator: String,
-        percent: Double,
-        readingStatus: String,
-        serverTime: Long,
-        hasUnsentProgress: Boolean,
-        positionSeconds: Double? = null,
-        playbackRate: Double? = null,
-    ): ProgressEntity {
-        val existing = db.progressDao().get(bookId)
-        val status = ReadingStatus.fromWire(readingStatus).wire
-        val clamped = percent.coerceIn(0.0, 100.0)
-        val merged =
-            mergedProgress(
-                bookId = bookId,
-                existing = existing,
-                locator = locator,
-                percent = clamped,
-                readingStatus = status,
-                serverTime = serverTime,
-                directApply = !openBooks.isOpen(bookId) && !hasUnsentProgress,
-                positionSeconds = positionSeconds,
-                playbackRate = playbackRate,
-            )
-        if (merged != existing) db.progressDao().upsert(merged)
-        return merged
+    private suspend fun dropMalformedWrite(
+        kind: String,
+        entry: OutboxEntity,
+        message: String,
+    ) {
+        val now = clock.nowMillis()
+        db.writeTransaction {
+            val deleted = db.outboxDao().deleteIfGeneration(kind, entry.entityId, entry.generation)
+            if (deleted > 0) {
+                db.writeFailureDao().upsert(
+                    WriteFailureEntity(
+                        kind = kind,
+                        entityId = entry.entityId,
+                        status = 0,
+                        message = message,
+                        failedAtMillis = now,
+                    ),
+                )
+                db.invalidateLibraryCache()
+            }
+        }
     }
 
     private suspend fun saveCursorAndClock(
@@ -1462,19 +1280,6 @@ class SyncEngine(
         if (cursor.isNullOrBlank()) return cursor
         val millis = IsoTime.parseOrNull(cursor) ?: return cursor
         return IsoTime.formatUtc(millis - CURSOR_OVERLAP_MILLIS)
-    }
-
-    private fun readingStatusOf(
-        wire: String?,
-        percent: Double,
-        locator: String,
-    ): String {
-        wire?.let { return ReadingStatus.fromWire(it).wire }
-        return when {
-            percent >= 100.0 -> ReadingStatus.Finished.wire
-            percent > 0.0 || locator.isNotBlank() -> ReadingStatus.Reading.wire
-            else -> ReadingStatus.Unread.wire
-        }
     }
 
     private fun retryAfterDelay(error: NostosError): Long? =

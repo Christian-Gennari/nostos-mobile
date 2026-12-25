@@ -120,6 +120,109 @@ class ProgressRepository(
     }
 
     /**
+     * Sets the reading status of one book, reusing the PROGRESS outbox row.
+     * Unread resets the position, percent and dates; Reading clears the finished
+     * date and keeps the place; Finished sets 100% and the finished date.
+     */
+    suspend fun setReadingStatus(
+        bookId: String,
+        status: ReadingStatus,
+    ) {
+        setReadingStatus(listOf(bookId), status)
+    }
+
+    /**
+     * Sets the reading status of a list of editions, each with its own PROGRESS
+     * outbox row. Unread resets position, percent and dates.
+     */
+    suspend fun setReadingStatus(
+        bookIds: List<String>,
+        status: ReadingStatus,
+    ) {
+        for (bookId in bookIds.distinct()) {
+            val existing = db.progressDao().get(bookId)
+            when (status) {
+                ReadingStatus.Unread -> {
+                    save(
+                        bookId = bookId,
+                        locator = "",
+                        percent = 0.0,
+                        readingStatus = ReadingStatus.Unread,
+                    )
+                }
+
+                ReadingStatus.Reading -> {
+                    save(
+                        bookId = bookId,
+                        locator = existing?.locator.orEmpty(),
+                        percent = existing?.percent ?: 0.0,
+                        readingStatus = ReadingStatus.Reading,
+                        positionSeconds = existing?.positionSeconds,
+                        playbackRate = existing?.playbackRate,
+                    )
+                }
+
+                ReadingStatus.Finished -> {
+                    save(
+                        bookId = bookId,
+                        locator = existing?.locator.orEmpty(),
+                        percent = 100.0,
+                        readingStatus = ReadingStatus.Finished,
+                        positionSeconds = existing?.positionSeconds,
+                        playbackRate = existing?.playbackRate,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Sets the reading status of one book and all its local editions (same work). */
+    suspend fun setReadingStatusForWork(
+        bookId: String,
+        status: ReadingStatus,
+    ) {
+        val book = db.bookDao().get(bookId) ?: return
+        val ids =
+            if (book.workId.isBlank()) {
+                listOf(book.id)
+            } else {
+                db
+                    .bookDao()
+                    .getByWorkId(book.workId)
+                    .map { it.id }
+                    .ifEmpty { listOf(book.id) }
+            }
+        setReadingStatus(ids, status)
+    }
+
+    /**
+     * Saves a paper book's page as locator `{"page":n}` with the PDF reader's
+     * percentage rule: floor(page / pageCount * 100), clamped to 1..100 (0
+     * without a positive page count). The last page counts as Finished; any
+     * earlier page counts as Reading.
+     */
+    suspend fun setPaperPage(
+        bookId: String,
+        page: Int,
+    ) {
+        val count =
+            db
+                .bookDao()
+                .get(bookId)
+                ?.pageCount
+                ?.takeIf { it > 0 }
+        val clampedPage = clampPaperPage(page, count)
+        val percent = paperPagePercent(clampedPage, count)
+        val finished = count != null && clampedPage >= count
+        save(
+            bookId = bookId,
+            locator = writePaperPage(clampedPage),
+            percent = percent,
+            readingStatus = if (finished) ReadingStatus.Finished else ReadingStatus.Reading,
+        )
+    }
+
+    /**
      * Saves an audiobook playhead, its percent and playback speed in one
      * local transaction and queues the position for sync.
      */

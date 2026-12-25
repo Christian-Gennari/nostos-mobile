@@ -39,7 +39,12 @@ internal fun AnnotationEntity.toWire(
         content = content,
         highlightColour = highlightColour,
         cfiRange = cfiRange,
-        sourceAnchorKind = if (clip) AudioAnchorKind.CLIP else sourceAnchorKind,
+        sourceAnchorKind =
+            if (clip) {
+                AudioAnchorKind.CLIP
+            } else {
+                canonicalAnchorKind(sourceAnchorKind)
+            },
         sourceAnchorValue = sourceAnchorValue ?: clipStart?.let { formatAudioSeconds(it) },
         contextBefore = contextBefore,
         contextAfter = contextAfter,
@@ -57,6 +62,13 @@ internal fun AnnotationEntity.toWire(
         captureSource = captureSource,
     )
 }
+
+/** The server and web call a paper book's note anchor `physical_page`; older local rows say `page`. */
+internal fun canonicalAnchorKind(raw: String): String =
+    when (raw.trim().lowercase()) {
+        "page", "paper_page" -> "physical_page"
+        else -> raw
+    }
 
 internal fun ProgressEntity.toWire(): ProgressEntryDto =
     ProgressEntryDto(
