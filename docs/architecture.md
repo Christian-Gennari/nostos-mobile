@@ -60,12 +60,14 @@ asks for it.
 5. **Position moves by most recent time.** If another device is ahead while the
    book is open in the reader, the reader offers a quiet "Jump to 42%". When the
    book is closed, the newer position is applied to the local progress at once.
-6. **Order of a sync:** topics, annotations, collections created or changed,
-   progress, book edits, covers, deletes, library, downloads. Progress goes
-   before book edits so an explicit finished date applies after the status.
-   Rating, favourite and review are the work's: a local edit writes every local
-   edition with the same work id, and a pending edit wins over the library
-   snapshot until the server confirms it.
+6. **Order of a sync:** new topics (`/topics/sync`), kind writes, then topic
+   renames, merges, descriptions, kind assignments and deletes, then
+   annotations, collections created or changed, progress, book edits, covers,
+   book deletes, library, downloads. Progress goes before book edits so an
+   explicit finished date applies after the status. Rating, favourite and
+   review are the work's: a local edit writes every local edition with the
+   same work id, and a pending edit wins over the library snapshot until the
+   server confirms it.
 7. **Library writes are optimistic and safe to reject.** Books, covers and
    collections are written to Room with an outbox row in one transaction, and
    repeated edits merge into one pending patch. A network error keeps the row;
@@ -77,6 +79,15 @@ asks for it.
    `floor(page / pageCount * 100)` percent (clamped 1..100, 0 without a page
    count); the last page counts as finished. A paper note anchor is sent as
    `physical_page`; older local `page` rows still read and sync the same way.
+   Topic and kind writes use the same optimistic outbox and refusal handling:
+   rename, merge and delete rewrite local note text with the server's
+   `[[Name]]` rules without queueing note edits, and an unsent local note edit
+   keeps its row and is rewritten in place. A rename onto an existing folded
+   name becomes a merge. A created kind adopts the server's id in topics,
+   pending rows and the kind order. To read unlink and acquire live in
+   `CaptureDatabase`'s outbox; acquiring removes the entry locally at once.
+   Reading list entries keep the wire's suggested books plus a local record of
+   dismissed suggestions.
 8. **Capture has its own database and queues.** To read list entries, offline
    paper book creation and resumable shared-file uploads live in
    `CaptureDatabase` (`nostos-capture.db`). Notes still go through the
