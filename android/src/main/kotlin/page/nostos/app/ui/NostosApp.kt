@@ -611,6 +611,9 @@ private fun AppNavHost(
                                                 onDownloadCollection = viewModel::downloadCollection,
                                                 onRemoveCollectionDownloads = viewModel::removeCollectionDownloads,
                                                 onOpenToRead = { navController.navigate(ToReadRoute) },
+                                                onFavouritesToggle = viewModel::toggleFavourites,
+                                                onUnsortedToggle = viewModel::toggleUnsorted,
+                                                onFormatToggle = viewModel::toggleFormat,
                                                 modifier = paneModifier,
                                             )
                                         },

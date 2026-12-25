@@ -93,6 +93,7 @@ class AppViewModelFactory(
                         },
                         observeCollections = { container.libraryRepository.observeCollections() },
                         observeBookCount = { container.libraryRepository.observeBookCount() },
+                        observeCounts = { container.libraryRepository.observeCounts() },
                         choicesStore = container.libraryChoicesStore,
                         savedState = savedState,
                         onSync = { container.requestSync() },

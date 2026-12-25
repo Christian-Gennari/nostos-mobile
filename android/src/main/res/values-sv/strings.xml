@@ -280,6 +280,12 @@
     <string name="library_status_reading">Läser</string>
     <string name="library_status_unread">Oläst</string>
     <string name="library_type_label">Typ</string>
+    <string name="library_filter_counted">%1$s · %2$d</string>
+    <string name="library_filter_ebooks">E-böcker</string>
+    <string name="library_filter_favourites">Favoriter</string>
+    <string name="library_filter_pdfs">PDF:er</string>
+    <string name="library_filter_physical">Pappersböcker</string>
+    <string name="library_filter_unsorted">Osorterade</string>
 
     <string name="notes_clear_search">Rensa sökningen</string>
     <string name="notes_deleted">Anteckningen togs bort</string>

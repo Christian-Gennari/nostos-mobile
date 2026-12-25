@@ -87,6 +87,7 @@ import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.ReadingStatus
 import kotlin.math.roundToInt
@@ -118,6 +119,9 @@ fun LibraryScreen(
     onDownloadCollection: (String) -> Unit = {},
     onRemoveCollectionDownloads: (String) -> Unit = {},
     onOpenToRead: () -> Unit = {},
+    onFavouritesToggle: () -> Unit = {},
+    onUnsortedToggle: () -> Unit = {},
+    onFormatToggle: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     BoxWithConstraints(
@@ -161,6 +165,9 @@ fun LibraryScreen(
                         onDownloadCollection = onDownloadCollection,
                         onRemoveCollectionDownloads = onRemoveCollectionDownloads,
                         onOpenToRead = onOpenToRead,
+                        onFavouritesToggle = onFavouritesToggle,
+                        onUnsortedToggle = onUnsortedToggle,
+                        onFormatToggle = onFormatToggle,
                     )
                 }
                 libraryContentRows(
@@ -208,6 +215,9 @@ fun LibraryScreen(
                         onDownloadCollection = onDownloadCollection,
                         onRemoveCollectionDownloads = onRemoveCollectionDownloads,
                         onOpenToRead = onOpenToRead,
+                        onFavouritesToggle = onFavouritesToggle,
+                        onUnsortedToggle = onUnsortedToggle,
+                        onFormatToggle = onFormatToggle,
                     )
                 }
                 libraryGridContent(
@@ -234,6 +244,9 @@ fun LibraryScreen(
             onStatusToggle = onStatusToggle,
             onCollectionToggle = onCollectionToggle,
             onClearFilters = onClearFilters,
+            onFavouritesToggle = onFavouritesToggle,
+            onUnsortedToggle = onUnsortedToggle,
+            onFormatToggle = onFormatToggle,
         )
     }
 }
@@ -393,6 +406,9 @@ private fun LibraryHeader(
     onDownloadCollection: (String) -> Unit,
     onRemoveCollectionDownloads: (String) -> Unit,
     onOpenToRead: () -> Unit,
+    onFavouritesToggle: () -> Unit,
+    onUnsortedToggle: () -> Unit,
+    onFormatToggle: (String) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -458,6 +474,7 @@ private fun LibraryHeader(
         val activeCollection = state.selectedCollection
         val extraStatus = state.filter.status?.takeIf { it != ReadingStatus.Reading }
         val extraType = state.filter.type?.takeIf { it != BookType.Audiobook }
+        val activeFormat = state.filter.format
         val chips =
             buildList {
                 add(
@@ -488,6 +505,24 @@ private fun LibraryHeader(
                         onClick = { onTypeToggle(BookType.Audiobook) },
                     ),
                 )
+                if (state.filter.favourites == true) {
+                    add(
+                        ChipSpec(
+                            label = stringResource(R.string.library_filter_favourites),
+                            selected = true,
+                            onClick = onFavouritesToggle,
+                        ),
+                    )
+                }
+                if (state.filter.unsorted == true) {
+                    add(
+                        ChipSpec(
+                            label = stringResource(R.string.library_filter_unsorted),
+                            selected = true,
+                            onClick = onUnsortedToggle,
+                        ),
+                    )
+                }
                 if (extraStatus != null) {
                     add(
                         ChipSpec(
@@ -500,9 +535,18 @@ private fun LibraryHeader(
                 if (extraType != null) {
                     add(
                         ChipSpec(
-                            label = typeLabel(extraType),
+                            label = typeFilterLabel(extraType),
                             selected = true,
                             onClick = { onTypeToggle(extraType) },
+                        ),
+                    )
+                }
+                if (activeFormat != null) {
+                    add(
+                        ChipSpec(
+                            label = formatFilterLabel(activeFormat),
+                            selected = true,
+                            onClick = { onFormatToggle(activeFormat) },
                         ),
                     )
                 }
@@ -724,6 +768,9 @@ private fun LibraryFilterSheet(
     onStatusToggle: (ReadingStatus) -> Unit,
     onCollectionToggle: (String) -> Unit,
     onClearFilters: () -> Unit,
+    onFavouritesToggle: () -> Unit,
+    onUnsortedToggle: () -> Unit,
+    onFormatToggle: (String) -> Unit,
 ) {
     NostosSheet(onDismissRequest = onDismiss) {
         LibraryFilterSheetContent(
@@ -734,6 +781,9 @@ private fun LibraryFilterSheet(
             onStatusToggle = onStatusToggle,
             onCollectionToggle = onCollectionToggle,
             onClearFilters = onClearFilters,
+            onFavouritesToggle = onFavouritesToggle,
+            onUnsortedToggle = onUnsortedToggle,
+            onFormatToggle = onFormatToggle,
         )
     }
 }
@@ -750,6 +800,9 @@ internal fun LibraryFilterSheetContent(
     onCollectionToggle: (String) -> Unit,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
+    onFavouritesToggle: () -> Unit = {},
+    onUnsortedToggle: () -> Unit = {},
+    onFormatToggle: (String) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Column(
@@ -790,40 +843,104 @@ internal fun LibraryFilterSheetContent(
                 }
             LibraryChipFlow(chips = chips)
         }
+        val counts = state.counts
         SheetOptionRow(title = stringResource(R.string.library_type_label)) {
             val chips =
-                listOf(
-                    ChipSpec(
-                        label = stringResource(R.string.library_filter_all),
-                        selected = state.filter.type == null,
-                        onClick = { state.filter.type?.let(onTypeToggle) },
-                    ),
-                ) +
-                    BookType.entries.map { type ->
+                buildList {
+                    add(
                         ChipSpec(
-                            label = typeLabel(type),
-                            selected = state.filter.type == type,
-                            onClick = { onTypeToggle(type) },
-                        )
-                    }
+                            label = countedLabel(stringResource(R.string.library_filter_all), counts.all),
+                            selected = state.filter.type == null && state.filter.format == null,
+                            onClick = {
+                                state.filter.type?.let(onTypeToggle)
+                                state.filter.format?.let(onFormatToggle)
+                            },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(stringResource(R.string.library_filter_audiobooks), counts.audiobooks),
+                            selected = state.filter.type == BookType.Audiobook,
+                            onClick = { onTypeToggle(BookType.Audiobook) },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(stringResource(R.string.library_filter_ebooks), counts.ebooks),
+                            selected = state.filter.type == BookType.Ebook,
+                            onClick = { onTypeToggle(BookType.Ebook) },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(stringResource(R.string.library_filter_pdfs), counts.pdfs),
+                            selected = state.filter.format == LibraryFilter.FORMAT_PDF,
+                            onClick = { onFormatToggle(LibraryFilter.FORMAT_PDF) },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(stringResource(R.string.library_filter_physical), counts.physical),
+                            selected = state.filter.type == BookType.Physical,
+                            onClick = { onTypeToggle(BookType.Physical) },
+                        ),
+                    )
+                }
             LibraryChipFlow(chips = chips)
         }
         SheetOptionRow(title = stringResource(R.string.library_status_label)) {
             val chips =
-                listOf(
-                    ChipSpec(
-                        label = stringResource(R.string.library_filter_all),
-                        selected = state.filter.status == null,
-                        onClick = { state.filter.status?.let(onStatusToggle) },
-                    ),
-                ) +
-                    ReadingStatus.entries.map { status ->
+                buildList {
+                    add(
                         ChipSpec(
-                            label = statusLabel(status),
-                            selected = state.filter.status == status,
-                            onClick = { onStatusToggle(status) },
-                        )
-                    }
+                            label = countedLabel(stringResource(R.string.library_filter_all), counts.all),
+                            selected =
+                                state.filter.status == null &&
+                                    state.filter.favourites != true &&
+                                    state.filter.unsorted != true,
+                            onClick = {
+                                state.filter.status?.let(onStatusToggle)
+                                if (state.filter.favourites == true) onFavouritesToggle()
+                                if (state.filter.unsorted == true) onUnsortedToggle()
+                            },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(statusLabel(ReadingStatus.Unread), counts.notStarted),
+                            selected = state.filter.status == ReadingStatus.Unread,
+                            onClick = { onStatusToggle(ReadingStatus.Unread) },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(statusLabel(ReadingStatus.Reading), counts.reading),
+                            selected = state.filter.status == ReadingStatus.Reading,
+                            onClick = { onStatusToggle(ReadingStatus.Reading) },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(stringResource(R.string.library_filter_favourites), counts.favourites),
+                            selected = state.filter.favourites == true,
+                            onClick = onFavouritesToggle,
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(statusLabel(ReadingStatus.Finished), counts.finished),
+                            selected = state.filter.status == ReadingStatus.Finished,
+                            onClick = { onStatusToggle(ReadingStatus.Finished) },
+                        ),
+                    )
+                    add(
+                        ChipSpec(
+                            label = countedLabel(stringResource(R.string.library_filter_unsorted), counts.unsorted),
+                            selected = state.filter.unsorted == true,
+                            onClick = onUnsortedToggle,
+                        ),
+                    )
+                }
             LibraryChipFlow(chips = chips)
         }
         if (state.collections.isNotEmpty()) {
@@ -846,6 +963,7 @@ internal fun LibraryFilterSheetContent(
                     CollectionRow(
                         node = node,
                         selected = state.filter.collectionId == node.id,
+                        count = counts.collections[node.id] ?: 0,
                         onClick = { onCollectionToggle(node.id) },
                     )
                 }
@@ -883,6 +1001,7 @@ private fun CollectionRow(
     node: CollectionNode,
     selected: Boolean,
     onClick: () -> Unit,
+    count: Int? = null,
 ) {
     val colors = NostosTheme.colors
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -908,6 +1027,14 @@ private fun CollectionRow(
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.text,
             )
+            if (count != null) {
+                Text(
+                    text = count.toString(),
+                    modifier = Modifier.padding(end = NostosSpacing.small),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
             if (selected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check),
@@ -1165,14 +1292,28 @@ private fun sortLabel(sort: LibrarySort): String =
     )
 
 @Composable
-private fun typeLabel(type: BookType): String =
+internal fun countedLabel(
+    label: String,
+    count: Int,
+): String = stringResource(R.string.library_filter_counted, label, count)
+
+@Composable
+private fun typeFilterLabel(type: BookType): String =
     stringResource(
         when (type) {
-            BookType.Ebook -> R.string.book_type_ebook
-            BookType.Audiobook -> R.string.book_type_audiobook
-            BookType.Physical -> R.string.book_type_physical
+            BookType.Ebook -> R.string.library_filter_ebooks
+            BookType.Audiobook -> R.string.library_filter_audiobooks
+            BookType.Physical -> R.string.library_filter_physical
         },
     )
+
+@Composable
+private fun formatFilterLabel(format: String): String =
+    if (format == LibraryFilter.FORMAT_PDF) {
+        stringResource(R.string.library_filter_pdfs)
+    } else {
+        format
+    }
 
 @Composable
 private fun statusLabel(status: ReadingStatus): String =

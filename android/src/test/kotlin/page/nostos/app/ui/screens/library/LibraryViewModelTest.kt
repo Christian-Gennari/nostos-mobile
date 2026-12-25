@@ -12,6 +12,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +24,7 @@ import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
+import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.ReadingStatus
@@ -36,6 +38,7 @@ class LibraryViewModelTest {
         var books: List<BookSummary> = SampleData.summaries,
         var collections: List<Collection> = SampleData.collections,
         var count: Int = books.size,
+        var counts: LibraryCounts = LibraryCounts(),
     ) {
         val requests = mutableListOf<Pair<LibraryFilter, LibrarySort>>()
 
@@ -50,6 +53,8 @@ class LibraryViewModelTest {
         fun observeCollections(): Flow<List<Collection>> = flowOf(collections)
 
         fun observeBookCount(): Flow<Int> = flowOf(count)
+
+        fun observeCounts(): Flow<LibraryCounts> = flowOf(counts)
     }
 
     private fun createViewModel(
@@ -64,6 +69,7 @@ class LibraryViewModelTest {
             observeLibrary = fake::observeLibrary,
             observeCollections = fake::observeCollections,
             observeBookCount = fake::observeBookCount,
+            observeCounts = fake::observeCounts,
             choicesStore = store,
             savedState = savedState,
             onSync = onSync,
@@ -325,5 +331,73 @@ class LibraryViewModelTest {
             viewModel.toggleCollection(SampleData.COLLECTION_CLASSICS)
             runCurrent()
             assertTrue(viewModel.state.value.selectedCollection == null)
+        }
+
+    @Test
+    fun favouritesUnsortedAndPdfFiltersPersistObserveCountsAndClear(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val counts =
+                LibraryCounts(
+                    all = 9,
+                    notStarted = 2,
+                    reading = 2,
+                    favourites = 4,
+                    finished = 2,
+                    unsorted = 3,
+                    audiobooks = 2,
+                    ebooks = 5,
+                    pdfs = 1,
+                    physical = 1,
+                    collections = mapOf(SampleData.COLLECTION_CLASSICS to 2),
+                )
+            val fake = FakeLibrary(counts = counts)
+            val store = InMemoryLibraryChoicesStore()
+            val viewModel = createViewModel(fake, store)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(counts, viewModel.state.value.counts)
+
+            viewModel.toggleFavourites()
+            runCurrent()
+            assertEquals(true, viewModel.state.value.filter.favourites)
+            assertEquals(true, store.choices.filter.favourites)
+            assertTrue(viewModel.state.value.hasActiveFilters)
+            assertEquals(LibraryFilter(favourites = true) to LibrarySort.Recent, fake.requests.last())
+
+            viewModel.toggleStatus(ReadingStatus.Reading)
+            runCurrent()
+            assertEquals(ReadingStatus.Reading, viewModel.state.value.filter.status)
+            assertNull(viewModel.state.value.filter.favourites)
+
+            viewModel.toggleUnsorted()
+            runCurrent()
+            assertEquals(true, viewModel.state.value.filter.unsorted)
+            assertNull(viewModel.state.value.filter.status)
+            assertNull(viewModel.state.value.filter.favourites)
+
+            viewModel.toggleType(BookType.Ebook)
+            runCurrent()
+            assertEquals(BookType.Ebook, viewModel.state.value.filter.type)
+
+            viewModel.toggleFormat()
+            runCurrent()
+            assertEquals(LibraryFilter.FORMAT_PDF, viewModel.state.value.filter.format)
+            assertNull(viewModel.state.value.filter.type)
+            assertEquals(LibraryFilter.FORMAT_PDF, store.choices.filter.format)
+
+            viewModel.toggleFormat()
+            runCurrent()
+            assertNull(viewModel.state.value.filter.format)
+
+            viewModel.toggleFavourites()
+            runCurrent()
+            assertEquals(true, viewModel.state.value.filter.favourites)
+            viewModel.clearFilters()
+            runCurrent()
+            assertEquals(LibraryFilter(), viewModel.state.value.filter)
+            assertFalse(viewModel.state.value.hasActiveFilters)
+            assertNull(store.choices.filter.favourites)
+            assertNull(store.choices.filter.unsorted)
+            assertNull(store.choices.filter.format)
         }
 }

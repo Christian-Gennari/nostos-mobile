@@ -44,6 +44,9 @@ class LocalStoresTest {
                         type = BookType.Audiobook,
                         status = ReadingStatus.Finished,
                         downloaded = true,
+                        favourites = true,
+                        unsorted = true,
+                        format = LibraryFilter.FORMAT_PDF,
                     ),
             )
         store.save(choices)
@@ -57,6 +60,9 @@ class LocalStoresTest {
         assertNull(cleared.filter.type)
         assertNull(cleared.filter.status)
         assertNull(cleared.filter.downloaded)
+        assertNull(cleared.filter.favourites)
+        assertNull(cleared.filter.unsorted)
+        assertNull(cleared.filter.format)
     }
 
     @Test

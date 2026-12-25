@@ -50,6 +50,12 @@ internal data class LibraryCountsRow(
     val audiobooks: Int,
     val ebooks: Int,
     val pdfs: Int,
+    val physical: Int,
+)
+
+internal data class CollectionWorkCountRow(
+    val collectionId: String,
+    val workCount: Int,
 )
 
 internal data class BookAddedAtRow(

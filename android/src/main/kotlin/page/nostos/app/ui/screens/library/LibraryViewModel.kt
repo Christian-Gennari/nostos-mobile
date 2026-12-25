@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -23,6 +24,7 @@ import page.nostos.app.data.LibraryView
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Collection
+import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.ReadingStatus
@@ -50,6 +52,7 @@ data class LibraryUiState(
     val query: String = "",
     val optionsOpen: Boolean = false,
     val selectedCollection: CollectionNode? = null,
+    val counts: LibraryCounts = LibraryCounts(),
 ) {
     val hasAnyBooks: Boolean get() = totalCount > 0
     val hasActiveFilters: Boolean
@@ -57,13 +60,17 @@ data class LibraryUiState(
             filter.collectionId != null ||
                 filter.type != null ||
                 filter.status != null ||
-                filter.downloaded != null
+                filter.downloaded != null ||
+                filter.favourites != null ||
+                filter.unsorted != null ||
+                filter.format != null
 }
 
 private data class LibraryData(
     val books: List<BookSummary>,
     val totalCount: Int,
     val collections: List<Collection>,
+    val counts: LibraryCounts,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,6 +78,7 @@ class LibraryViewModel(
     private val observeLibrary: (LibraryFilter, LibrarySort) -> Flow<List<BookSummary>>,
     private val observeCollections: () -> Flow<List<Collection>>,
     private val observeBookCount: () -> Flow<Int>,
+    private val observeCounts: () -> Flow<LibraryCounts> = { flowOf(LibraryCounts()) },
     private val choicesStore: LibraryChoicesStore,
     private val savedState: SavedStateHandle,
     private val onSync: () -> Unit = {},
@@ -110,8 +118,9 @@ class LibraryViewModel(
                         libraryFlow,
                         observeCollections(),
                         observeBookCount(),
-                    ) { books, collections, totalCount ->
-                        LibraryData(books, totalCount, collections)
+                        observeCounts(),
+                    ) { books, collections, totalCount, counts ->
+                        LibraryData(books, totalCount, collections, counts)
                     }.collect { newData ->
                         data.value = newData
                         error.value = false
@@ -166,6 +175,7 @@ class LibraryViewModel(
                 query = queryText,
                 optionsOpen = showOptions,
                 selectedCollection = collections.firstOrNull { it.id == currentChoices.filter.collectionId },
+                counts = currentData?.counts ?: LibraryCounts(),
             )
         }.stateIn(
             scope = viewModelScope,
@@ -200,14 +210,68 @@ class LibraryViewModel(
     fun toggleType(type: BookType) {
         updateChoices { current ->
             val next = if (current.filter.type == type) null else type
-            current.copy(filter = current.filter.copy(type = next))
+            current.copy(
+                filter =
+                    current.filter.copy(
+                        type = next,
+                        format = if (next != null) null else current.filter.format,
+                    ),
+            )
         }
     }
 
     fun toggleStatus(status: ReadingStatus) {
         updateChoices { current ->
             val next = if (current.filter.status == status) null else status
-            current.copy(filter = current.filter.copy(status = next))
+            current.copy(
+                filter =
+                    current.filter.copy(
+                        status = next,
+                        favourites = if (next != null) null else current.filter.favourites,
+                        unsorted = if (next != null) null else current.filter.unsorted,
+                    ),
+            )
+        }
+    }
+
+    fun toggleFavourites() {
+        updateChoices { current ->
+            val next = if (current.filter.favourites == true) null else true
+            current.copy(
+                filter =
+                    current.filter.copy(
+                        favourites = next,
+                        status = if (next != null) null else current.filter.status,
+                        unsorted = if (next != null) null else current.filter.unsorted,
+                    ),
+            )
+        }
+    }
+
+    fun toggleUnsorted() {
+        updateChoices { current ->
+            val next = if (current.filter.unsorted == true) null else true
+            current.copy(
+                filter =
+                    current.filter.copy(
+                        unsorted = next,
+                        status = if (next != null) null else current.filter.status,
+                        favourites = if (next != null) null else current.filter.favourites,
+                    ),
+            )
+        }
+    }
+
+    fun toggleFormat(format: String = LibraryFilter.FORMAT_PDF) {
+        updateChoices { current ->
+            val next = if (current.filter.format == format) null else format
+            current.copy(
+                filter =
+                    current.filter.copy(
+                        format = next,
+                        type = if (next != null) null else current.filter.type,
+                    ),
+            )
         }
     }
 

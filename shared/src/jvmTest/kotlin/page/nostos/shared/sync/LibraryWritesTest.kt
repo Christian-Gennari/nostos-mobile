@@ -7,6 +7,7 @@ import page.nostos.shared.auth.Session
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.BookPatch
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.EditionSuggestionsResult
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
@@ -1023,7 +1024,16 @@ class LibraryWritesTest {
             assertEquals(2, counts.audiobooks)
             assertEquals(1, counts.ebooks)
             assertEquals(1, counts.pdfs)
+            assertEquals(1, counts.physical)
+            assertEquals(2, counts.collections["019b6f3e-6666-7000-8000-000000000001"])
             assertEquals(counts, device.library.counts())
+            assertEquals(
+                listOf(alpha.id),
+                device.library
+                    .observeLibrary(LibraryFilter(type = BookType.Ebook), limit = 10)
+                    .first()
+                    .map { it.id },
+            )
             device.close()
         }
 }

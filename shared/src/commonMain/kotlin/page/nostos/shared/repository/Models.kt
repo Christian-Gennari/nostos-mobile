@@ -98,7 +98,10 @@ enum class LibrarySort {
     HighestRated,
 }
 
-/** Filters of the library grid; null members do not filter. */
+/**
+ * Filters of the library grid; null members do not filter. [type] `Ebook`
+ * excludes PDF files; use [format] [FORMAT_PDF] for those.
+ */
 data class LibraryFilter(
     val collectionId: String? = null,
     val type: BookType? = null,
@@ -126,6 +129,9 @@ data class LibraryCounts(
     val audiobooks: Int = 0,
     val ebooks: Int = 0,
     val pdfs: Int = 0,
+    val physical: Int = 0,
+    /** Distinct works directly in each collection, matching the collection filter. */
+    val collections: Map<String, Int> = emptyMap(),
 )
 
 /** Light book data for a grid, desk or edition list; never note bodies. */

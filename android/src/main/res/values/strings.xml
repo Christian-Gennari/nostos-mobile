@@ -280,6 +280,12 @@
     <string name="library_status_reading">Reading</string>
     <string name="library_status_unread">Unread</string>
     <string name="library_type_label">Type</string>
+    <string name="library_filter_counted">%1$s · %2$d</string>
+    <string name="library_filter_ebooks">Ebooks</string>
+    <string name="library_filter_favourites">Favourites</string>
+    <string name="library_filter_pdfs">PDFs</string>
+    <string name="library_filter_physical">Paper books</string>
+    <string name="library_filter_unsorted">Unsorted</string>
 
     <string name="notes_clear_search">Clear search</string>
     <string name="notes_deleted">Note deleted</string>
