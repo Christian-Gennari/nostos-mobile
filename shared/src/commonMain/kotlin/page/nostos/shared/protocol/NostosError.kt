@@ -53,6 +53,8 @@ sealed class NostosError(
     /** The server answered with an error status other than the ones above. */
     data class ServerError(
         val status: Int,
+        /** The server's safe `{ "error": ... }` message, when it sent one. */
+        val detail: String? = null,
     ) : NostosError("server error $status")
 
     /** The answer could not be read as the expected wire shape. */

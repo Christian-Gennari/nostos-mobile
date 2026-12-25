@@ -26,7 +26,9 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
+import io.ktor.http.content.ByteArrayContent
 import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
@@ -564,6 +566,124 @@ class NostosApi(
         }
     }
 
+    /** Edits one book's metadata and reading fields and returns the full book. */
+    suspend fun editBook(
+        bookId: String,
+        request: BookEditRequest,
+    ): LibraryBookDto =
+        call {
+            val response =
+                authenticatedJson("PATCH", "/mobile/v1/books/${bookId.encodeURLPathPart()}") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Deletes one book. The server also answers 204 when it is already gone. */
+    suspend fun deleteBook(bookId: String) {
+        call {
+            val response =
+                authenticatedJson("DELETE", "/mobile/v1/books/${bookId.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Uploads a cover image as raw bytes and returns the updated book. */
+    suspend fun uploadCover(
+        bookId: String,
+        bytes: ByteArray,
+        contentType: String,
+    ): LibraryBookDto =
+        call {
+            val token = tokenOrFail()
+            val mediaType = ContentType.parse(contentType)
+            val response =
+                client.put(url("/mobile/v1/books/${bookId.encodeURLPathPart()}/cover")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Application.Json)
+                    setBody(ByteArrayContent(bytes, mediaType, HttpStatusCode.OK))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Removes a cover and returns the updated book. */
+    suspend fun deleteCover(bookId: String): LibraryBookDto =
+        call {
+            val response =
+                authenticatedJson("DELETE", "/mobile/v1/books/${bookId.encodeURLPathPart()}/cover") {}
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Creates a collection; a known client-made [CreateCollectionRequest.id] is retry safe. */
+    suspend fun createCollection(request: CreateCollectionRequest): CollectionDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/collections") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Updates a collection's name and parent; a null parent is always sent. */
+    suspend fun updateCollection(
+        id: String,
+        request: UpdateCollectionRequest,
+    ): CollectionDto =
+        call {
+            val body = NostosExplicitNullsJson.encodeToString(UpdateCollectionRequest.serializer(), request)
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/collections/${id.encodeURLPathPart()}") {
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Deletes a collection. The server also answers 204 when it is already gone. */
+    suspend fun deleteCollection(id: String) {
+        call {
+            val response =
+                authenticatedJson("DELETE", "/mobile/v1/collections/${id.encodeURLPathPart()}") {}
+            checkStatus(response)
+        }
+    }
+
+    /** Links [bookId] into the work of [targetBookId]. */
+    suspend fun linkWork(
+        bookId: String,
+        targetBookId: String,
+    ): LibraryBookDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/work/link") {
+                    setBody(LinkWorkRequest(targetBookId = targetBookId))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Splits [bookId] out of its work into its own work. */
+    suspend fun unlinkWork(bookId: String): LibraryBookDto =
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/books/${bookId.encodeURLPathPart()}/work/unlink") {}
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Reads suggested other works that look like editions of [bookId]. */
+    suspend fun workSuggestions(bookId: String): List<LibraryBookDto> =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/books/${bookId.encodeURLPathPart()}/work/suggestions")
+            checkStatus(response)
+            readJson<WorkSuggestionsResponse>(response).books
+        }
+
     /** Creates or matches a server book from phone metadata. */
     suspend fun createBook(request: CreateBookRequest): CreateBookResponse =
         call {
@@ -909,7 +1029,7 @@ class NostosApi(
         }
     }
 
-    private fun checkStatus(response: HttpResponse) {
+    private suspend fun checkStatus(response: HttpResponse) {
         val status = response.status.value
         if (status in 200..299) return
         if (status == 401) throw NostosError.Unauthorised
@@ -922,7 +1042,18 @@ class NostosApi(
                 )
             throw NostosError.RateLimited(retryAfterSeconds = retryAfter)
         }
-        throw NostosError.ServerError(status)
+        val detail =
+            try {
+                val text = response.bodyAsChannel().toByteArray().decodeToString()
+                runCatching {
+                    NostosJson.decodeFromString(ErrorResponse.serializer(), text).error
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            }
+        throw NostosError.ServerError(status, detail)
     }
 
     private suspend inline fun <reified T> readJson(response: HttpResponse): T =

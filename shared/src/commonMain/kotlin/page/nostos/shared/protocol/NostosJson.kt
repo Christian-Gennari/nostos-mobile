@@ -10,3 +10,12 @@ val NostosJson: Json =
         encodeDefaults = false
         isLenient = false
     }
+
+/** For the few request bodies that must carry an explicit `null` field. */
+internal val NostosExplicitNullsJson: Json =
+    Json {
+        ignoreUnknownKeys = true
+        explicitNulls = true
+        encodeDefaults = true
+        isLenient = false
+    }
