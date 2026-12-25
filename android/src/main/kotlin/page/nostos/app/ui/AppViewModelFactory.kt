@@ -14,6 +14,9 @@ import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.document.DocumentViewModel
+import page.nostos.app.ui.screens.documents.DocumentPickerViewModel
+import page.nostos.app.ui.screens.documents.DocumentsViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.LibraryViewModel
@@ -33,6 +36,8 @@ class AppViewModelFactory(
     private val container: AppContainer,
     private val bookRoute: BookRoute? = null,
     private val notesTopicId: String? = null,
+    private val documentWritingId: String? = null,
+    private val pickerNoteIds: List<String> = emptyList(),
     private val captureInitialText: String? = null,
     private val captureBookTitle: String? = null,
     private val captureBookAuthor: String? = null,
@@ -99,6 +104,7 @@ class AppViewModelFactory(
             moreFromBook = { noteId, limit ->
                 container.annotationRepository.moreFromBook(noteId, limit)
             },
+            observeTopicWritings = { topicId -> container.writingRepository.observeTopicUsage(topicId) },
             observeFeatures = { container.serverFeatures.observe() },
             observeTopicFailures = { container.topicRepository.observeFailures() },
             writes =
@@ -371,6 +377,62 @@ class AppViewModelFactory(
 
                 modelClass.isAssignableFrom(NotesViewModel::class.java) -> {
                     notesViewModel(savedState, notesTopicId)
+                }
+
+                modelClass.isAssignableFrom(DocumentsViewModel::class.java) -> {
+                    DocumentsViewModel(
+                        observeWritings = { container.writingRepository.observeAll() },
+                        observeSupported = { container.serverFeatures.observeSupports(ServerFeatures.WRITINGS) },
+                        observeFailures = { container.writingRepository.observeFailures() },
+                        observePendingCount = { container.writingRepository.observePendingCount() },
+                        syncDocuments = { container.syncDocuments() },
+                        clearFailure = { kind, entityId ->
+                            container.runInAppScope {
+                                container.writingRepository.clearFailure(kind, entityId)
+                            }
+                        },
+                        savedState = savedState,
+                    )
+                }
+
+                modelClass.isAssignableFrom(DocumentViewModel::class.java) -> {
+                    val writingId =
+                        documentWritingId ?: error("DocumentViewModel needs a DocumentRoute from navigation")
+                    DocumentViewModel(
+                        writingId = writingId,
+                        observeWriting = { container.writingRepository.observe(writingId) },
+                        observeKeptNotes = { container.writingRepository.observeKeptNotes(writingId) },
+                        observeFailures = { container.writingRepository.observeFailuresFor(writingId) },
+                        observeSupported = { container.serverFeatures.observeSupports(ServerFeatures.WRITINGS) },
+                        refreshDocument = { container.refreshDocument(writingId) },
+                        detachNote = { noteId ->
+                            container.runInAppScope {
+                                container.writingRepository.detachNote(writingId, noteId)
+                            }
+                        },
+                        clearFailure = { kind, entityId ->
+                            container.runInAppScope {
+                                container.writingRepository.clearFailure(kind, entityId)
+                            }
+                        },
+                    )
+                }
+
+                modelClass.isAssignableFrom(DocumentPickerViewModel::class.java) -> {
+                    DocumentPickerViewModel(
+                        noteIds = pickerNoteIds,
+                        observeDocuments = { container.writingRepository.observeAll() },
+                        observeSupported = { container.serverFeatures.observeSupports(ServerFeatures.WRITINGS) },
+                        createDocument = { name ->
+                            container.runInAppScope { container.writingRepository.createDocument(name) }
+                        },
+                        attachNote = { writingId, noteId ->
+                            container.runInAppScope {
+                                container.writingRepository.attachNote(writingId, noteId)
+                            }
+                        },
+                        keptNoteIds = { writingId -> container.writingRepository.keptNoteIds(writingId) },
+                    )
                 }
 
                 modelClass.isAssignableFrom(ToReadViewModel::class.java) -> {

@@ -40,8 +40,10 @@ import page.nostos.shared.store.AccountStates as States
         BookFtsEntity::class,
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
+        WritingEntity::class,
+        WritingNoteEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @ConstructedBy(NostosDatabaseConstructor::class)
@@ -74,6 +76,10 @@ abstract class NostosDatabase : RoomDatabase() {
 
     internal abstract fun writeFailureDao(): WriteFailureDao
 
+    internal abstract fun writingDao(): WritingDao
+
+    internal abstract fun writingNoteDao(): WritingNoteDao
+
     internal abstract fun searchDao(): SearchDao
 
     /** The current accounts state, independent of [page.nostos.shared.auth.SessionStore]. */
@@ -87,8 +93,8 @@ abstract class NostosDatabase : RoomDatabase() {
         }
 
     companion object {
-        /** Schema version written into the exported schema JSON. */
-        const val VERSION: Int = 5
+        /** Local schema version written into the exported schema JSON. */
+        const val VERSION: Int = 6
 
         /** Adds the local added-at order for the library. */
         val MIGRATION_1_2: Migration =
@@ -190,9 +196,42 @@ abstract class NostosDatabase : RoomDatabase() {
                 }
             }
 
+        /** Adds the local copy of documents and the notes kept in them. */
+        val MIGRATION_5_6: Migration =
+            object : Migration(5, 6) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "CREATE TABLE IF NOT EXISTS `writings` (" +
+                                "`id` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, " +
+                                "`parentId` TEXT, `updatedAt` TEXT NOT NULL, `updatedAtMillis` INTEGER NOT NULL, " +
+                                "`content` TEXT, `contentUpdatedAt` TEXT, PRIMARY KEY(`id`))",
+                            "CREATE INDEX IF NOT EXISTS `index_writings_parentId` ON `writings` (`parentId`)",
+                            "CREATE INDEX IF NOT EXISTS `index_writings_updatedAtMillis` " +
+                                "ON `writings` (`updatedAtMillis`)",
+                            "CREATE INDEX IF NOT EXISTS `index_writings_type` ON `writings` (`type`)",
+                            "CREATE TABLE IF NOT EXISTS `writing_notes` (" +
+                                "`writingId` TEXT NOT NULL, `noteId` TEXT NOT NULL, `bookId` TEXT NOT NULL, " +
+                                "`bookTitle` TEXT, `bookAuthor` TEXT, `content` TEXT NOT NULL, " +
+                                "`selectedText` TEXT, `cfiRange` TEXT, `sourceAnchorKind` TEXT NOT NULL, " +
+                                "`sourceAnchorValue` TEXT, `anchorVerified` INTEGER NOT NULL, " +
+                                "`anchorNeedsRepin` INTEGER NOT NULL, `kind` TEXT NOT NULL, " +
+                                "`passageTitle` TEXT, `passageEnd` TEXT, `passageWordCount` INTEGER, " +
+                                "`createdAtMillis` INTEGER NOT NULL, `addedAtMillis` INTEGER NOT NULL, " +
+                                "PRIMARY KEY(`writingId`, `noteId`))",
+                            "CREATE INDEX IF NOT EXISTS `index_writing_notes_noteId` ON `writing_notes` (`noteId`)",
+                            "CREATE INDEX IF NOT EXISTS `index_writing_notes_writingId_addedAtMillis` " +
+                                "ON `writing_notes` (`writingId`, `addedAtMillis`)",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
         /** Migrations applied when opening an older database. */
         val MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }
 

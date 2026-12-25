@@ -44,6 +44,7 @@ data class NoteSelectionActions(
     val onCreateTopic: (String) -> Unit = {},
     val onDeleteSelected: () -> Unit = {},
     val onLeaveSelection: () -> Unit = {},
+    val onKeepInDocument: (() -> Unit)? = null,
 )
 
 /**
@@ -147,6 +148,14 @@ fun NoteSelectionBar(
                     enabled = count > 0,
                     modifier = Modifier.testTag("notes-add-topic"),
                 )
+                actions.onKeepInDocument?.let { keep ->
+                    NostosTextAction(
+                        text = stringResource(R.string.documents_keep_action),
+                        onClick = keep,
+                        enabled = count > 0,
+                        modifier = Modifier.testTag("notes-keep-in-document"),
+                    )
+                }
                 NostosTextAction(
                     text = stringResource(R.string.notes_delete_action),
                     onClick = { showDeleteDialog = true },

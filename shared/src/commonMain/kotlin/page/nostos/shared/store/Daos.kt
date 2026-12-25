@@ -391,6 +391,10 @@ internal interface AnnotationDao {
     ): Flow<List<AnnotationWithTopics>>
 
     @Transaction
+    @Query("SELECT * FROM annotations WHERE +deletedAtMillis IS NULL ORDER BY updatedAtMillis DESC, id ASC")
+    fun observeAllWithTopics(): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
     @Query(
         """
         SELECT * FROM annotations
