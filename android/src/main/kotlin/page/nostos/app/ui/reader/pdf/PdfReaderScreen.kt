@@ -120,6 +120,7 @@ data class PdfReaderActions(
     val zoomIn: () -> Unit = {},
     val zoomOut: () -> Unit = {},
     val fitWidth: () -> Unit = {},
+    val askNostos: () -> Unit = {},
     val openViewSettings: () -> Unit = {},
     val closeViewSettings: () -> Unit = {},
     val rotateLeft: () -> Unit = {},
@@ -740,6 +741,11 @@ private fun PdfSelectionBar(
                 NostosTextAction(
                     text = stringResource(R.string.action_cancel),
                     onClick = actions.cancelSelection,
+                    enabled = !state.saving,
+                )
+                NostosTextAction(
+                    text = stringResource(R.string.reader_action_ask),
+                    onClick = actions.askNostos,
                     enabled = !state.saving,
                 )
             }

@@ -338,6 +338,7 @@ class PdfReaderScreenTest {
         var addNote = 0
         var savePassage = 0
         var cancel = 0
+        var ask = 0
         val state =
             readyState().copy(
                 selection =
@@ -356,6 +357,7 @@ class PdfReaderScreenTest {
                     addNoteToSelection = { addNote += 1 },
                     saveSelectionPassage = { savePassage += 1 },
                     cancelSelection = { cancel += 1 },
+                    askNostos = { ask += 1 },
                 ),
         )
         composeRule.onNodeWithText("Selected words").assertIsDisplayed()
@@ -367,9 +369,11 @@ class PdfReaderScreenTest {
         composeRule.onNodeWithText(string(R.string.pdf_add_note)).performClick()
         composeRule.onNodeWithText(string(R.string.pdf_save_passage)).performClick()
         composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithText(string(R.string.reader_action_ask)).performClick()
         assertEquals(1, addNote)
         assertEquals(1, savePassage)
         assertEquals(1, cancel)
+        assertEquals(1, ask)
 
         composeRule.onNodeWithText(string(R.string.pdf_copy)).performClick()
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager

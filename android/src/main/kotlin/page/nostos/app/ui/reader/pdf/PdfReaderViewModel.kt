@@ -586,6 +586,13 @@ class PdfReaderViewModel(
         goToPosition(page, highlight.jumpYPercent())
     }
 
+    /** Jumps to the page of a highlight named by an Ask Nostos evidence card. */
+    fun jumpToAnnotation(id: String) {
+        val highlight = _state.value.highlights.firstOrNull { it.id == id } ?: return
+        val page = highlight.pageNumber ?: return
+        goToPosition(page, highlight.jumpYPercent())
+    }
+
     // --- Remote position ---
 
     fun jumpToRemote() {

@@ -831,6 +831,45 @@ class PdfReaderViewModelTest {
         }
 
     @Test
+    fun askNostosContextCarriesTheSelectedPageAndWordsAndJumpsFromEvidence() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h =
+                Harness(
+                    stored = progressState(posJson(7, 0.2)),
+                    initialAnnotations = listOf(annotation("h1", cfiRange = """{"pageNumber":4,"rects":[]}""", sourceAnchorValue = "4")),
+                )
+            runCurrent()
+            val pageOnly = pdfAskNostosContext(h.viewModel.state.value)
+            assertEquals("reader", pageOnly.surface)
+            assertEquals("/reader/$bookId", pageOnly.route)
+            assertEquals(bookId, pageOnly.bookId)
+            assertEquals("Report 911", pageOnly.bookTitle)
+            assertEquals("pdf", pageOnly.bookFormat)
+            assertEquals("pdf", pageOnly.readerType)
+            assertEquals(7, pageOnly.pdfPage)
+            assertNull(pageOnly.selectedText)
+
+            h.viewModel.onSelectionChanged(selectionPayload(page = 3, text = "Words to ask about"))
+            val withSelection = pdfAskNostosContext(h.viewModel.state.value)
+            assertEquals(3, withSelection.pdfPage)
+            assertEquals("Words to ask about", withSelection.selectedText)
+            assertEquals(bookId, withSelection.bookId)
+
+            h.viewModel.jumpToAnnotation("h1")
+            assertEquals(
+                4,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+            h.viewModel.consumeJump(
+                h.viewModel.state.value.jumpRequest!!
+                    .id,
+            )
+            assertEquals(4, h.viewModel.state.value.currentPage)
+            assertNull(h.viewModel.state.value.jumpRequest)
+        }
+
+    @Test
     fun viewSettingsSheetOpensAndCloses() =
         runTest(mainDispatcherRule.dispatcher) {
             val h = Harness()

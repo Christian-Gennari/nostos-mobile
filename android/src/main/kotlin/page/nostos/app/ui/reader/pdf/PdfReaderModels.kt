@@ -10,6 +10,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import page.nostos.app.R
+import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -291,6 +292,21 @@ fun pdfHighlightDraft(
         sourceAnchorValue = selection.pageNumber.toString(),
         topicIds = topicIds,
     )
+
+/** The Ask Nostos context for the open PDF, carrying its book, page and selected words. */
+fun pdfAskNostosContext(state: PdfReaderUiState): AskNostosContext {
+    val selection = state.selection
+    return AskNostosContext(
+        surface = "reader",
+        route = "/reader/${state.bookId}",
+        bookId = state.bookId,
+        bookTitle = state.title.trim().takeIf { it.isNotEmpty() },
+        bookFormat = "pdf",
+        readerType = "pdf",
+        pdfPage = selection?.pageNumber ?: state.currentPage.coerceAtLeast(1),
+        selectedText = selection?.selectedText,
+    )
+}
 
 /** Builds a page note draft with no located geometry (`{pageNumber, yPercent: 0, rects: []}`). */
 fun pdfPageNoteDraft(
