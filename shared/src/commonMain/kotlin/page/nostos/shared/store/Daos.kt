@@ -314,10 +314,19 @@ internal interface TopicKindDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(kinds: List<TopicKindEntity>)
 
-    @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC")
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(kind: TopicKindEntity)
+
+    @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC, id ASC")
     suspend fun getAll(): List<TopicKindEntity>
 
-    @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC")
+    @Query("SELECT * FROM topic_kinds WHERE id = :id")
+    suspend fun get(id: String): TopicKindEntity?
+
+    @Query("DELETE FROM topic_kinds WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM topic_kinds ORDER BY sortOrder ASC, name ASC, id ASC")
     fun observeAll(): Flow<List<TopicKindEntity>>
 }
 
@@ -508,6 +517,36 @@ internal interface AnnotationDao {
 
     @Query("DELETE FROM annotation_topics WHERE topicId = :topicId")
     suspend fun clearTopicLinks(topicId: String)
+
+    @Query(
+        """
+        SELECT DISTINCT a.* FROM annotations a
+        JOIN annotation_topics at ON at.annotationId = a.id
+        WHERE at.topicId = :topicId
+        ORDER BY a.id ASC
+        """,
+    )
+    suspend fun getLinkedToTopic(topicId: String): List<AnnotationEntity>
+
+    @Query(
+        """
+        SELECT DISTINCT annotationId FROM annotation_topics
+        WHERE topicId = :topicId
+        ORDER BY annotationId ASC
+        """,
+    )
+    suspend fun annotationIdsForTopic(topicId: String): List<String>
+
+    @Query(
+        """
+        INSERT OR IGNORE INTO annotation_topics (annotationId, topicId)
+        SELECT annotationId, :newTopicId FROM annotation_topics WHERE topicId = :oldTopicId
+        """,
+    )
+    suspend fun copyTopicLinks(
+        oldTopicId: String,
+        newTopicId: String,
+    )
 }
 
 @Dao
