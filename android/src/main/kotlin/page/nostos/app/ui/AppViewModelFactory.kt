@@ -21,6 +21,8 @@ import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.ServerFeatures
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -278,6 +280,23 @@ class AppViewModelFactory(
                         },
                         restoreEntry = { id ->
                             container.runInAppScope { container.readingListRepository.restore(id) }
+                        },
+                        dismissSuggestedBook = { entryId, bookId ->
+                            container.runInAppScope {
+                                container.readingListRepository.dismissSuggestion(entryId, bookId)
+                            }
+                        },
+                        observeFailures = { container.readingListRepository.observeFailures() },
+                        observeLinkSupported = {
+                            container.serverFeatures.observeSupports(ServerFeatures.READING_LIST_LINK)
+                        },
+                        unlinkEntry = { id ->
+                            container.runInAppScope { container.readingListRepository.unlink(id) }
+                        },
+                        clearFailure = { entityId ->
+                            container.runInAppScope {
+                                container.readingListRepository.clearFailure(LibraryWriteKind.ReadingList, entityId)
+                            }
                         },
                         onLocalChange = { container.requestCaptureSync() },
                     )

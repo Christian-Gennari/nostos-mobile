@@ -10,9 +10,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
 
@@ -55,6 +58,8 @@ data class ToReadUiState(
     val undo: ToReadUndo? = null,
     val pendingCount: Int = 0,
     val books: List<BookSummary> = emptyList(),
+    val failures: List<LibraryWriteFailure> = emptyList(),
+    val linkWritesSupported: Boolean = true,
 ) {
     val totalCount: Int get() = nextUp.size + someday.size
 }
@@ -62,6 +67,8 @@ data class ToReadUiState(
 private data class ToReadContent(
     val entries: List<ReadingListEntry>,
     val books: List<BookSummary>,
+    val failures: List<LibraryWriteFailure>,
+    val linkWritesSupported: Boolean,
 )
 
 class ToReadViewModel(
@@ -73,6 +80,11 @@ class ToReadViewModel(
     private val moveNextUp: suspend (String, Boolean) -> Boolean,
     private val deleteEntry: suspend (String) -> Boolean,
     private val restoreEntry: suspend (String) -> Boolean,
+    private val dismissSuggestedBook: suspend (String, String) -> Boolean = { _, _ -> true },
+    private val observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
+    private val observeLinkSupported: () -> Flow<Boolean> = { flowOf(true) },
+    private val unlinkEntry: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued(it) },
+    private val clearFailure: suspend (String) -> Unit = {},
     private val onLocalChange: () -> Unit = {},
 ) : ViewModel() {
     private val content = MutableStateFlow<ToReadContent?>(null)
@@ -97,8 +109,13 @@ class ToReadViewModel(
         observeJob =
             viewModelScope.launch {
                 try {
-                    combine(observeEntries(), observeBooks()) { entries, books ->
-                        ToReadContent(entries, books)
+                    combine(
+                        observeEntries(),
+                        observeBooks(),
+                        observeFailures(),
+                        observeLinkSupported(),
+                    ) { entries, books, failures, linkSupported ->
+                        ToReadContent(entries, books, failures, linkSupported)
                     }.collect { newContent ->
                         content.value = newContent
                         error.value = false
@@ -144,6 +161,8 @@ class ToReadViewModel(
                 undo = deleted,
                 pendingCount = pending,
                 books = currentContent?.books.orEmpty(),
+                failures = currentContent?.failures.orEmpty(),
+                linkWritesSupported = currentContent?.linkWritesSupported ?: true,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -217,7 +236,42 @@ class ToReadViewModel(
 
     fun selectEditBook(book: BookSummary?) {
         val current = editing.value ?: return
+        if (book == null && current.id != null && current.bookId != null) {
+            unlink(current.id)
+            return
+        }
         editing.value = current.copy(bookId = book?.id, bookTitle = book?.title)
+    }
+
+    fun unlink(id: String) {
+        viewModelScope.launch {
+            val result =
+                try {
+                    unlinkEntry(id)
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (_: Throwable) {
+                    null
+                }
+            if (result !is LibraryWriteResult.Queued) return@launch
+            val current = editing.value
+            if (current?.id == id) {
+                editing.value = current.copy(bookId = null, bookTitle = null)
+            }
+            onLocalChange()
+        }
+    }
+
+    fun dismissFailure(entityId: String) {
+        viewModelScope.launch {
+            try {
+                clearFailure(entityId)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                // The notice stays if the local store cannot clear it.
+            }
+        }
     }
 
     fun saveEdit() {
@@ -256,6 +310,33 @@ class ToReadViewModel(
             } else {
                 editing.value = latest.copy(saving = false, failed = true)
             }
+        }
+    }
+
+    fun linkSuggested(
+        entryId: String,
+        bookId: String,
+    ) {
+        val entry = content.value?.entries?.firstOrNull { it.id == entryId } ?: return
+        viewModelScope.launch {
+            val result =
+                try {
+                    saveEntry(entry.toDraft(bookId = bookId))
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Throwable) {
+                    Result.failure(failure)
+                }
+            if (result.isSuccess) onLocalChange()
+        }
+    }
+
+    fun dismissSuggestion(
+        entryId: String,
+        bookId: String,
+    ) {
+        viewModelScope.launch {
+            runLocal { dismissSuggestedBook(entryId, bookId) }
         }
     }
 
@@ -329,6 +410,19 @@ class ToReadViewModel(
         }
 
     private fun String.orNullIfBlank(): String? = trim().takeIf { it.isNotEmpty() }
+
+    private fun ReadingListEntry.toDraft(bookId: String? = this.bookId): ReadingListDraft =
+        ReadingListDraft(
+            id = id,
+            title = title,
+            author = author,
+            isbn = isbn,
+            notes = notes,
+            recommendedBy = recommendedBy,
+            publishedDate = publishedDate,
+            bookId = bookId,
+            isNextUp = isNextUp,
+        )
 
     companion object {
         const val LOADING_DELAY_MILLIS = 300L

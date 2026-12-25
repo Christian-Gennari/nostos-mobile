@@ -783,6 +783,12 @@
     <string name="toread_deleted">Posten togs bort</string>
     <string name="toread_restore_failed">Posten kunde inte återställas. Den finns inte längre i telefonen.</string>
     <string name="toread_undo">Ångra</string>
+    <string name="toread_suggestions_title">Menade du …?</string>
+    <string name="toread_suggestion_link">Länka</string>
+    <string name="toread_suggestion_dismiss">Avvisa</string>
+    <string name="toread_unlink">Avlänka</string>
+    <string name="toread_failure_dismiss">Stäng</string>
+    <string name="toread_write_refused">Servern avvisade ändringen.</string>
     <string name="settings_theme_true_black">Sant svart</string>
     <string name="reader_theme_true_black">Sant svart</string>
     <string name="state_not_selected">Inte vald</string>

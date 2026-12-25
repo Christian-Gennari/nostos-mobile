@@ -1,0 +1,374 @@
+package page.nostos.app.ui.screens.toread
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import page.nostos.app.R
+import page.nostos.app.testing.SampleData
+import page.nostos.app.testing.TestScreenshotSurface
+import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.ReadingListEntry
+import page.nostos.shared.repository.ReadingListSuggestedBook
+import page.nostos.shared.repository.ReadingStatus
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi", application = Application::class)
+class ToReadSemanticsTest {
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val strings = RuntimeEnvironment.getApplication()
+
+    private fun buttonMatcher() = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+    private fun suggestedState(): ToReadUiState {
+        val suggested =
+            ReadingListSuggestedBook(
+                id = SampleData.summaries.first().id,
+                title = "Middlemarch",
+                author = "George Eliot",
+                coverVersion = SampleData.summaries.first().coverVersion,
+            )
+        return ToReadUiState(
+            loaded = true,
+            someday =
+                listOf(
+                    ToReadEntry(
+                        entry =
+                            ReadingListEntry(
+                                id = "wish",
+                                title = "Wanted Classic",
+                                author = "A Writer",
+                                notes = "A friend mentioned it.",
+                                suggestedBooks = listOf(suggested),
+                            ),
+                        book = null,
+                    ),
+                ),
+            books = SampleData.summaries,
+        )
+    }
+
+    @Test
+    fun suggestionsShowCoverTitleAuthorAndLinkAndDismissActions() {
+        var linked: Pair<String, String>? = null
+        var dismissed: Pair<String, String>? = null
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = ThemeMode.Light) {
+                ToReadScreen(
+                    state = suggestedState(),
+                    onBack = {},
+                    onRetry = {},
+                    onAdd = {},
+                    onEdit = {},
+                    onSaveEdit = {},
+                    onCancelEdit = {},
+                    onTitleChange = {},
+                    onAuthorChange = {},
+                    onNotesChange = {},
+                    onRecommendedByChange = {},
+                    onIsbnChange = {},
+                    onNextUpChange = {},
+                    onSelectBook = {},
+                    onToggleNextUp = { _, _ -> },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onOpenEntry = {},
+                    onDelete = {},
+                    onUndoDelete = {},
+                    onLinkSuggested = { entryId, bookId -> linked = entryId to bookId },
+                    onDismissSuggestion = { entryId, bookId -> dismissed = entryId to bookId },
+                )
+            }
+        }
+        composeRule.onNodeWithText(strings.getString(R.string.toread_suggestions_title)).assertIsDisplayed()
+        composeRule
+            .onAllNodesWithText("Middlemarch")
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+            .let(::assertTrue)
+        composeRule
+            .onAllNodesWithText("George Eliot")
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+            .let(::assertTrue)
+        composeRule
+            .onAllNodesWithContentDescription("Cover of Middlemarch by George Eliot")
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+            .let(::assertTrue)
+        composeRule
+            .onAllNodesWithText(strings.getString(R.string.toread_suggestion_link))
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_suggestion_link))
+            .assert(buttonMatcher())
+            .performClick()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_suggestion_dismiss))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals("wish" to SampleData.summaries.first().id, linked)
+        assertEquals("wish" to SampleData.summaries.first().id, dismissed)
+        val clickable = composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        assertTrue(clickable.isNotEmpty())
+    }
+
+    private fun linkedState(
+        linkWritesSupported: Boolean = true,
+        failures: List<LibraryWriteFailure> = emptyList(),
+        editing: ToReadEditState? = null,
+    ): ToReadUiState =
+        ToReadUiState(
+            loaded = true,
+            someday =
+                listOf(
+                    ToReadEntry(
+                        entry =
+                            ReadingListEntry(
+                                id = "linked",
+                                title = "Linked Wish",
+                                bookId = SampleData.MIDDLEMARCH_ID,
+                            ),
+                        book = SampleData.summaries.first(),
+                    ),
+                ),
+            books = SampleData.summaries,
+            editing = editing,
+            failures = failures,
+            linkWritesSupported = linkWritesSupported,
+        )
+
+    private fun setPlainScreen(
+        state: () -> ToReadUiState,
+        onUnlink: (String) -> Unit = {},
+        onDismissFailure: (String) -> Unit = {},
+    ) {
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = ThemeMode.Light) {
+                ToReadScreen(
+                    state = state(),
+                    onBack = {},
+                    onRetry = {},
+                    onAdd = {},
+                    onEdit = {},
+                    onSaveEdit = {},
+                    onCancelEdit = {},
+                    onTitleChange = {},
+                    onAuthorChange = {},
+                    onNotesChange = {},
+                    onRecommendedByChange = {},
+                    onIsbnChange = {},
+                    onNextUpChange = {},
+                    onSelectBook = {},
+                    onToggleNextUp = { _, _ -> },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onOpenEntry = {},
+                    onDelete = {},
+                    onUndoDelete = {},
+                    onUnlink = onUnlink,
+                    onDismissFailure = onDismissFailure,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun entryMenuOffersUnlinkOnlyWhenLinkedAndSupported() {
+        var state by mutableStateOf(linkedState())
+        var unlinked: String? = null
+        setPlainScreen(state = { state }, onUnlink = { unlinked = it })
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.toread_more_actions))
+            .onFirst()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_unlink))
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals("linked", unlinked)
+
+        composeRule.runOnIdle { state = linkedState(linkWritesSupported = false) }
+        composeRule.waitForIdle()
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.toread_more_actions))
+            .onFirst()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_unlink)).assertDoesNotExist()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_edit)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_delete)).assertIsDisplayed()
+    }
+
+    @Test
+    fun editSheetShowsUnlinkForLinkedEntryAndHidesItWithoutFeature() {
+        var editing by mutableStateOf(
+            ToReadEditState(
+                id = "linked",
+                title = "Linked Wish",
+                bookId = SampleData.MIDDLEMARCH_ID,
+                bookTitle = "Middlemarch",
+            ),
+        )
+        var unlinked: String? = null
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = ThemeMode.Light) {
+                ToReadScreen(
+                    state = linkedState(editing = editing),
+                    onBack = {},
+                    onRetry = {},
+                    onAdd = {},
+                    onEdit = {},
+                    onSaveEdit = {},
+                    onCancelEdit = {},
+                    onTitleChange = {},
+                    onAuthorChange = {},
+                    onNotesChange = {},
+                    onRecommendedByChange = {},
+                    onIsbnChange = {},
+                    onNextUpChange = {},
+                    onSelectBook = {},
+                    onToggleNextUp = { _, _ -> },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onOpenEntry = {},
+                    onDelete = {},
+                    onUndoDelete = {},
+                    onUnlink = { unlinked = it },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_unlink))
+            .assert(buttonMatcher())
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals("linked", unlinked)
+
+        composeRule.runOnIdle {
+            editing = editing.copy(bookId = null, bookTitle = null)
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_unlink)).assertDoesNotExist()
+    }
+
+    @Test
+    fun refusedChangeShowsServerMessageWithDismiss() {
+        val failure =
+            LibraryWriteFailure(
+                kind = LibraryWriteKind.ReadingList,
+                entityId = "linked",
+                status = 409,
+                message = "Could not unlink.",
+                failedAtMillis = 1L,
+            )
+        var dismissed: String? = null
+        setPlainScreen(state = { linkedState(failures = listOf(failure)) }, onDismissFailure = { dismissed = it })
+        composeRule.onNodeWithText("Could not unlink.").assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_failure_dismiss))
+            .assert(buttonMatcher())
+            .performClick()
+        assertEquals("linked", dismissed)
+    }
+
+    @Test
+    fun suggestionsAreHiddenForLinkedEntriesAndDismissedBooks() {
+        val suggested =
+            ReadingListSuggestedBook(
+                id = SampleData.summaries.first().id,
+                title = "Middlemarch",
+                author = "George Eliot",
+            )
+        val state =
+            ToReadUiState(
+                loaded = true,
+                someday =
+                    listOf(
+                        ToReadEntry(
+                            entry =
+                                ReadingListEntry(
+                                    id = "linked",
+                                    title = "Linked Wish",
+                                    bookId = SampleData.MIDDLEMARCH_ID,
+                                    suggestedBooks = listOf(suggested),
+                                ),
+                            book =
+                                SampleData.summaries.first().copy(
+                                    id = SampleData.MIDDLEMARCH_ID,
+                                    type = BookType.Ebook,
+                                    readingStatus = ReadingStatus.Reading,
+                                ),
+                        ),
+                        ToReadEntry(
+                            entry =
+                                ReadingListEntry(
+                                    id = "dismissed",
+                                    title = "Dismissed Wish",
+                                    suggestedBooks = listOf(suggested),
+                                    dismissedSuggestionBookIds = setOf(suggested.id),
+                                ),
+                            book = null,
+                        ),
+                    ),
+                books = SampleData.summaries,
+            )
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = ThemeMode.Light) {
+                ToReadScreen(
+                    state = state,
+                    onBack = {},
+                    onRetry = {},
+                    onAdd = {},
+                    onEdit = {},
+                    onSaveEdit = {},
+                    onCancelEdit = {},
+                    onTitleChange = {},
+                    onAuthorChange = {},
+                    onNotesChange = {},
+                    onRecommendedByChange = {},
+                    onIsbnChange = {},
+                    onNextUpChange = {},
+                    onSelectBook = {},
+                    onToggleNextUp = { _, _ -> },
+                    onMoveUp = {},
+                    onMoveDown = {},
+                    onOpenEntry = {},
+                    onDelete = {},
+                    onUndoDelete = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText(strings.getString(R.string.toread_suggestions_title)).assertDoesNotExist()
+    }
+}

@@ -15,8 +15,12 @@ import org.junit.Rule
 import org.junit.Test
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
+import page.nostos.shared.repository.ReadingListSuggestedBook
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ToReadViewModelTest {
@@ -47,10 +51,16 @@ class ToReadViewModelTest {
         val moves = mutableListOf<Pair<String, Boolean>>()
         val deleted = mutableListOf<String>()
         val restored = mutableListOf<String>()
+        val dismissed = mutableListOf<Pair<String, String>>()
+        val unlinked = mutableListOf<String>()
+        val clearedFailures = mutableListOf<String>()
+        val failures = MutableStateFlow(emptyList<LibraryWriteFailure>())
+        val linkSupported = MutableStateFlow(true)
         var changes = 0
         var saveResult: Result<String> = Result.success("ok")
         var deleteResult = true
         var restoreResult = true
+        var unlinkResult: LibraryWriteResult = LibraryWriteResult.Queued("a")
 
         fun create(): ToReadViewModel =
             ToReadViewModel(
@@ -77,6 +87,17 @@ class ToReadViewModelTest {
                     restored += id
                     restoreResult
                 },
+                dismissSuggestedBook = { entryId, bookId ->
+                    dismissed += entryId to bookId
+                    true
+                },
+                observeFailures = { failures },
+                observeLinkSupported = { linkSupported },
+                unlinkEntry = { id ->
+                    unlinked += id
+                    unlinkResult
+                },
+                clearFailure = { entityId -> clearedFailures += entityId },
                 onLocalChange = { changes += 1 },
             )
     }
@@ -180,6 +201,134 @@ class ToReadViewModelTest {
             assertEquals(listOf("a"), fixture.restored)
             assertNull(viewModel.state.value.undo)
             assertTrue(fixture.changes >= 3)
+        }
+
+    @Test
+    fun linkSuggestedSavesLinkAndDismissSuggestionIsLocal(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val suggested =
+                ReadingListSuggestedBook(
+                    id = SampleData.summaries.last().id,
+                    title = SampleData.summaries.last().title,
+                    author = SampleData.summaries.last().author,
+                )
+            fixture.entries.value =
+                listOf(
+                    ReadingListEntry(
+                        id = "s",
+                        title = "Wanted",
+                        author = "Writer",
+                        notes = "Why",
+                        recommendedBy = "Friend",
+                        isbn = "9780143127741",
+                        publishedDate = "2020",
+                        suggestedBooks = listOf(suggested),
+                    ),
+                )
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(
+                1,
+                viewModel.state.value.someday
+                    .single()
+                    .entry.visibleSuggestedBooks.size,
+            )
+
+            viewModel.linkSuggested("s", suggested.id)
+            runCurrent()
+            val draft = fixture.savedDrafts.single()
+            assertEquals("s", draft.id)
+            assertEquals("Wanted", draft.title)
+            assertEquals("Writer", draft.author)
+            assertEquals("Why", draft.notes)
+            assertEquals("Friend", draft.recommendedBy)
+            assertEquals("9780143127741", draft.isbn)
+            assertEquals("2020", draft.publishedDate)
+            assertEquals(suggested.id, draft.bookId)
+            assertEquals(1, fixture.changes)
+
+            viewModel.dismissSuggestion("s", suggested.id)
+            runCurrent()
+            assertEquals(listOf("s" to suggested.id), fixture.dismissed)
+        }
+
+    @Test
+    fun unlinkClearsTheEditSheetBookAndCallsTheQueuedWrite(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openEdit("a")
+            runCurrent()
+            val before = viewModel.state.value.editing
+            assertNotNull(before)
+            assertEquals(SampleData.summaries.first().id, before!!.bookId)
+            assertEquals("Middlemarch", before.bookTitle)
+
+            viewModel.unlink("a")
+            runCurrent()
+            assertEquals(listOf("a"), fixture.unlinked)
+            val after = viewModel.state.value.editing
+            assertNull(after?.bookId)
+            assertNull(after?.bookTitle)
+            assertEquals(1, fixture.changes)
+
+            fixture.linkSupported.value = false
+            runCurrent()
+            assertFalse(viewModel.state.value.linkWritesSupported)
+        }
+
+    @Test
+    fun unlinkFromBookSelectionOnlyRunsForLinkedEntries(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openEdit("c")
+            runCurrent()
+            viewModel.selectEditBook(null)
+            runCurrent()
+            assertTrue(fixture.unlinked.isEmpty())
+            assertNull(
+                viewModel.state.value.editing
+                    ?.bookId,
+            )
+
+            viewModel.openEdit("a")
+            runCurrent()
+            viewModel.selectEditBook(null)
+            runCurrent()
+            assertEquals(listOf("a"), fixture.unlinked)
+            assertNull(
+                viewModel.state.value.editing
+                    ?.bookId,
+            )
+        }
+
+    @Test
+    fun refusedWritesAppearAndDismissClearsThem(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val failure =
+                LibraryWriteFailure(
+                    kind = LibraryWriteKind.ReadingList,
+                    entityId = "a",
+                    status = 409,
+                    message = "Could not unlink.",
+                    failedAtMillis = 123L,
+                )
+            fixture.failures.value = listOf(failure)
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(listOf(failure), viewModel.state.value.failures)
+            viewModel.dismissFailure("a")
+            runCurrent()
+            assertEquals(listOf("a"), fixture.clearedFailures)
         }
 
     @Test
