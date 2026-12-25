@@ -105,6 +105,10 @@ import page.nostos.app.ui.screens.brain.BrainScreen
 import page.nostos.app.ui.screens.connect.ConnectEvent
 import page.nostos.app.ui.screens.connect.ConnectScreen
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.document.DocumentScreen
+import page.nostos.app.ui.screens.document.DocumentViewModel
+import page.nostos.app.ui.screens.document.openDocumentWebPage
+import page.nostos.app.ui.screens.document.writingStudioUrl
 import page.nostos.app.ui.screens.documents.DocumentActions
 import page.nostos.app.ui.screens.documents.DocumentsScreen
 import page.nostos.app.ui.screens.documents.DocumentsViewModel
@@ -703,6 +707,51 @@ private fun AppNavHost(
                                         },
                                         onFolderUp = { viewModel.goUp() },
                                         onDismissFailure = viewModel::dismissFailure,
+                                    )
+                                }
+
+                                composable<DocumentRoute> { entry ->
+                                    val route = entry.toRoute<DocumentRoute>()
+                                    val documentFactory =
+                                        remember(container, route.writingId) {
+                                            AppViewModelFactory(container, documentWritingId = route.writingId)
+                                        }
+                                    val viewModel: DocumentViewModel =
+                                        viewModel(key = "document:${route.writingId}", factory = documentFactory)
+                                    val state by viewModel.state.collectAsStateWithLifecycle()
+                                    val origin = container.currentSessionOrigin()
+                                    DocumentScreen(
+                                        state = state,
+                                        onBack = { navController.popBackStack() },
+                                        onRetry = viewModel::refresh,
+                                        onRemoveNote = viewModel::removeNote,
+                                        onDismissFailure = viewModel::dismissFailure,
+                                        onOpenNote = { note -> navController.navigate(BookRoute(note.bookId, note.noteId)) },
+                                        onOpenCitation = { citation ->
+                                            scope.launch {
+                                                val note =
+                                                    citation.noteId?.let { id ->
+                                                        runCatching { container.annotationRepository.get(id) }.getOrNull()
+                                                    }
+                                                if (note != null) {
+                                                    navController.navigate(BookRoute(note.bookId, note.id))
+                                                } else if (
+                                                    runCatching { container.libraryRepository.book(citation.bookId) }.getOrNull() != null
+                                                ) {
+                                                    navController.navigate(BookRoute(citation.bookId))
+                                                }
+                                            }
+                                        },
+                                        onOpenLink = { url -> openDocumentWebPage(context, url) },
+                                        onContinueInWeb =
+                                            origin?.let { base ->
+                                                {
+                                                    openDocumentWebPage(
+                                                        context,
+                                                        writingStudioUrl(base, route.writingId),
+                                                    )
+                                                }
+                                            },
                                     )
                                 }
 

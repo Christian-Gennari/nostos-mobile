@@ -153,6 +153,13 @@ object NostosSizes {
     val quoteRailPaddingStart = 14.dp
     val quoteRailPaddingVertical = 2.dp
 
+    // Document reading page.
+    val documentListMarkerWidth = 24.dp
+    val documentCodePadding = 12.dp
+    val documentImageMinHeight = 120.dp
+    val documentImageMaxHeight = 320.dp
+    val documentTableCellWidth = 140.dp
+
     // PDF reader chrome.
     val pdfPenSize = 28.dp
     val pdfPenSelectedBorder = 2.dp

@@ -1266,4 +1266,16 @@
     <string name="documents_offline_body">Dokumenten hämtas från servern. Anslut för att se dem.</string>
     <string name="documents_offline_notice">Du är offline. Dokument som sparats på telefonen visas.</string>
     <string name="documents_write_refused">Servern avvisade ändringen.</string>
+    <string name="documents_image">Bild</string>
+    <string name="documents_loading_document">Läser in dokumentet…</string>
+    <string name="documents_empty_document">Det här dokumentet är tomt.</string>
+    <string name="documents_content_unavailable_title">Dokumentet finns inte på telefonen</string>
+    <string name="documents_content_unavailable_body">Anslut för att läsa in det. När det har öppnats finns det kvar på telefonen för läsning offline.</string>
+    <string name="documents_not_found_title">Dokumentet hittades inte</string>
+    <string name="documents_not_found_body">Det kan ha tagits bort i Nostos.</string>
+    <string name="documents_continue_in_nostos">Fortsätt i Nostos</string>
+    <string name="documents_kept_heading">Sparade i det här dokumentet</string>
+    <string name="documents_notes_empty">Inga anteckningar är sparade i det här dokumentet än.</string>
+    <string name="documents_note_open">Öppna</string>
+    <string name="documents_note_remove">Ta bort</string>
 </resources>

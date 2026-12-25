@@ -1266,4 +1266,16 @@
     <string name="documents_offline_body">Documents load from your server. Connect to see them.</string>
     <string name="documents_offline_notice">You are offline. Documents saved on this phone are shown.</string>
     <string name="documents_write_refused">The server refused this change.</string>
+    <string name="documents_image">Image</string>
+    <string name="documents_loading_document">Loading document…</string>
+    <string name="documents_empty_document">This document is empty.</string>
+    <string name="documents_content_unavailable_title">Document not on this phone</string>
+    <string name="documents_content_unavailable_body">Connect to load it. Once opened, it stays on this phone for offline reading.</string>
+    <string name="documents_not_found_title">Document not found</string>
+    <string name="documents_not_found_body">It may have been deleted in Nostos.</string>
+    <string name="documents_continue_in_nostos">Continue in Nostos</string>
+    <string name="documents_kept_heading">Kept in this document</string>
+    <string name="documents_notes_empty">No notes are kept in this document yet.</string>
+    <string name="documents_note_open">Open</string>
+    <string name="documents_note_remove">Remove</string>
 </resources>

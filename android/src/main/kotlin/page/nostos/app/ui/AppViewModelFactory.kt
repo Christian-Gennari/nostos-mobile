@@ -14,6 +14,7 @@ import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
+import page.nostos.app.ui.screens.document.DocumentViewModel
 import page.nostos.app.ui.screens.documents.DocumentsViewModel
 import page.nostos.app.ui.screens.downloads.DownloadsViewModel
 import page.nostos.app.ui.screens.home.HomeViewModel
@@ -33,6 +34,7 @@ class AppViewModelFactory(
     private val container: AppContainer,
     private val bookRoute: BookRoute? = null,
     private val notesTopicId: String? = null,
+    private val documentWritingId: String? = null,
     private val captureInitialText: String? = null,
     private val captureBookTitle: String? = null,
     private val captureBookAuthor: String? = null,
@@ -349,6 +351,29 @@ class AppViewModelFactory(
                             }
                         },
                         savedState = savedState,
+                    )
+                }
+
+                modelClass.isAssignableFrom(DocumentViewModel::class.java) -> {
+                    val writingId =
+                        documentWritingId ?: error("DocumentViewModel needs a DocumentRoute from navigation")
+                    DocumentViewModel(
+                        writingId = writingId,
+                        observeWriting = { container.writingRepository.observe(writingId) },
+                        observeKeptNotes = { container.writingRepository.observeKeptNotes(writingId) },
+                        observeFailures = { container.writingRepository.observeFailuresFor(writingId) },
+                        observeSupported = { container.serverFeatures.observeSupports(ServerFeatures.WRITINGS) },
+                        refreshDocument = { container.refreshDocument(writingId) },
+                        detachNote = { noteId ->
+                            container.runInAppScope {
+                                container.writingRepository.detachNote(writingId, noteId)
+                            }
+                        },
+                        clearFailure = { kind, entityId ->
+                            container.runInAppScope {
+                                container.writingRepository.clearFailure(kind, entityId)
+                            }
+                        },
                     )
                 }
 
