@@ -27,14 +27,14 @@ All four need native code at the centre, not at the edge.
 
 | Area | In 1.0 | Not in 1.0 |
 | --- | --- | --- |
-| Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, imports, backups, server settings |
+| Library | Browse, collections, search, filter, download, reading status, To read list | Bulk editing, native imports, backups and server settings (linked from Settings) |
 | EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages | Live read-along sentence sync |
 | PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)) | Highlights across two pages |
 | Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books | Handwriting recognition |
-| Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
-| Write | "Continue in Nostos" opens the draft on the web | Writing Studio, Ask Nostos |
-| Account | Pair with Cloud or a self-hosted server | Sign-up, plans and payments in the app |
+| Find again | All notes and highlights, topics, `[[Topic]]` links, offline search with collections and commands | Topic map |
+| Write | Ask Nostos by text or voice with topic suggestions, "Continue in Nostos" opens the draft on the web | Writing Studio |
+| Account | Pair with Cloud or a self-hosted server, web settings links, feedback on Cloud | Sign-up, plans and payments in the app |
 
 ## Milestones
 
@@ -81,7 +81,7 @@ place by more than 5 seconds.
 
 Tracked in [#25](https://github.com/Christian-Gennari/nostos-mobile/issues/25).
 
-Notes, topics, offline search, share target, photo quote, To read list.
+Notes, topics, offline search with collections and commands, share target, photo quote, To read list.
 
 **Gate:** from the home screen, a sentence in a paper book is a saved quote with
 book and page in under 20 seconds, with no connection.

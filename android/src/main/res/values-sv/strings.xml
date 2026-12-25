@@ -172,6 +172,27 @@
     <string name="settings_unpairing">Kopplar från…</string>
     <string name="settings_unpair_sync_failed">Dina ändringar finns kvar på den här telefonen.</string>
     <string name="settings_sentence_join">%1$s %2$s</string>
+    <string name="settings_section_web">Fler inställningar på webben</string>
+    <string name="settings_web_hint">Öppnar din anslutna server i webbläsaren.</string>
+    <string name="settings_web_library">Bibliotek</string>
+    <string name="settings_web_library_desc">Bokkällor och åtkomst från läsplatta</string>
+    <string name="settings_web_import">Importera</string>
+    <string name="settings_web_import_desc">Markeringar, böcker eller hela bibliotek</string>
+    <string name="settings_web_assistant">Assistent</string>
+    <string name="settings_web_assistant_desc">Fråga, fånga och biblioteksändringar</string>
+    <string name="settings_web_connections">AI-anslutningar</string>
+    <string name="settings_web_connections_desc">Tjänster för assistenten, tal till text och sökning</string>
+    <string name="settings_web_external">Externa medier</string>
+    <string name="settings_web_external_desc">Mappar som redan finns på servern</string>
+    <string name="settings_web_apps">Anslutna appar</string>
+    <string name="settings_web_apps_desc">AI-appar anslutna via MCP</string>
+    <string name="settings_web_companions">Följeslagare</string>
+    <string name="settings_web_companions_desc">Skriv- och läsenheter som synkar direkt</string>
+    <string name="settings_web_data">Säkerhetskopior och data</string>
+    <string name="settings_web_data_desc">Säkerhetskopior, flytt av bibliotek och exporter</string>
+    <string name="settings_web_account">Konto</string>
+    <string name="settings_web_account_desc">Inloggning, plan och betalning</string>
+    <string name="settings_web_feedback">Skicka återkoppling</string>
 
     <!-- Home desk, Library, Book page, Notes and Search -->
     <string name="action_clear_search">Rensa sökningen</string>

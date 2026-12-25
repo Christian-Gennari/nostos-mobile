@@ -1018,6 +1018,7 @@ private fun AppNavHost(
                                         }
                                     },
                                     onOpenBilling = { openPairingPage(context, NOSTOS_CLOUD_ACCOUNT_URL) },
+                                    onOpenWebSettings = { url -> openPairingPage(context, url) },
                                 )
                             }
                         }

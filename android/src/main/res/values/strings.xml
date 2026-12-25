@@ -172,6 +172,27 @@
     <string name="settings_unpairing">Unpairing…</string>
     <string name="settings_unpair_sync_failed">Your changes are still on this phone.</string>
     <string name="settings_sentence_join">%1$s %2$s</string>
+    <string name="settings_section_web">More settings on the web</string>
+    <string name="settings_web_hint">Opens your paired server in the browser.</string>
+    <string name="settings_web_library">Library</string>
+    <string name="settings_web_library_desc">Book sources and e-reader access</string>
+    <string name="settings_web_import">Import</string>
+    <string name="settings_web_import_desc">Highlights, books or whole libraries</string>
+    <string name="settings_web_assistant">Assistant</string>
+    <string name="settings_web_assistant_desc">Ask, capture and library changes</string>
+    <string name="settings_web_connections">AI connections</string>
+    <string name="settings_web_connections_desc">Services for the assistant, transcription and search</string>
+    <string name="settings_web_external">External media</string>
+    <string name="settings_web_external_desc">Folders already on the server</string>
+    <string name="settings_web_apps">Connected apps</string>
+    <string name="settings_web_apps_desc">AI apps connected over MCP</string>
+    <string name="settings_web_companions">Companions</string>
+    <string name="settings_web_companions_desc">Writing and reading devices that sync directly</string>
+    <string name="settings_web_data">Backups &amp; data</string>
+    <string name="settings_web_data_desc">Backups, library move and exports</string>
+    <string name="settings_web_account">Account</string>
+    <string name="settings_web_account_desc">Sign-in, plan and billing</string>
+    <string name="settings_web_feedback">Send feedback</string>
 
     <!-- Home desk, Library, Book page, Notes and Search -->
     <string name="action_clear_search">Clear search</string>

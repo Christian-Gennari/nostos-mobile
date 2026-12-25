@@ -147,6 +147,19 @@ deletes and order, and a definite refusal is recorded and reverted by the next
 list pull. Reading list entries keep the server's `suggested_books`; locally
 dismissed suggestions are kept as local records until cleared.
 
+## Assistant voice
+
+`assistant_voice` adds `POST /assistant/transcribe` as multipart with a `file`
+part (and optional `language`), answering the same camelCase body as the web
+(`text`, `language`, `durationSeconds`). Failures use the mobile `{ "error":
+"..." }` envelope; `503` means transcription is disabled or not configured.
+`GET /assistant/status` adds `voiceAvailable`. The app shows the microphone
+only when the paired server lists `assistant_voice` and `voiceAvailable` is
+true. A recording stops at the web default maximum of 300 seconds; audio lives
+only in the app cache and is deleted after transcription, on cancel and at app
+start. A `503` shows the server's message and hides the microphone for the
+session.
+
 ## Rules
 
 1. Within `v1`, changes only add. A field is never removed or given a new meaning.

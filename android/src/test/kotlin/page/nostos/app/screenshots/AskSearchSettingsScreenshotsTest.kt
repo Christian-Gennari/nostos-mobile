@@ -5,8 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +18,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.assistant.AskNostosItem
 import page.nostos.app.ui.assistant.AskNostosPanel
@@ -26,8 +31,14 @@ import page.nostos.app.ui.assistant.AskVoicePhase
 import page.nostos.app.ui.screens.search.SearchScope
 import page.nostos.app.ui.screens.search.SearchScreen
 import page.nostos.app.ui.screens.search.SearchUiState
+import page.nostos.app.ui.screens.settings.SettingsScreen
+import page.nostos.app.ui.screens.settings.SettingsUiState
+import page.nostos.app.ui.screens.settings.feedbackUrl
+import page.nostos.app.ui.screens.settings.webSettingsLinks
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantSuggestionWire
+import page.nostos.shared.repository.AccountInfo
 import page.nostos.shared.repository.Collection
 
 @RunWith(RobolectricTestRunner::class)
@@ -41,6 +52,7 @@ class AskSearchSettingsScreenshotsTest {
     private var fontScale by mutableFloatStateOf(1f)
     private var askState by mutableStateOf(askVoiceState(AskVoicePhase.Idle))
     private var searchState by mutableStateOf(SearchUiState())
+    private var settingsState by mutableStateOf(SettingsUiState())
 
     private fun askVoiceState(
         phase: AskVoicePhase,
@@ -62,6 +74,39 @@ class AskSearchSettingsScreenshotsTest {
             voiceError = error,
             online = online,
             voiceHiddenForSession = hidden,
+        )
+
+    private fun showSettings() {
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
+                SettingsScreen(
+                    state = settingsState,
+                    onBack = {},
+                    onConnectAgain = {},
+                    onSyncNow = {},
+                    onThemeSelect = {},
+                    onUnpairClicked = {},
+                    onCancelUnpair = {},
+                    onSyncFirst = {},
+                    onUnpairAnyway = {},
+                )
+            }
+        }
+    }
+
+    private fun settingsStateFor(origin: String): SettingsUiState =
+        SettingsUiState(
+            account =
+                AccountInfo(
+                    origin = origin,
+                    deviceName = "Pixel 10",
+                    serverVersion = "1.4.2",
+                    state = AccountState.SignedIn,
+                    pairedAtMillis = 1L,
+                    lastSyncAtMillis = SampleData.FIXED_NOW,
+                ),
+            webSettings = webSettingsLinks(origin),
+            feedbackUrl = feedbackUrl(origin),
         )
 
     private fun showAsk() {
@@ -294,5 +339,41 @@ class AskSearchSettingsScreenshotsTest {
         }
         capture("search-collections-light.png", ThemeMode.Light)
         capture("search-collections-dark.png", ThemeMode.Dark)
+    }
+
+    private fun scrollSettingsToBottom() {
+        composeRule
+            .onAllNodes(hasScrollAction())
+            .onFirst()
+            .performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                action(0f, 10_000f)
+            }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun settingsWebLinkScreenshots() {
+        showSettings()
+        composeRule.runOnIdle { settingsState = settingsStateFor("https://app.nostos.page") }
+        composeRule.waitForIdle()
+        scrollSettingsToBottom()
+        capture("settings-web-cloud-light.png", ThemeMode.Light)
+        capture("settings-web-cloud-dark.png", ThemeMode.Dark)
+        composeRule.runOnIdle {
+            theme = ThemeMode.Light
+            fontScale = 2f
+        }
+        composeRule.waitForIdle()
+        scrollSettingsToBottom()
+        composeRule.onRoot().captureRoboImage("screenshots/settings-web-cloud-200-light.png")
+
+        composeRule.runOnIdle {
+            fontScale = 1f
+            settingsState = settingsStateFor("https://nostos.example.com")
+        }
+        composeRule.waitForIdle()
+        scrollSettingsToBottom()
+        capture("settings-web-selfhosted-light.png", ThemeMode.Light)
+        capture("settings-web-selfhosted-dark.png", ThemeMode.Dark)
     }
 }
