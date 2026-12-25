@@ -781,7 +781,7 @@ internal fun LibraryFilterSheetContent(
         }
         SheetOptionRow(title = stringResource(R.string.library_sort_label)) {
             val chips =
-                LibrarySort.entries.map { sort ->
+                LIBRARY_SORT_ORDER.map { sort ->
                     ChipSpec(
                         label = sortLabel(sort),
                         selected = state.sort == sort,
@@ -1139,6 +1139,17 @@ private fun listProgressLabel(book: BookSummary): String {
         )
     return stringResource(R.string.home_open_progress, type, percent)
 }
+
+/** Sort options in the web library's order, with the app's Author sort kept. */
+private val LIBRARY_SORT_ORDER =
+    listOf(
+        LibrarySort.Recent,
+        LibrarySort.RecentlyFinished,
+        LibrarySort.Added,
+        LibrarySort.Title,
+        LibrarySort.Author,
+        LibrarySort.HighestRated,
+    )
 
 @Composable
 private fun sortLabel(sort: LibrarySort): String =

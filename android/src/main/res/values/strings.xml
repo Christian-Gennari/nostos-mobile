@@ -264,13 +264,13 @@
     <string name="library_search_placeholder">Search…</string>
     <string name="library_show_grid">Show as grid</string>
     <string name="library_show_list">Show as list</string>
-    <string name="library_sort_added">Added</string>
+    <string name="library_sort_added">Recently added</string>
     <string name="library_sort_author">Author</string>
     <string name="library_sort_highest_rated">Highest rated</string>
     <string name="library_sort_label">Sort</string>
-    <string name="library_sort_recent">Recent</string>
+    <string name="library_sort_recent">Last read</string>
     <string name="library_sort_recently_finished">Recently finished</string>
-    <string name="library_sort_title">Title</string>
+    <string name="library_sort_title">Title (A-Z)</string>
     <plurals name="library_show_books">
         <item quantity="one">Show %1$d book</item>
         <item quantity="other">Show %1$d books</item>

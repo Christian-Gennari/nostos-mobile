@@ -264,13 +264,13 @@
     <string name="library_search_placeholder">Sök…</string>
     <string name="library_show_grid">Visa som rutnät</string>
     <string name="library_show_list">Visa som lista</string>
-    <string name="library_sort_added">Tillagda</string>
+    <string name="library_sort_added">Nyligen tillagda</string>
     <string name="library_sort_author">Författare</string>
     <string name="library_sort_highest_rated">Högst betygsatta</string>
     <string name="library_sort_label">Sortera</string>
-    <string name="library_sort_recent">Senaste</string>
+    <string name="library_sort_recent">Senast läst</string>
     <string name="library_sort_recently_finished">Senast avslutade</string>
-    <string name="library_sort_title">Titel</string>
+    <string name="library_sort_title">Titel (A-Z)</string>
     <plurals name="library_show_books">
         <item quantity="one">Visa %1$d bok</item>
         <item quantity="other">Visa %1$d böcker</item>
