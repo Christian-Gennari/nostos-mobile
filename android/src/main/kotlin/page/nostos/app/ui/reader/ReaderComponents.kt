@@ -171,6 +171,7 @@ fun ReaderSheetHeader(
     title: String,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    closeDescription: String = stringResource(R.string.reader_close),
 ) {
     val colors = NostosTheme.colors
     Row(
@@ -185,7 +186,7 @@ fun ReaderSheetHeader(
         )
         NostosIconButton(
             painter = painterResource(R.drawable.ic_close),
-            contentDescription = stringResource(R.string.reader_close),
+            contentDescription = closeDescription,
             onClick = onClose,
             tint = colors.muted,
         )
