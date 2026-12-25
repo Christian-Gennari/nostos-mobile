@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +27,7 @@ import page.nostos.shared.repository.RelatedNote
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicDraft
 import page.nostos.shared.repository.TopicKind
+import page.nostos.shared.repository.TopicWritingUsage
 import java.util.Locale
 
 /** How the Notes tab groups its entries. */
@@ -88,6 +91,8 @@ data class BrainTopicDetail(
     val withTopicId: String? = null,
     val withTopicName: String? = null,
     val narrowedCount: Int = notes.size,
+    /** Documents that cite a note with the topic or naming it, newest edit first. */
+    val usedIn: List<TopicWritingUsage> = emptyList(),
 )
 
 /** One unsorted note in the Sort one by one flow. */
@@ -234,6 +239,7 @@ private data class DetailInput(
     val editing: NoteEditState?,
     val undo: DeletedNote?,
     val triage: TriageSession?,
+    val usedIn: List<TopicWritingUsage> = emptyList(),
 )
 
 private data class SelectionInput(
@@ -264,6 +270,7 @@ class NotesViewModel(
     private val addTopicToNotes: suspend (noteIds: List<String>, topicId: String) -> Int = { _, _ -> 0 },
     private val relatedNotes: suspend (String, Int) -> List<RelatedNote> = { _, _ -> emptyList() },
     private val moreFromBook: suspend (String, Int) -> List<RelatedNote> = { _, _ -> emptyList() },
+    private val observeTopicWritings: (String) -> Flow<List<TopicWritingUsage>> = { flowOf(emptyList()) },
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val grouping =
@@ -529,6 +536,7 @@ class NotesViewModel(
         currentTriageSession: TriageSession?,
         hasTopicSaveError: Boolean,
         currentSelection: SelectionInput,
+        currentUsedIn: List<TopicWritingUsage>,
     ): NotesUiState {
         val allEntries = currentContent?.let { entriesFor(it) }.orEmpty()
         val needle = currentQuery.trim().lowercase(Locale.ROOT)
@@ -718,6 +726,7 @@ class NotesViewModel(
                         withTopicId = currentWithTopicId,
                         withTopicName = currentWithTopicId?.let { allTopicsById[it]?.topic?.name },
                         narrowedCount = sortedNotes.size,
+                        usedIn = currentUsedIn,
                     )
                 }
             }
@@ -804,9 +813,20 @@ class NotesViewModel(
             TopicInput(filter, tQuery, tSort, tKind, selected)
         }
 
-    private val detailPart: Flow<DetailInput> =
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val topicWritings: Flow<List<TopicWritingUsage>> =
+        selectedTopicId.flatMapLatest { topicId ->
+            if (topicId == null) flowOf(emptyList()) else observeTopicWritings(topicId)
+        }
+
+    private val detailCore: Flow<DetailInput> =
         combine(focusTopicId, withTopicId, editing, undo, triageSession) { focus, with, edit, deleted, triage ->
             DetailInput(focus, with, edit, deleted, triage)
+        }
+
+    private val detailPart: Flow<DetailInput> =
+        combine(detailCore, topicWritings) { detail, usedIn ->
+            detail.copy(usedIn = usedIn)
         }
 
     private val selectionPart: Flow<SelectionInput> =
@@ -844,6 +864,7 @@ class NotesViewModel(
                 currentTriageSession = detailInput.triage,
                 hasTopicSaveError = flags.third,
                 currentSelection = selectionInput,
+                currentUsedIn = detailInput.usedIn,
             )
         }.onEach(::pruneSelection).stateIn(
             scope = viewModelScope,

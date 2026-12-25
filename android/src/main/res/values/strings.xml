@@ -928,6 +928,11 @@
     <string name="brain_topic_often_with">Often with</string>
     <string name="brain_topic_often_empty">No other topic shares notes with this one yet.</string>
     <string name="brain_topic_show_on_map">Show on map</string>
+    <string name="brain_topic_used_in">Used in</string>
+    <plurals name="brain_topic_used_in_more">
+        <item quantity="one">%1$d more document</item>
+        <item quantity="other">%1$d more documents</item>
+    </plurals>
     <string name="brain_topic_shared_with">Shared with %1$s</string>
     <string name="brain_topic_not_found_title">Topic not found</string>
     <string name="brain_topic_not_found_body">The topic may have been deleted.</string>

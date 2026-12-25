@@ -103,6 +103,7 @@ class AppViewModelFactory(
             moreFromBook = { noteId, limit ->
                 container.annotationRepository.moreFromBook(noteId, limit)
             },
+            observeTopicWritings = { topicId -> container.writingRepository.observeTopicUsage(topicId) },
         )
 
     override fun <T : ViewModel> create(

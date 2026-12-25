@@ -928,6 +928,11 @@
     <string name="brain_topic_often_with">Ofta tillsammans med</string>
     <string name="brain_topic_often_empty">Inget annat ämne delar anteckningar med det här än.</string>
     <string name="brain_topic_show_on_map">Visa på kartan</string>
+    <string name="brain_topic_used_in">Används i</string>
+    <plurals name="brain_topic_used_in_more">
+        <item quantity="one">%1$d dokument till</item>
+        <item quantity="other">%1$d dokument till</item>
+    </plurals>
     <string name="brain_topic_shared_with">Delade med %1$s</string>
     <string name="brain_topic_not_found_title">Ämnet hittades inte</string>
     <string name="brain_topic_not_found_body">Ämnet kan ha tagits bort.</string>
