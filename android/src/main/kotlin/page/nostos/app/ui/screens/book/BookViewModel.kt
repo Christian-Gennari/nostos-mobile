@@ -183,6 +183,12 @@ class BookViewModel(
     private val loadingVisible = MutableStateFlow(false)
     private val readNotice = MutableStateFlow(false)
     private val local = MutableStateFlow(LocalUi())
+
+    // Before init: on an immediate dispatcher the observers write here at once.
+    private val stateValue = MutableStateFlow(BookUiState(highlightId = highlightId))
+
+    val state: StateFlow<BookUiState> = stateValue.asStateFlow()
+
     private val observeJobs = mutableListOf<Job>()
     private var paperFinishPromptedBookId: String? = null
 
@@ -361,10 +367,6 @@ class BookViewModel(
             LocalFileFailureReasons.NO_SPACE -> DownloadFailure.NoSpace
             else -> DownloadFailure.Other
         }
-
-    private val stateValue = MutableStateFlow(BookUiState(highlightId = highlightId))
-
-    val state: StateFlow<BookUiState> = stateValue.asStateFlow()
 
     private fun currentDetail(): BookDetail? = content.value?.detail
 
