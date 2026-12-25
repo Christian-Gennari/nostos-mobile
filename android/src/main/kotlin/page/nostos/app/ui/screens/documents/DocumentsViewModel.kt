@@ -69,7 +69,7 @@ class DocumentsViewModel(
     private val observePendingCount: () -> Flow<Int>,
     private val syncDocuments: suspend () -> Boolean,
     private val clearFailure: suspend (LibraryWriteKind, String) -> Unit,
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
     private val query = MutableStateFlow(savedState.get<String>(KEY_QUERY).orEmpty())
     private val folderId = MutableStateFlow(savedState.get<String>(KEY_FOLDER))

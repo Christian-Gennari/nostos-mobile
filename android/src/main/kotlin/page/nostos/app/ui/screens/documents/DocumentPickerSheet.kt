@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -172,11 +173,11 @@ fun DocumentPickerSheetContent(
         item(key = "description") {
             Text(
                 text =
-                    if (state.noteCount == 1) {
-                        stringResource(R.string.documents_picker_description_one)
-                    } else {
-                        stringResource(R.string.documents_picker_description_other, state.noteCount)
-                    },
+                    pluralStringResource(
+                        R.plurals.documents_picker_description,
+                        state.noteCount,
+                        state.noteCount,
+                    ),
                 modifier = Modifier.padding(top = NostosSpacing.small).testTag("document-picker-description"),
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.muted,
@@ -470,7 +471,11 @@ internal fun documentPickerDoneMessage(done: DocumentPickerDone): String {
     val succeeded = done.succeededCount
     val alreadySuffix =
         if (done.alreadyCount > 0 && !(done.addedCount == 0 && done.failedCount == 0)) {
-            stringResource(R.string.documents_picker_already_suffix, done.alreadyCount)
+            pluralStringResource(
+                R.plurals.documents_picker_already_suffix,
+                done.alreadyCount,
+                done.alreadyCount,
+            )
         } else {
             ""
         }

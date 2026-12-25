@@ -1286,8 +1286,10 @@
     <string name="documents_keep_action">Spara i ett dokument…</string>
     <string name="documents_picker_title">Spara i ett dokument</string>
     <string name="documents_picker_close">Stäng dokumentväljaren</string>
-    <string name="documents_picker_description_one">Spara en referens till den här anteckningen i ett dokument. Anteckningen finns kvar i Hjärna; inget kopieras in i din text.</string>
-    <string name="documents_picker_description_other">Spara referenser till de här %1$d anteckningarna i ett dokument. Anteckningarna finns kvar i Hjärna; inget kopieras in i din text.</string>
+    <plurals name="documents_picker_description">
+        <item quantity="one">Spara en referens till den här anteckningen i ett dokument. Anteckningen finns kvar i Hjärna; inget kopieras in i din text.</item>
+        <item quantity="other">Spara referenser till de här %1$d anteckningarna i ett dokument. Anteckningarna finns kvar i Hjärna; inget kopieras in i din text.</item>
+    </plurals>
     <string name="documents_picker_loading">Läser in dokument</string>
     <string name="documents_picker_load_error">Dokumenten kunde inte läsas in.</string>
     <string name="documents_picker_new">Nytt dokument</string>
@@ -1311,5 +1313,8 @@
     <string name="documents_picker_already_one">Den här källan är redan sparad i “%1$s”</string>
     <string name="documents_picker_already_other">De här källorna är redan sparade i “%1$s”</string>
     <string name="documents_picker_kept_partial">Sparade %1$d %2$s i “%3$s”; %4$d %5$s kunde inte läggas till%6$s</string>
-    <string name="documents_picker_already_suffix">" · %1$d fanns redan där"</string>
+    <plurals name="documents_picker_already_suffix">
+        <item quantity="one">" · %1$d fanns redan där"</item>
+        <item quantity="other">" · %1$d fanns redan där"</item>
+    </plurals>
 </resources>

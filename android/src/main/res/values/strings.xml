@@ -1286,8 +1286,10 @@
     <string name="documents_keep_action">Keep in a document…</string>
     <string name="documents_picker_title">Keep in a document</string>
     <string name="documents_picker_close">Close document picker</string>
-    <string name="documents_picker_description_one">Keep a reference to this note with a document. The note stays in Brain; nothing is copied into your text.</string>
-    <string name="documents_picker_description_other">Keep references to these %1$d notes with a document. The notes stay in Brain; nothing is copied into your text.</string>
+    <plurals name="documents_picker_description">
+        <item quantity="one">Keep a reference to this note with a document. The note stays in Brain; nothing is copied into your text.</item>
+        <item quantity="other">Keep references to these %1$d notes with a document. The notes stay in Brain; nothing is copied into your text.</item>
+    </plurals>
     <string name="documents_picker_loading">Loading documents</string>
     <string name="documents_picker_load_error">Documents could not be loaded.</string>
     <string name="documents_picker_new">New document</string>
@@ -1311,5 +1313,8 @@
     <string name="documents_picker_already_one">This source is already kept with “%1$s”</string>
     <string name="documents_picker_already_other">These sources are already kept with “%1$s”</string>
     <string name="documents_picker_kept_partial">Kept %1$d %2$s with “%3$s”; %4$d %5$s could not be added%6$s</string>
-    <string name="documents_picker_already_suffix">" · %1$d already there"</string>
+    <plurals name="documents_picker_already_suffix">
+        <item quantity="one">" · %1$d already there"</item>
+        <item quantity="other">" · %1$d already there"</item>
+    </plurals>
 </resources>

@@ -147,7 +147,7 @@ class DocumentPickerSemanticsTest {
         composeRule.onNodeWithTag("document-picker-heading").assertIsDisplayed()
         composeRule
             .onNodeWithText(
-                strings.getString(R.string.documents_picker_description_other, 2),
+                strings.resources.getQuantityString(R.plurals.documents_picker_description, 2, 2),
             ).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.documents_picker_new)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.documents_picker_new_subtitle)).assertIsDisplayed()
