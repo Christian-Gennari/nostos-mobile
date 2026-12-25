@@ -27,6 +27,7 @@ import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.ServerFeatures
 import java.io.File
 
@@ -157,6 +158,21 @@ class AppViewModelFactory(
                         },
                         deleteCollection = { id -> container.bookEditRepository.deleteCollection(id) },
                         addFileBook = { uriText -> addFileBook(container, uriText) },
+                        observeFailures = { container.bookEditRepository.observeFailures() },
+                        resolveFailureName = { failure ->
+                            when (failure.kind) {
+                                LibraryWriteKind.Collection -> {
+                                    container.libraryRepository.collection(failure.entityId)?.name
+                                }
+
+                                else -> {
+                                    container.libraryRepository.book(failure.entityId)?.title
+                                }
+                            }
+                        },
+                        clearWriteFailure = { kind, entityId ->
+                            container.bookEditRepository.clearFailure(kind, entityId)
+                        },
                     )
                 }
 

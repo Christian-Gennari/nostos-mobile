@@ -115,6 +115,9 @@ class LibraryRepository(
     /** The collection ids one book is directly in. */
     fun observeBookCollectionIds(bookId: String): Flow<List<String>> = db.bookCollectionDao().observeCollectionIds(bookId)
 
+    /** One collection's record, or null when it is not on this phone. */
+    suspend fun collection(collectionId: String): Collection? = db.collectionDao().get(collectionId)?.toCollection()
+
     /** Book detail with its other editions (same work id) and its collections. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeBookDetail(bookId: String): Flow<BookDetail?> =

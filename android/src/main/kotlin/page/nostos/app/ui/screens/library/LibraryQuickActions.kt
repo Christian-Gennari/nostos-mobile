@@ -32,18 +32,21 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
+import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosSwitch
+import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryFilter
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.ReadingStatus
 
 /** The quick actions for one book, opened by long press or the list row's overflow button. */
@@ -269,6 +272,39 @@ internal fun LibraryFinishEditionsDialog(
             )
         },
     )
+}
+
+/** A refused queued write: the server's message, the book or collection name, and Dismiss. */
+@Composable
+internal fun LibraryFailureNoticeCard(
+    notice: LibraryFailureNotice,
+    onDismiss: () -> Unit,
+) {
+    val title = notice.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.library_write_failed_title)
+    val name = notice.name?.takeIf { it.isNotBlank() }
+    val body =
+        name?.let {
+            stringResource(
+                if (notice.kind == LibraryWriteKind.Collection) {
+                    R.string.library_failure_collection
+                } else {
+                    R.string.library_failure_book
+                },
+                it,
+            )
+        }
+    HelpNotice(
+        title = title,
+        body = body,
+        modifier = Modifier.testTag("library-failure-notice"),
+        danger = true,
+    ) {
+        NostosTextAction(
+            text = stringResource(R.string.library_failure_dismiss),
+            onClick = onDismiss,
+            modifier = Modifier.testTag("library-failure-dismiss"),
+        )
+    }
 }
 
 /** Confirms deleting one book from the library. */

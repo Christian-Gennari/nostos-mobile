@@ -169,6 +169,7 @@ fun LibraryScreen(
     onChooseFile: (Uri) -> Unit = {},
     onCreatePaperBook: () -> Unit = {},
     onScanIsbn: () -> Unit = {},
+    onDismissFailure: (LibraryFailureNotice) -> Unit = {},
     onDismissDialog: () -> Unit = {},
     onConfirmDialog: () -> Unit = {},
 ) {
@@ -224,6 +225,7 @@ fun LibraryScreen(
                                 onChooseFile = onChooseFile,
                                 onCreatePaperBook = onCreatePaperBook,
                                 onScanIsbn = onScanIsbn,
+                                onDismissFailure = onDismissFailure,
                             )
                         }
                         libraryContentRows(
@@ -282,6 +284,7 @@ fun LibraryScreen(
                                 onChooseFile = onChooseFile,
                                 onCreatePaperBook = onCreatePaperBook,
                                 onScanIsbn = onScanIsbn,
+                                onDismissFailure = onDismissFailure,
                             )
                         }
                         libraryGridContent(
@@ -589,6 +592,7 @@ private fun LibraryHeader(
     onChooseFile: (Uri) -> Unit,
     onCreatePaperBook: () -> Unit,
     onScanIsbn: () -> Unit,
+    onDismissFailure: (LibraryFailureNotice) -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -658,6 +662,13 @@ private fun LibraryHeader(
             onValueChange = onQueryChange,
             placeholder = stringResource(R.string.library_search_placeholder),
         )
+        state.failures.forEach { notice ->
+            Spacer(Modifier.height(NostosSpacing.small))
+            LibraryFailureNoticeCard(
+                notice = notice,
+                onDismiss = { onDismissFailure(notice) },
+            )
+        }
         Spacer(Modifier.height(NostosSpacing.small))
         val activeCollection = state.selectedCollection
         val extraStatus = state.filter.status?.takeIf { it != ReadingStatus.Reading }

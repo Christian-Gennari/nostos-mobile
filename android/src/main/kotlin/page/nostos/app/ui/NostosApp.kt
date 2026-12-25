@@ -665,6 +665,7 @@ private fun AppNavHost(
                                                         ),
                                                     )
                                                 },
+                                                onDismissFailure = viewModel::dismissFailure,
                                                 onDismissDialog = viewModel::dismissDialog,
                                                 onConfirmDialog = viewModel::confirmDialog,
                                                 modifier = paneModifier,

@@ -31,6 +31,8 @@ import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingStatus
 import java.util.Locale
@@ -99,6 +101,15 @@ sealed interface CollectionFormError {
         val message: String?,
     ) : CollectionFormError
 }
+
+/** A refused queued write shown as a danger notice until dismissed. */
+data class LibraryFailureNotice(
+    val kind: LibraryWriteKind,
+    val entityId: String,
+    val name: String?,
+    val message: String?,
+    val failedAtMillis: Long,
+)
 
 /** The open create or rename collection field and its validation message. */
 data class CollectionEditorState(
@@ -215,6 +226,7 @@ data class LibraryUiState(
     val collectionEditor: CollectionEditorState? = null,
     val collectionMove: CollectionMoveState? = null,
     val collectionError: CollectionError? = null,
+    val failures: List<LibraryFailureNotice> = emptyList(),
 ) {
     val hasAnyBooks: Boolean get() = totalCount > 0
     val hasActiveFilters: Boolean
@@ -235,6 +247,7 @@ private data class LibraryData(
     val totalCount: Int,
     val collections: List<Collection>,
     val counts: LibraryCounts,
+    val failures: List<LibraryFailureNotice>,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -266,6 +279,9 @@ class LibraryViewModel(
     private val updateCollection: suspend (String, String, String?) -> LibraryWriteResult = { _, _, _ -> LibraryWriteResult.Queued() },
     private val deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
     private val addFileBook: suspend (String) -> Unit = {},
+    private val observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
+    private val resolveFailureName: suspend (LibraryWriteFailure) -> String? = { null },
+    private val clearWriteFailure: suspend (LibraryWriteKind, String) -> Unit = { _, _ -> },
 ) : ViewModel() {
     private val initialChoices = choicesStore.load()
     private val choices = MutableStateFlow(initialChoices)
@@ -358,8 +374,19 @@ class LibraryViewModel(
                         observeCollections(),
                         observeBookCount(),
                         observeCounts(),
-                    ) { books, collections, totalCount, counts ->
-                        LibraryData(books, totalCount, collections, counts)
+                        observeFailures().map { failures ->
+                            failures.map { failure ->
+                                LibraryFailureNotice(
+                                    kind = failure.kind,
+                                    entityId = failure.entityId,
+                                    name = resolveFailureName(failure),
+                                    message = failure.message,
+                                    failedAtMillis = failure.failedAtMillis,
+                                )
+                            }
+                        },
+                    ) { books, collections, totalCount, counts, failures ->
+                        LibraryData(books, totalCount, collections, counts, failures)
                     }.collect { newData ->
                         data.value = newData
                         error.value = false
@@ -480,6 +507,20 @@ class LibraryViewModel(
                 collectionEditor = aux.overlay.collectionEditor,
                 collectionMove = aux.overlay.collectionMove,
                 collectionError = aux.overlay.collectionError,
+                failures =
+                    currentData?.failures.orEmpty().map { failure ->
+                        val name =
+                            when (failure.kind) {
+                                LibraryWriteKind.Collection -> {
+                                    collections.firstOrNull { it.id == failure.entityId }?.name ?: failure.name
+                                }
+
+                                else -> {
+                                    visible.firstOrNull { it.id == failure.entityId }?.title ?: failure.name
+                                }
+                            }
+                        failure.copy(name = name)
+                    },
             )
         }
 
@@ -1178,6 +1219,10 @@ class LibraryViewModel(
 
     fun dismissCollectionError() {
         updateOverlay { it.copy(collectionError = null) }
+    }
+
+    fun dismissFailure(notice: LibraryFailureNotice) {
+        viewModelScope.launch { clearWriteFailure(notice.kind, notice.entityId) }
     }
 
     companion object {

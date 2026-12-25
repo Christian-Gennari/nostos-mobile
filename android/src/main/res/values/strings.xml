@@ -363,6 +363,10 @@
     <string name="library_add_choose_file">Choose a file</string>
     <string name="library_add_paper_book">Paper book</string>
     <string name="library_add_scan_isbn">Scan ISBN</string>
+    <string name="library_write_failed_title">The change was not saved</string>
+    <string name="library_failure_book">Book: %1$s</string>
+    <string name="library_failure_collection">Collection: %1$s</string>
+    <string name="library_failure_dismiss">Dismiss</string>
 
     <string name="notes_clear_search">Clear search</string>
     <string name="notes_deleted">Note deleted</string>

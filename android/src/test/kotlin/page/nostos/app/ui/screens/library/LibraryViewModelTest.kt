@@ -29,6 +29,8 @@ import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
+import page.nostos.shared.repository.LibraryWriteFailure
+import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingStatus
 
@@ -88,6 +90,9 @@ class LibraryViewModelTest {
         },
         deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
         addFileBook: suspend (String) -> Unit = {},
+        observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
+        resolveFailureName: suspend (LibraryWriteFailure) -> String? = { null },
+        clearWriteFailure: suspend (LibraryWriteKind, String) -> Unit = { _, _ -> },
     ): LibraryViewModel =
         LibraryViewModel(
             observeLibrary = fake::observeLibrary,
@@ -117,6 +122,9 @@ class LibraryViewModelTest {
             updateCollection = updateCollection,
             deleteCollection = deleteCollection,
             addFileBook = addFileBook,
+            observeFailures = observeFailures,
+            resolveFailureName = resolveFailureName,
+            clearWriteFailure = clearWriteFailure,
         )
 
     @Test
@@ -999,6 +1007,77 @@ class LibraryViewModelTest {
             assertEquals(
                 listOf("content://docs/novel.epub", "content://docs/audio.m4b"),
                 chosen,
+            )
+        }
+
+    @Test
+    fun refusedChangesShowServerMessageBookOrCollectionNameAndDismiss(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val failures =
+                MutableStateFlow(
+                    listOf(
+                        LibraryWriteFailure(
+                            kind = LibraryWriteKind.BookEdit,
+                            entityId = SampleData.MIDDLEMARCH_ID,
+                            status = 422,
+                            message = "Title cannot be blank.",
+                            failedAtMillis = 10L,
+                        ),
+                        LibraryWriteFailure(
+                            kind = LibraryWriteKind.Collection,
+                            entityId = SampleData.COLLECTION_CLASSICS,
+                            status = 409,
+                            message = "A sibling collection named \"Favorites\" already exists.",
+                            failedAtMillis = 20L,
+                        ),
+                        LibraryWriteFailure(
+                            kind = LibraryWriteKind.Cover,
+                            entityId = SampleData.MOBY_ID,
+                            status = 413,
+                            message = null,
+                            failedAtMillis = 30L,
+                        ),
+                    ),
+                )
+            val cleared = mutableListOf<Pair<LibraryWriteKind, String>>()
+            val viewModel =
+                createViewModel(
+                    observeFailures = { failures },
+                    resolveFailureName = { failure ->
+                        when (failure.kind) {
+                            LibraryWriteKind.Collection -> "Classics"
+                            else -> null
+                        }
+                    },
+                    clearWriteFailure = { kind, entityId -> cleared += kind to entityId },
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            val notices = viewModel.state.value.failures
+            assertEquals(3, notices.size)
+            assertEquals("Title cannot be blank.", notices[0].message)
+            assertEquals("Middlemarch", notices[0].name)
+            assertEquals(LibraryWriteKind.BookEdit, notices[0].kind)
+            assertEquals(
+                "A sibling collection named \"Favorites\" already exists.",
+                notices[1].message,
+            )
+            assertEquals("Classics", notices[1].name)
+            assertNull(notices[2].message)
+            assertEquals("Moby-Dick", notices[2].name)
+
+            viewModel.dismissFailure(notices[0])
+            runCurrent()
+            assertEquals(listOf(LibraryWriteKind.BookEdit to SampleData.MIDDLEMARCH_ID), cleared)
+
+            failures.value = failures.value.drop(1)
+            runCurrent()
+            assertEquals(2, viewModel.state.value.failures.size)
+            assertEquals(
+                SampleData.COLLECTION_CLASSICS,
+                viewModel.state.value.failures
+                    .first()
+                    .entityId,
             )
         }
 }
