@@ -13,5 +13,8 @@ expect fun readFileChunk(
     length: Int,
 ): ByteArray?
 
+/** Reads the whole file at [path], or null when it cannot be read. */
+expect fun readFileBytes(path: String): ByteArray?
+
 /** Deletes the file at [path] when it exists. */
 expect fun deleteFilePath(path: String)

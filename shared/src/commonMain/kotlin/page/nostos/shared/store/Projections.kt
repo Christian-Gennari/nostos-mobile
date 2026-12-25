@@ -22,6 +22,34 @@ internal data class BookSummaryRow(
     val favourite: Boolean,
     val rating: Int,
     val addedAtMillis: Long,
+    val finishedAtMillis: Long? = null,
+    val pageCount: Int? = null,
+    val personalReview: String? = null,
+    val editionRating: Int = 0,
+    val editionReview: String? = null,
+    val publisher: String? = null,
+    val placeOfPublication: String? = null,
+    val isbn: String? = null,
+    val asin: String? = null,
+    val edition: String? = null,
+    val editor: String? = null,
+    val translator: String? = null,
+    val categories: String? = null,
+    val firstPublished: String? = null,
+    val editionDescription: String? = null,
+    val editionSubtitle: String? = null,
+)
+
+internal data class LibraryCountsRow(
+    val allCount: Int,
+    val notStarted: Int,
+    val reading: Int,
+    val favourites: Int,
+    val finished: Int,
+    val unsorted: Int,
+    val audiobooks: Int,
+    val ebooks: Int,
+    val pdfs: Int,
 )
 
 internal data class BookAddedAtRow(

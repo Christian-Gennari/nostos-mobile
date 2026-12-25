@@ -37,6 +37,8 @@ actual fun readFileChunk(
         }
     }.getOrNull()
 
+actual fun readFileBytes(path: String): ByteArray? = runCatching { File(path).readBytes() }.getOrNull()
+
 actual fun deleteFilePath(path: String) {
     runCatching { File(path).delete() }
 }

@@ -56,6 +56,9 @@ internal interface BookDao {
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
+    @Query("SELECT * FROM books WHERE workId = :workId ORDER BY title COLLATE NOCASE ASC, id ASC")
+    suspend fun getByWorkId(workId: String): List<BookEntity>
+
     @Query("SELECT * FROM books WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<BookEntity>
 
@@ -128,7 +131,10 @@ internal interface BookDao {
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
-               b.lastReadAtMillis, b.favourite, b.rating, b.addedAtMillis
+               b.lastReadAtMillis, b.finishedAtMillis, b.favourite, b.rating, b.addedAtMillis,
+               b.pageCount, b.personalReview, b.editionRating, b.editionReview, b.publisher,
+               b.placeOfPublication, b.isbn, b.asin, b.edition, b.editor, b.translator,
+               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle
         FROM books b
         WHERE (:collectionId IS NULL OR EXISTS (
                 SELECT 1 FROM book_collections bc
@@ -140,6 +146,15 @@ internal interface BookDao {
                         SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE'))
                 OR (:downloaded = 0 AND NOT EXISTS (
                         SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE')))
+          AND (:favourite IS NULL
+                OR (:favourite = 1 AND b.favourite = 1)
+                OR (:favourite = 0 AND b.favourite = 0))
+          AND (:unsorted IS NULL
+                OR (:unsorted = 1 AND NOT EXISTS (
+                        SELECT 1 FROM book_collections bc WHERE bc.bookId = b.id))
+                OR (:unsorted = 0 AND EXISTS (
+                        SELECT 1 FROM book_collections bc WHERE bc.bookId = b.id)))
+          AND (:format IS NULL OR LOWER(COALESCE(b.format, '')) = :format)
         """,
     )
     fun observeLibrary(
@@ -147,6 +162,9 @@ internal interface BookDao {
         type: String?,
         status: String?,
         downloaded: Int?,
+        favourite: Int?,
+        unsorted: Int?,
+        format: String?,
     ): Flow<List<BookSummaryRow>>
 
     @Query(
@@ -154,7 +172,10 @@ internal interface BookDao {
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
-               b.lastReadAtMillis, b.favourite, b.rating, b.addedAtMillis
+               b.lastReadAtMillis, b.finishedAtMillis, b.favourite, b.rating, b.addedAtMillis,
+               b.pageCount, b.personalReview, b.editionRating, b.editionReview, b.publisher,
+               b.placeOfPublication, b.isbn, b.asin, b.edition, b.editor, b.translator,
+               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle
         FROM books b
         WHERE b.readingStatus = 'reading' AND b.lastReadAtMillis IS NOT NULL
         ORDER BY b.lastReadAtMillis DESC, b.id ASC
@@ -167,7 +188,10 @@ internal interface BookDao {
         SELECT b.id, b.workId, b.type, b.title, b.author, b.series, b.coverVersion, b.format, b.hasFile,
                EXISTS (SELECT 1 FROM local_files f WHERE f.bookId = b.id AND f.state = 'DONE') AS downloaded,
                b.readingStatus, b.progressPercent, b.location,
-               b.lastReadAtMillis, b.favourite, b.rating, b.addedAtMillis
+               b.lastReadAtMillis, b.finishedAtMillis, b.favourite, b.rating, b.addedAtMillis,
+               b.pageCount, b.personalReview, b.editionRating, b.editionReview, b.publisher,
+               b.placeOfPublication, b.isbn, b.asin, b.edition, b.editor, b.translator,
+               b.categories, b.firstPublished, b.editionDescription, b.editionSubtitle
         FROM books b
         WHERE b.workId = :workId AND b.id != :excludeId
         ORDER BY b.title COLLATE NOCASE ASC, b.id ASC
@@ -177,6 +201,30 @@ internal interface BookDao {
         workId: String,
         excludeId: String,
     ): Flow<List<BookSummaryRow>>
+
+    @Query(
+        """
+        SELECT
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books) AS allCount,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE readingStatus = 'unread') AS notStarted,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE readingStatus = 'reading') AS reading,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE favourite = 1) AS favourites,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE readingStatus = 'finished') AS finished,
+            (SELECT COUNT(DISTINCT CASE WHEN b.workId != '' THEN b.workId ELSE b.id END) FROM books b
+                WHERE NOT EXISTS (SELECT 1 FROM book_collections bc WHERE bc.bookId = b.id)) AS unsorted,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE type = 'audiobook') AS audiobooks,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE type = 'ebook' AND LOWER(COALESCE(format, '')) != 'pdf') AS ebooks,
+            (SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books
+                WHERE LOWER(COALESCE(format, '')) = 'pdf') AS pdfs
+        """,
+    )
+    fun observeCounts(): Flow<LibraryCountsRow>
 
     @Query(
         """
@@ -204,8 +252,17 @@ internal interface CollectionDao {
     @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE ASC, id ASC")
     suspend fun getAll(): List<CollectionEntity>
 
+    @Query("SELECT * FROM collections WHERE id = :id")
+    suspend fun get(id: String): CollectionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(collection: CollectionEntity)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(collections: List<CollectionEntity>)
+
+    @Query("DELETE FROM collections WHERE id = :id")
+    suspend fun delete(id: String)
 
     @Query("DELETE FROM collections")
     suspend fun clear()
@@ -224,6 +281,12 @@ internal interface BookCollectionDao {
 
     @Query("DELETE FROM book_collections WHERE bookId IN (:bookIds)")
     suspend fun deleteForBooks(bookIds: List<String>)
+
+    @Query("DELETE FROM book_collections WHERE bookId = :bookId")
+    suspend fun deleteForBook(bookId: String)
+
+    @Query("DELETE FROM book_collections WHERE collectionId = :collectionId")
+    suspend fun deleteForCollection(collectionId: String)
 
     @Query(
         """
@@ -434,6 +497,9 @@ internal interface ProgressDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: ProgressEntity)
+
+    @Query("DELETE FROM progress WHERE bookId = :bookId")
+    suspend fun delete(bookId: String)
 }
 
 @Dao
@@ -601,6 +667,36 @@ internal interface OutboxDao {
 
     @Query("SELECT COUNT(*) FROM outbox")
     suspend fun count(): Int
+}
+
+@Dao
+internal interface WriteFailureDao {
+    @Query("SELECT * FROM write_failures ORDER BY failedAtMillis DESC, entityId ASC")
+    fun observeAll(): Flow<List<WriteFailureEntity>>
+
+    @Query("SELECT * FROM write_failures WHERE entityId = :entityId ORDER BY failedAtMillis DESC, kind ASC")
+    fun observeFor(entityId: String): Flow<List<WriteFailureEntity>>
+
+    @Query("SELECT * FROM write_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun get(
+        kind: String,
+        entityId: String,
+    ): WriteFailureEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(failure: WriteFailureEntity)
+
+    @Query("DELETE FROM write_failures WHERE kind = :kind AND entityId = :entityId")
+    suspend fun clear(
+        kind: String,
+        entityId: String,
+    )
+
+    @Query("DELETE FROM write_failures WHERE entityId = :entityId")
+    suspend fun clearFor(entityId: String)
+
+    @Query("DELETE FROM write_failures")
+    suspend fun clearAll()
 }
 
 @Dao

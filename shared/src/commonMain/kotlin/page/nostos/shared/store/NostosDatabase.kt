@@ -36,11 +36,12 @@ import page.nostos.shared.store.AccountStates as States
         OutboxEntity::class,
         SyncCursorEntity::class,
         LibraryPageEntity::class,
+        WriteFailureEntity::class,
         BookFtsEntity::class,
         AnnotationFtsEntity::class,
         TopicFtsEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @ConstructedBy(NostosDatabaseConstructor::class)
@@ -71,6 +72,8 @@ abstract class NostosDatabase : RoomDatabase() {
 
     internal abstract fun libraryPageDao(): LibraryPageDao
 
+    internal abstract fun writeFailureDao(): WriteFailureDao
+
     internal abstract fun searchDao(): SearchDao
 
     /** The current accounts state, independent of [page.nostos.shared.auth.SessionStore]. */
@@ -85,7 +88,7 @@ abstract class NostosDatabase : RoomDatabase() {
 
     companion object {
         /** Schema version written into the exported schema JSON. */
-        const val VERSION: Int = 4
+        const val VERSION: Int = 5
 
         /** Adds the local added-at order for the library. */
         val MIGRATION_1_2: Migration =
@@ -146,8 +149,50 @@ abstract class NostosDatabase : RoomDatabase() {
                 }
             }
 
+        /**
+         * Adds the edition metadata columns, outbox payloads and write failures,
+         * and clears the library snapshot cache so the next sync refills the
+         * new book columns even though the server revision did not move.
+         */
+        val MIGRATION_4_5: Migration =
+            object : Migration(4, 5) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "ALTER TABLE `books` ADD COLUMN `pageCount` INTEGER",
+                            "ALTER TABLE `books` ADD COLUMN `personalReview` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `editionRating` INTEGER NOT NULL DEFAULT 0",
+                            "ALTER TABLE `books` ADD COLUMN `editionReview` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `publisher` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `placeOfPublication` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `isbn` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `asin` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `edition` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `editor` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `translator` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `categories` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `firstPublished` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `editionDescription` TEXT",
+                            "ALTER TABLE `books` ADD COLUMN `editionSubtitle` TEXT",
+                            "ALTER TABLE `outbox` ADD COLUMN `payload` TEXT",
+                            "CREATE TABLE IF NOT EXISTS `write_failures` (" +
+                                "`kind` TEXT NOT NULL, `entityId` TEXT NOT NULL, " +
+                                "`status` INTEGER NOT NULL, `message` TEXT, " +
+                                "`failedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`kind`, `entityId`))",
+                            "CREATE INDEX IF NOT EXISTS `index_write_failures_entityId` " +
+                                "ON `write_failures` (`entityId`)",
+                            "DELETE FROM `sync_cursors` WHERE `name` IN ('library_revision', 'collections_etag')",
+                            "DELETE FROM `library_pages`",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
         /** Migrations applied when opening an older database. */
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        val MIGRATIONS: Array<Migration> =
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
     }
 }
 
