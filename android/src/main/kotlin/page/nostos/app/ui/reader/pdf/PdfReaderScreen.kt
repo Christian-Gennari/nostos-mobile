@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
+import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
@@ -73,6 +75,8 @@ import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosMenuLabel
+import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSheet
@@ -81,9 +85,15 @@ import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.highlightPen
+import page.nostos.app.ui.reader.ListenWhileReadingSheet
 import page.nostos.app.ui.reader.PassageDraftSheet
 import page.nostos.app.ui.reader.PassageMarkPill
+import page.nostos.app.ui.reader.ReadAloudActions
+import page.nostos.app.ui.reader.ReadAloudBar
 import page.nostos.app.ui.reader.RepinPill
+import page.nostos.app.ui.reader.SwitchEditionDialog
+import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -147,6 +157,8 @@ data class PdfReaderActions(
     val saveRepin: () -> Unit = {},
     val useCurrentPlaceRepin: () -> Unit = {},
     val consumeJump: (Long) -> Unit = {},
+    val chooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
+    val openEditionWhereLeft: (String) -> Unit = {},
 )
 
 /**
@@ -162,6 +174,8 @@ fun PdfReaderScreen(
     actions: PdfReaderActions = PdfReaderActions(),
     webController: PdfWebController? = null,
     webContent: @Composable (Modifier) -> Unit = {},
+    readAloudState: ReadAloudUiState = ReadAloudUiState(),
+    readAloudActions: ReadAloudActions = ReadAloudActions(),
 ) {
     LaunchedEffect(webController, state.highlights) {
         if (webController != null) {
@@ -219,6 +233,8 @@ fun PdfReaderScreen(
                 actions = actions,
                 webContent = webContent,
                 modifier = modifier,
+                readAloudState = readAloudState,
+                readAloudActions = readAloudActions,
             )
         }
     }
@@ -329,13 +345,34 @@ private fun PdfReaderChrome(
     actions: PdfReaderActions,
     webContent: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
+    readAloudState: ReadAloudUiState = ReadAloudUiState(),
+    readAloudActions: ReadAloudActions = ReadAloudActions(),
 ) {
     val colors = NostosTheme.colors
+    var showListenSheet by remember { mutableStateOf(false) }
+    var showSwitchEdition by remember { mutableStateOf(false) }
+    BackHandler(enabled = showListenSheet || showSwitchEdition) {
+        if (showSwitchEdition) showSwitchEdition = false else showListenSheet = false
+    }
+    val hasOtherEditions =
+        remember(state.bookId, state.editions) {
+            switchEditionTargets(state.bookId, state.editions).isNotEmpty()
+        }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
         contentWindowInsets = WindowInsets.safeDrawing,
-        topBar = { PdfReaderTopBar(state = state, actions = actions) },
+        topBar = {
+            PdfReaderTopBar(
+                state = state,
+                actions = actions,
+                readAloudState = readAloudState,
+                readAloudActions = readAloudActions,
+                onOpenListen = { showListenSheet = true },
+                hasOtherEditions = hasOtherEditions,
+                onOpenSwitchEdition = { showSwitchEdition = true },
+            )
+        },
         bottomBar = { PdfZoomBar(actions = actions) },
     ) { padding ->
         Box(
@@ -421,6 +458,17 @@ private fun PdfReaderChrome(
                             .padding(NostosSpacing.medium),
                 )
             }
+            ReadAloudBar(
+                state = readAloudState,
+                actions = readAloudActions,
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(
+                            horizontal = NostosSpacing.medium,
+                            vertical = NostosSpacing.small,
+                        ),
+            )
         }
     }
     val editor = state.editor
@@ -466,12 +514,38 @@ private fun PdfReaderChrome(
             actions = actions,
         )
     }
+    if (showListenSheet) {
+        ListenWhileReadingSheet(
+            bookTitle = state.title,
+            readAloudOffered = readAloudState.available,
+            onReadAloud = {
+                showListenSheet = false
+                readAloudActions.onReadAloud()
+            },
+            onDismiss = { showListenSheet = false },
+        )
+    }
+    if (showSwitchEdition) {
+        SwitchEditionDialog(
+            bookTitle = state.title,
+            editions = state.editions,
+            sourceBookId = state.bookId,
+            onChoose = actions.chooseEdition,
+            onOpenWhereLeft = actions.openEditionWhereLeft,
+            onDismiss = { showSwitchEdition = false },
+        )
+    }
 }
 
 @Composable
 private fun PdfReaderTopBar(
     state: PdfReaderUiState,
     actions: PdfReaderActions,
+    readAloudState: ReadAloudUiState = ReadAloudUiState(),
+    readAloudActions: ReadAloudActions = ReadAloudActions(),
+    onOpenListen: () -> Unit = {},
+    hasOtherEditions: Boolean = false,
+    onOpenSwitchEdition: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
@@ -607,6 +681,43 @@ private fun PdfReaderTopBar(
                             actions.toggleSinglePage()
                         },
                     )
+                    if (readAloudState.available || readAloudState.active) {
+                        NostosMenuSeparator()
+                        NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
+                        if (readAloudState.active) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.reader_more_stop_read_aloud),
+                                painter = painterResource(R.drawable.ic_stop),
+                                onClick = {
+                                    menuExpanded = false
+                                    readAloudActions.onStop()
+                                },
+                            )
+                        } else {
+                            NostosMenuItem(
+                                text = stringResource(R.string.reader_more_listen),
+                                hint = stringResource(R.string.reader_more_listen_hint),
+                                painter = painterResource(R.drawable.ic_headphones),
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenListen()
+                                },
+                            )
+                        }
+                    }
+                    if (hasOtherEditions) {
+                        NostosMenuSeparator()
+                        NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
+                        NostosMenuItem(
+                            text = stringResource(R.string.switch_edition_title),
+                            hint = stringResource(R.string.reader_more_switch_pdf_hint),
+                            painter = painterResource(R.drawable.ic_arrow_square_out),
+                            onClick = {
+                                menuExpanded = false
+                                onOpenSwitchEdition()
+                            },
+                        )
+                    }
                 }
             }
         }

@@ -136,17 +136,17 @@ class WritingRepository(
                     contentUpdatedAt = null,
                 ),
             )
-        }
-        captureDb.writeTransaction {
-            captureDb.writingFailureDao().clearForWriting(id)
-            enqueue(
-                kind = WritingOutboxKinds.CREATE,
-                entityId = id,
-                writingId = id,
-                noteId = null,
-                name = cleanName,
-                now = now,
-            )
+            captureDb.writeTransaction {
+                captureDb.writingFailureDao().clearForWriting(id)
+                enqueue(
+                    kind = WritingOutboxKinds.CREATE,
+                    entityId = id,
+                    writingId = id,
+                    noteId = null,
+                    name = cleanName,
+                    now = now,
+                )
+            }
         }
         return LibraryWriteResult.Queued(id)
     }
@@ -286,14 +286,15 @@ class WritingRepository(
 
     /** Replaces the cached tree metadata with the server list, keeping cached content. */
     internal suspend fun applyServerWritings(serverWritings: List<WritingDto>) {
-        val pendingCreates =
-            captureDb
-                .writingOutboxDao()
-                .forKind(WritingOutboxKinds.CREATE)
-                .mapTo(mutableSetOf()) { it.writingId }
         val serverIds = serverWritings.mapTo(mutableSetOf()) { it.id }
         val removedIds = mutableListOf<String>()
         db.writeTransaction {
+            // Read here, so a document made while the list was on its way stays.
+            val pendingCreates =
+                captureDb
+                    .writingOutboxDao()
+                    .forKind(WritingOutboxKinds.CREATE)
+                    .mapTo(mutableSetOf()) { it.writingId }
             val existing = db.writingDao().getAll().associateBy { it.id }
             for (dto in serverWritings) {
                 if (dto.id in pendingCreates) continue
@@ -341,19 +342,19 @@ class WritingRepository(
         writing: WritingContentDto,
         notes: List<WritingNoteDto>,
     ) {
-        val pendingAttachIds =
-            captureDb
-                .writingOutboxDao()
-                .forKind(WritingOutboxKinds.ATTACH)
-                .filter { it.writingId == writing.id }
-                .mapNotNullTo(mutableSetOf()) { it.noteId }
-        val pendingDetachIds =
-            captureDb
-                .writingOutboxDao()
-                .forKind(WritingOutboxKinds.DETACH)
-                .filter { it.writingId == writing.id }
-                .mapNotNullTo(mutableSetOf()) { it.noteId }
         db.writeTransaction {
+            val pendingAttachIds =
+                captureDb
+                    .writingOutboxDao()
+                    .forKind(WritingOutboxKinds.ATTACH)
+                    .filter { it.writingId == writing.id }
+                    .mapNotNullTo(mutableSetOf()) { it.noteId }
+            val pendingDetachIds =
+                captureDb
+                    .writingOutboxDao()
+                    .forKind(WritingOutboxKinds.DETACH)
+                    .filter { it.writingId == writing.id }
+                    .mapNotNullTo(mutableSetOf()) { it.noteId }
             val previous = db.writingDao().get(writing.id)
             val updatedMillis = IsoTime.parseOrNull(writing.updatedAt) ?: previous?.updatedAtMillis ?: 0L
             db.writingDao().upsert(

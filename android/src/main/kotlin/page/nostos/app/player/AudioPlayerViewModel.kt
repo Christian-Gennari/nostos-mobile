@@ -88,6 +88,7 @@ data class AudioPlayerUiState(
     val annotations: List<Annotation> = emptyList(),
     val topics: List<Topic> = emptyList(),
     val ebookEdition: BookSummary? = null,
+    val editions: List<BookSummary> = emptyList(),
     val clipEditFailed: Boolean = false,
     val noteDraft: AudioNoteDraft? = null,
     val timeEdit: AudioTimeEdit? = null,
@@ -116,7 +117,7 @@ fun parseAudioTimeInput(input: String): Double? {
 }
 
 private data class AudioPlayerExtras(
-    val ebookEdition: BookSummary?,
+    val editions: List<BookSummary>,
     val clipEditFailed: Boolean,
     val noteDraft: AudioNoteDraft?,
     val timeEdit: AudioTimeEdit?,
@@ -166,26 +167,24 @@ class AudioPlayerViewModel(
 
     private val topicsFlow: Flow<List<Topic>> = observeTopics()
 
-    private val ebookFlow: Flow<BookSummary?> =
+    private val editionsFlow: Flow<List<BookSummary>> =
         bookIdFlow.flatMapLatest { bookId ->
             if (bookId == null) {
-                flowOf(null)
+                flowOf(emptyList())
             } else {
-                observeBookDetail(bookId).map { detail ->
-                    detail?.editions?.firstOrNull { it.type == BookType.Ebook }
-                }
+                observeBookDetail(bookId).map { detail -> detail?.editions.orEmpty() }
             }
         }
 
     private val extrasFlow: Flow<AudioPlayerExtras> =
         combine(
-            ebookFlow,
+            editionsFlow,
             clipEditFailed,
             noteDraft,
             timeEdit,
             noteSavedCount,
-        ) { ebook, failed, draft, editing, saved ->
-            AudioPlayerExtras(ebook, failed, draft, editing, saved)
+        ) { editions, failed, draft, editing, saved ->
+            AudioPlayerExtras(editions, failed, draft, editing, saved)
         }
 
     val state: StateFlow<AudioPlayerUiState> =
@@ -199,7 +198,8 @@ class AudioPlayerViewModel(
                 player = playerState,
                 annotations = annotations,
                 topics = topics,
-                ebookEdition = extras.ebookEdition,
+                ebookEdition = extras.editions.firstOrNull { it.type == BookType.Ebook },
+                editions = extras.editions,
                 clipEditFailed = extras.clipEditFailed,
                 noteDraft = extras.noteDraft,
                 timeEdit = extras.timeEdit,

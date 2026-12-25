@@ -50,6 +50,15 @@ interface PdfWebController {
     fun fitWidth()
 
     fun reload()
+
+    fun getPageText(pageNumber: Int)
+
+    fun showReadAloudMark(
+        pageNumber: Int,
+        rectsJson: String,
+    )
+
+    fun clearReadAloudMark()
 }
 
 private class WebViewPdfController(
@@ -111,6 +120,21 @@ private class WebViewPdfController(
 
     override fun reload() {
         webView.reload()
+    }
+
+    override fun getPageText(pageNumber: Int) {
+        call("getPageText($pageNumber)")
+    }
+
+    override fun showReadAloudMark(
+        pageNumber: Int,
+        rectsJson: String,
+    ) {
+        call("showReadAloudMark($pageNumber, ${JSONObject.quote(rectsJson)})")
+    }
+
+    override fun clearReadAloudMark() {
+        call("clearReadAloudMark()")
     }
 
     private fun call(method: String) {

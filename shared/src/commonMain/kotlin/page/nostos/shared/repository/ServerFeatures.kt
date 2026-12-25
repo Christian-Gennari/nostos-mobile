@@ -37,6 +37,9 @@ class ServerFeatures(
         const val ISBN_LOOKUP = "isbn_lookup"
         const val WRITINGS = "writings"
 
+        /** The paired server can speak sentences with its natural voices. */
+        const val READ_ALOUD = "read_aloud"
+
         /** Parses the comma-separated sorted feature list stored on the account row. */
         fun parse(features: String?): Set<String> =
             features

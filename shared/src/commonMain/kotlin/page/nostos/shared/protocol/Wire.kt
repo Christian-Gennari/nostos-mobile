@@ -453,4 +453,38 @@ data class ProgressSyncResponse(
 @Serializable
 data class ErrorResponse(
     val error: String? = null,
+    /** Stable machine code on routes whose envelope carries one, such as read-aloud. */
+    val code: String? = null,
+)
+
+/** What the server can read a book in one language with (`GET /mobile/v1/read-aloud/status`). */
+@Serializable
+data class ReadAloudStatusDto(
+    val available: Boolean = false,
+    /** True when the host supplies and meters the voice (Cloud). */
+    val managed: Boolean = false,
+    @SerialName("default_voice")
+    val defaultVoice: String? = null,
+    /** Voices for the asked language, best match first. */
+    val voices: List<ReadAloudVoiceDto> = emptyList(),
+    @SerialName("max_characters")
+    val maxCharacters: Int = 0,
+    /** Why the natural voice is not available, as the server's stable code; null when it is. */
+    val reason: String? = null,
+)
+
+/** One natural voice the server can read with. [language] is a BCP 47 tag such as "en-GB". */
+@Serializable
+data class ReadAloudVoiceDto(
+    val id: String = "",
+    val name: String = "",
+    val language: String = "",
+)
+
+/** One sentence to render as audio (`POST /mobile/v1/read-aloud/speech`). */
+@Serializable
+data class ReadAloudSpeechRequest(
+    val text: String = "",
+    val voice: String? = null,
+    val language: String? = null,
 )

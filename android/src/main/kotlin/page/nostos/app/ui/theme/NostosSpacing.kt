@@ -66,6 +66,7 @@ object NostosSizes {
     val menuItemHeight = 48.dp
     val menuItemCorner = 8.dp
     val menuShadow = 6.dp
+    val menuNoteMaxWidth = 272.dp
     val dialogMaxWidth = 420.dp
     val dialogPadding = NostosSpacing.xLarge
     val sheetHandleWidth = 36.dp
@@ -138,6 +139,15 @@ object NostosSizes {
     val rowGap = 14.dp
     val rowVertical = 11.dp
     val listRowVertical = 8.dp
+    val choiceRowPaddingHorizontal = 12.dp
+    val choiceRowPaddingVertical = 10.dp
+    val choiceTileSize = 32.dp
+    val choiceTileCorner = 8.dp
+    val choiceIconSize = 16.dp
+    val choiceSpinnerStroke = 2.dp
+    val choiceGap = 12.dp
+    val choiceTrailSize = 16.dp
+    val choiceTextGap = 2.dp
     val undoBarGap = 12.dp
     val progressLineWidth = 2.dp
     val noteEditorMinHeight = 120.dp
@@ -148,6 +158,11 @@ object NostosSizes {
     val xLargeGap = 20.dp
     val topicLabelPaddingHorizontal = 10.dp
     val topicLabelPaddingVertical = 2.dp
+
+    // Topic kinds editor.
+    val kindSwatch = 20.dp
+    val kindSwatchOption = 28.dp
+    val kindSwatchSelectedBorder = 2.dp
 
     // Square left accent rail for highlighted quotes (.nostos-accent-rail).
     val quoteRailWidth = 3.dp

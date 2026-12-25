@@ -28,11 +28,11 @@ All four need native code at the centre, not at the edge.
 | Area | In 1.0 | Not in 1.0 |
 | --- | --- | --- |
 | Library | Browse, collections, search, filter, download, reading status, To read list with suggestions, unlink, "I got this book" and ISBN lookup, full book page (status, finished date, paper page, rating, review, favourite, details, cover, editions, notes, delete, file upload/replace) | Bulk editing, imports, backups, server settings |
-| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages | Live read-along sentence sync |
-| PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)) | Highlights across two pages |
-| Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips | Casting |
+| EPUB | Read, typography, themes, contents, search in book, highlights, notes, passages, read aloud with device or server voices | Live read-along sentence sync |
+| PDF | Read, zoom, contents, page notes, text highlights ([spike](spikes/pdf-highlights.md)), read aloud with device or server voices | Highlights across two pages |
+| Audio | M4B, M4A, MP3 and multi-track, chapters, speed, sleep timer, background play, clips, continue in another edition | Casting |
 | Keep | Quick note, share into Nostos, photo quote from paper books, note edit/topics/delete with undo on the book page | Handwriting recognition |
-| Find again | All notes and highlights, topics, `[[Topic]]` links, offline search | Topic map |
+| Find again | All notes and highlights, topics (rename, merge, delete and kinds), `[[Topic]]` links, offline search | Topic map |
 | Write | Documents list and reading offline, keep notes in them, "Used in" on topics, and "Continue in Nostos" opens the draft on the web | Writing Studio text editor, export, folder management, Ask Nostos |
 | Account | Pair with Cloud or a self-hosted server | Sign-up, plans and payments in the app |
 

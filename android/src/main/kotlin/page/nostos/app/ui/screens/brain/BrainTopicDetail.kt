@@ -72,6 +72,7 @@ import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.topicKindColor
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicKind
 
 @Composable
@@ -79,7 +80,14 @@ fun BrainKindPill(
     kind: TopicKind?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
+    if (!enabled) {
+        if (kind != null) {
+            BrainKindTag(kind = kind, modifier = modifier)
+        }
+        return
+    }
     val swatch = if (kind != null) topicKindColor(kind.colorKey) else null
     NostosChip(
         label = kind?.name ?: stringResource(R.string.brain_topic_add_kind),
@@ -97,9 +105,12 @@ fun BrainKindPickerSheet(
     selectedKindId: String?,
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = stringResource(R.string.brain_topic_kind_picker_title),
+    showNone: Boolean = true,
 ) {
     val colors = NostosTheme.colors
-    NostosSheet(onDismissRequest = onDismiss) {
+    NostosSheet(onDismissRequest = onDismiss, modifier = modifier) {
         Column(
             modifier =
                 Modifier
@@ -110,24 +121,28 @@ fun BrainKindPickerSheet(
                     .padding(bottom = NostosSpacing.large),
         ) {
             Text(
-                text = stringResource(R.string.brain_topic_kind_picker_title),
+                text = title,
                 modifier = Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
             )
             Spacer(Modifier.padding(top = NostosSpacing.small))
-            KindPickerRow(
-                label = stringResource(R.string.brain_topic_kind_none),
-                swatch = topicKindColor(null, colors.isLight),
-                selected = selectedKindId == null,
-                onClick = { onSelect(null) },
-            )
+            if (showNone) {
+                KindPickerRow(
+                    label = stringResource(R.string.brain_topic_kind_none),
+                    swatch = topicKindColor(null, colors.isLight),
+                    selected = selectedKindId == null,
+                    onClick = { onSelect(null) },
+                    testTag = "brain-kind-option-none",
+                )
+            }
             kinds.forEach { kind ->
                 KindPickerRow(
                     label = kind.name,
                     swatch = topicKindColor(kind.colorKey, colors.isLight),
                     selected = selectedKindId == kind.id,
                     onClick = { onSelect(kind.id) },
+                    testTag = "brain-kind-option-${kind.id}",
                 )
             }
         }
@@ -140,6 +155,7 @@ private fun KindPickerRow(
     swatch: Color,
     selected: Boolean,
     onClick: () -> Unit,
+    testTag: String,
 ) {
     val colors = NostosTheme.colors
     val state = stringResource(if (selected) R.string.settings_selected else R.string.state_not_selected)
@@ -153,7 +169,8 @@ private fun KindPickerRow(
                     role = Role.Button
                     this.selected = selected
                     stateDescription = state
-                }.padding(vertical = NostosSpacing.small),
+                }.testTag(testTag)
+                .padding(vertical = NostosSpacing.small),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -197,6 +214,9 @@ fun BrainTopicDetailView(
     onPlayClip: (Annotation) -> Unit,
     modifier: Modifier = Modifier,
     selection: NoteSelectionActions = NoteSelectionActions(),
+    onRenameTopic: (Topic) -> Unit = {},
+    onMergeTopic: (Topic) -> Unit = {},
+    onDeleteTopic: (Topic) -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -250,7 +270,22 @@ fun BrainTopicDetailView(
                             .padding(horizontal = NostosSpacing.screen)
                             .padding(top = NostosSpacing.small),
                 ) {
-                    BackButton(onClick = onBack)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BackButton(onClick = onBack)
+                        Spacer(Modifier.weight(1f))
+                        BrainTopicMenuButton(
+                            canWriteTopics = state.canWriteTopics,
+                            tagPrefix = "brain-topic-menu",
+                            onRename = { onRenameTopic(detail.topic) },
+                            onMerge = { onMergeTopic(detail.topic) },
+                            onKind = { showKindPicker = true },
+                            onShowOnMap = { onShowOnMap(detail.topic.id) },
+                            onDelete = { onDeleteTopic(detail.topic) },
+                        )
+                    }
                     ScreenTitle(text = detail.topic.name)
                     Spacer(Modifier.padding(top = NostosSpacing.small))
                     val notesCountLabel =
@@ -285,6 +320,7 @@ fun BrainTopicDetailView(
                         kind = detail.kind,
                         onClick = { showKindPicker = true },
                         modifier = Modifier.testTag("brain-topic-kind-pill"),
+                        enabled = state.canWriteTopics,
                     )
                     if (state.topicSaveError) {
                         HelpNotice(
@@ -311,7 +347,7 @@ fun BrainTopicDetailView(
                         color = colors.text,
                     )
                     Spacer(Modifier.padding(top = NostosSpacing.small))
-                    if (editingWords) {
+                    if (editingWords && state.canWriteTopics) {
                         NostosMultilineField(
                             value = wordsDraft,
                             onValueChange = { wordsDraft = it },
@@ -345,11 +381,17 @@ fun BrainTopicDetailView(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
-                                        .clickable(
-                                            role = Role.Button,
-                                            onClick = {
-                                                wordsDraft = description
-                                                editingWords = true
+                                        .then(
+                                            if (state.canWriteTopics) {
+                                                Modifier.clickable(
+                                                    role = Role.Button,
+                                                    onClick = {
+                                                        wordsDraft = description
+                                                        editingWords = true
+                                                    },
+                                                )
+                                            } else {
+                                                Modifier
                                             },
                                         ),
                                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
@@ -362,14 +404,16 @@ fun BrainTopicDetailView(
                                     )
                                 }
                             }
-                            NostosTextAction(
-                                text = stringResource(R.string.brain_topic_words_edit),
-                                onClick = {
-                                    wordsDraft = description
-                                    editingWords = true
-                                },
-                            )
-                        } else {
+                            if (state.canWriteTopics) {
+                                NostosTextAction(
+                                    text = stringResource(R.string.brain_topic_words_edit),
+                                    onClick = {
+                                        wordsDraft = description
+                                        editingWords = true
+                                    },
+                                )
+                            }
+                        } else if (state.canWriteTopics) {
                             NostosTextAction(
                                 text = stringResource(R.string.brain_topic_words_add),
                                 onClick = {
@@ -523,7 +567,7 @@ fun BrainTopicDetailView(
             )
         }
     }
-    if (showKindPicker) {
+    if (showKindPicker && state.canWriteTopics) {
         BrainKindPickerSheet(
             kinds = state.topicKinds,
             selectedKindId = detail.kind?.id,

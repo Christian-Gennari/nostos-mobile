@@ -298,6 +298,33 @@ class WritingWritesTest {
         }
 
     @Test
+    fun aNoteMadeOfflineWaitsForItsOwnSyncBeforeItIsKept(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.seedBookAndNote()
+                harness.server.addWriting(
+                    FakeWriting(id = writingId, name = "Essay", content = "<p>Text</p>", updatedAt = harness.clock.nowMillis()),
+                )
+                assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
+                harness.device.annotations.save(AnnotationDraft(id = noteB, bookId = bookId, content = "Made on the train"))
+                assertEquals(LibraryWriteResult.Queued(writingId), harness.repository.attachNote(writingId, noteB))
+
+                // The server does not know the note yet: nothing is sent, refused or lost.
+                assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
+                assertTrue(harness.server.keptNotesSnapshot(writingId).isEmpty())
+                assertTrue(harness.repository.observeFailures().first().isEmpty())
+                assertEquals(setOf(noteB), harness.repository.keptNoteIds(writingId))
+
+                assertIs<SyncResult.Success>(harness.device.engine.syncNow())
+                assertTrue(harness.sync.syncWritings(harness.device.api).syncedWritings)
+                assertEquals(setOf(noteB), harness.server.keptNotesSnapshot(writingId).keys)
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
     fun offlineDetachRemovesAtOnceAndSyncsIdempotently(): Unit =
         runBlocking {
             val harness = Harness()

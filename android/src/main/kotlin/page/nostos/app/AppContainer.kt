@@ -21,7 +21,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -49,12 +51,14 @@ import page.nostos.app.data.NetworkWatcher
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
 import page.nostos.app.data.PlaybackPreferencesStore
+import page.nostos.app.data.ReadAloudPreferencesStore
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsDownloadPreferences
 import page.nostos.app.data.SharedPrefsLibraryChoicesStore
 import page.nostos.app.data.SharedPrefsPlaybackPreferencesStore
+import page.nostos.app.data.SharedPrefsReadAloudPreferencesStore
 import page.nostos.app.data.SharedPrefsReaderPreferencesStore
 import page.nostos.app.data.SharedPrefsRecentSearchStore
 import page.nostos.app.data.SyncScheduler
@@ -64,6 +68,12 @@ import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
 import page.nostos.app.player.AudioPlayerController
 import page.nostos.app.player.ClipPlayerController
+import page.nostos.app.readaloud.AndroidDeviceSpeechEngine
+import page.nostos.app.readaloud.AndroidReadAloudAudioPlayer
+import page.nostos.app.readaloud.ReadAloudAudioFocus
+import page.nostos.app.readaloud.ReadAloudService
+import page.nostos.app.readaloud.ReadAloudSession
+import page.nostos.app.readaloud.ReadAloudStatus
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
@@ -233,6 +243,9 @@ class AppContainer(
     /** Per-book audiobook speed and the device's skip button lengths. */
     val playbackPreferencesStore: PlaybackPreferencesStore = SharedPrefsPlaybackPreferencesStore(appContext)
 
+    /** The read-aloud voice and speed remembered on this phone. */
+    val readAloudPreferencesStore: ReadAloudPreferencesStore = SharedPrefsReadAloudPreferencesStore(appContext)
+
     /** Pairing return links/resumes feed this bus. */
     val pairingReturns = PairingReturnBus()
 
@@ -281,6 +294,14 @@ class AppContainer(
         private set
     lateinit var clipPlayerController: ClipPlayerController
         private set
+
+    /** Read-aloud voices, controller and voice choice for the open book. */
+    lateinit var readAloudSession: ReadAloudSession
+        private set
+
+    private lateinit var readAloudAudioFocus: ReadAloudAudioFocus
+    private var readAloudPlaybackJob: Job? = null
+    private var readAloudAudiobookJob: Job? = null
 
     private var api: NostosApi? = null
     private var engineOrigin: String? = null
@@ -422,6 +443,9 @@ class AppContainer(
         if (::downloadManager.isInitialized) downloadManager.close()
         if (::playerController.isInitialized) playerController.release()
         if (::clipPlayerController.isInitialized) clipPlayerController.release()
+        readAloudPlaybackJob?.cancel()
+        readAloudAudiobookJob?.cancel()
+        if (::readAloudSession.isInitialized) readAloudSession.stop()
         libraryRepository = LibraryRepository(database)
         serverFeatures = ServerFeatures(database)
         bookEditRepository =
@@ -467,6 +491,7 @@ class AppContainer(
                 originProvider = { sessionStore.state.value?.origin },
                 okHttpClient = okHttpClient,
             )
+        bindReadAloud()
         readingListRepository = ReadingListRepository(captureDatabase, clock, serverFeatures = serverFeatures)
         writingRepository =
             WritingRepository(
@@ -527,6 +552,72 @@ class AppContainer(
                     }
             }
         if (observersStarted) startWidgetObserver()
+    }
+
+    /**
+     * Wires read aloud: the two voices, the phone's voice preference, audio
+     * focus and the foreground service while it plays. The audiobook pauses
+     * when reading aloud starts; the audiobook starting stops reading aloud.
+     */
+    private fun bindReadAloud() {
+        readAloudAudioFocus =
+            ReadAloudAudioFocus(appContext) {
+                readAloudSession.pauseForInterruption()
+            }
+        readAloudSession =
+            ReadAloudSession(
+                scope = scope,
+                preferences = readAloudPreferencesStore,
+                featureEnabled = { serverFeatures.supports(ServerFeatures.READ_ALOUD) },
+                readStatus = { language ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.readAloudStatus(language)
+                },
+                fetchSpeech = { text, voiceId, language ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.readAloudSpeech(text, voice = voiceId, language = language)
+                },
+                audioPlayer = AndroidReadAloudAudioPlayer(appContext),
+                speechEngine = AndroidDeviceSpeechEngine(appContext),
+                pauseAudiobook = { playerController.pause() },
+            )
+        readAloudPlaybackJob =
+            scope.launch {
+                readAloudSession.state
+                    .map { it.status }
+                    .distinctUntilChanged()
+                    .collect { status ->
+                        when (status) {
+                            ReadAloudStatus.Starting, ReadAloudStatus.Playing -> {
+                                if (readAloudAudioFocus.acquire()) {
+                                    ReadAloudService.start(appContext)
+                                } else if (status == ReadAloudStatus.Starting) {
+                                    // A call holds the sound, and there is no sentence to resume at yet.
+                                    readAloudSession.stop()
+                                } else {
+                                    readAloudSession.pauseForInterruption()
+                                }
+                            }
+
+                            ReadAloudStatus.Paused -> {
+                                readAloudAudioFocus.abandon()
+                            }
+
+                            ReadAloudStatus.Idle -> {
+                                readAloudAudioFocus.abandon()
+                            }
+                        }
+                    }
+            }
+        readAloudAudiobookJob =
+            scope.launch {
+                playerController.state
+                    .map { it.isPlaying }
+                    .distinctUntilChanged()
+                    .collect { playing ->
+                        if (playing) readAloudSession.stopForAudiobook()
+                    }
+            }
     }
 
     /**

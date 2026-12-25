@@ -969,6 +969,9 @@ class CaptureSyncEngine(
                 outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
                 continue
             }
+            // A note made or changed offline goes up with the next library sync,
+            // which asks for this sync again. Until then the server refuses it.
+            if (mainDb.outboxDao().get(OutboxKinds.ANNOTATION, noteId) != null) continue
             val writing = mainDb.writingDao().get(entry.writingId)
             if (writing == null || mainDb.writingNoteDao().get(entry.writingId, noteId) == null) {
                 outbox.deleteIfGeneration(WritingOutboxKinds.ATTACH, entry.entityId, entry.generation)
