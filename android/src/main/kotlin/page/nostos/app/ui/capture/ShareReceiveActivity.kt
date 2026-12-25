@@ -353,10 +353,10 @@ private fun ShareFileForm(
             Text(
                 text =
                     stringResource(
-                        if (kind == SharedFileKind.Epub) {
-                            R.string.share_format_epub
-                        } else {
-                            R.string.share_format_pdf
+                        when (kind) {
+                            SharedFileKind.Epub -> R.string.share_format_epub
+                            SharedFileKind.Pdf -> R.string.share_format_pdf
+                            SharedFileKind.Mp3, SharedFileKind.M4a, SharedFileKind.M4b -> R.string.book_type_audiobook
                         },
                     ),
                 style = MaterialTheme.typography.bodyMedium,

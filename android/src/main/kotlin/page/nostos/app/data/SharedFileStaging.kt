@@ -16,6 +16,9 @@ enum class SharedFileKind(
 ) {
     Epub("epub", "ebook", "application/epub+zip"),
     Pdf("pdf", "ebook", "application/pdf"),
+    Mp3("mp3", "audiobook", "audio/mpeg"),
+    M4a("m4a", "audiobook", "audio/mp4"),
+    M4b("m4b", "audiobook", "audio/mp4"),
 }
 
 /** A shared file copied to app-private storage, ready to upload offline. */
@@ -33,7 +36,7 @@ data class BookFileMetadata(
     val author: String? = null,
 )
 
-/** Classifies a share intent MIME type and file name as an EPUB or PDF. */
+/** Classifies a share or picker MIME type and file name as an EPUB, PDF or audiobook file. */
 fun classifySharedFile(
     mimeType: String?,
     displayName: String?,
@@ -41,9 +44,33 @@ fun classifySharedFile(
     val name = displayName.orEmpty().lowercase()
     val mime = mimeType.orEmpty().lowercase()
     return when {
-        mime == "application/pdf" || name.endsWith(".pdf") -> SharedFileKind.Pdf
-        mime == "application/epub+zip" || name.endsWith(".epub") -> SharedFileKind.Epub
-        else -> null
+        mime == "application/pdf" || name.endsWith(".pdf") -> {
+            SharedFileKind.Pdf
+        }
+
+        mime == "application/epub+zip" || name.endsWith(".epub") -> {
+            SharedFileKind.Epub
+        }
+
+        mime == "audio/mpeg" || mime == "audio/mp3" || name.endsWith(".mp3") -> {
+            SharedFileKind.Mp3
+        }
+
+        mime == "audio/mp4" && name.endsWith(".m4b") -> {
+            SharedFileKind.M4b
+        }
+
+        mime == "audio/m4b" || mime == "audio/x-m4b" || name.endsWith(".m4b") -> {
+            SharedFileKind.M4b
+        }
+
+        mime == "audio/mp4" || mime == "audio/m4a" || mime == "audio/x-m4a" || name.endsWith(".m4a") -> {
+            SharedFileKind.M4a
+        }
+
+        else -> {
+            null
+        }
     }
 }
 

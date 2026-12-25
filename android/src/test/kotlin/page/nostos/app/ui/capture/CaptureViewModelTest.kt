@@ -35,6 +35,8 @@ class CaptureViewModelTest {
 
     private class Fixture(
         private val initialText: String? = null,
+        private val initialMode: String? = null,
+        private val openScannerOnStart: Boolean = false,
     ) {
         val pending = MutableStateFlow(emptyList<page.nostos.shared.repository.PendingBook>())
         val savedNotes = mutableListOf<SavedNote>()
@@ -79,6 +81,8 @@ class CaptureViewModelTest {
                 retryPendingBook = { retried += it },
                 savedState = savedState,
                 initialText = initialText,
+                initialMode = initialMode,
+                openScannerOnStart = openScannerOnStart,
             )
     }
 
@@ -254,4 +258,23 @@ class CaptureViewModelTest {
             applyTopicMention("A note about [[Att", active!!.start, "Attention"),
         )
     }
+
+    @Test
+    fun captureCanStartInBookModeWithTheScannerOpen(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val default = Fixture().create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Note, default.state.value.mode)
+            assertFalse(default.state.value.scannerOpen)
+
+            val scan = Fixture(initialMode = "Book", openScannerOnStart = true).create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Book, scan.state.value.mode)
+            assertTrue(scan.state.value.scannerOpen)
+
+            val paper = Fixture(initialMode = "Book").create()
+            advanceUntilIdle()
+            assertEquals(CaptureMode.Book, paper.state.value.mode)
+            assertFalse(paper.state.value.scannerOpen)
+        }
 }

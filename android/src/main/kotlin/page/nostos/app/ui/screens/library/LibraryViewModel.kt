@@ -265,6 +265,7 @@ class LibraryViewModel(
     private val createCollection: suspend (String, String?) -> LibraryWriteResult = { _, _ -> LibraryWriteResult.Queued() },
     private val updateCollection: suspend (String, String, String?) -> LibraryWriteResult = { _, _, _ -> LibraryWriteResult.Queued() },
     private val deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
+    private val addFileBook: suspend (String) -> Unit = {},
 ) : ViewModel() {
     private val initialChoices = choicesStore.load()
     private val choices = MutableStateFlow(initialChoices)
@@ -690,6 +691,11 @@ class LibraryViewModel(
             val next = if (collectionId in current) current - collectionId else current + collectionId
             setBookCollections(bookId, next.toList())
         }
+    }
+
+    fun addChosenFile(uriText: String) {
+        if (uriText.isBlank()) return
+        viewModelScope.launch { addFileBook(uriText) }
     }
 
     fun setFavourite(

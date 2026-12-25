@@ -359,6 +359,10 @@
     <string name="library_collection_name_conflict">En samling med namnet ”%1$s” finns redan här.</string>
     <string name="library_collection_failed">Samlingen kunde inte ändras. Försök igen.</string>
     <string name="library_collection_error_dismiss">Stäng</string>
+    <string name="library_add_book">Lägg till bok</string>
+    <string name="library_add_choose_file">Välj en fil</string>
+    <string name="library_add_paper_book">Pappersbok</string>
+    <string name="library_add_scan_isbn">Skanna ISBN</string>
 
     <string name="notes_clear_search">Rensa sökningen</string>
     <string name="notes_deleted">Anteckningen togs bort</string>

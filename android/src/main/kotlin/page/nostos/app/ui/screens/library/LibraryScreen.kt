@@ -1,5 +1,6 @@
 package page.nostos.app.ui.screens.library
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -165,6 +166,9 @@ fun LibraryScreen(
     onDismissCollectionMove: () -> Unit = {},
     onSelectCollectionMove: (String?) -> Unit = {},
     onDismissCollectionError: () -> Unit = {},
+    onChooseFile: (Uri) -> Unit = {},
+    onCreatePaperBook: () -> Unit = {},
+    onScanIsbn: () -> Unit = {},
     onDismissDialog: () -> Unit = {},
     onConfirmDialog: () -> Unit = {},
 ) {
@@ -217,6 +221,9 @@ fun LibraryScreen(
                                 onUnsortedToggle = onUnsortedToggle,
                                 onFormatToggle = onFormatToggle,
                                 onEnterSelection = onEnterSelection,
+                                onChooseFile = onChooseFile,
+                                onCreatePaperBook = onCreatePaperBook,
+                                onScanIsbn = onScanIsbn,
                             )
                         }
                         libraryContentRows(
@@ -272,6 +279,9 @@ fun LibraryScreen(
                                 onUnsortedToggle = onUnsortedToggle,
                                 onFormatToggle = onFormatToggle,
                                 onEnterSelection = onEnterSelection,
+                                onChooseFile = onChooseFile,
+                                onCreatePaperBook = onCreatePaperBook,
+                                onScanIsbn = onScanIsbn,
                             )
                         }
                         libraryGridContent(
@@ -576,6 +586,9 @@ private fun LibraryHeader(
     onUnsortedToggle: () -> Unit,
     onFormatToggle: (String) -> Unit,
     onEnterSelection: () -> Unit,
+    onChooseFile: (Uri) -> Unit,
+    onCreatePaperBook: () -> Unit,
+    onScanIsbn: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -610,6 +623,9 @@ private fun LibraryHeader(
                             onOpenDownloads = onOpenDownloads,
                             onOpenToRead = onOpenToRead,
                             onEnterSelection = onEnterSelection,
+                            onChooseFile = onChooseFile,
+                            onCreatePaperBook = onCreatePaperBook,
+                            onScanIsbn = onScanIsbn,
                         )
                     }
                 }
@@ -629,6 +645,9 @@ private fun LibraryHeader(
                         onOpenDownloads = onOpenDownloads,
                         onOpenToRead = onOpenToRead,
                         onEnterSelection = onEnterSelection,
+                        onChooseFile = onChooseFile,
+                        onCreatePaperBook = onCreatePaperBook,
+                        onScanIsbn = onScanIsbn,
                     )
                 }
             }
@@ -800,6 +819,9 @@ private fun LibraryHeaderIcons(
     onOpenDownloads: () -> Unit,
     onOpenToRead: () -> Unit,
     onEnterSelection: () -> Unit,
+    onChooseFile: (Uri) -> Unit,
+    onCreatePaperBook: () -> Unit,
+    onScanIsbn: () -> Unit,
 ) {
     val haptics = rememberNostosHaptics()
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -836,6 +858,11 @@ private fun LibraryHeaderIcons(
         painter = painterResource(R.drawable.ic_download),
         contentDescription = stringResource(R.string.library_open_downloads),
         onClick = onOpenDownloads,
+    )
+    LibraryAddBookMenu(
+        onChooseFile = onChooseFile,
+        onPaperBook = onCreatePaperBook,
+        onScanIsbn = onScanIsbn,
     )
     Box {
         NostosTopBarIconButton(

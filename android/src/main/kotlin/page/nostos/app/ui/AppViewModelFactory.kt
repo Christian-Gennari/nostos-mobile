@@ -1,12 +1,18 @@
 package page.nostos.app.ui
 
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
+import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.NetworkStatus
+import page.nostos.app.data.displayNameOf
+import page.nostos.app.data.stageSharedFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
@@ -22,6 +28,7 @@ import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.shared.repository.ServerFeatures
+import java.io.File
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -29,6 +36,8 @@ class AppViewModelFactory(
     private val bookRoute: BookRoute? = null,
     private val notesTopicId: String? = null,
     private val captureInitialText: String? = null,
+    private val captureInitialMode: String? = null,
+    private val captureOpenScanner: Boolean = false,
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(
         modelClass: Class<T>,
@@ -147,6 +156,7 @@ class AppViewModelFactory(
                             container.bookEditRepository.updateCollection(id, name, parentId)
                         },
                         deleteCollection = { id -> container.bookEditRepository.deleteCollection(id) },
+                        addFileBook = { uriText -> addFileBook(container, uriText) },
                     )
                 }
 
@@ -317,6 +327,8 @@ class AppViewModelFactory(
                         retryPendingBook = { localId -> container.retryBookUpload(localId) },
                         savedState = savedState,
                         initialText = captureInitialText,
+                        initialMode = captureInitialMode,
+                        openScannerOnStart = captureOpenScanner,
                     )
                 }
 
@@ -353,5 +365,42 @@ class AppViewModelFactory(
             }
         @Suppress("UNCHECKED_CAST")
         return viewModel as T
+    }
+
+    private suspend fun addFileBook(
+        container: AppContainer,
+        uriText: String,
+    ) {
+        val context = container.applicationContext
+        val uri = Uri.parse(uriText)
+        val staged =
+            withContext(Dispatchers.IO) {
+                stageSharedFile(context, uri, displayNameOf(context.contentResolver, uri))
+            } ?: return
+        val metadata =
+            withContext(Dispatchers.IO) {
+                BookMetadataReader.read(File(staged.stagingPath), staged.kind)
+            }
+        val title =
+            metadata.title?.takeIf { it.isNotBlank() } ?: BookMetadataReader.titleFromFileName(staged.fileName)
+        val author = metadata.author?.takeIf { it.isNotBlank() }
+        val localId =
+            runCatching {
+                container.runInAppScope {
+                    container.captureRepository.addSharedFileBook(
+                        title = title,
+                        author = author,
+                        format = staged.kind.format,
+                        mediaType = staged.kind.mediaType,
+                        localFilePath = staged.stagingPath,
+                        fileName = staged.fileName,
+                        contentType = staged.kind.contentType,
+                        totalBytes = staged.totalBytes,
+                        sha256 = staged.sha256,
+                    )
+                }
+            }.getOrNull() ?: return
+        container.enqueueBookUpload(localId)
+        container.requestCaptureSync()
     }
 }

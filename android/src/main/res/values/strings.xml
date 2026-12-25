@@ -359,6 +359,10 @@
     <string name="library_collection_name_conflict">A sibling collection named “%1$s” already exists.</string>
     <string name="library_collection_failed">The collection could not be changed. Try again.</string>
     <string name="library_collection_error_dismiss">Dismiss</string>
+    <string name="library_add_book">Add book</string>
+    <string name="library_add_choose_file">Choose a file</string>
+    <string name="library_add_paper_book">Paper book</string>
+    <string name="library_add_scan_isbn">Scan ISBN</string>
 
     <string name="notes_clear_search">Clear search</string>
     <string name="notes_deleted">Note deleted</string>

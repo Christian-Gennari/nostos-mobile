@@ -119,10 +119,14 @@ class CaptureViewModel(
     private val retryPendingBook: (String) -> Unit,
     private val savedState: SavedStateHandle,
     initialText: String? = null,
+    initialMode: String? = null,
+    openScannerOnStart: Boolean = false,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
             CaptureUiState(
+                mode = CaptureMode.entries.firstOrNull { it.name == initialMode } ?: CaptureMode.Note,
+                scannerOpen = openScannerOnStart,
                 noteBookId = savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
                 notePage = savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),

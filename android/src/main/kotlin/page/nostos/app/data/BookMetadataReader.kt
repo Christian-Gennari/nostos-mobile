@@ -14,6 +14,7 @@ object BookMetadataReader {
             when (kind) {
                 SharedFileKind.Epub -> readEpub(file)
                 SharedFileKind.Pdf -> readPdf(file)
+                SharedFileKind.Mp3, SharedFileKind.M4a, SharedFileKind.M4b -> BookFileMetadata()
             }
         }.getOrDefault(BookFileMetadata())
 

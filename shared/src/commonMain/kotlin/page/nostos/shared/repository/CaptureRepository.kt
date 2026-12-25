@@ -113,12 +113,13 @@ class CaptureRepository(
         contentType: String,
         totalBytes: Long,
         sha256: String?,
+        type: BookType = sharedFileBookType(format, mediaType),
     ): String =
         addLocalBook(
             title = title,
             author = author,
             isbn = isbn,
-            type = BookType.Ebook,
+            type = type,
             format = format,
             mediaType = mediaType,
             subtitle = subtitle,
@@ -344,3 +345,17 @@ internal fun PendingBookUploadEntity.toModel(): PendingBook =
         error = error,
         createdAtMillis = createdAtMillis,
     )
+
+/** The local book type a staged file creates: audio types are audiobooks, the rest ebooks. */
+internal fun sharedFileBookType(
+    format: String?,
+    mediaType: String?,
+): BookType {
+    val kind = format?.trim()?.lowercase()
+    val media = mediaType?.trim()?.lowercase()
+    return if (media == "audiobook" || media == "audio" || kind in setOf("mp3", "m4a", "m4b")) {
+        BookType.Audiobook
+    } else {
+        BookType.Ebook
+    }
+}

@@ -87,6 +87,7 @@ class LibraryViewModelTest {
             LibraryWriteResult.Queued()
         },
         deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
+        addFileBook: suspend (String) -> Unit = {},
     ): LibraryViewModel =
         LibraryViewModel(
             observeLibrary = fake::observeLibrary,
@@ -115,6 +116,7 @@ class LibraryViewModelTest {
             createCollection = createCollection,
             updateCollection = updateCollection,
             deleteCollection = deleteCollection,
+            addFileBook = addFileBook,
         )
 
     @Test
@@ -983,5 +985,20 @@ class LibraryViewModelTest {
             viewModel.closeCollectionsSheet()
             runCurrent()
             assertFalse(viewModel.state.value.collectionsSheetOpen)
+        }
+
+    @Test
+    fun addBookChooseFileSendsTheChosenDocumentToTheImporter(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val chosen = mutableListOf<String>()
+            val viewModel = createViewModel(addFileBook = { uri -> chosen += uri })
+            viewModel.addChosenFile("content://docs/novel.epub")
+            viewModel.addChosenFile("content://docs/audio.m4b")
+            viewModel.addChosenFile("  ")
+            runCurrent()
+            assertEquals(
+                listOf("content://docs/novel.epub", "content://docs/audio.m4b"),
+                chosen,
+            )
         }
 }

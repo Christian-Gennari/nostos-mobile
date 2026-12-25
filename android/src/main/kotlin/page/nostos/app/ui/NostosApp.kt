@@ -75,6 +75,7 @@ import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
 import page.nostos.app.ui.capture.CaptureHost
+import page.nostos.app.ui.capture.CaptureMode
 import page.nostos.app.ui.components.AccountDockProfile
 import page.nostos.app.ui.components.AccountMenuSheet
 import page.nostos.app.ui.components.AccountSignOutDialog
@@ -650,6 +651,20 @@ private fun AppNavHost(
                                                 onDismissCollectionMove = viewModel::dismissCollectionMove,
                                                 onSelectCollectionMove = viewModel::confirmMoveCollection,
                                                 onDismissCollectionError = viewModel::dismissCollectionError,
+                                                onChooseFile = { uri -> viewModel.addChosenFile(uri.toString()) },
+                                                onCreatePaperBook = {
+                                                    navController.navigate(
+                                                        CaptureRoute(initialMode = CaptureMode.Book.name),
+                                                    )
+                                                },
+                                                onScanIsbn = {
+                                                    navController.navigate(
+                                                        CaptureRoute(
+                                                            initialMode = CaptureMode.Book.name,
+                                                            openScanner = true,
+                                                        ),
+                                                    )
+                                                },
                                                 onDismissDialog = viewModel::dismissDialog,
                                                 onConfirmDialog = viewModel::confirmDialog,
                                                 modifier = paneModifier,
@@ -734,6 +749,8 @@ private fun AppNavHost(
                                 CaptureHost(
                                     container = container,
                                     initialText = route.initialText,
+                                    initialMode = route.initialMode,
+                                    openScanner = route.openScanner,
                                     onBack = { navController.popBackStack() },
                                 )
                             }
