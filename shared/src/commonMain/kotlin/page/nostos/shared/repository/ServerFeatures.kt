@@ -39,6 +39,9 @@ class ServerFeatures(
         /** The paired server can speak sentences with its natural voices. */
         const val READ_ALOUD = "read_aloud"
 
+        /** The paired server has the dense read-along sync routes. */
+        const val READ_ALONG = "read_along"
+
         /** Parses the comma-separated sorted feature list stored on the account row. */
         fun parse(features: String?): Set<String> =
             features

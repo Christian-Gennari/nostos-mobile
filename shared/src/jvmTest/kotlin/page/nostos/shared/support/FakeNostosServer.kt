@@ -222,6 +222,12 @@ data class FakeFile(
  * connection before the request, after the handler saved its state, or in the
  * middle of the response body.
  */
+data class FakeReadAlongPrepare(
+    val textBookId: String,
+    val audioBookId: String,
+    val request: page.nostos.shared.protocol.PrepareBookSyncRequest,
+)
+
 data class FakeReadingListEntry(
     val id: String,
     var title: String,
@@ -312,6 +318,7 @@ class FakeNostosServer(
             "assistant_voice",
             "isbn_lookup",
             "read_aloud",
+            "read_along",
         )
 
     /** The status `GET /mobile/v1/read-aloud/status` answers. */
@@ -340,6 +347,42 @@ class FakeNostosServer(
 
     /** The speech bodies received, in order. */
     val readAloudSpeechRequests: MutableList<page.nostos.shared.protocol.ReadAloudSpeechRequest> = mutableListOf()
+
+    /** The status `GET /mobile/v1/books/{text}/sync/{audio}/status` answers. */
+    var readAlongStatus: page.nostos.shared.protocol.BookSyncStatusDto =
+        page.nostos.shared.protocol.BookSyncStatusDto(
+            status = page.nostos.shared.protocol.BookSyncStatus.NOT_STARTED,
+            sttAvailable = true,
+        )
+
+    /** The status `POST .../prepare` answers when it succeeds. */
+    var readAlongPreparedStatus: page.nostos.shared.protocol.BookSyncStatusDto =
+        page.nostos.shared.protocol.BookSyncStatusDto(
+            status = page.nostos.shared.protocol.BookSyncStatus.QUEUED,
+            sttAvailable = true,
+            totalChunks = 4,
+        )
+
+    /** HTTP status of a successful prepare answer (202 accepted, 200 already ready). */
+    var readAlongPrepareStatus: Int = 202
+
+    /** The map `GET .../map` answers, or null for 404. */
+    var readAlongMap: page.nostos.shared.protocol.SyncMapDocumentDto? = null
+
+    /** The strong ETag of [readAlongMap], quoted on the wire. */
+    var readAlongMapEtag: String = "sync-map-etag-1"
+
+    /** When set, answers status requests with this failure instead. */
+    var readAlongStatusFailure: (() -> FakeResponse?)? = null
+
+    /** When set, answers prepare requests with this failure instead. */
+    var readAlongPrepareFailure: ((page.nostos.shared.protocol.PrepareBookSyncRequest) -> FakeResponse?)? = null
+
+    /** When set, answers map requests with this failure instead. */
+    var readAlongMapFailure: (() -> FakeResponse?)? = null
+
+    /** The prepare bodies received, in order. */
+    val readAlongPrepareRequests: MutableList<FakeReadAlongPrepare> = mutableListOf()
 
     /** When true, the ISBN lookup route answers 503 as when the upstream services fail. */
     var isbnLookupUnavailable: Boolean = false
@@ -408,6 +451,10 @@ class FakeNostosServer(
         requestLog.clear()
         responseLog.clear()
         readAloudSpeechRequests.clear()
+        readAlongPrepareRequests.clear()
+        readAlongStatusFailure = null
+        readAlongPrepareFailure = null
+        readAlongMapFailure = null
     }
 
     fun resetRequestLog() {
@@ -765,6 +812,18 @@ class FakeNostosServer(
                 readAloudSpeechRoute(request)
             }
 
+            method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/status")) -> {
+                readAlongStatusRoute(path)
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/prepare")) -> {
+                readAlongPrepareRoute(request, path)
+            }
+
+            method == "GET" && path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/map")) -> {
+                readAlongMapRoute(request, path)
+            }
+
             method == "GET" && path == "/mobile/v1/reading-list" -> {
                 readingListGet()
             }
@@ -892,6 +951,8 @@ class FakeNostosServer(
                         path == "/mobile/v1/collections" ||
                         path == "/mobile/v1/reading-list" ||
                         path == "/mobile/v1/read-aloud/status" ||
+                        path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/status")) ||
+                        path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/map")) ||
                         path.matches(Regex("/mobile/v1/books/lookup/[^/]+")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/file")) ||
                         path.matches(Regex("/mobile/v1/books/[^/]+/tracks/\\d+")) ||
@@ -910,6 +971,7 @@ class FakeNostosServer(
                             path == "/mobile/v1/annotations/sync" ||
                             path == "/mobile/v1/progress/sync" ||
                             path == "/mobile/v1/read-aloud/speech" ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/prepare")) ||
                             path == "/mobile/v1/reading-list" ||
                             path == "/mobile/v1/books" ||
                             path == "/mobile/v1/collections" ||
@@ -2360,6 +2422,76 @@ class FakeNostosServer(
             status = 200,
             headers = mapOf("Content-Type" to readAloudSpeechContentType),
             body = readAloudSpeech,
+        )
+    }
+
+    private fun readAlongIds(path: String): Pair<String, String> {
+        val match = Regex("/mobile/v1/books/([^/]+)/sync/([^/]+)/").find(path)
+        return if (match != null) {
+            match.groupValues[1] to match.groupValues[2]
+        } else {
+            "" to ""
+        }
+    }
+
+    private fun readAlongStatusRoute(path: String): FakeResponse {
+        readAlongIds(path)
+        readAlongStatusFailure?.invoke()?.let { return it }
+        return json(
+            200,
+            readAlongStatus,
+            page.nostos.shared.protocol.BookSyncStatusDto
+                .serializer(),
+        )
+    }
+
+    private fun readAlongPrepareRoute(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val body =
+            if (request.body.isEmpty()) {
+                page.nostos.shared.protocol
+                    .PrepareBookSyncRequest()
+            } else {
+                decode(
+                    request,
+                    page.nostos.shared.protocol.PrepareBookSyncRequest
+                        .serializer(),
+                ) ?: return errorJson(400, "invalid body")
+            }
+        val (textId, audioId) = readAlongIds(path)
+        readAlongPrepareRequests += FakeReadAlongPrepare(textId, audioId, body)
+        readAlongPrepareFailure?.invoke(body)?.let { return it }
+        return json(
+            readAlongPrepareStatus,
+            readAlongPreparedStatus,
+            page.nostos.shared.protocol.BookSyncStatusDto
+                .serializer(),
+        )
+    }
+
+    private fun readAlongMapRoute(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        readAlongIds(path)
+        readAlongMapFailure?.invoke()?.let { return it }
+        val map = readAlongMap ?: return errorJson(404, "No sync map is available for this edition pair.")
+        val quoted = "\"$readAlongMapEtag\""
+        val ifNoneMatch = request.header("if-none-match")?.trim()
+        if (ifNoneMatch == quoted || ifNoneMatch == "W/$quoted" || ifNoneMatch == "*") {
+            return FakeResponse(
+                status = 304,
+                headers = mapOf("ETag" to quoted, "Cache-Control" to "private, no-cache"),
+            )
+        }
+        return json(
+            200,
+            map,
+            page.nostos.shared.protocol.SyncMapDocumentDto
+                .serializer(),
+            extraHeaders = mapOf("ETag" to quoted, "Cache-Control" to "private, no-cache"),
         )
     }
 
