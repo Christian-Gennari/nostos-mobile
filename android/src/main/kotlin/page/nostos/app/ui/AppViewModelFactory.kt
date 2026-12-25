@@ -206,6 +206,23 @@ class AppViewModelFactory(
                         saveTopic = { draft ->
                             container.runInAppScope { container.topicRepository.save(draft) }
                         },
+                        deleteNotes = { ids ->
+                            container.runInAppScope { container.annotationRepository.deleteAll(ids) }
+                        },
+                        restoreNotes = { ids ->
+                            container.runInAppScope { container.annotationRepository.restoreAll(ids) }
+                        },
+                        addTopicToNotes = { ids, topicId ->
+                            container.runInAppScope {
+                                container.annotationRepository.addTopicToNotes(ids, topicId)
+                            }
+                        },
+                        relatedNotes = { noteId, limit ->
+                            container.annotationRepository.relatedNotes(noteId, limit)
+                        },
+                        moreFromBook = { noteId, limit ->
+                            container.annotationRepository.moreFromBook(noteId, limit)
+                        },
                     )
                 }
 

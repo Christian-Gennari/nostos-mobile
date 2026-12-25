@@ -437,6 +437,35 @@ internal interface AnnotationDao {
     @Query("SELECT * FROM annotations WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<AnnotationEntity>
 
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM annotations
+        WHERE deletedAtMillis IS NULL AND id != :excludeId
+          AND id IN (SELECT annotationId FROM annotation_topics WHERE topicId IN (:topicIds))
+        ORDER BY createdAtMillis DESC, id ASC
+        """,
+    )
+    suspend fun candidatesWithTopics(
+        excludeId: String,
+        topicIds: List<String>,
+    ): List<AnnotationWithTopics>
+
+    @Transaction
+    @Query(
+        """
+        SELECT * FROM annotations
+        WHERE deletedAtMillis IS NULL AND bookId = :bookId AND id != :excludeId
+        ORDER BY createdAtMillis DESC, id ASC
+        LIMIT :limit
+        """,
+    )
+    suspend fun candidatesForBook(
+        excludeId: String,
+        bookId: String,
+        limit: Int,
+    ): List<AnnotationWithTopics>
+
     @Query("SELECT * FROM annotations WHERE bookId = :bookId AND deletedAtMillis IS NULL ORDER BY createdAtMillis ASC")
     suspend fun getAllForBook(bookId: String): List<AnnotationEntity>
 

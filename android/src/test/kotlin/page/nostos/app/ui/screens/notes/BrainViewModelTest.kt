@@ -43,8 +43,58 @@ class BrainViewModelTest {
         val kinds = MutableStateFlow<List<TopicKind>>(emptyList())
         val noteDrafts = mutableListOf<NoteEditDraft>()
         val topicDrafts = mutableListOf<TopicDraft>()
+        val topicAdds = mutableListOf<Pair<List<String>, String>>()
+        var related = emptyList<page.nostos.shared.repository.RelatedNote>()
+        var bookPeers = emptyList<page.nostos.shared.repository.RelatedNote>()
         var failSave = false
         var nextTopic = 1
+
+        suspend fun addTopicToNotes(
+            ids: List<String>,
+            topicId: String,
+        ): Int {
+            topicAdds += ids to topicId
+            var changed = 0
+            annotations.value =
+                annotations.value.map { annotation ->
+                    if (annotation.id in ids && annotation.deletedAtMillis == null && topicId !in annotation.topicIds) {
+                        changed++
+                        annotation.copy(topicIds = annotation.topicIds + topicId)
+                    } else {
+                        annotation
+                    }
+                }
+            return changed
+        }
+
+        suspend fun relatedNotes(
+            noteId: String,
+            limit: Int,
+        ) = related.take(limit)
+
+        suspend fun moreFromBook(
+            noteId: String,
+            limit: Int,
+        ) = bookPeers.take(limit)
+
+        suspend fun restoreNote(id: String): Boolean {
+            if (annotations.value.any { it.id == id }) return true
+            val original = SampleData.annotations.firstOrNull { it.id == id } ?: return false
+            annotations.value = annotations.value + original
+            return true
+        }
+
+        suspend fun deleteNotes(ids: List<String>): Boolean {
+            annotations.value = annotations.value.filterNot { it.id in ids }
+            return true
+        }
+
+        suspend fun restoreNotes(ids: List<String>): Boolean {
+            val restored =
+                SampleData.annotations.filter { it.id in ids && annotations.value.none { existing -> existing.id == it.id } }
+            annotations.value = annotations.value + restored
+            return true
+        }
 
         suspend fun saveNote(draft: NoteEditDraft): Boolean {
             if (failSave) return false
@@ -110,11 +160,16 @@ class BrainViewModelTest {
                 observeTopicKinds = { kinds },
                 saveNoteText = { _, _ -> true },
                 deleteNote = { true },
-                restoreNote = { true },
+                restoreNote = ::restoreNote,
                 savedState = savedState,
                 initialTopicId = initialTopicId,
                 saveNote = ::saveNote,
                 saveTopic = ::saveTopic,
+                deleteNotes = ::deleteNotes,
+                restoreNotes = ::restoreNotes,
+                addTopicToNotes = ::addTopicToNotes,
+                relatedNotes = ::relatedNotes,
+                moreFromBook = ::moreFromBook,
             )
     }
 
@@ -471,6 +526,120 @@ class BrainViewModelTest {
             assertFalse(
                 viewModel.state.value.topics
                     .any { it.topic.name == "Unknown" },
+            )
+        }
+
+    @Test
+    fun selectionAddsAnExistingTopicOrCreatesOneForEverySelectedNote(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.toggleSelecting()
+            runCurrent()
+            assertTrue(viewModel.state.value.selecting)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+
+            viewModel.setSelected(SampleData.ANNOTATION_SILENCE, true)
+            viewModel.setSelected(SampleData.ANNOTATION_MIND, true)
+            runCurrent()
+            assertEquals(
+                setOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_MIND),
+                viewModel.state.value.selectedIds,
+            )
+
+            // Silence already has Attention; Mind gets it and keeps Memory and its text.
+            viewModel.addTopicToSelection(SampleData.TOPIC_ATTENTION)
+            runCurrent()
+            assertEquals(
+                listOf(
+                    listOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_MIND) to SampleData.TOPIC_ATTENTION,
+                ),
+                fake.topicAdds,
+            )
+            val mind = fake.annotations.value.first { it.id == SampleData.ANNOTATION_MIND }
+            assertTrue(SampleData.TOPIC_ATTENTION in mind.topicIds)
+            assertTrue(SampleData.TOPIC_MEMORY in mind.topicIds)
+            assertEquals(
+                SampleData.annotations.first { it.id == SampleData.ANNOTATION_MIND }.content,
+                mind.content,
+            )
+            // Selection stays open after adding a topic.
+            assertTrue(viewModel.state.value.selecting)
+            assertEquals(2, viewModel.state.value.selectedIds.size)
+
+            viewModel.createTopicForSelection("  Fresh idea  ")
+            runCurrent()
+            val created = fake.topics.value.first { it.name == "Fresh idea" }
+            assertEquals("Fresh idea", fake.topicDrafts.last().name)
+            assertEquals(
+                listOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_MIND) to created.id,
+                fake.topicAdds.last(),
+            )
+            assertEquals(
+                2,
+                fake.annotations.value.count { created.id in it.topicIds },
+            )
+
+            viewModel.setSelected(SampleData.ANNOTATION_MIND, false)
+            runCurrent()
+            assertEquals(setOf(SampleData.ANNOTATION_SILENCE), viewModel.state.value.selectedIds)
+            viewModel.leaveSelection()
+            runCurrent()
+            assertFalse(viewModel.state.value.selecting)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+        }
+
+    @Test
+    fun selectionIsPrunedWhenANoteDisappearsAndUndoRestoresTheBatch(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeBrain()
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.startSelecting(SampleData.ANNOTATION_SILENCE)
+            viewModel.setSelected(SampleData.ANNOTATION_ISHMAEL, true)
+            runCurrent()
+            viewModel.showNoteContext(SampleData.ANNOTATION_SILENCE)
+            runCurrent()
+
+            fake.annotations.value =
+                fake.annotations.value.filterNot { it.id == SampleData.ANNOTATION_ISHMAEL }
+            runCurrent()
+            assertEquals(setOf(SampleData.ANNOTATION_SILENCE), viewModel.state.value.selectedIds)
+
+            viewModel.deleteSelected()
+            runCurrent()
+            assertFalse(viewModel.state.value.selecting)
+            assertTrue(
+                viewModel.state.value.selectedIds
+                    .isEmpty(),
+            )
+            assertEquals(
+                listOf(SampleData.ANNOTATION_SILENCE),
+                viewModel.state.value.undo
+                    ?.ids,
+            )
+            assertTrue(
+                viewModel.state.value.groups
+                    .flatMap { it.notes }
+                    .none { it.annotation.id == SampleData.ANNOTATION_SILENCE },
+            )
+            viewModel.undoDelete()
+            runCurrent()
+            assertNull(viewModel.state.value.undo)
+            assertTrue(
+                viewModel.state.value.groups
+                    .flatMap { it.notes }
+                    .any { it.annotation.id == SampleData.ANNOTATION_SILENCE },
             )
         }
 }

@@ -946,4 +946,46 @@
     <string name="audio_clip_delete">Ta bort</string>
     <string name="audio_clip_delete_confirm_title">Ta bort det här klippet?</string>
     <string name="audio_clip_delete_confirm_body">Detta tar bort klippet och dess anteckning från ditt bibliotek.</string>
+
+    <!-- Note selection, related notes and topic picker -->
+    <string name="notes_select_action">Välj</string>
+    <string name="notes_select_notes">Välj anteckningar</string>
+    <string name="notes_selection_close">Avsluta valet</string>
+    <string name="notes_selection_select_all">Välj alla</string>
+    <string name="notes_selection_add_topic">Lägg till ämne…</string>
+    <string name="notes_selection_add_topic_title">Lägg till ett ämne på de valda anteckningarna</string>
+    <string name="notes_topic_picker_title">Lägg till ett ämne</string>
+    <string name="notes_selection_delete_body">Borttagna anteckningar tas bort från sin bok och från alla ämnen. Det går inte att ångra.</string>
+    <plurals name="notes_selection_count">
+        <item quantity="one">%1$d vald</item>
+        <item quantity="other">%1$d valda</item>
+    </plurals>
+    <plurals name="notes_selection_delete_title">
+        <item quantity="one">Ta bort den här anteckningen?</item>
+        <item quantity="other">Ta bort %1$d anteckningar?</item>
+    </plurals>
+    <plurals name="notes_selection_delete_confirm">
+        <item quantity="one">Ta bort anteckningen</item>
+        <item quantity="other">Ta bort anteckningarna</item>
+    </plurals>
+    <plurals name="notes_deleted_many">
+        <item quantity="one">%1$d anteckning togs bort</item>
+        <item quantity="other">%1$d anteckningar togs bort</item>
+    </plurals>
+    <plurals name="notes_restore_failed_many">
+        <item quantity="one">%1$d anteckning kunde inte återställas. Den finns inte kvar på den här telefonen.</item>
+        <item quantity="other">%1$d anteckningar kunde inte återställas. De finns inte kvar på den här telefonen.</item>
+    </plurals>
+    <string name="notes_related_title">Relaterade anteckningar</string>
+    <string name="notes_related_count">· %1$d</string>
+    <string name="notes_related_sharing">delar %1$s</string>
+    <string name="notes_related_meta">%1$s · %2$s</string>
+    <string name="notes_related_empty">En anteckning utan ord än.</string>
+    <string name="notes_more_from_book">Mer från den här boken</string>
+    <string name="notes_more_from_book_see_all">Visa alla</string>
+    <string name="topic_picker_close">Stäng</string>
+    <string name="topic_picker_placeholder">Hitta eller skapa ett ämne…</string>
+    <string name="topic_picker_create">Skapa ”%1$s”</string>
+    <string name="topic_picker_empty">Inga ämnen än. Skriv ett namn för att skapa ett.</string>
+    <string name="topic_picker_no_match">Inga ämnen matchar.</string>
 </resources>

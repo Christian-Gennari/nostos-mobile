@@ -19,6 +19,7 @@ import org.junit.Test
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.RelatedNote
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class NotesViewModelTest {
@@ -32,8 +33,15 @@ class NotesViewModelTest {
         var updates = mutableListOf<Pair<String, String>>()
         var deletes = mutableListOf<String>()
         var restores = mutableListOf<String>()
+        var batchDeletes = mutableListOf<List<String>>()
+        var batchRestores = mutableListOf<List<String>>()
+        var topicAdds = mutableListOf<Pair<List<String>, String>>()
+        var related = emptyList<page.nostos.shared.repository.RelatedNote>()
+        var bookPeers = emptyList<page.nostos.shared.repository.RelatedNote>()
         var failSave = false
         var failRestore = false
+        var failBatchDelete = false
+        var failBatchRestore = false
 
         suspend fun save(
             id: String,
@@ -64,6 +72,50 @@ class NotesViewModelTest {
             return true
         }
 
+        suspend fun deleteNotes(ids: List<String>): Boolean {
+            if (failBatchDelete) return false
+            batchDeletes += ids
+            annotations.value = annotations.value.filterNot { it.id in ids }
+            return true
+        }
+
+        suspend fun restoreNotes(ids: List<String>): Boolean {
+            batchRestores += ids
+            if (failBatchRestore) return false
+            annotations.value =
+                annotations.value +
+                SampleData.annotations.filter { it.id in ids && annotations.value.none { existing -> existing.id == it.id } }
+            return true
+        }
+
+        suspend fun addTopicToNotes(
+            ids: List<String>,
+            topicId: String,
+        ): Int {
+            topicAdds += ids to topicId
+            var changed = 0
+            annotations.value =
+                annotations.value.map { annotation ->
+                    if (annotation.id in ids && topicId !in annotation.topicIds) {
+                        changed++
+                        annotation.copy(topicIds = annotation.topicIds + topicId)
+                    } else {
+                        annotation
+                    }
+                }
+            return changed
+        }
+
+        suspend fun relatedNotes(
+            noteId: String,
+            limit: Int,
+        ) = related.take(limit)
+
+        suspend fun moreFromBook(
+            noteId: String,
+            limit: Int,
+        ) = bookPeers.take(limit)
+
         fun viewModel(
             savedState: SavedStateHandle = SavedStateHandle(),
             initialTopicId: String? = null,
@@ -77,6 +129,11 @@ class NotesViewModelTest {
                 restoreNote = ::restore,
                 savedState = savedState,
                 initialTopicId = initialTopicId,
+                deleteNotes = ::deleteNotes,
+                restoreNotes = ::restoreNotes,
+                addTopicToNotes = ::addTopicToNotes,
+                relatedNotes = ::relatedNotes,
+                moreFromBook = ::moreFromBook,
             )
     }
 
@@ -447,6 +504,178 @@ class NotesViewModelTest {
             advanceTimeBy(1)
             runCurrent()
             assertNull(viewModel.state.value.undo)
+        }
+
+    @Test
+    fun selectionSurvivesRotationAndListUpdatesAndBatchDeleteUndoesOnce(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeNotes()
+            val savedState = SavedStateHandle()
+            val viewModel = fake.viewModel(savedState)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.startSelecting(SampleData.ANNOTATION_SILENCE)
+            viewModel.setSelected(SampleData.ANNOTATION_ISHMAEL, true)
+            runCurrent()
+            var state = viewModel.state.value
+            assertTrue(state.selecting)
+            assertEquals(
+                setOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_ISHMAEL),
+                state.selectedIds,
+            )
+            assertEquals(true, savedState.get<Boolean>(NotesViewModel.KEY_SELECTING))
+            assertNotNull(savedState.get<String>(NotesViewModel.KEY_SELECTED))
+
+            // Rotation restores the selection with a new ViewModel and saved state.
+            val rotated = fake.viewModel(savedState)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { rotated.state.collect {} }
+            runCurrent()
+            state = rotated.state.value
+            assertTrue(state.selecting)
+            assertEquals(
+                setOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_ISHMAEL),
+                state.selectedIds,
+            )
+
+            // A note that disappears from the list leaves the selection.
+            fake.annotations.value = fake.annotations.value.filterNot { it.id == SampleData.ANNOTATION_ISHMAEL }
+            runCurrent()
+            state = rotated.state.value
+            assertEquals(setOf(SampleData.ANNOTATION_SILENCE), state.selectedIds)
+
+            rotated.selectAll()
+            runCurrent()
+            assertEquals(4, rotated.state.value.selectedIds.size)
+
+            rotated.startSelecting(SampleData.ANNOTATION_SILENCE)
+            rotated.setSelected(SampleData.ANNOTATION_MIND, true)
+            runCurrent()
+            rotated.leaveSelection()
+            runCurrent()
+            assertFalse(rotated.state.value.selecting)
+            assertTrue(
+                rotated.state.value.selectedIds
+                    .isEmpty(),
+            )
+
+            rotated.startSelecting(SampleData.ANNOTATION_SILENCE)
+            rotated.setSelected(SampleData.ANNOTATION_MIND, true)
+            runCurrent()
+            rotated.deleteSelected()
+            runCurrent()
+            assertEquals(
+                listOf(listOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_MIND)),
+                fake.batchDeletes,
+            )
+            state = rotated.state.value
+            assertFalse(state.selecting)
+            assertTrue(state.selectedIds.isEmpty())
+            assertEquals(
+                listOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_MIND),
+                state.undo?.ids,
+            )
+            assertEquals(2, state.undo?.count)
+            assertTrue(state.groups.none { group -> group.notes.any { it.annotation.id == SampleData.ANNOTATION_SILENCE } })
+
+            rotated.undoDelete()
+            runCurrent()
+            assertEquals(
+                listOf(listOf(SampleData.ANNOTATION_SILENCE, SampleData.ANNOTATION_MIND)),
+                fake.batchRestores,
+            )
+            assertNull(rotated.state.value.undo)
+            assertTrue(
+                rotated.state.value.groups
+                    .any { group -> group.notes.any { it.annotation.id == SampleData.ANNOTATION_SILENCE } },
+            )
+        }
+
+    @Test
+    fun failedBatchDeleteStaysAndFailedBatchRestoreTellsTheUser(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeNotes()
+            fake.failBatchDelete = true
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.startSelecting(SampleData.ANNOTATION_SILENCE)
+            runCurrent()
+            viewModel.deleteSelected()
+            runCurrent()
+            assertTrue(viewModel.state.value.selecting)
+            assertEquals(setOf(SampleData.ANNOTATION_SILENCE), viewModel.state.value.selectedIds)
+            assertNull(viewModel.state.value.undo)
+
+            viewModel.setSelected(SampleData.ANNOTATION_MIND, true)
+            runCurrent()
+            fake.failBatchDelete = false
+            fake.failBatchRestore = true
+            viewModel.deleteSelected()
+            runCurrent()
+            viewModel.undoDelete()
+            runCurrent()
+            val failed = viewModel.state.value.undo
+            assertNotNull(failed)
+            assertEquals(2, failed!!.count)
+            assertTrue(failed.restoreFailed)
+            advanceTimeBy(NotesViewModel.UNDO_MILLIS - 1)
+            runCurrent()
+            assertNotNull(viewModel.state.value.undo)
+            advanceTimeBy(1)
+            runCurrent()
+            assertNull(viewModel.state.value.undo)
+        }
+
+    @Test
+    fun openNoteLoadsRelatedNotesAndMoreFromBookOffTheState(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeNotes()
+            val related =
+                RelatedNote(
+                    id = SampleData.ANNOTATION_CREATURE,
+                    bookId = SampleData.MIDDLEMARCH_ID,
+                    bookTitle = "Middlemarch",
+                    createdAtMillis = SampleData.DECEMBER_10,
+                    excerpt = "A shared thought",
+                    isQuote = false,
+                    sharedTopics = listOf("Attention"),
+                )
+            val peer =
+                RelatedNote(
+                    id = SampleData.ANNOTATION_UNHISTORIC,
+                    bookId = SampleData.MIDDLEMARCH_ID,
+                    bookTitle = "Middlemarch",
+                    createdAtMillis = SampleData.DECEMBER_10,
+                    excerpt = "Another thought",
+                    isQuote = true,
+                    sharedTopics = emptyList(),
+                )
+            fake.related = listOf(related)
+            fake.bookPeers = listOf(peer)
+            val viewModel = fake.viewModel()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.showNoteContext(SampleData.ANNOTATION_SILENCE)
+            runCurrent()
+            assertEquals(listOf(related), viewModel.state.value.relatedNotes)
+            assertEquals(listOf(peer), viewModel.state.value.moreFromBook)
+
+            viewModel.showNoteContext(SampleData.ANNOTATION_MIND)
+            runCurrent()
+            assertEquals(listOf(related), viewModel.state.value.relatedNotes)
+
+            viewModel.showNoteContext(null)
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.relatedNotes
+                    .isEmpty(),
+            )
+            assertTrue(
+                viewModel.state.value.moreFromBook
+                    .isEmpty(),
+            )
         }
 
     @Test

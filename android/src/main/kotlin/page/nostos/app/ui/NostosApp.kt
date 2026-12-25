@@ -102,6 +102,7 @@ import page.nostos.app.ui.screens.home.HomeViewModel
 import page.nostos.app.ui.screens.library.AdaptiveLibraryScreen
 import page.nostos.app.ui.screens.library.LibraryScreen
 import page.nostos.app.ui.screens.library.LibraryViewModel
+import page.nostos.app.ui.screens.notes.NoteSelectionActions
 import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.app.ui.screens.pairing.PairingEvent
 import page.nostos.app.ui.screens.pairing.PairingScreen
@@ -841,6 +842,19 @@ private fun AppNavHost(
                                     onTriageSkip = viewModel::triageSkipNext,
                                     onTriagePrevious = viewModel::triagePrevious,
                                     onTriageExit = viewModel::triageExit,
+                                    selection =
+                                        NoteSelectionActions(
+                                            onToggleSelecting = viewModel::toggleSelecting,
+                                            onStartSelecting = viewModel::startSelecting,
+                                            onSetSelected = viewModel::setSelected,
+                                            onSelectAll = viewModel::selectAll,
+                                            onAddTopic = viewModel::addTopicToSelection,
+                                            onCreateTopic = viewModel::createTopicForSelection,
+                                            onDeleteSelected = viewModel::deleteSelected,
+                                            onLeaveSelection = viewModel::leaveSelection,
+                                        ),
+                                    onNoteDetailShown = viewModel::showNoteContext,
+                                    onCreateEditTopic = viewModel::createEditTopic,
                                 )
                             }
 
