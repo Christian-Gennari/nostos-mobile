@@ -23,7 +23,6 @@ import page.nostos.app.ui.screens.notes.NotesViewModel
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookPatch
-import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.EditionSuggestionsResult
 import page.nostos.shared.repository.LibraryWriteFailure
@@ -441,23 +440,11 @@ class BookPageViewModelTest {
                     .last()
                     .second.editionRating,
             )
-            vm.toggleEditionRatingAction()
-            settle(vm)
-            assertTrue(vm.state.value.editionRatingRevealed)
             fixture.detailFlow.value =
                 SampleData.middlemarchDetail.copy(
                     book = SampleData.middlemarchDetail.book.copy(editionRating = 4),
                 )
             settle(vm)
-            vm.toggleEditionRatingAction()
-            settle(vm)
-            assertEquals(
-                0,
-                fixture.editCalls
-                    .last()
-                    .second.editionRating,
-            )
-            assertFalse(vm.state.value.editionRatingRevealed)
             vm.rateEdition(4)
             settle(vm)
             assertEquals(

@@ -33,7 +33,7 @@ import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteGroup
 import page.nostos.app.ui.screens.notes.NoteTopic
 import page.nostos.app.ui.screens.notes.NotesGrouping
-import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesPlace
 import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.search.SearchNoteResult
 import page.nostos.app.ui.screens.search.SearchScreen
@@ -43,7 +43,6 @@ import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.DayPart
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.shared.repository.AnnotationSearchHit
-import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 
@@ -243,11 +242,10 @@ class NewScreensSmallWidthScreenshotTest {
                     }
 
                     Screen.Notes -> {
-                        NotesScreen(
+                        NotesPlace(
                             state = notesState,
                             onQueryChange = {},
                             onGroupingSelect = {},
-                            onClearTopicFocus = {},
                             onOpenNote = { _, _ -> },
                             onEditNote = {},
                             onDeleteNote = {},
@@ -255,7 +253,7 @@ class NewScreensSmallWidthScreenshotTest {
                             onEditTextChange = {},
                             onSaveEdit = {},
                             onCancelEdit = {},
-                            onClearSearchAndTopic = {},
+                            onClearListFilters = {},
                             onOpenLibrary = {},
                             onRetry = {},
                         )

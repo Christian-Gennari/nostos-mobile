@@ -4,9 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,18 +12,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import page.nostos.app.R
 import page.nostos.app.ui.components.LineDivider
-import page.nostos.app.ui.components.NostosButton
-import page.nostos.app.ui.components.NostosButtonStyle
-import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -40,27 +42,30 @@ internal fun WebSettingsSectionView(
     modifier: Modifier = Modifier,
 ) {
     if (links.isEmpty() && feedbackUrl == null) return
-    val colors = NostosTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        SectionHeading(text = stringResource(R.string.settings_section_web))
-        Text(
-            text = stringResource(R.string.settings_web_hint),
-            style = NostosType.detailMuted,
-            color = colors.muted,
-        )
-        links.forEach { link ->
-            WebSettingsRow(
-                section = link.section,
-                onClick = { onOpenUrl(link.url) },
+    var open by rememberSaveable { mutableStateOf(false) }
+    val stateText = stringResource(if (open) R.string.state_expanded else R.string.state_collapsed)
+    Column(modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.large)) {
+        if (links.isNotEmpty()) {
+            NostosListAction(
+                text = stringResource(R.string.settings_section_web),
+                onClick = { open = !open },
+                trailing = painterResource(if (open) R.drawable.ic_caret_up else R.drawable.ic_caret_down),
+                modifier = Modifier.semantics { stateDescription = stateText }.testTag("settings-web-toggle"),
             )
+            if (open) {
+                links.forEach { link ->
+                    WebSettingsRow(
+                        section = link.section,
+                        onClick = { onOpenUrl(link.url) },
+                    )
+                }
+            }
         }
         if (feedbackUrl != null) {
-            Spacer(Modifier.height(NostosSpacing.medium))
-            NostosButton(
+            NostosListAction(
                 text = stringResource(R.string.settings_web_feedback),
                 onClick = { onOpenUrl(feedbackUrl) },
-                style = NostosButtonStyle.Outline,
-                leadingIcon = painterResource(R.drawable.ic_arrow_up_right),
+                trailing = painterResource(R.drawable.ic_arrow_up_right),
             )
         }
     }

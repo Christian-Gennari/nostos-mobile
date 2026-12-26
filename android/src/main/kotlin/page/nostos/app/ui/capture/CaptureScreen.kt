@@ -31,7 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -55,13 +55,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -79,7 +79,9 @@ import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCheckbox
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosSheet
@@ -97,7 +99,6 @@ import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.PendingBook
 import page.nostos.shared.repository.PendingBookState
-import page.nostos.shared.repository.Topic
 import java.io.File
 import java.util.Locale
 
@@ -267,6 +268,7 @@ private fun CaptureModeChips(
     }
 }
 
+/** The book this belongs to; the whole line opens the picker. */
 @Composable
 private fun BookSelectionRow(
     label: String,
@@ -274,36 +276,13 @@ private fun BookSelectionRow(
     onChooseBook: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = NostosTheme.colors
-    Column(modifier = modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            style = NostosType.detailMuted,
-            color = colors.muted,
-        )
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = NostosSizes.touchTarget)
-                    .clip(RoundedCornerShape(NostosSizes.corner))
-                    .clickable(role = Role.Button, onClick = onChooseBook),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = selectedTitle ?: stringResource(R.string.capture_no_book),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            NostosTextAction(
-                text = stringResource(R.string.capture_choose_book),
-                onClick = onChooseBook,
-            )
-        }
-    }
+    NostosListAction(
+        text = label,
+        value = selectedTitle ?: stringResource(R.string.capture_no_book),
+        onClick = onChooseBook,
+        trailing = painterResource(R.drawable.ic_caret_right),
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -321,13 +300,7 @@ private fun NoteSection(
     onChooseBook: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    SectionHeading(text = stringResource(R.string.capture_note_heading))
-    BookSelectionRow(
-        label = stringResource(R.string.capture_book_label),
-        selectedTitle = selectedBookTitle(state.books, state.noteBookId),
-        onChooseBook = onChooseBook,
-    )
-    Spacer(Modifier.height(NostosSpacing.medium))
+    Spacer(Modifier.height(NostosSpacing.large))
     NostosMultilineField(
         value = state.noteText,
         onValueChange = onTextChange,
@@ -353,7 +326,13 @@ private fun NoteSection(
             danger = true,
         )
     }
-    Spacer(Modifier.height(NostosSpacing.medium))
+    Spacer(Modifier.height(NostosSpacing.small))
+    BookSelectionRow(
+        label = stringResource(R.string.capture_book_label),
+        selectedTitle = selectedBookTitle(state.books, state.noteBookId),
+        onChooseBook = onChooseBook,
+    )
+    Spacer(Modifier.height(NostosSpacing.small))
     NostosTextField(
         value = state.notePage,
         onValueChange = { value -> onPageChange(value.filter { it.isDigit() }) },
@@ -415,13 +394,7 @@ private fun PhotoSection(
         rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) decodeUri(uri)
         }
-    SectionHeading(text = stringResource(R.string.capture_photo_heading))
-    Text(
-        text = stringResource(R.string.capture_photo_help),
-        style = MaterialTheme.typography.bodyMedium,
-        color = colors.muted,
-    )
-    Spacer(Modifier.height(NostosSpacing.medium))
+    Spacer(Modifier.height(NostosSpacing.large))
     val density = LocalDensity.current
     val windowWidth =
         with(density) {
@@ -475,7 +448,10 @@ private fun PhotoSection(
             modifier = buttonModifier.testTag("capture-choose-image"),
         )
     }
-    if (stackedButtons) {
+    val hasPhoto = (state.photoHasImage || state.ocrLines.isNotEmpty()) && !state.photoError
+    if (hasPhoto && !state.photoBusy) {
+        // The page is in; its words take over from the buttons.
+    } else if (stackedButtons) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
@@ -508,7 +484,6 @@ private fun PhotoSection(
         )
     }
     if (state.ocrLines.isNotEmpty()) {
-        Spacer(Modifier.height(NostosSpacing.medium))
         Text(
             text = stringResource(R.string.capture_ocr_select),
             style = MaterialTheme.typography.bodyMedium,
@@ -523,13 +498,11 @@ private fun PhotoSection(
         NostosTextAction(
             text = stringResource(R.string.capture_clear_photo),
             onClick = onClearPhoto,
-            danger = true,
         )
     } else if (state.photoHasImage && !state.photoBusy) {
         NostosTextAction(
             text = stringResource(R.string.capture_clear_photo),
             onClick = onClearPhoto,
-            danger = true,
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -606,7 +579,6 @@ private fun OcrSelection(
     onToggleWord: (Int, Int) -> Unit,
     onToggleLine: (Int) -> Unit,
 ) {
-    val colors = NostosTheme.colors
     var offset = 0
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
         lines.forEachIndexed { lineIndex, line ->
@@ -615,27 +587,30 @@ private fun OcrSelection(
             val allSelected =
                 line.words.isNotEmpty() &&
                     (0 until line.words.size).all { index -> lineStart + index in selectedWords }
-            Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 OcrLineWords(
                     lineIndex = lineIndex,
                     words = line.words,
                     lineStart = lineStart,
                     selectedWords = selectedWords,
                     onToggleWord = onToggleWord,
+                    modifier = Modifier.weight(1f),
                 )
-                NostosTextAction(
-                    text =
-                        stringResource(
-                            if (allSelected) R.string.capture_ocr_clear_line else R.string.capture_ocr_select_line,
-                        ),
-                    onClick = { onToggleLine(lineIndex) },
+                val lineLabel =
+                    stringResource(
+                        if (allSelected) R.string.capture_ocr_clear_line else R.string.capture_ocr_select_line,
+                    )
+                NostosCheckbox(
+                    checked = allSelected,
+                    onCheckedChange = { onToggleLine(lineIndex) },
+                    modifier = Modifier.semantics { contentDescription = lineLabel },
                 )
-                LineDivider(color = colors.border)
             }
         }
     }
 }
 
+/** The recognised line as running text; a tap marks a word the way a pen would. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OcrLineWords(
@@ -644,18 +619,33 @@ private fun OcrLineWords(
     lineStart: Int,
     selectedWords: Set<Int>,
     onToggleWord: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-    ) {
+    val colors = NostosTheme.colors
+    FlowRow(modifier = modifier) {
         words.forEachIndexed { wordIndex, word ->
-            NostosChip(
-                label = word,
-                selected = lineStart + wordIndex in selectedWords,
-                onClick = { onToggleWord(lineIndex, wordIndex) },
-            )
+            val marked = lineStart + wordIndex in selectedWords
+            Box(
+                modifier =
+                    Modifier
+                        .heightIn(min = NostosSizes.touchTarget)
+                        .toggleable(
+                            value = marked,
+                            role = Role.Checkbox,
+                            onValueChange = { onToggleWord(lineIndex, wordIndex) },
+                        ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = word,
+                    modifier =
+                        Modifier
+                            .background(if (marked) colors.pens.searchMark else Color.Transparent)
+                            .padding(horizontal = NostosSpacing.xSmall),
+                    style = NostosType.readingBody,
+                    color = if (marked) colors.pens.ink else colors.text,
+                )
+            }
         }
     }
 }
@@ -711,24 +701,16 @@ private fun BookSection(
                 }
             }
         }
-    SectionHeading(text = stringResource(R.string.capture_book_heading))
-    Text(
-        text = stringResource(R.string.capture_book_help),
-        style = MaterialTheme.typography.bodyMedium,
-        color = colors.muted,
-    )
     Spacer(Modifier.height(NostosSpacing.medium))
-    NostosButton(
+    NostosListAction(
         text = stringResource(R.string.capture_choose_file),
         onClick = {
             runCatching { pickFile.launch(arrayOf("application/epub+zip", "application/pdf")) }
                 .onFailure { onSharedFileFailed() }
         },
-        style = NostosButtonStyle.Outline,
-        leadingIcon = painterResource(R.drawable.ic_file_text),
+        painter = painterResource(R.drawable.ic_file_text),
         enabled = !state.bookSaving && !state.bookLookupBusy && !fileBusy,
     )
-    Spacer(Modifier.height(NostosSpacing.medium))
     if (state.scannerOpen) {
         Text(
             text = stringResource(R.string.capture_scan_help),
@@ -747,11 +729,10 @@ private fun BookSection(
             style = NostosButtonStyle.Outline,
         )
     } else {
-        NostosButton(
+        NostosListAction(
             text = stringResource(R.string.capture_scan_open),
             onClick = onOpenScanner,
-            style = NostosButtonStyle.Outline,
-            leadingIcon = painterResource(R.drawable.ic_barcode),
+            painter = painterResource(R.drawable.ic_barcode),
         )
     }
     Spacer(Modifier.height(NostosSpacing.medium))
@@ -764,25 +745,27 @@ private fun BookSection(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { if (!state.bookLookupBusy) onLookup() }),
     )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (state.bookLookupBusy) {
-            Text(
-                text = stringResource(R.string.capture_lookup_busy),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
+    if (state.bookIsbn.isNotBlank() || state.bookLookupBusy) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.bookLookupBusy) {
+                Text(
+                    text = stringResource(R.string.capture_lookup_busy),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            NostosTextAction(
+                text = stringResource(R.string.capture_lookup_action),
+                onClick = onLookup,
+                enabled = !state.bookLookupBusy,
             )
-        } else {
-            Spacer(Modifier.weight(1f))
         }
-        NostosTextAction(
-            text = stringResource(R.string.capture_lookup_action),
-            onClick = onLookup,
-            enabled = !state.bookLookupBusy,
-        )
     }
     if (state.bookLookupFailed) {
         HelpNotice(

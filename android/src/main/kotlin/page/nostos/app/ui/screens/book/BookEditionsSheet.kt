@@ -1,7 +1,6 @@
 package page.nostos.app.ui.screens.book
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -177,48 +176,24 @@ internal fun BookEditionsSheet(
                 )
             }
             Spacer(Modifier.height(NostosSpacing.small))
-            val ratingActionLabel =
-                if (book.editionRating > 0) {
-                    stringResource(
-                        if (book.type == page.nostos.shared.repository.BookType.Audiobook) {
-                            R.string.book_edition_clear_narration
-                        } else {
-                            R.string.book_edition_clear_this
-                        },
-                    )
-                } else {
-                    stringResource(
-                        if (book.type == page.nostos.shared.repository.BookType.Audiobook) {
-                            R.string.book_edition_rate_narration
-                        } else {
-                            R.string.book_edition_rate_this
-                        },
-                    )
-                }
             MemberRow(
-                title = book.title,
-                author = book.author,
+                title = null,
                 format = editionFormatLabel(book.type, book.format),
                 progress = editionProgressLabel(book.readingStatus, book.progressPercent),
                 current = true,
                 busy = state.linking,
-                ratingActionLabel = if (editions.isNotEmpty()) ratingActionLabel else null,
                 onSwitch = {},
                 onUnlink = {},
-                onEditionRatingAction = actions.onEditionRatingAction,
             )
             editions.forEach { edition ->
                 MemberRow(
-                    title = edition.title,
-                    author = edition.author,
+                    title = edition.title.takeIf { it != book.title },
                     format = editionFormatLabel(edition.type, edition.format),
                     progress = editionProgressLabel(edition.readingStatus, edition.progressPercent),
                     current = false,
                     busy = state.linking,
-                    ratingActionLabel = null,
                     onSwitch = { onSwitchEdition(edition.id) },
                     onUnlink = { actions.onRequestUnlinkEdition(edition) },
-                    onEditionRatingAction = {},
                 )
             }
             val showSuggestions =
@@ -284,46 +259,35 @@ internal fun BookEditionsSheet(
                 onValueChange = actions.onEditionsQueryChange,
                 placeholder = stringResource(R.string.book_editions_search_placeholder),
             )
-            Spacer(Modifier.height(NostosSpacing.small))
-            val candidates = localLinkCandidates(libraryBooks, book, state.query)
-            if (candidates.truncated) {
-                Text(
-                    text =
-                        pluralStringResource(
-                            R.plurals.book_editions_most_recent,
-                            candidates.shown.size,
-                            candidates.shown.size,
-                        ),
-                    modifier = Modifier.padding(bottom = NostosSpacing.small),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-            }
-            if (state.query.isBlank() && state.suggestionsLoading) {
-                Text(
-                    text = stringResource(R.string.book_editions_searching),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-            } else if (candidates.shown.isEmpty()) {
-                Text(
-                    text =
-                        stringResource(
-                            if (state.query.isBlank()) {
-                                R.string.book_editions_no_other
-                            } else {
-                                R.string.book_editions_no_matching
-                            },
-                        ),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-            } else {
+            // The shelf is only searched once there is something to look for.
+            if (state.query.isNotBlank()) {
+                Spacer(Modifier.height(NostosSpacing.small))
+                val candidates = localLinkCandidates(libraryBooks, book, state.query)
+                if (candidates.shown.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.book_editions_no_matching),
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                    )
+                }
                 candidates.shown.forEach { candidate ->
                     CandidateRow(
                         candidate = candidate,
                         busy = state.linking,
                         onLink = { actions.onRequestLinkEdition(candidate) },
+                    )
+                }
+                if (candidates.truncated) {
+                    Text(
+                        text =
+                            pluralStringResource(
+                                R.plurals.book_editions_most_recent,
+                                candidates.shown.size,
+                                candidates.shown.size,
+                            ),
+                        modifier = Modifier.padding(top = NostosSpacing.small),
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
                     )
                 }
             }
@@ -369,16 +333,13 @@ internal fun BookEditionsSheet(
 
 @Composable
 private fun MemberRow(
-    title: String,
-    author: String?,
+    title: String?,
     format: String,
     progress: String,
     current: Boolean,
     busy: Boolean,
-    ratingActionLabel: String?,
     onSwitch: () -> Unit,
     onUnlink: () -> Unit,
-    onEditionRatingAction: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     Row(
@@ -399,20 +360,20 @@ private fun MemberRow(
                     ).padding(vertical = NostosSpacing.xSmall),
         ) {
             Text(
-                text = title,
+                text = format,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
             )
-            if (!author.isNullOrBlank()) {
+            if (title != null) {
                 Text(
-                    text = author,
+                    text = title,
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
-                    color = colors.lightText,
+                    color = colors.muted,
                 )
             }
             Text(
-                text = stringResource(R.string.book_meta_join, format, progress),
+                text = progress,
                 modifier = Modifier.padding(top = NostosSpacing.xSmall),
                 style = NostosType.detailMuted,
                 color = colors.muted,
@@ -424,12 +385,6 @@ private fun MemberRow(
                     style = NostosType.detailMuted,
                     color = colors.accent,
                 )
-                if (ratingActionLabel != null) {
-                    NostosTextAction(
-                        text = ratingActionLabel,
-                        onClick = onEditionRatingAction,
-                    )
-                }
             }
         }
         if (!current) {
@@ -460,24 +415,24 @@ private fun CandidateRow(
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
             )
-            val author = candidate.author
-            if (!author.isNullOrBlank()) {
-                Text(
-                    text = author,
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
             val format = editionFormatLabel(candidate.type, candidate.format)
-            val editionsLabel =
-                if (candidate.editionCount > 1) {
-                    pluralStringResource(R.plurals.book_editions_count, candidate.editionCount, candidate.editionCount)
-                } else {
-                    null
-                }
+            val author = candidate.author?.takeIf { it.isNotBlank() }
+            val detail = if (author != null) stringResource(R.string.book_meta_join, author, format) else format
             Text(
-                text = if (editionsLabel != null) stringResource(R.string.book_meta_join, format, editionsLabel) else format,
+                text =
+                    if (candidate.editionCount > 1) {
+                        stringResource(
+                            R.string.book_meta_join,
+                            detail,
+                            pluralStringResource(
+                                R.plurals.book_editions_count,
+                                candidate.editionCount,
+                                candidate.editionCount,
+                            ),
+                        )
+                    } else {
+                        detail
+                    },
                 modifier = Modifier.padding(top = NostosSpacing.xSmall),
                 style = NostosType.detailMuted,
                 color = colors.muted,

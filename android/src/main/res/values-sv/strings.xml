@@ -142,8 +142,6 @@
     </plurals>
     <string name="settings_not_connected">Inte ansluten</string>
     <string name="settings_not_set">Inte inställt</string>
-    <string name="settings_all_synced">Allt är synkat</string>
-    <string name="settings_section_sync">Synkning</string>
     <string name="settings_sync_now">Synka nu</string>
     <string name="settings_syncing">Synkar…</string>
     <string name="settings_section_appearance">Utseende</string>
@@ -158,7 +156,6 @@
     <string name="settings_language_english">English</string>
     <string name="settings_language_swedish">Svenska</string>
     <string name="settings_selected">Vald</string>
-    <string name="settings_section_unpair">Koppla från</string>
     <string name="settings_unpair">Koppla från den här telefonen</string>
     <string name="settings_unpair_confirm_title">Koppla från den här telefonen?</string>
     <string name="settings_unpair_confirm_body">Detta tar bort böcker, anteckningar, ändringar, token och nycklar som sparats på den här telefonen. Dina data på servern ändras inte.</string>
@@ -175,7 +172,6 @@
     <string name="settings_unpair_sync_failed">Dina ändringar finns kvar på den här telefonen.</string>
     <string name="settings_sentence_join">%1$s %2$s</string>
     <string name="settings_section_web">Fler inställningar på webben</string>
-    <string name="settings_web_hint">Öppnar din anslutna server i webbläsaren.</string>
     <string name="settings_web_library">Bibliotek</string>
     <string name="settings_web_library_desc">Bokkällor och åtkomst från läsplatta</string>
     <string name="settings_web_import">Importera</string>
@@ -208,7 +204,6 @@
     <string name="book_detail_format">Format</string>
     <string name="book_detail_language">Språk</string>
     <string name="book_detail_rating">Betyg</string>
-    <string name="book_detail_reading_status">Lässtatus</string>
     <string name="book_detail_series">Serie</string>
     <string name="book_details_heading">Detaljer</string>
     <string name="book_less">Mindre</string>
@@ -219,7 +214,6 @@
     <string name="book_download_failed_other">Nedladdningen slutfördes inte. Försök igen.</string>
     <string name="book_download_failed_server">Servern kunde inte skicka bokfilen. Försök igen.</string>
     <string name="book_download_failed_storage">Telefonen kunde inte spara filen. Kontrollera ledigt utrymme och försök igen.</string>
-    <string name="book_download_hint">Finns inte i telefonen än. Ladda ner boken för att läsa utan anslutning.</string>
     <string name="book_downloading_percent">Laddar ner till telefonen… %1$d%%</string>
     <string name="book_downloading_to_phone">Laddar ner till telefonen…</string>
     <plurals name="book_editions_count">
@@ -238,6 +232,9 @@
     <string name="book_not_on_this_phone">Finns inte i telefonen än</string>
     <string name="book_other_editions">Andra utgåvor</string>
     <string name="book_rating_value">%1$d av 5</string>
+    <string name="book_rating_open">Betyg och recension, %1$s</string>
+    <string name="book_rate">Betygsätt</string>
+    <string name="book_verdict_title">Betyg och recension</string>
     <string name="book_reader_not_ready">Det här bokformatet kan inte öppnas i läsaren i den här telefonen än.</string>
     <string name="book_series_volume">%1$s · Volym %2$s</string>
     <string name="book_type_audiobook">Ljudbok</string>
@@ -288,6 +285,7 @@
     <string name="library_search_placeholder">Sök…</string>
     <string name="library_show_grid">Visa som rutnät</string>
     <string name="library_show_list">Visa som lista</string>
+    <string name="library_select_books">Välj böcker</string>
     <string name="library_sort_added">Nyligen tillagda</string>
     <string name="library_sort_author">Författare</string>
     <string name="library_sort_highest_rated">Högst betygsatta</string>
@@ -311,9 +309,8 @@
     <string name="library_filter_physical">Pappersböcker</string>
     <string name="library_filter_unsorted">Osorterade</string>
     <string name="library_book_actions">Åtgärder för %1$s</string>
-    <string name="library_quick_open">Öppna</string>
-    <string name="library_quick_favourite">Favorit</string>
-    <string name="library_quick_rating">Betyg</string>
+    <string name="library_quick_favourite">Lägg till i favoriter</string>
+    <string name="library_quick_unfavourite">Ta bort från favoriter</string>
     <string name="library_quick_collections">Samlingar…</string>
     <string name="library_quick_select">Välj</string>
     <string name="library_quick_delete">Ta bort</string>
@@ -345,6 +342,7 @@
     </plurals>
     <string name="library_select_all">Välj alla</string>
     <string name="library_selection_add_collection">Lägg till i samling…</string>
+    <string name="library_selection_collect">Samling</string>
     <string name="library_selection_remove_collection">Ta bort från samling</string>
     <string name="library_selection_mark_finished">Markera som läst</string>
     <string name="library_selection_delete">Ta bort</string>
@@ -396,7 +394,6 @@
     <string name="library_file_failed_body">Välj en EPUB-, PDF- eller ljudboksfil som finns på telefonen och försök igen.</string>
     <string name="library_failure_dismiss">Stäng</string>
 
-    <string name="notes_clear_search">Rensa sökningen</string>
     <string name="notes_deleted">Anteckningen togs bort</string>
     <string name="notes_delete_action">Ta bort</string>
     <string name="notes_edit_action">Redigera</string>
@@ -423,10 +420,7 @@
     <string name="notes_no_topic">Inget ämne</string>
     <string name="notes_open_in_book">Öppna i %1$s</string>
     <string name="notes_save_failed">Anteckningen kunde inte sparas. Försök igen.</string>
-    <string name="notes_search_placeholder">Sök…</string>
-    <string name="notes_show_all_notes">Visa alla anteckningar</string>
     <string name="notes_group_kind">· %1$s</string>
-    <string name="notes_topic_focus">Anteckningar om %1$s</string>
     <string name="notes_undo">Ångra</string>
     <string name="notes_unknown_book">Okänd bok</string>
 
@@ -440,10 +434,9 @@
     <string name="search_note_detail">%1$s · %2$s</string>
     <string name="search_open_topic">Öppna anteckningar om %1$s</string>
     <string name="search_placeholder">Sök…</string>
-    <string name="search_prompt_body">Skriv några bokstäver för att söka i dina böcker, anteckningar och ämnen. Det fungerar utan anslutning.</string>
-    <string name="search_prompt_title">Hitta allt du har sparat</string>
     <string name="search_recent_clear">Rensa</string>
     <string name="search_recent_heading">Senaste sökningar</string>
+    <string name="search_shortcuts_heading">Genvägar</string>
     <string name="search_group_collections">Samlingar</string>
     <string name="search_group_commands">Kommandon</string>
     <string name="search_collection_sub">Samling</string>
@@ -506,6 +499,10 @@
     <string name="reader_action_save_passage">Spara utdrag</string>
     <string name="reader_action_mark_passage">Markera utdrag</string>
     <string name="reader_action_complete_passage">Avsluta utdraget här</string>
+    <string name="reader_action_note_short">Anteckning</string>
+    <string name="reader_action_passage_short">Utdrag</string>
+    <string name="reader_action_start_short">Börja här</string>
+    <string name="reader_action_end_short">Sluta här</string>
     <string name="reader_passage_started">Utdraget har börjat</string>
     <string name="reader_passage_hint">Markera den andra änden</string>
     <string name="reader_passage_go_to_mark">Gå till markeringen</string>
@@ -635,13 +632,13 @@
     <string name="library_open_downloads">Nedladdningar och lagring</string>
     <string name="library_download_collection">Ladda ner samlingen</string>
     <string name="library_remove_collection_downloads">Ta bort samlingens nedladdningar</string>
-    <string name="library_collection_downloads_heading">%1$s nedladdningar</string>
     <string name="book_action_resume_download">Återuppta nedladdning</string>
     <string name="book_action_waiting_wifi">Väntar på Wi-Fi</string>
     <string name="book_download_paused">Pausad vid %1$d %%.</string>
     <string name="book_download_paused_unknown">Nedladdningen är pausad.</string>
     <string name="book_download_waiting_wifi">Väntar på Wi-Fi. Tryck nedan för att använda mobil data.</string>
     <string name="book_download_remove">Ta bort nedladdning</string>
+    <string name="book_download_to_phone">Ladda ner till telefonen</string>
 
     <!-- PDF reader -->
     <string name="pdf_loading">Öppnar PDF:en…</string>
@@ -673,27 +670,22 @@
     <string name="pdf_zoom_actual_size">Verklig storlek</string>
     <string name="pdf_zoom_percent">%1$d%%</string>
     <string name="pdf_settings_rotation">Rotation</string>
-    <string name="pdf_rotate_left">Vänster</string>
+    <string name="pdf_settings_rotation_degrees">%1$d°</string>
     <string name="pdf_rotate_reset">Återställ</string>
-    <string name="pdf_rotate_right">Höger</string>
     <string name="pdf_rotate_left_description">Rotera vänster</string>
     <string name="pdf_rotate_reset_description">Återställ rotation</string>
     <string name="pdf_rotate_right_description">Rotera höger</string>
-    <string name="pdf_settings_rotation_value">Vriden %1$d°</string>
     <string name="pdf_settings_page_fit">Sidpassning</string>
     <string name="pdf_settings_page_colours">Sidfärger</string>
     <string name="pdf_page_colour_inverted">Inverterade</string>
     <string name="pdf_page_colour_printed">Som tryckt</string>
     <string name="pdf_zoom_in">Zooma in</string>
     <string name="pdf_zoom_out">Zooma ut</string>
-    <string name="pdf_fit_width">Anpassa bredd</string>
     <string name="pdf_pen_amber">Bärnstenspenna</string>
     <string name="pdf_pen_sage">Salviepenna</string>
     <string name="pdf_pen_sky">Himmelsblå penna</string>
     <string name="pdf_pen_rose">Rosépenna</string>
     <string name="pdf_selection_title">Markeringsåtgärder</string>
-    <string name="pdf_add_note">Lägg till anteckning</string>
-    <string name="pdf_save_passage">Spara utdrag</string>
     <string name="pdf_copy">Kopiera</string>
     <string name="pdf_copied">Kopierat</string>
     <string name="pdf_cross_page_notice">Markeringar kan bara täcka en PDF-sida i taget</string>
@@ -744,7 +736,7 @@
     <string name="player_save_clip">Spara 30 s-klipp</string>
     <string name="player_save_clip_30s">Spara klipp (30 s)</string>
     <string name="player_action_keep_clip">Spara klipp</string>
-    <string name="player_action_add_note">Lägg till anteckning</string>
+    <string name="player_action_add_note">Anteckna</string>
     <string name="player_add_note_at">Lägg till anteckning vid %1$s</string>
     <string name="player_action_sleep">Sovtimer</string>
     <string name="player_action_clips">Klipp</string>
@@ -810,6 +802,7 @@
     <string name="player_clip_play">Spela klipp</string>
     <string name="player_clip_stop">Stoppa klipp</string>
     <string name="player_clip_edit">Redigera klipp</string>
+    <string name="player_clip_actions">Åtgärder för %1$s</string>
     <string name="player_clip_start">Start</string>
     <string name="player_clip_end">Slut</string>
     <string name="player_clip_bounds_invalid">Slutet måste vara efter starten.</string>
@@ -818,7 +811,6 @@
     <string name="player_progress_description">Uppspelningsposition</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>
-    <string name="player_time_progress">%1$s / %2$s</string>
 
     <!-- Capture, To read list and share target -->
     <string name="capture_title">Fånga</string>
@@ -830,12 +822,10 @@
     <string name="capture_saved_quote">Citatet sparades. Det synkas när du är online.</string>
     <string name="capture_saved_book">Boken lades till. Den synkas när du är online.</string>
     <string name="capture_save_failed">Det gick inte att spara. Försök igen.</string>
-    <string name="capture_note_heading">Snabb anteckning</string>
     <string name="capture_note_label">Anteckning eller citat</string>
     <string name="capture_note_required">Skriv en anteckning eller ett citat.</string>
     <string name="capture_book_label">Bok</string>
     <string name="capture_no_book">Ingen bok (Snabba anteckningar)</string>
-    <string name="capture_choose_book">Välj</string>
     <string name="capture_choose_book_title">Välj en bok</string>
     <string name="capture_book_search">Sök böcker…</string>
     <string name="capture_page_label">Sidnummer (valfritt)</string>
@@ -844,8 +834,6 @@
     <string name="capture_note_optional_label">Din anteckning (valfritt)</string>
     <string name="capture_quote_label">Citat</string>
     <string name="capture_quote_required">Välj eller skriv citatet.</string>
-    <string name="capture_photo_heading">Fotocitat</string>
-    <string name="capture_photo_help">Fotografera en sida. Textigenkänningen fungerar i telefonen, offline.</string>
     <string name="capture_take_photo">Ta ett foto</string>
     <string name="capture_choose_image">Välj bild</string>
     <string name="capture_photo_reading">Läser text från fotot…</string>
@@ -856,9 +844,7 @@
     <string name="capture_clear_photo">Ta bort foto</string>
     <string name="capture_save_quote">Spara citat</string>
     <string name="capture_topic_suggestions">Ämnesförslag</string>
-    <string name="capture_book_heading">Lägg till en pappersbok</string>
-    <string name="capture_book_help">Spara en pappersbok, skanna dess ISBN-streckkod eller välj en EPUB- eller PDF-fil. Det fungerar offline.</string>
-    <string name="capture_choose_file">Välj en fil</string>
+    <string name="capture_choose_file">Välj en EPUB- eller PDF-fil</string>
     <string name="capture_file_failed">Filen kunde inte öppnas. Välj en EPUB- eller PDF-fil.</string>
     <string name="capture_scan_help">Rikta kameran mot ISBN-streckkoden på bokens baksida.</string>
     <string name="capture_scan_open">Skanna ISBN-streckkod</string>
@@ -895,7 +881,6 @@
     <string name="share_close">Stäng</string>
     <string name="home_quick_capture">Fånga</string>
     <string name="home_to_read">Att läsa</string>
-    <string name="toread_open">Listan Att läsa</string>
     <string name="toread_title">Att läsa</string>
     <string name="toread_add">Lägg till bok</string>
     <string name="toread_loading">Läser in din lista…</string>
@@ -903,20 +888,16 @@
     <string name="toread_empty_body">Lägg till böcker du vill läsa härnäst. Det fungerar offline och synkas senare.</string>
     <string name="toread_section_next_up">Härnäst</string>
     <string name="toread_section_later">Någon gång</string>
-    <string name="toread_pending_notice">Sparat i telefonen. Ändringar synkas när du är online.</string>
     <string name="toread_next_up_toggle">Härnäst</string>
-    <string name="toread_move_up">Flytta %1$s upp</string>
-    <string name="toread_move_down">Flytta %1$s ned</string>
     <string name="toread_edit">Redigera</string>
     <string name="toread_delete">Ta bort</string>
-    <string name="toread_more_actions">Fler åtgärder</string>
     <string name="toread_open_book">Öppna %1$s</string>
     <string name="toread_linked_not_on_phone">Kopplad bok finns inte i telefonen</string>
     <string name="toread_syncing">Väntar på att synkas</string>
     <string name="toread_recommended_by">Rekommenderad av %1$s</string>
-    <string name="toread_isbn">ISBN %1$s</string>
     <string name="toread_edit_add_title">Lägg till i Att läsa</string>
     <string name="toread_edit_title">Redigera post</string>
+    <string name="toread_more_details">Fler uppgifter</string>
     <string name="toread_field_title">Titel</string>
     <string name="toread_field_author">Författare</string>
     <string name="toread_field_notes">Varför jag vill läsa den</string>
@@ -932,9 +913,12 @@
     <string name="toread_deleted">Posten togs bort</string>
     <string name="toread_restore_failed">Posten kunde inte återställas. Den finns inte längre i telefonen.</string>
     <string name="toread_undo">Ångra</string>
-    <string name="toread_suggestions_title">Menade du …?</string>
+    <string name="toread_suggestion_line">I ditt bibliotek: %1$s</string>
+    <string name="toread_suggestion_dismiss_title">Inte samma bok som %1$s</string>
+    <string name="toread_make_next_up">Flytta till Härnäst</string>
+    <string name="toread_make_someday">Flytta till Någon gång</string>
+    <string name="toread_row_actions">Åtgärder för %1$s</string>
     <string name="toread_suggestion_link">Länka</string>
-    <string name="toread_suggestion_dismiss">Avvisa</string>
     <string name="toread_unlink">Avlänka</string>
     <string name="toread_failure_dismiss">Stäng</string>
     <string name="toread_write_refused">Servern avvisade ändringen.</string>
@@ -954,6 +938,8 @@
     <string name="settings_theme_true_black">Sant svart</string>
     <string name="reader_theme_true_black">Sant svart</string>
     <string name="state_not_selected">Inte vald</string>
+    <string name="state_expanded">Expanderad</string>
+    <string name="state_collapsed">Hopfälld</string>
     <string name="player_state_playing">Spelas</string>
     <string name="player_state_paused">Pausad</string>
     <string name="library_select_book_title">Välj en bok</string>
@@ -991,7 +977,7 @@
     <string name="ask_offline_title">Kan inte nå din server</string>
     <string name="ask_offline_body">Kontrollera anslutningen och försök igen.</string>
     <string name="ask_empty_title">Vad har du i tankarna?</string>
-    <string name="ask_composer_hint">Fråga om dina böcker och anteckningar…</string>
+    <string name="ask_composer_hint">Fråga ditt bibliotek…</string>
     <string name="ask_composer_answer_hint">Skriv ditt svar…</string>
     <string name="ask_send">Skicka</string>
     <string name="ask_stop">Stopp</string>
@@ -1045,15 +1031,25 @@
     <string name="ask_starter_brain_unresolved">Vilka idéer i mina anteckningar återkommer?</string>
 
     <!-- Brain -->
-    <string name="brain_place_all">Alla anteckningar</string>
+    <string name="brain_place_notes">Anteckningar</string>
+    <string name="brain_menu">Meny för anteckningar och ämnen</string>
+    <string name="brain_notes_search_placeholder">Sök anteckningar…</string>
+    <string name="brain_open_kinds">Ämnestyper</string>
+    <string name="brain_unsorted_count">Osorterade · %1$d</string>
+    <string name="brain_book_filter_choose">Filtrera på bok…</string>
+    <string name="brain_book_filter_title">Anteckningar från</string>
+    <string name="notes_selection_topic_short">Ämne</string>
+    <string name="notes_selection_document_short">Dokument</string>
+    <string name="brain_kinds_change_colour">Byt färg</string>
+    <string name="brain_kinds_move_up_short">Flytta upp</string>
+    <string name="brain_kinds_move_down_short">Flytta ner</string>
+    <string name="brain_kinds_row_actions">Åtgärder för %1$s</string>
     <string name="brain_place_passages">Passager</string>
-    <string name="brain_place_unsorted">Osorterade</string>
     <string name="brain_place_topics">Ämnen</string>
     <string name="brain_place_map">Karta</string>
     <string name="brain_sort_newest">Nyaste</string>
     <string name="brain_sort_oldest">Äldsta</string>
     <string name="brain_all_books">Alla böcker</string>
-    <string name="brain_book_filter_selected">Bok: %1$s</string>
     <string name="brain_clear_filters">Rensa filter</string>
     <string name="brain_sort_one_by_one">Sortera en i taget</string>
     <string name="brain_sort_title">Sortera en i taget</string>
@@ -1097,7 +1093,6 @@
     <string name="brain_topic_words_edit">Redigera dina egna ord</string>
     <string name="brain_topic_no_notes">Inga anteckningar har det här ämnet än.</string>
     <string name="brain_topic_often_with">Ofta tillsammans med</string>
-    <string name="brain_topic_often_empty">Inget annat ämne delar anteckningar med det här än.</string>
     <string name="brain_topic_show_on_map">Visa på kartan</string>
     <string name="brain_topic_used_in">Används i</string>
     <string name="brain_topic_used_in_more_chip">+%1$d</string>
@@ -1154,7 +1149,6 @@
     </plurals>
     <string name="brain_map_clear_scope">Visa alla ämnen</string>
     <string name="brain_order_menu">Sortera anteckningar</string>
-    <string name="brain_book_filter_menu">Filtrera på bok</string>
     <string name="brain_topic_sort_menu">Sortera ämnen</string>
     <string name="settings_theme_system_caption">Följer enhetens tema</string>
     <string name="settings_theme_caption_light">Ljust papper</string>
@@ -1186,7 +1180,7 @@
 
     <!-- App-wide polish audit -->
     <string name="search_ask_nostos">Fråga Nostos om ”%1$s”</string>
-    <string name="settings_version">Appversion</string>
+    <string name="settings_version_line">Nostos %1$s</string>
     <string name="pairing_copy_code">Kopiera kod</string>
     <string name="pairing_code_copied">Kod kopierad</string>
     <string name="book_remove_download_title">Ta bort nedladdning?</string>
@@ -1238,9 +1232,7 @@
     <string name="brain_write_failure_body">Servern avvisade ändringen.</string>
 
     <!-- Brain kinds -->
-    <string name="brain_place_kinds">Typer</string>
     <string name="brain_kinds_title">Typer</string>
-    <string name="brain_kinds_editor_title">Dina typer</string>
     <string name="brain_kinds_editor_lead">Vad ett ämne är: en person, en plats, en idé. Högst tolv, en färg var.</string>
     <string name="brain_kinds_empty">Inga typer än.</string>
     <string name="brain_kinds_new">Ny typ</string>
@@ -1254,8 +1246,6 @@
     <string name="brain_kinds_name_required">En typ behöver ett namn.</string>
     <string name="brain_kinds_name_exists">En typ med det här namnet finns redan.</string>
     <string name="brain_kinds_save_failed">Kunde inte spara typen. Försök igen.</string>
-    <string name="brain_kinds_rename_action">Byt namn på %1$s</string>
-    <string name="brain_kinds_colour_action">Ändra färgen på %1$s</string>
     <string name="brain_kinds_colour_title">Färg för %1$s</string>
     <string name="brain_kinds_colour_hint">Färger som ingen annan typ har är lediga. Väljer du en färg som en annan typ har erbjuds ett byte.</string>
     <string name="brain_kinds_colour_current">Nuvarande färg</string>
@@ -1264,9 +1254,6 @@
     <string name="brain_kinds_swap_title">Byta färger?</string>
     <string name="brain_kinds_swap_body">%1$s använder redan den här färgen. Byta deras med %2$s?</string>
     <string name="brain_kinds_swap_confirm">Byt</string>
-    <string name="brain_kinds_move_up">Flytta %1$s upp</string>
-    <string name="brain_kinds_move_down">Flytta %1$s ner</string>
-    <string name="brain_kinds_delete">Ta bort %1$s</string>
     <string name="brain_kinds_drag">Ändra ordning för %1$s</string>
     <string name="brain_kinds_delete_title">Ta bort %1$s</string>
     <string name="brain_kinds_delete_confirm">Ta bort typen</string>
@@ -1278,8 +1265,6 @@
         <item quantity="one">%1$d ämne</item>
         <item quantity="other">%1$d ämnen</item>
     </plurals>
-    <string name="brain_kinds_sorter_title">Ämnen</string>
-    <string name="brain_kinds_sorter_lead">Markera ämnen för att sätta eller rensa deras typ på en gång.</string>
     <string name="brain_kinds_sorter_all">Alla ämnen</string>
     <string name="brain_kinds_sorter_no_topics">Ämnen visas här när en anteckning har ett.</string>
     <string name="brain_kinds_select_topic">Markera %1$s</string>
@@ -1293,7 +1278,6 @@
     <!-- Note selection, related notes and topic picker -->
     <string name="notes_select_action">Välj</string>
     <string name="notes_select_notes">Välj anteckningar</string>
-    <string name="notes_selection_close">Avsluta valet</string>
     <string name="notes_selection_select_all">Välj alla</string>
     <string name="notes_selection_add_topic">Lägg till ämne…</string>
     <string name="notes_selection_add_topic_title">Lägg till ett ämne på de valda anteckningarna</string>
@@ -1320,8 +1304,7 @@
         <item quantity="other">%1$d anteckningar kunde inte återställas. De finns inte kvar på den här telefonen.</item>
     </plurals>
     <string name="notes_related_title">Relaterade anteckningar</string>
-    <string name="notes_related_count">· %1$d</string>
-    <string name="notes_related_sharing">delar %1$s</string>
+    <string name="notes_related_sharing">Delar %1$s</string>
     <string name="notes_related_meta">%1$s · %2$s</string>
     <string name="notes_related_empty">En anteckning utan ord än.</string>
     <string name="notes_more_from_book">Mer från den här boken</string>
@@ -1494,7 +1477,6 @@
 
     <string name="book_rating_none">Inget betyg</string>
     <string name="book_rating_star">Betygsätt %1$d av 5</string>
-    <string name="book_write_review">Skriv en recension</string>
     <string name="book_my_review">Min recension</string>
     <string name="book_review_edit">Redigera</string>
     <string name="book_review_clear">Rensa recension</string>
@@ -1504,10 +1486,6 @@
     <string name="book_edition_rating_narration">Uppläsning</string>
     <string name="book_edition_rating_this">Den här utgåvan</string>
     <string name="book_edition_rating_label">Betyg för %1$s</string>
-    <string name="book_edition_rate_narration">Betygsätt uppläsningen</string>
-    <string name="book_edition_rate_this">Betygsätt den här utgåvan</string>
-    <string name="book_edition_clear_narration">Rensa betyget för uppläsningen</string>
-    <string name="book_edition_clear_this">Rensa betyget för utgåvan</string>
 
     <string name="book_edit_title">Redigera bok</string>
     <plurals name="book_edit_subtitle_multi">
@@ -1579,6 +1557,7 @@
 
     <string name="book_cover_upload">Ladda upp omslag</string>
     <string name="book_cover_change">Byt omslag</string>
+    <string name="book_cover_choose">Välj en bild</string>
     <string name="book_cover_remove">Ta bort omslag</string>
     <string name="book_cover_remove_title">Ta bort omslagsbilden?</string>
     <string name="book_cover_remove_body">Boken behåller allt annat. Endast omslagsbilden tas bort.</string>
@@ -1595,9 +1574,7 @@
         <item quantity="one">Visar den senaste. Sök för att avgränsa.</item>
         <item quantity="other">Visar de %1$d senaste. Sök för att avgränsa.</item>
     </plurals>
-    <string name="book_editions_searching">Söker…</string>
     <string name="book_editions_no_matching">Inga matchande böcker att koppla.</string>
-    <string name="book_editions_no_other">Inga andra böcker att koppla.</string>
     <string name="book_editions_suggestions_heading">Förslag</string>
     <string name="book_editions_suggestions_loading">Letar efter utgåvor…</string>
     <string name="book_editions_offline">Du är offline. Anslut för att ändra utgåvor.</string>
@@ -1614,6 +1591,7 @@
     <string name="book_editions_unlinking">Kopplar från…</string>
 
     <string name="book_add_note">Lägg till anteckning</string>
+    <string name="book_write_note">Skriv en anteckning</string>
     <string name="book_add_photo_quote">Lägg till citat från foto</string>
 
     <string name="book_delete_title">Ta bort ”%1$s”?</string>
@@ -1657,17 +1635,17 @@
     <string name="documents_notes_empty">Inga anteckningar är sparade i det här dokumentet än.</string>
     <string name="documents_note_open">Öppna</string>
     <string name="documents_note_remove">Ta bort</string>
+    <string name="documents_note_actions">Åtgärder för anteckningen</string>
     <string name="documents_keep_action">Spara i ett dokument…</string>
     <string name="documents_picker_title">Spara i ett dokument</string>
     <string name="documents_picker_close">Stäng dokumentväljaren</string>
     <plurals name="documents_picker_description">
-        <item quantity="one">Spara en referens till den här anteckningen i ett dokument. Anteckningen finns kvar i Hjärna; inget kopieras in i din text.</item>
-        <item quantity="other">Spara referenser till de här %1$d anteckningarna i ett dokument. Anteckningarna finns kvar i Hjärna; inget kopieras in i din text.</item>
+        <item quantity="one">Anteckningen finns kvar i Hjärna; dokumentet pekar bara på den.</item>
+        <item quantity="other">De %1$d anteckningarna finns kvar i Hjärna; dokumentet pekar bara på dem.</item>
     </plurals>
     <string name="documents_picker_loading">Läser in dokument</string>
     <string name="documents_picker_load_error">Dokumenten kunde inte läsas in.</string>
     <string name="documents_picker_new">Nytt dokument</string>
-    <string name="documents_picker_new_subtitle">Skapa ett nytt dokument</string>
     <string name="documents_picker_title_label">Titel</string>
     <string name="documents_picker_title_placeholder">Namnge det här dokumentet</string>
     <string name="documents_picker_empty">Inga dokument än. Skapa ditt första dokument för att spara den här anteckningen i det.</string>

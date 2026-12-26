@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -86,15 +87,17 @@ class SettingsWebLinksSemanticsTest {
         }
     }
 
+    private fun openWebSection() {
+        composeRule.onNodeWithTag("settings-web-toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+    }
+
     @Test
     fun cloudShowsWebSectionsAccountAndFeedbackAndEachOpensItsUrl() {
         setContent()
         val heading = strings.getString(R.string.settings_section_web)
         composeRule.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
-        composeRule
-            .onNodeWithText(strings.getString(R.string.settings_web_hint))
-            .performScrollTo()
-            .assertIsDisplayed()
+        openWebSection()
 
         val sections =
             listOf(
@@ -132,6 +135,7 @@ class SettingsWebLinksSemanticsTest {
     fun selfHostedShowsOnlySelfHostedSectionsAndNoFeedback() {
         state = selfHostedState()
         setContent()
+        openWebSection()
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         composeRule
             .onNodeWithText(strings.getString(R.string.settings_web_connections))

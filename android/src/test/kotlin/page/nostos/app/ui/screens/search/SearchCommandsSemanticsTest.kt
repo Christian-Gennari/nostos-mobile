@@ -45,6 +45,9 @@ class SearchCommandsSemanticsTest {
     private val collections = mutableListOf<String>()
     private val asks = mutableListOf<String>()
 
+    /** A lone ">" lists every command. */
+    private val everyCommand = SearchUiState(query = ">", scope = SearchScope.Commands, term = "", searched = true)
+
     private fun buttonMatcher() = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
     private fun setContent() {
@@ -70,12 +73,17 @@ class SearchCommandsSemanticsTest {
     }
 
     @Test
-    fun emptyBoxShowsRecentSearchesThenCommandsAndEveryCommandRuns() {
+    fun emptyBoxStaysShortAndTheCommandPrefixListsEveryCommand() {
         state = SearchUiState(query = "", recentSearches = listOf("Middlemarch"))
         setContent()
         composeRule.onNodeWithText(strings.getString(R.string.search_recent_heading)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.search_group_commands)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.search_shortcuts_heading)).assertIsDisplayed()
         composeRule.onNodeWithText("Middlemarch").assert(buttonMatcher())
+        composeRule.onNodeWithText(strings.getString(R.string.search_command_add_book)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.search_command_theme_dark)).assertDoesNotExist()
+
+        composeRule.runOnIdle { state = everyCommand }
+        composeRule.waitForIdle()
 
         val expected =
             listOf(
@@ -103,6 +111,7 @@ class SearchCommandsSemanticsTest {
     @Test
     fun captureThoughtIsHiddenWithoutTheAssistant() {
         assistantAvailable = false
+        state = everyCommand
         setContent()
         composeRule.onNodeWithText(strings.getString(R.string.search_command_add_book)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.search_command_capture)).assertDoesNotExist()

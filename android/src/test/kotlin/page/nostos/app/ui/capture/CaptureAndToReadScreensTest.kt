@@ -6,9 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -105,8 +103,7 @@ class CaptureAndToReadScreensTest {
         composeRule.onNodeWithContentDescription("Add book").performClick()
         assertEquals(1, addClicks)
         composeRule
-            .onAllNodesWithContentDescription("More actions")
-            .onFirst()
+            .onNodeWithContentDescription("Actions for Next Book")
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Edit").assertIsDisplayed()
@@ -205,11 +202,11 @@ class CaptureAndToReadScreensTest {
                 )
             }
         }
-        composeRule.onNodeWithText("Quick note").assertIsDisplayed()
+        composeRule.onNodeWithText("Note or quote").assertIsDisplayed()
         composeRule.onNodeWithText("Save note").assertIsDisplayed()
         composeRule.onNodeWithText("Add book").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Add a paper book").assertIsDisplayed()
+        composeRule.onNodeWithText("Choose an EPUB or PDF file").assertIsDisplayed()
         composeRule.onNodeWithText("Waiting Book").assertIsDisplayed()
     }
 }

@@ -1,38 +1,24 @@
 package page.nostos.app.ui.screens.notes
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
-import page.nostos.app.ui.components.LineDivider
-import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosDialog
-import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosIconAction
+import page.nostos.app.ui.components.NostosSelectionBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.TopicPickerItem
 import page.nostos.app.ui.components.TopicPickerSheet
 import page.nostos.app.ui.components.rememberNostosHaptics
-import page.nostos.app.ui.theme.NostosSpacing
-import page.nostos.app.ui.theme.NostosTheme
 
 /** The actions a note list offers while notes can be ticked. */
 data class NoteSelectionActions(
@@ -60,7 +46,6 @@ fun NoteSelectionBar(
     actions: NoteSelectionActions,
     modifier: Modifier = Modifier,
 ) {
-    val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     var showTopicPicker by rememberSaveable { mutableStateOf(false) }
     var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
@@ -96,74 +81,46 @@ fun NoteSelectionBar(
             modifier = Modifier.testTag("notes-delete-selected-dialog"),
         )
     }
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .background(colors.surface)
-                .testTag("notes-selection-bar"),
+    NostosSelectionBar(
+        countText = pluralStringResource(R.plurals.notes_selection_count, count, count),
+        onClose = actions.onLeaveSelection,
+        modifier = modifier.testTag("notes-selection-bar"),
+        closeModifier = Modifier.testTag("notes-selection-close"),
+        countModifier = Modifier.testTag("notes-selection-count"),
+        selectAll = {
+            NostosTextAction(
+                text = stringResource(R.string.notes_selection_select_all),
+                onClick = actions.onSelectAll,
+                enabled = count < totalCount,
+                modifier = Modifier.testTag("notes-select-all"),
+            )
+        },
     ) {
-        LineDivider()
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = NostosSpacing.screen, end = NostosSpacing.xSmall, top = NostosSpacing.xSmall),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = pluralStringResource(R.plurals.notes_selection_count, count, count),
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                        .testTag("notes-selection-count"),
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_close),
-                contentDescription = stringResource(R.string.notes_selection_close),
-                onClick = actions.onLeaveSelection,
-                modifier = Modifier.testTag("notes-selection-close"),
-                tint = colors.muted,
+        NostosIconAction(
+            label = stringResource(R.string.notes_selection_topic_short),
+            description = stringResource(R.string.notes_selection_add_topic),
+            painter = painterResource(R.drawable.ic_topic),
+            onClick = { showTopicPicker = true },
+            enabled = count > 0,
+            modifier = Modifier.weight(1f).testTag("notes-add-topic"),
+        )
+        actions.onKeepInDocument?.let { keep ->
+            NostosIconAction(
+                label = stringResource(R.string.notes_selection_document_short),
+                description = stringResource(R.string.documents_keep_action),
+                painter = painterResource(R.drawable.ic_file_text),
+                onClick = keep,
+                enabled = count > 0,
+                modifier = Modifier.weight(1f).testTag("notes-keep-in-document"),
             )
         }
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = NostosSpacing.small, vertical = NostosSpacing.xSmall),
-        ) {
-            NostosActionRow {
-                NostosTextAction(
-                    text = stringResource(R.string.notes_selection_select_all),
-                    onClick = actions.onSelectAll,
-                    enabled = count < totalCount,
-                    modifier = Modifier.testTag("notes-select-all"),
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.notes_selection_add_topic),
-                    onClick = { showTopicPicker = true },
-                    enabled = count > 0,
-                    modifier = Modifier.testTag("notes-add-topic"),
-                )
-                actions.onKeepInDocument?.let { keep ->
-                    NostosTextAction(
-                        text = stringResource(R.string.documents_keep_action),
-                        onClick = keep,
-                        enabled = count > 0,
-                        modifier = Modifier.testTag("notes-keep-in-document"),
-                    )
-                }
-                NostosTextAction(
-                    text = stringResource(R.string.notes_delete_action),
-                    onClick = { showDeleteDialog = true },
-                    enabled = count > 0,
-                    danger = true,
-                    modifier = Modifier.testTag("notes-delete-selected"),
-                )
-            }
-        }
+        NostosIconAction(
+            label = stringResource(R.string.notes_delete_action),
+            painter = painterResource(R.drawable.ic_trash),
+            onClick = { showDeleteDialog = true },
+            enabled = count > 0,
+            danger = true,
+            modifier = Modifier.weight(1f).testTag("notes-delete-selected"),
+        )
     }
 }

@@ -27,14 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import page.nostos.app.R
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.NostosButton
-import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMultilineField
@@ -81,14 +78,6 @@ fun PassageMarkPill(
                 style = NostosType.detailMuted,
                 color = colors.muted,
             )
-            if (mark.excerpt.isNotBlank()) {
-                Text(
-                    text = passageExcerpt(mark.excerpt, 80),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                    maxLines = 2,
-                )
-            }
         }
         NostosTextAction(
             text = stringResource(R.string.reader_passage_go_to_mark),
@@ -135,22 +124,11 @@ fun PassageDraftSheet(
                     .padding(bottom = NostosSpacing.xScreen),
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.reader_passage_sheet_title),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
-                NostosTextAction(
-                    text = stringResource(R.string.reader_close),
-                    onClick = onDismiss,
-                    enabled = !draft.saving,
-                )
-            }
+            ReaderSheetHeader(
+                title = stringResource(R.string.reader_passage_sheet_title),
+                onClose = onDismiss,
+                closeEnabled = !draft.saving,
+            )
             if (draft.opening.isNotBlank()) {
                 QuoteBlock(
                     text =
@@ -209,26 +187,14 @@ fun PassageDraftSheet(
                     danger = true,
                 )
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-            ) {
-                NostosButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = onDismiss,
-                    enabled = !draft.saving,
-                    style = NostosButtonStyle.Outline,
-                )
-                NostosButton(
-                    text =
-                        stringResource(
-                            if (draft.saving) R.string.pdf_saving else R.string.reader_passage_save,
-                        ),
-                    onClick = onSave,
-                    enabled = !draft.saving && draft.title.isNotBlank(),
-                )
-            }
+            NostosButton(
+                text =
+                    stringResource(
+                        if (draft.saving) R.string.pdf_saving else R.string.reader_passage_save,
+                    ),
+                onClick = onSave,
+                enabled = !draft.saving && draft.title.isNotBlank(),
+            )
         }
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
@@ -107,33 +108,17 @@ class ToReadSemanticsTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.toread_suggestions_title)).assertIsDisplayed()
         composeRule
-            .onAllNodesWithText("Middlemarch")
-            .fetchSemanticsNodes()
-            .isNotEmpty()
-            .let(::assertTrue)
-        composeRule
-            .onAllNodesWithText("George Eliot")
-            .fetchSemanticsNodes()
-            .isNotEmpty()
-            .let(::assertTrue)
-        composeRule
-            .onAllNodesWithContentDescription("Cover of Middlemarch by George Eliot")
-            .fetchSemanticsNodes()
-            .isNotEmpty()
-            .let(::assertTrue)
-        composeRule
-            .onAllNodesWithText(strings.getString(R.string.toread_suggestion_link))
-            .fetchSemanticsNodes()
-            .isNotEmpty()
+            .onNodeWithText("Middlemarch · George Eliot", substring = true)
+            .assertIsDisplayed()
         composeRule
             .onNodeWithText(strings.getString(R.string.toread_suggestion_link))
             .assert(buttonMatcher())
             .performClick()
         composeRule
-            .onNodeWithText(strings.getString(R.string.toread_suggestion_dismiss))
-            .assert(buttonMatcher())
+            .onNodeWithContentDescription(
+                strings.getString(R.string.toread_suggestion_dismiss_title, "Middlemarch"),
+            ).assert(buttonMatcher())
             .performClick()
         assertEquals("wish" to SampleData.summaries.first().id, linked)
         assertEquals("wish" to SampleData.summaries.first().id, dismissed)
@@ -241,8 +226,7 @@ class ToReadSemanticsTest {
         var unlinked: String? = null
         setPlainScreen(state = { state }, onUnlink = { unlinked = it })
         composeRule
-            .onAllNodesWithContentDescription(strings.getString(R.string.toread_more_actions))
-            .onFirst()
+            .onNodeWithContentDescription(strings.getString(R.string.toread_row_actions, "Linked Wish"))
             .performClick()
         composeRule.waitForIdle()
         composeRule
@@ -255,8 +239,7 @@ class ToReadSemanticsTest {
         composeRule.runOnIdle { state = linkedState(linkWritesSupported = false) }
         composeRule.waitForIdle()
         composeRule
-            .onAllNodesWithContentDescription(strings.getString(R.string.toread_more_actions))
-            .onFirst()
+            .onNodeWithContentDescription(strings.getString(R.string.toread_row_actions, "Linked Wish"))
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.toread_unlink)).assertDoesNotExist()
@@ -322,13 +305,18 @@ class ToReadSemanticsTest {
         var opened: String? = null
         setPlainScreen(state = { state }, onOpenAcquire = { opened = it })
         composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.toread_row_actions, "Wanted Classic"))
+            .performClick()
+        composeRule
             .onNodeWithText(strings.getString(R.string.toread_acquire_action))
-            .assert(buttonMatcher())
             .performClick()
         assertEquals("wish", opened)
 
         composeRule.runOnIdle { state = unownedState(linkWritesSupported = false) }
         composeRule.waitForIdle()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.toread_row_actions, "Wanted Classic"))
+            .performClick()
         composeRule.onNodeWithText(strings.getString(R.string.toread_acquire_action)).assertDoesNotExist()
     }
 
@@ -504,6 +492,6 @@ class ToReadSemanticsTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.toread_suggestions_title)).assertDoesNotExist()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_suggestion_link)).assertDoesNotExist()
     }
 }

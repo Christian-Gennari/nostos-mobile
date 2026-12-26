@@ -21,7 +21,6 @@ import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
-import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.PendingBook

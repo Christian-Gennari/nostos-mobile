@@ -647,6 +647,7 @@ class UxParityScreenshotsTest {
                             onStrengthSelect = {},
                             onDepthSelect = {},
                             onClearScope = {},
+                            onReset = {},
                             onClose = {},
                         )
                     }

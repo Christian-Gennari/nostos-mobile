@@ -120,7 +120,11 @@ class DocumentSemanticsTest {
             }
         }
         composeRule.onNodeWithTag("document-title").assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.documents_continue_in_nostos)).assertIsDisplayed().performClick()
+        composeRule
+            .onNodeWithContentDescription(
+                strings.getString(R.string.documents_continue_in_nostos),
+            ).assertIsDisplayed()
+            .performClick()
         assertEquals(1, continued)
 
         composeRule.onNodeWithText("Section one").assertIsDisplayed()
@@ -144,7 +148,8 @@ class DocumentSemanticsTest {
         composeRule.onNodeWithTag("document-notes-heading").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("The soul is immortal.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("document-note-open-$noteId").performScrollTo().performClick()
-        composeRule.onNodeWithTag("document-note-remove-$noteId").performScrollTo().performClick()
+        composeRule.onNodeWithTag("document-note-menu-$noteId").performScrollTo().performClick()
+        composeRule.onNodeWithTag("document-note-remove-$noteId").performClick()
         composeRule.waitForIdle()
         assertEquals(noteId, openedNote?.noteId)
         assertEquals(noteId, removedNote)

@@ -166,9 +166,6 @@ class PdfReaderScreenTest {
         var pageNote = 0
         var dark = 0
         var single = 0
-        var zoomIn = 0
-        var zoomOut = 0
-        var fit = 0
         val actions =
             PdfReaderActions(
                 back = { back += 1 },
@@ -178,9 +175,6 @@ class PdfReaderScreenTest {
                 openPageNoteEditor = { pageNote += 1 },
                 toggleDarkReading = { dark += 1 },
                 toggleSinglePage = { single += 1 },
-                zoomIn = { zoomIn += 1 },
-                zoomOut = { zoomOut += 1 },
-                fitWidth = { fit += 1 },
             )
         setScreen(
             state = readyState(),
@@ -218,13 +212,6 @@ class PdfReaderScreenTest {
         composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
         composeRule.onNodeWithText(string(R.string.pdf_single_page_action)).performClick()
         assertEquals(1, single)
-
-        composeRule.onNodeWithText(string(R.string.pdf_fit_width)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_zoom_in)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_zoom_out)).performClick()
-        assertEquals(1, fit)
-        assertEquals(1, zoomIn)
-        assertEquals(1, zoomOut)
 
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         assertEquals(1, back)
@@ -363,22 +350,21 @@ class PdfReaderScreenTest {
                     askNostos = { ask += 1 },
                 ),
         )
-        composeRule.onNodeWithText("Selected words").assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_amber)).assertIsDisplayed().performClick()
         assertEquals("amber", pen)
         composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_sage)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_sky)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_rose)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.pdf_add_note)).performClick()
-        composeRule.onNodeWithText(string(R.string.pdf_save_passage)).performClick()
-        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_action_add_note)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_action_save_passage)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.action_cancel)).performClick()
         composeRule.onNodeWithText(string(R.string.reader_action_ask)).performClick()
         assertEquals(1, addNote)
         assertEquals(1, savePassage)
         assertEquals(1, cancel)
         assertEquals(1, ask)
 
-        composeRule.onNodeWithText(string(R.string.pdf_copy)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_copy)).performClick()
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(
             "Selected words",
@@ -436,7 +422,7 @@ class PdfReaderScreenTest {
         composeRule.onNodeWithText(string(R.string.notes_delete_action)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.action_save)).assertIsEnabled().performClick()
         assertEquals(1, saved)
-        composeRule.onNodeWithText(string(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_close)).performClick()
         assertEquals(1, dismissed)
     }
 
@@ -476,16 +462,13 @@ class PdfReaderScreenTest {
         )
         composeRule.onNodeWithText(string(R.string.pdf_view_settings_title)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.pdf_zoom_percent, 125)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.pdf_settings_rotation_value, 90)).assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.pdf_rotate_left)).performClick()
-        composeRule.onNodeWithText(string(R.string.pdf_rotate_reset)).performClick()
-        composeRule.onNodeWithText(string(R.string.pdf_rotate_right)).performClick()
+        composeRule.onNodeWithText(string(R.string.pdf_settings_rotation_degrees, 90)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_left_description)).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_right_description)).performClick()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_reset_description)).performClick()
-        assertEquals(2, left)
-        assertEquals(2, right)
-        assertEquals(2, reset)
+        assertEquals(1, left)
+        assertEquals(1, right)
+        assertEquals(1, reset)
         composeRule
             .onAllNodesWithContentDescription(string(R.string.pdf_zoom_in))
             .onLast()
@@ -506,7 +489,7 @@ class PdfReaderScreenTest {
         assertEquals(false, inverted)
         composeRule.onNodeWithText(string(R.string.pdf_page_colour_inverted)).performClick()
         assertEquals(true, inverted)
-        composeRule.onNodeWithText(string(R.string.reader_close)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_close)).performClick()
         assertEquals(1, close)
     }
 
@@ -637,7 +620,7 @@ class PdfReaderScreenTest {
                 )
             }
         }
-        composeRule.onNodeWithText(string(R.string.reader_action_complete_passage)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_action_complete_passage)).performClick()
         assertEquals(1, markSelection)
 
         composeRule.runOnIdle {

@@ -284,10 +284,10 @@ fun BrainTopicDetailView(
                             onKind = { showKindPicker = true },
                             onShowOnMap = { onShowOnMap(detail.topic.id) },
                             onDelete = { onDeleteTopic(detail.topic) },
+                            onSelectNotes = selection.onToggleSelecting.takeIf { detail.notes.isNotEmpty() },
                         )
                     }
                     ScreenTitle(text = detail.topic.name)
-                    Spacer(Modifier.padding(top = NostosSpacing.small))
                     val notesCountLabel =
                         if (detail.withTopicId != null) {
                             pluralStringResource(
@@ -301,13 +301,27 @@ fun BrainTopicDetailView(
                         }
                     val booksCountLabel =
                         pluralStringResource(R.plurals.brain_topic_books_count, detail.bookCount, detail.bookCount)
-                    Text(
-                        text = stringResource(R.string.book_meta_join, notesCountLabel, booksCountLabel),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
+                    ) {
+                        if (detail.kind != null || state.canWriteTopics) {
+                            BrainKindPill(
+                                kind = detail.kind,
+                                onClick = { showKindPicker = true },
+                                modifier = Modifier.testTag("brain-topic-kind-pill"),
+                                enabled = state.canWriteTopics,
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.book_meta_join, notesCountLabel, booksCountLabel),
+                            modifier = Modifier.weight(1f),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
                     detail.withTopicName?.let { withName ->
-                        Spacer(Modifier.padding(top = NostosSpacing.small))
                         NostosChip(
                             label = stringResource(R.string.brain_topic_shared_with, withName),
                             selected = true,
@@ -315,13 +329,6 @@ fun BrainTopicDetailView(
                             removable = true,
                         )
                     }
-                    Spacer(Modifier.padding(top = NostosSpacing.medium))
-                    BrainKindPill(
-                        kind = detail.kind,
-                        onClick = { showKindPicker = true },
-                        modifier = Modifier.testTag("brain-topic-kind-pill"),
-                        enabled = state.canWriteTopics,
-                    )
                     if (state.topicSaveError) {
                         HelpNotice(
                             title = stringResource(R.string.error_local_title),
@@ -338,15 +345,8 @@ fun BrainTopicDetailView(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = NostosSpacing.screen)
-                            .padding(top = NostosSpacing.large),
+                            .padding(top = NostosSpacing.small),
                 ) {
-                    Text(
-                        text = stringResource(R.string.brain_topic_words_heading),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text,
-                    )
-                    Spacer(Modifier.padding(top = NostosSpacing.small))
                     if (editingWords && state.canWriteTopics) {
                         NostosMultilineField(
                             value = wordsDraft,
@@ -377,6 +377,7 @@ fun BrainTopicDetailView(
                     } else {
                         val description = detail.topic.description?.takeIf { it.isNotBlank() }
                         if (description != null) {
+                            val editLabel = stringResource(R.string.brain_topic_words_edit)
                             Column(
                                 modifier =
                                     Modifier
@@ -385,6 +386,7 @@ fun BrainTopicDetailView(
                                             if (state.canWriteTopics) {
                                                 Modifier.clickable(
                                                     role = Role.Button,
+                                                    onClickLabel = editLabel,
                                                     onClick = {
                                                         wordsDraft = description
                                                         editingWords = true
@@ -393,25 +395,17 @@ fun BrainTopicDetailView(
                                             } else {
                                                 Modifier
                                             },
-                                        ),
-                                verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                                        ).heightIn(min = NostosSizes.touchTarget)
+                                        .testTag("brain-topic-words"),
+                                verticalArrangement = Arrangement.spacedBy(NostosSpacing.small, Alignment.CenterVertically),
                             ) {
                                 description.split(PARAGRAPH_BREAK).filter { it.isNotBlank() }.forEach { paragraph ->
                                     Text(
                                         text = paragraph.trim(),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.muted,
+                                        style = NostosType.readingBody,
+                                        color = colors.text,
                                     )
                                 }
-                            }
-                            if (state.canWriteTopics) {
-                                NostosTextAction(
-                                    text = stringResource(R.string.brain_topic_words_edit),
-                                    onClick = {
-                                        wordsDraft = description
-                                        editingWords = true
-                                    },
-                                )
                             }
                         } else if (state.canWriteTopics) {
                             NostosTextAction(
@@ -426,28 +420,22 @@ fun BrainTopicDetailView(
                     }
                 }
             }
-            item(key = "topic-often-with") {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = NostosSpacing.screen)
-                            .padding(top = NostosSpacing.large),
-                ) {
-                    Text(
-                        text = stringResource(R.string.brain_topic_often_with),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text,
-                    )
-                    Spacer(Modifier.padding(top = NostosSpacing.small))
-                    if (detail.oftenWith.isEmpty()) {
+            if (detail.oftenWith.isNotEmpty()) {
+                item(key = "topic-often-with") {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = NostosSpacing.screen)
+                                .padding(top = NostosSpacing.large),
+                    ) {
                         Text(
-                            text = stringResource(R.string.brain_topic_often_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.muted,
+                            text = stringResource(R.string.brain_topic_often_with),
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.text,
                         )
-                    } else {
+                        Spacer(Modifier.padding(top = NostosSpacing.small))
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
@@ -473,14 +461,6 @@ fun BrainTopicDetailView(
                             }
                         }
                     }
-                    Spacer(Modifier.padding(top = NostosSpacing.medium))
-                    NostosButton(
-                        text = stringResource(R.string.brain_topic_show_on_map),
-                        onClick = { onShowOnMap(detail.topic.id) },
-                        style = NostosButtonStyle.Outline,
-                        leadingIcon = painterResource(R.drawable.ic_graph),
-                        modifier = Modifier.testTag("brain-topic-show-on-map"),
-                    )
                 }
             }
             if (detail.usedIn.isNotEmpty()) {
@@ -512,11 +492,6 @@ fun BrainTopicDetailView(
                         modifier = Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.text,
-                    )
-                    NostosTextAction(
-                        text = stringResource(R.string.notes_select_action),
-                        onClick = selection.onToggleSelecting,
-                        modifier = Modifier.testTag("brain-topic-select-toggle"),
                     )
                 }
             }

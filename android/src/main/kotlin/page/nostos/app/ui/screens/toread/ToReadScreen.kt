@@ -2,11 +2,8 @@ package page.nostos.app.ui.screens.toread
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,15 +29,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
@@ -51,9 +51,7 @@ import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
-import page.nostos.app.ui.components.NostosChip
-import page.nostos.app.ui.components.NostosCompactButton
-import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMultilineField
@@ -61,7 +59,7 @@ import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
-import page.nostos.app.ui.components.QuietNotice
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.SectionHeading
@@ -134,7 +132,6 @@ fun ToReadScreen(
             ) {
                 item(key = "toread-header") {
                     ToReadHeader(
-                        state = state,
                         onBack = onBack,
                         onAdd = onAdd,
                     )
@@ -209,12 +206,10 @@ fun ToReadScreen(
                             ) { index, entry ->
                                 ToReadRow(
                                     entry = entry,
-                                    books = state.books,
                                     canMoveUp = index > 0,
                                     canMoveDown = index < state.nextUp.lastIndex,
                                     canUnlink = state.linkWritesSupported,
                                     canAcquire = state.linkWritesSupported,
-                                    prominent = index == 0,
                                     onOpen = { onOpenEntry(entry) },
                                     onEdit = { onEdit(entry.entry.id) },
                                     onLinkSuggested = { bookId -> onLinkSuggested(entry.entry.id, bookId) },
@@ -241,12 +236,10 @@ fun ToReadScreen(
                             ) { entry ->
                                 ToReadRow(
                                     entry = entry,
-                                    books = state.books,
                                     canMoveUp = false,
                                     canMoveDown = false,
                                     canUnlink = state.linkWritesSupported,
                                     canAcquire = state.linkWritesSupported,
-                                    prominent = false,
                                     onOpen = { onOpenEntry(entry) },
                                     onEdit = { onEdit(entry.entry.id) },
                                     onLinkSuggested = { bookId -> onLinkSuggested(entry.entry.id, bookId) },
@@ -323,7 +316,6 @@ private fun ToReadSectionHeading(
 
 @Composable
 private fun ToReadHeader(
-    state: ToReadUiState,
     onBack: () -> Unit,
     onAdd: () -> Unit,
 ) {
@@ -337,30 +329,23 @@ private fun ToReadHeader(
                 text = stringResource(R.string.toread_title),
                 modifier = Modifier.weight(1f),
             )
-            NostosIconButton(
+            NostosTopBarIconButton(
                 painter = painterResource(R.drawable.ic_plus),
                 contentDescription = stringResource(R.string.toread_add),
                 onClick = onAdd,
             )
         }
-        if (state.pendingCount > 0) {
-            Spacer(Modifier.height(NostosSpacing.small))
-            QuietNotice(text = stringResource(R.string.toread_pending_notice))
-        }
         Spacer(Modifier.height(NostosSpacing.small))
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ToReadRow(
     entry: ToReadEntry,
-    books: List<BookSummary>,
     canMoveUp: Boolean,
     canMoveDown: Boolean,
     canUnlink: Boolean,
     canAcquire: Boolean,
-    prominent: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onLinkSuggested: (String) -> Unit,
@@ -373,7 +358,6 @@ private fun ToReadRow(
     onDelete: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val haptics = rememberNostosHaptics()
     val item = entry.entry
     val book = entry.book
     val linkedId = item.bookId ?: item.linkedBookId
@@ -383,185 +367,160 @@ private fun ToReadRow(
         } else {
             stringResource(R.string.toread_edit)
         }
-    var menuOpen by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = NostosSizes.touchTarget)
-                    .clickable(
-                        onClickLabel = openLabel,
-                        role = Role.Button,
-                        onClick = onOpen,
-                    ).semantics(mergeDescendants = true) { role = Role.Button },
-        ) {
-            BookCover(
-                bookId = book?.id ?: item.id,
-                coverVersion = book?.coverVersion,
-                title = item.title,
-                author = item.author,
-                modifier = Modifier.width(NostosSizes.rowCoverWidth),
-                contentDescription = coverDescription(item.title, item.author),
-            )
-            Spacer(Modifier.width(NostosSpacing.medium))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
+    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = NostosSizes.touchTarget)
+                        .clickable(
+                            onClickLabel = openLabel,
+                            role = Role.Button,
+                            onClick = onOpen,
+                        ).semantics(mergeDescendants = true) { role = Role.Button },
+            ) {
+                BookCover(
+                    bookId = book?.id ?: item.id,
+                    coverVersion = book?.coverVersion,
+                    title = item.title,
+                    author = item.author,
+                    modifier = Modifier.width(NostosSizes.rowCoverWidth),
+                    contentDescription = coverDescription(item.title, item.author),
                 )
-                if (!item.author.isNullOrBlank()) {
+                Spacer(Modifier.width(NostosSpacing.medium))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.author.orEmpty(),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.muted,
-                    )
-                }
-                if (!item.notes.isNullOrBlank()) {
-                    Text(
-                        text = item.notes.orEmpty(),
-                        modifier = Modifier.padding(top = NostosSpacing.small),
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = item.title,
+                        style = MaterialTheme.typography.titleMedium,
                         color = colors.text,
                     )
-                }
-                if (!item.recommendedBy.isNullOrBlank()) {
-                    Text(
-                        text = stringResource(R.string.toread_recommended_by, item.recommendedBy.orEmpty()),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-                if (!item.isbn.isNullOrBlank()) {
-                    Text(
-                        text = stringResource(R.string.toread_isbn, item.isbn.orEmpty()),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-                if (linkedId != null && book == null) {
-                    Text(
-                        text = stringResource(R.string.toread_linked_not_on_phone),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-                if (item.pendingSync) {
-                    Text(
-                        text = stringResource(R.string.toread_syncing),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
+                    if (!item.author.isNullOrBlank()) {
+                        Text(
+                            text = item.author.orEmpty(),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = NostosType.detailMuted,
+                            color = colors.muted,
+                        )
+                    }
+                    if (!item.notes.isNullOrBlank()) {
+                        Text(
+                            text = item.notes.orEmpty(),
+                            modifier = Modifier.padding(top = NostosSpacing.small),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (!item.recommendedBy.isNullOrBlank()) {
+                        Text(
+                            text = stringResource(R.string.toread_recommended_by, item.recommendedBy.orEmpty()),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
+                    if (linkedId != null && book == null) {
+                        Text(
+                            text = stringResource(R.string.toread_linked_not_on_phone),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
+                    if (item.pendingSync) {
+                        Text(
+                            text = stringResource(R.string.toread_syncing),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
+                    }
                 }
             }
+            ToReadRowMenu(
+                title = item.title,
+                nextUp = item.isNextUp,
+                canMoveUp = canMoveUp,
+                canMoveDown = canMoveDown,
+                onAcquire = onAcquire.takeIf { linkedId == null && canAcquire },
+                onUnlink = onUnlink.takeIf { linkedId != null && canUnlink },
+                onToggleNextUp = onToggleNextUp,
+                onMoveUp = onMoveUp,
+                onMoveDown = onMoveDown,
+                onEdit = onEdit,
+                onDelete = onDelete,
+            )
         }
         ToReadSuggestions(
             entry = entry,
-            books = books,
             onLink = { suggestion -> onLinkSuggested(suggestion.id) },
             onDismiss = { suggestion -> onDismissSuggestion(suggestion.id) },
         )
-        if (linkedId == null && canAcquire) {
-            NostosCompactButton(
-                text = stringResource(R.string.toread_acquire_action),
-                onClick = onAcquire,
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style =
-                    if (prominent) {
-                        NostosButtonStyle.Primary
-                    } else {
-                        NostosButtonStyle.Outline
-                    },
+        LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
+    }
+}
+
+/** Everything that can be done with one entry, behind one button. */
+@Composable
+private fun ToReadRowMenu(
+    title: String,
+    nextUp: Boolean,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onAcquire: (() -> Unit)?,
+    onUnlink: (() -> Unit)?,
+    onToggleNextUp: (Boolean) -> Unit,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val haptics = rememberNostosHaptics()
+    var open by remember { mutableStateOf(false) }
+    val choose: (() -> Unit) -> () -> Unit = { action ->
+        {
+            open = false
+            haptics.tapSelection()
+            action()
+        }
+    }
+    Box {
+        NostosTopBarIconButton(
+            painter = painterResource(R.drawable.ic_more_vertical),
+            contentDescription = stringResource(R.string.toread_row_actions, title),
+            onClick = { open = true },
+            tint = NostosTheme.colors.muted,
+        )
+        NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onAcquire != null) {
+                NostosMenuItem(text = stringResource(R.string.toread_acquire_action), onClick = choose(onAcquire))
+            }
+            NostosMenuItem(
+                text = stringResource(if (nextUp) R.string.toread_make_someday else R.string.toread_make_next_up),
+                onClick = choose { onToggleNextUp(!nextUp) },
+            )
+            if (canMoveUp) {
+                NostosMenuItem(text = stringResource(R.string.brain_kinds_move_up_short), onClick = choose(onMoveUp))
+            }
+            if (canMoveDown) {
+                NostosMenuItem(text = stringResource(R.string.brain_kinds_move_down_short), onClick = choose(onMoveDown))
+            }
+            if (onUnlink != null) {
+                NostosMenuItem(text = stringResource(R.string.toread_unlink), onClick = choose(onUnlink))
+            }
+            NostosMenuItem(text = stringResource(R.string.toread_edit), onClick = choose(onEdit))
+            NostosMenuItem(
+                text = stringResource(R.string.toread_delete),
+                onClick = {
+                    open = false
+                    haptics.confirmAction()
+                    onDelete()
+                },
+                danger = true,
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlowRow(
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                NostosChip(
-                    label = stringResource(R.string.toread_next_up_toggle),
-                    selected = item.isNextUp,
-                    onClick = {
-                        haptics.tapSelection()
-                        onToggleNextUp(!item.isNextUp)
-                    },
-                )
-                if (item.isNextUp) {
-                    NostosIconButton(
-                        painter = painterResource(R.drawable.ic_arrow_up),
-                        contentDescription = stringResource(R.string.toread_move_up, item.title),
-                        onClick = {
-                            haptics.tapSelection()
-                            onMoveUp()
-                        },
-                        enabled = canMoveUp,
-                        tint = colors.muted,
-                    )
-                    NostosIconButton(
-                        painter = painterResource(R.drawable.ic_arrow_down),
-                        contentDescription = stringResource(R.string.toread_move_down, item.title),
-                        onClick = {
-                            haptics.tapSelection()
-                            onMoveDown()
-                        },
-                        enabled = canMoveDown,
-                        tint = colors.muted,
-                    )
-                }
-            }
-            Box {
-                NostosIconButton(
-                    painter = painterResource(R.drawable.ic_more_vertical),
-                    contentDescription = stringResource(R.string.toread_more_actions),
-                    onClick = { menuOpen = true },
-                    tint = colors.muted,
-                )
-                NostosMenu(
-                    expanded = menuOpen,
-                    onDismissRequest = { menuOpen = false },
-                ) {
-                    if (linkedId != null && canUnlink) {
-                        NostosMenuItem(
-                            text = stringResource(R.string.toread_unlink),
-                            onClick = {
-                                menuOpen = false
-                                haptics.tapSelection()
-                                onUnlink()
-                            },
-                        )
-                    }
-                    NostosMenuItem(
-                        text = stringResource(R.string.toread_edit),
-                        onClick = {
-                            menuOpen = false
-                            onEdit()
-                        },
-                    )
-                    NostosMenuItem(
-                        text = stringResource(R.string.toread_delete),
-                        onClick = {
-                            menuOpen = false
-                            haptics.confirmAction()
-                            onDelete()
-                        },
-                        danger = true,
-                    )
-                }
-            }
-        }
-        LineDivider(modifier = Modifier.padding(top = NostosSpacing.xSmall))
     }
 }
 
@@ -630,6 +589,10 @@ private fun ToReadEditSheet(
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
+    var detailsOpen by rememberSaveable(editing.id) { mutableStateOf(false) }
+    val showDetails =
+        detailsOpen || editing.scannerOpen || editing.recommendedBy.isNotBlank() ||
+            editing.isbn.isNotBlank() || editing.bookId != null
     NostosSheet(onDismissRequest = onCancel) {
         Column(
             modifier =
@@ -641,16 +604,26 @@ private fun ToReadEditSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xLarge),
         ) {
-            Text(
-                text =
-                    stringResource(
-                        if (editing.id == null) R.string.toread_edit_add_title else R.string.toread_edit_title,
-                    ),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
-            )
-            Spacer(Modifier.height(NostosSpacing.large))
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text =
+                        stringResource(
+                            if (editing.id == null) R.string.toread_edit_add_title else R.string.toread_edit_title,
+                        ),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                if (!showDetails) {
+                    NostosTopBarIconButton(
+                        painter = painterResource(R.drawable.ic_barcode),
+                        contentDescription = stringResource(R.string.capture_scan_open),
+                        onClick = onOpenScanner,
+                        enabled = !editing.saving,
+                    )
+                }
+            }
+            Spacer(Modifier.height(NostosSpacing.medium))
             NostosTextField(
                 value = editing.title,
                 onValueChange = onTitleChange,
@@ -679,20 +652,6 @@ private fun ToReadEditSheet(
                 supportingText = stringResource(R.string.toread_notes_becomes_note),
             )
             Spacer(Modifier.height(NostosSpacing.medium))
-            NostosTextField(
-                value = editing.recommendedBy,
-                onValueChange = onRecommendedByChange,
-                label = stringResource(R.string.toread_field_recommended_by),
-            )
-            Spacer(Modifier.height(NostosSpacing.medium))
-            ToReadIsbnField(
-                editing = editing,
-                onIsbnChange = onIsbnChange,
-                onOpenScanner = onOpenScanner,
-                onCloseScanner = onCloseScanner,
-                onBarcodeScanned = onBarcodeScanned,
-            )
-            Spacer(Modifier.height(NostosSpacing.medium))
             Row(
                 modifier =
                     Modifier
@@ -719,37 +678,60 @@ private fun ToReadEditSheet(
                     onCheckedChange = null,
                 )
             }
-            Spacer(Modifier.height(NostosSpacing.small))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.toread_field_link_book),
-                        style = NostosType.detailMuted,
-                        color = colors.muted,
-                    )
-                    Text(
-                        text = editing.bookTitle ?: stringResource(R.string.toread_no_book),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.text,
-                    )
+            if (showDetails) {
+                Spacer(Modifier.height(NostosSpacing.medium))
+                NostosTextField(
+                    value = editing.recommendedBy,
+                    onValueChange = onRecommendedByChange,
+                    label = stringResource(R.string.toread_field_recommended_by),
+                )
+                Spacer(Modifier.height(NostosSpacing.medium))
+                ToReadIsbnField(
+                    editing = editing,
+                    onIsbnChange = onIsbnChange,
+                    onOpenScanner = onOpenScanner,
+                    onCloseScanner = onCloseScanner,
+                    onBarcodeScanned = onBarcodeScanned,
+                )
+                Spacer(Modifier.height(NostosSpacing.small))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.toread_field_link_book),
+                            style = NostosType.detailMuted,
+                            color = colors.muted,
+                        )
+                        Text(
+                            text = editing.bookTitle ?: stringResource(R.string.toread_no_book),
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.text,
+                        )
+                    }
+                    if (editing.id != null && editing.bookId != null && canUnlink) {
+                        NostosTextAction(
+                            text = stringResource(R.string.toread_unlink),
+                            onClick = onUnlink,
+                        )
+                    }
                 }
-                if (editing.id != null && editing.bookId != null && canUnlink) {
-                    NostosTextAction(
-                        text = stringResource(R.string.toread_unlink),
-                        onClick = onUnlink,
-                    )
-                }
+                BookSelector(
+                    editing = editing,
+                    books = books,
+                    showNone = editing.id == null || editing.bookId == null || canUnlink,
+                    onSelectBook = onSelectBook,
+                )
+            } else {
+                NostosListAction(
+                    text = stringResource(R.string.toread_more_details),
+                    onClick = { detailsOpen = true },
+                    trailing = painterResource(R.drawable.ic_caret_down),
+                    modifier = Modifier.testTag("toread-more-details"),
+                )
             }
-            BookSelector(
-                editing = editing,
-                books = books,
-                showNone = editing.id == null || editing.bookId == null || canUnlink,
-                onSelectBook = onSelectBook,
-            )
             if (editing.failed) {
                 HelpNotice(
                     title = stringResource(R.string.toread_save_failed),

@@ -12,7 +12,9 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
@@ -37,7 +39,6 @@ import page.nostos.app.data.LibraryView
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.theme.ThemeMode
-import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryCounts
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
@@ -156,9 +157,7 @@ class LibraryActionsUiTest {
 
         composeRule.runOnIdle { state = libraryState(view = LibraryView.List) }
         composeRule.waitForIdle()
-        composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.library_book_actions, "Middlemarch"))
-            .performClick()
+        composeRule.onNode(hasText("Middlemarch") and hasClickAction()).performTouchInput { longClick() }
         assertEquals(listOf(SampleData.MOBY_ID, SampleData.MIDDLEMARCH_ID, SampleData.MIDDLEMARCH_ID), quickActions)
 
         composeRule.runOnIdle {
@@ -173,22 +172,24 @@ class LibraryActionsUiTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("library-quick-actions").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick-status-reading").performClick()
+        composeRule
+            .onNode(
+                hasText(strings.getString(R.string.library_status_finished)) and hasAnyAncestor(hasTestTag("quick-status")),
+            ).performClick()
         composeRule.onNodeWithTag("quick-favourite").performClick()
         composeRule.onNodeWithContentDescription(strings.resources.getQuantityString(R.plurals.library_rate_stars, 4, 4)).performClick()
         composeRule.onNodeWithTag("quick-collections").performClick()
         composeRule.onNodeWithTag("quick-select").performClick()
         composeRule.onNodeWithTag("quick-delete").performClick()
-        composeRule.onNodeWithTag("quick-open").performClick()
         composeRule.waitForIdle()
-        assertEquals(listOf(SampleData.MOBY_ID to ReadingStatus.Reading), status)
+        assertEquals(listOf(SampleData.MOBY_ID to ReadingStatus.Finished), status)
         assertEquals(listOf(SampleData.MOBY_ID to true), favourite)
         assertEquals(listOf(SampleData.MOBY_ID to 4), rating)
         assertEquals(listOf(SampleData.MOBY_ID), collections)
         assertEquals(listOf(SampleData.MOBY_ID), selected)
         assertEquals(listOf(SampleData.MOBY_ID), deleted)
-        assertEquals(listOf(SampleData.MOBY_ID), opened)
-        assertEquals(1, dismissed)
+        assertTrue(opened.isEmpty())
+        assertEquals(0, dismissed)
 
         composeRule.runOnIdle {
             state =
@@ -206,7 +207,7 @@ class LibraryActionsUiTest {
         composeRule.onNodeWithTag("quick-collections").assertDoesNotExist()
         composeRule.onNodeWithTag("quick-delete").assertDoesNotExist()
         composeRule.onNodeWithTag("quick-select").assertExists()
-        composeRule.onNodeWithTag("quick-status-unread").assertExists()
+        composeRule.onNodeWithTag("quick-status").assertExists()
         assertEquals(0, dismissedCollections)
     }
 
@@ -284,9 +285,11 @@ class LibraryActionsUiTest {
         val counted = { labelRes: Int, count: Int ->
             strings.getString(R.string.library_filter_counted, strings.getString(labelRes), count)
         }
-        composeRule.onNodeWithText(strings.getString(R.string.library_sort_recently_finished)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.library_sort_highest_rated)).performClick()
+        composeRule.onNodeWithTag("library-sort").performClick()
         composeRule.onNodeWithText(strings.getString(R.string.library_sort_author)).assertExists()
+        composeRule.onNodeWithText(strings.getString(R.string.library_sort_recently_finished)).performClick()
+        composeRule.onNodeWithTag("library-sort").performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.library_sort_highest_rated)).performClick()
         assertEquals(listOf(LibrarySort.RecentlyFinished, LibrarySort.HighestRated), sorts)
 
         composeRule
@@ -405,6 +408,7 @@ class LibraryActionsUiTest {
                     .copy(selecting = true, selectedIds = setOf(SampleData.MIDDLEMARCH_ID, SampleData.MOBY_ID))
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("selection-add-collection").performClick()
         composeRule.onNodeWithTag("selection-remove-collection").performClick()
         assertEquals(1, removed.size)
 

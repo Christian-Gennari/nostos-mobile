@@ -1514,7 +1514,6 @@ private fun BookDestination(
             onOpenEditDetails = viewModel::openEditDetails,
             onRate = viewModel::rate,
             onRateEdition = viewModel::rateEdition,
-            onEditionRatingAction = viewModel::toggleEditionRatingAction,
             onToggleFavourite = viewModel::toggleFavourite,
             onOpenReview = viewModel::openReviewEditor,
             onReviewDraftChange = viewModel::updateReviewDraft,

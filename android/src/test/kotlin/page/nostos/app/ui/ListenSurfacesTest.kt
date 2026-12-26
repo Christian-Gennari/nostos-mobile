@@ -2,6 +2,7 @@ package page.nostos.app.ui
 
 import android.app.Application
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -24,7 +25,7 @@ import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteGroup
 import page.nostos.app.ui.screens.notes.NoteTopic
 import page.nostos.app.ui.screens.notes.NotesGrouping
-import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesPlace
 import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.simpleHtmlToText
@@ -109,7 +110,7 @@ class ListenSurfacesTest {
         composeRule.onNodeWithText(strings.getString(R.string.book_action_listen)).performClick()
         assertEquals(SampleData.MEDITATIONS_ID, listened)
         composeRule
-            .onNodeWithText(strings.getString(R.string.book_action_continue_reading))
+            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
             .performScrollTo()
             .performClick()
         assertEquals(SampleData.MIDDLEMARCH_ID, handoff)
@@ -145,7 +146,7 @@ class ListenSurfacesTest {
             }
         }
         composeRule
-            .onNodeWithText(strings.getString(R.string.book_action_continue_listening))
+            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
             .performScrollTo()
             .performClick()
         assertEquals(SampleData.MIDDLEMARCH_AUDIO_ID, handoff)
@@ -170,11 +171,10 @@ class ListenSurfacesTest {
             )
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
-                NotesScreen(
+                NotesPlace(
                     state = state,
                     onQueryChange = {},
                     onGroupingSelect = {},
-                    onClearTopicFocus = {},
                     onOpenNote = { _, _ -> },
                     onEditNote = {},
                     onDeleteNote = {},
@@ -182,7 +182,7 @@ class ListenSurfacesTest {
                     onEditTextChange = {},
                     onSaveEdit = {},
                     onCancelEdit = {},
-                    onClearSearchAndTopic = {},
+                    onClearListFilters = {},
                     onOpenLibrary = {},
                     onRetry = {},
                     onPlayClip = { played = it },

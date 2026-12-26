@@ -1,0 +1,176 @@
+package page.nostos.app.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import page.nostos.app.R
+import page.nostos.app.ui.theme.NostosSizes
+import page.nostos.app.ui.theme.NostosSpacing
+import page.nostos.app.ui.theme.NostosTheme
+
+/** One action in a sheet: a quiet icon, plain words and an optional trailing value. */
+@Composable
+fun NostosListAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    painter: Painter? = null,
+    value: String? = null,
+    danger: Boolean = false,
+    enabled: Boolean = true,
+    trailing: Painter? = null,
+) {
+    val colors = NostosTheme.colors
+    val content =
+        when {
+            !enabled -> colors.lightText
+            danger -> colors.error
+            else -> colors.text
+        }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(vertical = NostosSpacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.large),
+    ) {
+        if (painter != null) {
+            Icon(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.navIconSize),
+                tint = if (danger) colors.error else colors.muted,
+            )
+        }
+        // With very large text the value moves under its name instead of squeezing it.
+        val stacked = value != null && LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = content,
+            )
+            if (stacked) {
+                Text(
+                    text = value.orEmpty(),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.lightText,
+                )
+            }
+        }
+        if (value != null && !stacked) {
+            Text(
+                text = value,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.lightText,
+                textAlign = TextAlign.End,
+            )
+        }
+        if (trailing != null) {
+            Icon(
+                painter = trailing,
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.choiceTrailSize),
+                tint = colors.lightText,
+            )
+        }
+    }
+}
+
+/** A setting on one line: its name, what it is now, and a menu to change it. */
+@Composable
+fun NostosValueRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(role = Role.DropdownList, onClick = { open = true }),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.text,
+        )
+        Spacer(Modifier.width(NostosSpacing.large))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            ) {
+                Text(
+                    text = value,
+                    modifier = Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
+                    textAlign = TextAlign.End,
+                )
+                Icon(
+                    painter = painterResource(R.drawable.ic_caret_down),
+                    contentDescription = null,
+                    modifier = Modifier.size(NostosSizes.choiceTrailSize),
+                    tint = colors.lightText,
+                )
+            }
+            NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+                menu { open = false }
+            }
+        }
+    }
+}
+
+/** Two choices on one line; with very large text they stack instead of squeezing. */
+@Composable
+fun NostosActionPair(
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(NostosSpacing.small)) {
+            first()
+            second()
+        }
+    } else {
+        Row(modifier = modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium)) {
+            Box(modifier = Modifier.weight(1f)) { first() }
+            Box(modifier = Modifier.weight(1f)) { second() }
+        }
+    }
+}

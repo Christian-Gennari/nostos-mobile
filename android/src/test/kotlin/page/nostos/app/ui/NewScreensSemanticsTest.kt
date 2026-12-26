@@ -8,8 +8,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -23,6 +21,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -54,7 +53,7 @@ import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteGroup
 import page.nostos.app.ui.screens.notes.NoteTopic
 import page.nostos.app.ui.screens.notes.NotesGrouping
-import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesPlace
 import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.search.SearchNoteResult
 import page.nostos.app.ui.screens.search.SearchScreen
@@ -67,8 +66,6 @@ import page.nostos.shared.repository.AnnotationSearchHit
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
-import page.nostos.shared.repository.ReadingStatus
-import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -297,9 +294,10 @@ class NewScreensSemanticsTest {
         assertOneHeading()
         composeRule.onNodeWithText(strings.getString(R.string.nav_library)).assert(headingMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.library_show_list))
+            .onNodeWithContentDescription(strings.getString(R.string.library_more_actions))
             .assert(buttonMatcher())
             .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.library_show_list)).performClick()
         composeRule.runOnIdle { state = state.copy(view = LibraryView.Grid) }
         composeRule.waitForIdle()
         composeRule
@@ -361,9 +359,11 @@ class NewScreensSemanticsTest {
             .performClick()
         assertEquals(1, downloads)
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
-            .performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.book_rating_value, 4)))
+            .onNodeWithContentDescription(
+                strings.getString(R.string.book_rating_open, strings.getString(R.string.book_rating_value, 4)),
+            ).performScrollTo()
+            .assert(buttonMatcher())
+        composeRule.onNodeWithTag("book-details-toggle").performScrollTo().performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_detail_language)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("English").assertExists()
         composeRule.onNodeWithText("EPUB").assertExists()
@@ -388,9 +388,10 @@ class NewScreensSemanticsTest {
         scrollToTop()
         composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).assert(buttonMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
-            .performScrollTo()
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, strings.getString(R.string.book_rating_none)))
+            .onNodeWithContentDescription(
+                strings.getString(R.string.book_rating_open, strings.getString(R.string.book_rating_none)),
+            ).performScrollTo()
+            .assert(buttonMatcher())
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes))
             .assertDoesNotExist()
@@ -483,11 +484,10 @@ class NewScreensSemanticsTest {
             )
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
-                NotesScreen(
+                NotesPlace(
                     state = state,
                     onQueryChange = {},
                     onGroupingSelect = {},
-                    onClearTopicFocus = {},
                     onOpenNote = { _, _ -> },
                     onEditNote = { id ->
                         state = state.copy(editing = NoteEditState(id, "Quote", "Draft text", "Middlemarch"))
@@ -497,7 +497,7 @@ class NewScreensSemanticsTest {
                     onEditTextChange = {},
                     onSaveEdit = {},
                     onCancelEdit = { state = state.copy(editing = null) },
-                    onClearSearchAndTopic = {},
+                    onClearListFilters = {},
                     onOpenLibrary = {},
                     onRetry = {},
                 )
@@ -505,7 +505,7 @@ class NewScreensSemanticsTest {
         }
         assertOneHeading()
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).assert(headingMatcher())
-        composeRule.onNodeWithText(strings.getString(R.string.notes_group_by_book)).assert(buttonMatcher())
+        composeRule.onNodeWithTag("brain-order-menu").assert(buttonMatcher())
         composeRule
             .onAllNodesWithContentDescription(strings.getString(R.string.notes_more_actions))
             .onFirst()
@@ -540,11 +540,10 @@ class NewScreensSemanticsTest {
         var edited: String? = null
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
-                NotesScreen(
+                NotesPlace(
                     state = notesState(),
                     onQueryChange = {},
                     onGroupingSelect = {},
-                    onClearTopicFocus = {},
                     onOpenNote = { _, _ -> },
                     onEditNote = { edited = it },
                     onDeleteNote = { deleted = it },
@@ -552,7 +551,7 @@ class NewScreensSemanticsTest {
                     onEditTextChange = {},
                     onSaveEdit = {},
                     onCancelEdit = {},
-                    onClearSearchAndTopic = {},
+                    onClearListFilters = {},
                     onOpenLibrary = {},
                     onRetry = {},
                 )
