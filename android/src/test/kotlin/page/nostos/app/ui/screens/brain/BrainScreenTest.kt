@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -189,8 +190,8 @@ class BrainScreenTest {
             }
         }
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).assertIsDisplayed()
-        composeRule.onNodeWithText("${strings.getString(R.string.brain_place_all)} 5").assertIsDisplayed()
-        composeRule.onNodeWithText("${strings.getString(R.string.brain_place_passages)} 2").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.brain_place_notes)).assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-place-unsorted").assertDoesNotExist()
         composeRule.onNodeWithTag("brain-place-passages").performClick()
         composeRule.waitForIdle()
         assertEquals(BrainPlace.Passages, selected)
@@ -259,7 +260,9 @@ class BrainScreenTest {
         composeRule.onNodeWithText(strings.getString(R.string.brain_topic_notes_heading)).assertIsDisplayed()
         assertTrue(composeRule.onAllNodesWithText("Memory").fetchSemanticsNodes().isNotEmpty())
         composeRule.onNodeWithTag("brain-topic-kind-pill").assertIsDisplayed()
-        composeRule.onNodeWithTag("brain-topic-show-on-map").performClick()
+        composeRule.onNodeWithTag("brain-topic-menu-button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-topic-menu-map").performClick()
         composeRule.waitForIdle()
         assertEquals(BrainPlace.Map, state.place)
         composeRule.onNodeWithTag("brain-map-scope-chip").assertIsDisplayed()
@@ -327,8 +330,8 @@ class BrainScreenTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.brain_topics_search_placeholder)).assertIsDisplayed()
-        composeRule.onNodeWithText("Paying attention to what matters.").assertExists()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.brain_topics_search_placeholder)).assertIsDisplayed()
+        composeRule.onNodeWithText("Paying attention to what matters.", substring = true).assertExists()
         composeRule.waitForIdle()
 
         val triage =

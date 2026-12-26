@@ -332,6 +332,8 @@ class DocumentsSemanticsTest {
     fun brainHeaderHidesDocumentsWithoutTheFeature() {
         var opened = 0
         brain(DocumentActions(showDocuments = false, onOpenDocuments = { opened += 1 }))
+        composeRule.onNodeWithTag("brain-menu").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-documents").assertDoesNotExist()
         assertEquals(0, opened)
     }
@@ -345,14 +347,13 @@ class DocumentsSemanticsTest {
                 onOpenDocuments = { opened += 1 },
             ),
         )
+        composeRule.onNodeWithTag("brain-menu").performClick()
+        composeRule.waitForIdle()
         composeRule
             .onNodeWithTag("brain-documents")
             .assertIsDisplayed()
             .assert(hasClickAction())
             .performClick()
         assertEquals(1, opened)
-        composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.documents_title))
-            .assertIsDisplayed()
     }
 }

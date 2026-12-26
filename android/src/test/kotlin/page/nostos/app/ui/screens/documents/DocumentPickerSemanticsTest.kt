@@ -16,7 +16,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -150,7 +149,6 @@ class DocumentPickerSemanticsTest {
                 strings.resources.getQuantityString(R.plurals.documents_picker_description, 2, 2),
             ).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.documents_picker_new)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.documents_picker_new_subtitle)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.documents_picker_existing_heading)).assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.documents_picker_filter_placeholder))
@@ -160,7 +158,7 @@ class DocumentPickerSemanticsTest {
         composeRule.onNodeWithTag("document-picker-new").performClick()
         composeRule.onNodeWithTag("document-picker-open-after").performClick()
         composeRule.onNodeWithTag("document-picker-confirm").performClick()
-        composeRule.onNodeWithTag("document-picker-cancel").performClick()
+        composeRule.onNodeWithTag("document-picker-close").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("doc-alpha", "doc-beta"), selected)
         assertEquals(1, newClicks)
@@ -436,9 +434,9 @@ class DocumentPickerSemanticsTest {
                 }
             }
         }
+        composeRule.onNodeWithTag("note-detail-menu").performClick()
         composeRule
             .onNodeWithTag("note-keep-in-document")
-            .performScrollTo()
             .assertIsDisplayed()
             .performClick()
         composeRule.waitForIdle()
@@ -446,6 +444,7 @@ class DocumentPickerSemanticsTest {
 
         showing = false
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("note-detail-menu").performClick()
         composeRule.onNodeWithTag("note-keep-in-document").assertDoesNotExist()
     }
 

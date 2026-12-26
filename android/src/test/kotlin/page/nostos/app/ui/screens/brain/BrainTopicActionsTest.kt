@@ -4,15 +4,18 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -395,7 +398,7 @@ class BrainTopicActionsTest {
                 )
             }
         }
-        composeRule.onNodeWithTag("brain-topic-row-menu-${SampleData.TOPIC_ATTENTION}-button").performClick()
+        composeRule.onNodeWithTag("brain-topic-row-${SampleData.TOPIC_ATTENTION}").performTouchInput { longClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(app.getString(R.string.brain_topic_action_rename)).assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.brain_topic_action_merge)).assertIsDisplayed()
@@ -438,6 +441,6 @@ class BrainTopicActionsTest {
         composeRule.onNodeWithText(app.getString(R.string.brain_topic_action_kind)).assertDoesNotExist()
         composeRule.onNodeWithText(app.getString(R.string.brain_topic_action_delete)).assertDoesNotExist()
         composeRule.onNodeWithTag("brain-topic-menu-map").assertIsDisplayed()
-        composeRule.onNodeWithText(app.getString(R.string.brain_topic_words_edit)).assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-topic-words").assertHasNoClickAction()
     }
 }

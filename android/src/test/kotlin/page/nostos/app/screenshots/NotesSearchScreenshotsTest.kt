@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
@@ -25,7 +25,7 @@ import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteGroup
 import page.nostos.app.ui.screens.notes.NoteTopic
 import page.nostos.app.ui.screens.notes.NotesGrouping
-import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesPlace
 import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.search.SearchNoteResult
 import page.nostos.app.ui.screens.search.SearchScreen
@@ -33,7 +33,6 @@ import page.nostos.app.ui.screens.search.SearchUiState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.Annotation
-import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AnnotationSearchHit
 
 @RunWith(RobolectricTestRunner::class)
@@ -160,12 +159,12 @@ class NotesSearchScreenshotsTest {
         }
         composeRule.waitForIdle()
         if (bottom) {
-            composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+            composeRule.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { action ->
                 action(0f, 10_000f)
             }
             composeRule.waitForIdle()
         } else {
-            composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+            composeRule.onNode(hasScrollToIndexAction()).performSemanticsAction(SemanticsActions.ScrollBy) { action ->
                 action(0f, -10_000f)
             }
             composeRule.waitForIdle()
@@ -177,11 +176,10 @@ class NotesSearchScreenshotsTest {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
                 if (showNotes) {
-                    NotesScreen(
+                    NotesPlace(
                         state = notesState,
                         onQueryChange = {},
                         onGroupingSelect = {},
-                        onClearTopicFocus = {},
                         onOpenNote = { _, _ -> },
                         onEditNote = {},
                         onDeleteNote = {},
@@ -189,7 +187,7 @@ class NotesSearchScreenshotsTest {
                         onEditTextChange = {},
                         onSaveEdit = {},
                         onCancelEdit = {},
-                        onClearSearchAndTopic = {},
+                        onClearListFilters = {},
                         onOpenLibrary = {},
                         onRetry = {},
                     )
@@ -247,25 +245,6 @@ class NotesSearchScreenshotsTest {
         }
         capture("notes-by-topic-light.png", ThemeMode.Light)
         capture("notes-by-topic-dark.png", ThemeMode.Dark)
-
-        composeRule.runOnIdle {
-            notesState =
-                sampleNotesState().copy(
-                    grouping = NotesGrouping.ByTopic,
-                    focusTopicId = SampleData.TOPIC_MEMORY,
-                    focusTopicName = "Memory",
-                    groups =
-                        listOf(
-                            NoteGroup(
-                                "topic:memory",
-                                "Memory",
-                                null,
-                                SampleData.annotations.filter { it.topicIds.contains(SampleData.TOPIC_MEMORY) }.map(::entry),
-                            ),
-                        ),
-                )
-        }
-        capture("notes-topic-focus-light.png", ThemeMode.Light)
 
         composeRule.runOnIdle {
             val silence = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }

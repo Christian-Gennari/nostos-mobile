@@ -53,7 +53,6 @@ import page.nostos.app.ui.reader.epub.ReaderSelection
 import page.nostos.app.ui.reader.epub.ReaderSheet
 import page.nostos.app.ui.reader.epub.TopicSuggestion
 import page.nostos.app.ui.theme.ThemeMode
-import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.PlacedState
 
@@ -277,9 +276,9 @@ class EpubReaderOverlayTest {
             .assert(buttonMatcher())
             .performClick()
         assertEquals(1, copy)
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_add_note)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_add_note)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.reader_action_highlight)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_save_passage)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_save_passage)).performClick()
         assertEquals(1, note)
         assertEquals(1, highlight)
         assertEquals(1, passage)
@@ -315,7 +314,7 @@ class EpubReaderOverlayTest {
         composeRule.onNodeWithText("Attention").performClick()
         assertEquals("Attention", picked?.name)
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).assert(buttonMatcher()).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).assert(buttonMatcher()).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_close)).assert(buttonMatcher()).performClick()
         assertEquals(1, saves)
         assertEquals(1, cancels)
         assertFalse(typed.isNotEmpty())
@@ -370,7 +369,7 @@ class EpubReaderOverlayTest {
         assertEquals(SampleData.ANNOTATION_ISHMAEL to HighlightPen.Sky, recolour)
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.reader_delete)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_close)).performClick()
         assertEquals(1, saves)
         assertEquals(1, deletes)
         assertEquals(1, dismiss)
@@ -712,7 +711,6 @@ class EpubReaderOverlayTest {
         )
         composeRule.onNodeWithText(strings.getString(R.string.reader_passage_started)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.reader_passage_hint)).assertIsDisplayed()
-        composeRule.onNodeWithText("Call me Ishmael.").assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.reader_passage_go_to_mark)).performClick()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.reader_passage_cancel))
@@ -869,7 +867,7 @@ class EpubReaderOverlayTest {
             .performClick()
         assertEquals(1, save)
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_complete_passage)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_complete_passage)).performClick()
         assertEquals(1, mark)
 
         state =
@@ -879,7 +877,7 @@ class EpubReaderOverlayTest {
                 passageDraft = null,
             )
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_mark_passage)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_mark_passage)).performClick()
         assertEquals(2, mark)
     }
 }

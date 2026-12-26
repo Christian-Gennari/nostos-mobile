@@ -13,7 +13,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -164,6 +163,7 @@ class DownloadSurfacesTest {
             }
             composeRule.waitForIdle()
             composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
             composeRule.onNodeWithText(strings.getString(R.string.book_download_remove)).performClick()
             composeRule
                 .onNodeWithText(strings.getString(R.string.book_remove_download_title))
@@ -216,13 +216,19 @@ class DownloadSurfacesTest {
                     )
                 }
             }
-            composeRule
-                .onNodeWithContentDescription(strings.getString(R.string.library_open_downloads))
-                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
-                .performClick()
+            val openMenu = {
+                composeRule
+                    .onNodeWithContentDescription(strings.getString(R.string.library_more_actions))
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+                    .performClick()
+            }
+            openMenu()
+            composeRule.onNodeWithText(strings.getString(R.string.library_open_downloads)).performClick()
             assertEquals(1, openedDownloads)
+            openMenu()
             composeRule.onNodeWithText(strings.getString(R.string.library_download_collection)).performClick()
             assertEquals(listOf(SampleData.COLLECTION_CLASSICS), downloads)
+            openMenu()
             composeRule.onNodeWithText(strings.getString(R.string.library_remove_collection_downloads)).performClick()
             composeRule
                 .onNodeWithText(strings.getString(R.string.downloads_remove_collection_confirm_title, "Classics"))

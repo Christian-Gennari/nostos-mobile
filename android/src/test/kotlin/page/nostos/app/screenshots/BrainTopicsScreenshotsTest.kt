@@ -449,6 +449,8 @@ class BrainTopicsScreenshotsTest {
     fun renameKindDialogScreenshots() {
         state = kindsState()
         setContent()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-name-kind-1").performClick()
         composeRule.waitForIdle()
         captureNode("brain-kind-rename-dialog", "brain-kind-rename-light.png", ThemeMode.Light)
@@ -459,6 +461,8 @@ class BrainTopicsScreenshotsTest {
     fun colourSheetScreenshots() {
         state = kindsState()
         setContent()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-kind-1").performClick()
         composeRule.waitForIdle()
         captureNode("brain-kind-colour-sheet", "brain-kind-colour-light.png", ThemeMode.Light)
@@ -469,6 +473,8 @@ class BrainTopicsScreenshotsTest {
     fun swapConfirmScreenshots() {
         state = kindsState()
         setContent()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-kind-1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-option-kind-2").performClick()
@@ -481,6 +487,8 @@ class BrainTopicsScreenshotsTest {
     fun deleteKindDialogScreenshots() {
         state = kindsState()
         setContent()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-delete-kind-1").performClick()
         composeRule.waitForIdle()
         captureNode("brain-kind-delete-dialog", "brain-kind-delete-light.png", ThemeMode.Light)

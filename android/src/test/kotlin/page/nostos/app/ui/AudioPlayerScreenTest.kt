@@ -175,7 +175,7 @@ class AudioPlayerScreenTest {
             .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(strings.getString(R.string.player_clip_play)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.player_clip_play)).performClick()
         assertEquals(1, playedClips)
     }
 
@@ -284,6 +284,13 @@ class AudioPlayerScreenTest {
             .onNodeWithContentDescription(strings.getString(R.string.player_clips_title))
             .performClick()
         composeRule.waitForIdle()
+        composeRule
+            .onNodeWithContentDescription(
+                strings.getString(
+                    R.string.player_clip_actions,
+                    strings.getString(R.string.player_clip_range, "6:30", "7:00"),
+                ),
+            ).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.player_clip_edit)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).performClick()
@@ -446,14 +453,13 @@ class AudioPlayerScreenTest {
         composeRule
             .onNodeWithText(strings.getString(R.string.player_note_new_title, "6:40"))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.player_note_time, "6:40")).assertIsDisplayed()
         composeRule.onNodeWithText("Memory").assertIsDisplayed()
         composeRule.onNodeWithText("Attention").performClick()
         assertEquals(SampleData.TOPIC_ATTENTION, toggled)
         composeRule.onNode(hasSetTextAction()).performTextReplacement("A new thought")
         assertEquals("A new thought", content)
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_close)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_close)).performClick()
         assertEquals(1, saved)
         assertEquals(1, dismissed)
 
@@ -462,7 +468,7 @@ class AudioPlayerScreenTest {
         composeRule
             .onNodeWithText(strings.getString(R.string.player_note_save_failed))
             .assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_close)).performClick()
         assertEquals(2, dismissed)
         assertEquals(0, opened)
     }

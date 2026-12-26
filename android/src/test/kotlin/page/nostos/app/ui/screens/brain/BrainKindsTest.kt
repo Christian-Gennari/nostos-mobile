@@ -6,9 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -219,11 +219,10 @@ class BrainKindsTest {
             },
         )
         composeRule.onNodeWithTag("brain-kinds-screen").assertIsDisplayed()
-        composeRule.onNodeWithText(app.getString(R.string.brain_kinds_editor_title)).assertIsDisplayed()
-        composeRule.onNodeWithTag("brain-kind-name-kind-1").assertIsDisplayed()
-        composeRule.onNodeWithTag("brain-kind-name-kind-2").assertIsDisplayed()
-        composeRule.onNodeWithTag("brain-kind-colour-kind-1").assertIsDisplayed()
-        assertTrue(composeRule.onAllNodesWithText("1 topic").fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithText(app.getString(R.string.brain_kinds_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-2").assertIsDisplayed()
+        assertTrue(composeRule.onAllNodesWithContentDescription("1 topic").fetchSemanticsNodes().isNotEmpty())
 
         composeRule.onNodeWithTag("brain-kinds-new").performClick()
         composeRule.waitForIdle()
@@ -251,6 +250,8 @@ class BrainKindsTest {
                 onResult(LibraryWriteResult.Queued(id))
             },
         )
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-name-kind-1").performClick()
         composeRule.waitForIdle()
         val field = composeRule.onNodeWithContentDescription(app.getString(R.string.brain_kinds_name_label))
@@ -277,6 +278,8 @@ class BrainKindsTest {
                 onResult(LibraryWriteResult.Queued(id))
             },
         )
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-kind-1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-sheet").assertExists()
@@ -292,6 +295,8 @@ class BrainKindsTest {
         assertEquals(listOf(listOf("kind-1", null, "kind-3", false)), updates)
         composeRule.onNodeWithTag("brain-kind-colour-sheet").assertDoesNotExist()
 
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-kind-1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-colour-option-kind-2").performClick()
@@ -343,12 +348,14 @@ class BrainKindsTest {
                 onResult(LibraryWriteResult.Queued(id))
             },
         )
-        composeRule.onNodeWithTag("brain-kind-up-kind-1").assertIsNotEnabled()
-        composeRule.onNodeWithTag("brain-kind-down-kind-2").assertIsNotEnabled()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-down-kind-1").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(listOf("kind-2", "kind-1")), reorders)
 
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-delete-kind-1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-kind-delete-dialog").assertExists()
@@ -473,10 +480,7 @@ class BrainKindsTest {
         setKindsContent()
         composeRule.onNodeWithTag("brain-kinds-screen").assertIsDisplayed()
         composeRule.onNodeWithTag("brain-kinds-new").assertDoesNotExist()
-        composeRule.onNodeWithTag("brain-kind-colour-kind-1").assertDoesNotExist()
-        composeRule.onNodeWithTag("brain-kind-name-kind-1").assertDoesNotExist()
-        composeRule.onNodeWithTag("brain-kind-up-kind-1").assertDoesNotExist()
-        composeRule.onNodeWithTag("brain-kind-delete-kind-1").assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-kind-menu-kind-1").assertDoesNotExist()
         assertTrue(composeRule.onAllNodesWithText("Person").fetchSemanticsNodes().isNotEmpty())
         assertTrue(composeRule.onAllNodesWithText("Place").fetchSemanticsNodes().isNotEmpty())
     }
