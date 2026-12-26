@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +47,7 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
@@ -133,28 +133,26 @@ fun SearchScreen(
         ) {
             item(key = "search-header") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    if (onBack != null) {
-                        BackButton(onClick = onBack)
-                        Spacer(Modifier.height(NostosSpacing.small))
+                    if (onBack == null) {
+                        ScreenTitle(text = stringResource(R.string.nav_search))
+                        Spacer(Modifier.height(NostosSpacing.medium))
                     }
-                    ScreenTitle(text = stringResource(R.string.nav_search))
-                    Spacer(Modifier.height(NostosSpacing.medium))
-                    SearchField(
-                        value = state.query,
-                        onValueChange = onQueryChange,
-                        placeholder = stringResource(R.string.search_placeholder),
-                        onSearch = {
-                            keyboard?.hide()
-                            onSubmitSearch()
-                        },
-                        modifier = Modifier.focusRequester(focusRequester),
-                    )
-                    Text(
-                        text = stringResource(R.string.search_scope_hint),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (onBack != null) BackButton(onClick = onBack)
+                        SearchField(
+                            value = state.query,
+                            onValueChange = onQueryChange,
+                            placeholder = stringResource(R.string.search_placeholder),
+                            onSearch = {
+                                keyboard?.hide()
+                                onSubmitSearch()
+                            },
+                            modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                        )
+                    }
                 }
             }
             when {
@@ -199,27 +197,26 @@ fun SearchScreen(
                                 }
                             }
                         }
-                    } else {
-                        item(key = "search-prompt") {
-                            SearchPrompt()
-                        }
                     }
-                    if (visibleCommands.isNotEmpty()) {
-                        item(key = "search-commands-heading") {
-                            SearchGroupHeading(
-                                title = stringResource(R.string.search_group_commands),
-                                count = visibleCommands.size,
-                            )
-                        }
-                        items(
-                            items = visibleCommands,
-                            key = { command -> "command-${command.id.name}" },
-                        ) { command ->
-                            SearchCommandRow(
-                                command = command,
-                                onClick = { onCommand(command.id) },
-                            )
-                        }
+                    item(key = "search-shortcuts-heading") {
+                        SearchGroupHeading(title = stringResource(R.string.search_shortcuts_heading))
+                    }
+                    items(
+                        items = visibleCommands.filter { it.id in SHORTCUTS },
+                        key = { command -> "command-${command.id.name}" },
+                    ) { command ->
+                        SearchCommandRow(
+                            command = command,
+                            onClick = { onCommand(command.id) },
+                        )
+                    }
+                    item(key = "search-scope-hint") {
+                        Text(
+                            text = stringResource(R.string.search_scope_hint),
+                            modifier = Modifier.padding(top = NostosSpacing.large),
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
+                        )
                     }
                 }
 
@@ -228,7 +225,6 @@ fun SearchScreen(
                         item(key = "search-commands-heading") {
                             SearchGroupHeading(
                                 title = stringResource(R.string.search_group_commands),
-                                count = visibleCommands.size,
                             )
                         }
                         items(
@@ -418,7 +414,6 @@ fun SearchScreen(
                         item(key = "search-commands-heading") {
                             SearchGroupHeading(
                                 title = stringResource(R.string.search_group_commands),
-                                count = visibleCommands.size,
                             )
                         }
                         items(
@@ -509,83 +504,25 @@ private fun SearchCollectionRow(
     LineDivider()
 }
 
+/** Places and actions the bottom bar does not already offer; every other command is behind ">". */
+private val SHORTCUTS = setOf(SearchCommandId.AddBook, SearchCommandId.GoToRead, SearchCommandId.GoDownloads)
+
 @Composable
 private fun SearchCommandRow(
     command: SearchCommandEntry,
     onClick: () -> Unit,
 ) {
-    val colors = NostosTheme.colors
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = NostosSizes.touchTarget)
-                .clickable(
-                    onClickLabel = command.label,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics(mergeDescendants = true) { role = Role.Button }
-                .padding(vertical = NostosSizes.listRowVertical),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
-    ) {
-        Icon(
-            painter = painterResource(command.iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconSmall),
-            tint = colors.muted,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = command.label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
-            Text(
-                text = command.sub,
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        }
-    }
-    LineDivider()
-}
-
-@Composable
-private fun SearchPrompt() {
-    val colors = NostosTheme.colors
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xScreen),
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_search),
-            contentDescription = null,
-            modifier =
-                Modifier
-                    .offset(x = -NostosSizes.searchMarkInset)
-                    .size(NostosSizes.emptyMarkSize),
-            tint = colors.lightText,
-        )
-        Text(
-            text = stringResource(R.string.search_prompt_title),
-            modifier = Modifier.padding(top = NostosSpacing.large),
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.text,
-        )
-        Text(
-            text = stringResource(R.string.search_prompt_body),
-            modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
-        )
-    }
+    NostosListAction(
+        text = command.label,
+        onClick = onClick,
+        painter = painterResource(command.iconRes),
+    )
 }
 
 @Composable
 private fun SearchGroupHeading(
     title: String,
-    count: Int,
+    count: Int? = null,
 ) {
     val colors = NostosTheme.colors
     Row(
@@ -601,13 +538,14 @@ private fun SearchGroupHeading(
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
         )
-        Text(
-            text = count.toString(),
-            style = NostosType.detailMuted,
-            color = colors.lightText,
-        )
+        if (count != null) {
+            Text(
+                text = count.toString(),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
     }
-    LineDivider()
 }
 
 @Composable

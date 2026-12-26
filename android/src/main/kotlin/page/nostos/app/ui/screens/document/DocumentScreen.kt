@@ -2,11 +2,11 @@ package page.nostos.app.ui.screens.document
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,12 +18,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
@@ -34,7 +38,10 @@ import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
@@ -83,7 +90,18 @@ fun DocumentScreen(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(top = NostosSpacing.small, bottom = NostosSpacing.xScreen),
         ) {
-            BackButton(onClick = onBack)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BackButton(onClick = onBack)
+                if (writing != null && onContinueInWeb != null) {
+                    Spacer(Modifier.weight(1f))
+                    NostosTopBarIconButton(
+                        painter = painterResource(R.drawable.ic_arrow_up_right),
+                        contentDescription = stringResource(R.string.documents_continue_in_nostos),
+                        onClick = onContinueInWeb,
+                        modifier = Modifier.testTag("document-continue-web"),
+                    )
+                }
+            }
             if (state.failures.isNotEmpty()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small),
@@ -140,16 +158,6 @@ fun DocumentScreen(
                         style = NostosType.detailMuted,
                         color = colors.lightText,
                     )
-                    if (onContinueInWeb != null) {
-                        Spacer(Modifier.height(NostosSpacing.medium))
-                        NostosButton(
-                            text = stringResource(R.string.documents_continue_in_nostos),
-                            onClick = onContinueInWeb,
-                            style = NostosButtonStyle.Outline,
-                            leadingIcon = painterResource(R.drawable.ic_arrow_up_right),
-                            modifier = Modifier.testTag("document-continue-web"),
-                        )
-                    }
                     Spacer(Modifier.height(NostosSpacing.large))
                     when {
                         writing.content != null -> {
@@ -228,7 +236,7 @@ fun DocumentScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** A kept note opens on tap; taking it out of the document sits behind its menu. */
 @Composable
 private fun KeptNoteRow(
     note: WritingKeptNote,
@@ -236,66 +244,89 @@ private fun KeptNoteRow(
     onRemove: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("document-note-${note.noteId}"),
-        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-    ) {
-        val quote = note.selectedText?.takeIf { it.isNotBlank() }
-        if (quote != null) {
-            QuoteBlock(
-                text = quote,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        }
-        if (note.content.isNotBlank()) {
-            Text(
-                text = note.content,
-                modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.none),
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (quote != null) colors.muted else colors.text,
-            )
-        }
-        val bookTitle = note.bookTitle?.takeIf { it.isNotBlank() }
-        val bookAuthor = note.bookAuthor?.takeIf { it.isNotBlank() }
-        val meta =
-            when {
-                bookTitle != null && bookAuthor != null -> {
-                    stringResource(R.string.book_meta_join, bookTitle, bookAuthor)
+    Column(modifier = Modifier.fillMaxWidth().testTag("document-note-${note.noteId}")) {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .clickable(
+                            role = Role.Button,
+                            onClickLabel = stringResource(R.string.documents_note_open),
+                            onClick = onOpen,
+                        ).testTag("document-note-open-${note.noteId}")
+                        .padding(vertical = NostosSpacing.small),
+                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+            ) {
+                val quote = note.selectedText?.takeIf { it.isNotBlank() }
+                if (quote != null) {
+                    QuoteBlock(
+                        text = quote,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
                 }
-
-                bookTitle != null -> {
-                    bookTitle
+                if (note.content.isNotBlank()) {
+                    Text(
+                        text = note.content,
+                        modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.none),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (quote != null) colors.muted else colors.text,
+                    )
                 }
+                val bookTitle = note.bookTitle?.takeIf { it.isNotBlank() }
+                val bookAuthor = note.bookAuthor?.takeIf { it.isNotBlank() }
+                val meta =
+                    when {
+                        bookTitle != null && bookAuthor != null -> {
+                            stringResource(R.string.book_meta_join, bookTitle, bookAuthor)
+                        }
 
-                else -> {
-                    bookAuthor.orEmpty()
+                        bookTitle != null -> {
+                            bookTitle
+                        }
+
+                        else -> {
+                            bookAuthor.orEmpty()
+                        }
+                    }
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
                 }
             }
-        if (meta.isNotEmpty()) {
-            Text(
-                text = meta,
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            NostosTextAction(
-                text = stringResource(R.string.documents_note_open),
-                onClick = onOpen,
-                modifier = Modifier.testTag("document-note-open-${note.noteId}"),
-            )
-            NostosTextAction(
-                text = stringResource(R.string.documents_note_remove),
-                onClick = onRemove,
-                danger = true,
-                modifier = Modifier.testTag("document-note-remove-${note.noteId}"),
-            )
+            KeptNoteMenu(noteId = note.noteId, onRemove = onRemove)
         }
         LineDivider()
+    }
+}
+
+@Composable
+private fun KeptNoteMenu(
+    noteId: String,
+    onRemove: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        NostosTopBarIconButton(
+            painter = painterResource(R.drawable.ic_more_vertical),
+            contentDescription = stringResource(R.string.documents_note_actions),
+            onClick = { open = true },
+            modifier = Modifier.testTag("document-note-menu-$noteId"),
+            tint = NostosTheme.colors.muted,
+        )
+        NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+            NostosMenuItem(
+                text = stringResource(R.string.documents_note_remove),
+                onClick = {
+                    open = false
+                    onRemove()
+                },
+                modifier = Modifier.testTag("document-note-remove-$noteId"),
+                danger = true,
+            )
+        }
     }
 }

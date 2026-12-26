@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -31,16 +32,18 @@ import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.DetailRow
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpTextNotice
-import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCompactButton
+import page.nostos.app.ui.components.NostosListAction
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
 import page.nostos.app.ui.components.NostosSwitch
+import page.nostos.app.ui.components.NostosValueRow
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
-import page.nostos.app.ui.components.SelectableRow
 import page.nostos.app.ui.components.errorHelp
 import page.nostos.app.ui.components.helpBodyText
 import page.nostos.app.ui.components.helpTitleText
@@ -48,6 +51,7 @@ import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
+import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.NostosError
@@ -151,47 +155,29 @@ fun SettingsScreen(
                 value = stringResource(R.string.settings_signed_out),
             )
         }
-        DetailRow(
-            label = stringResource(R.string.settings_last_sync),
-            value = lastSyncText(account?.lastSyncAtMillis),
+        SyncRow(
+            lastSync = lastSyncText(account?.lastSyncAtMillis),
+            syncing = state.syncing,
+            enabled = !state.syncing && state.reconnect == null,
+            onSyncNow = onSyncNow,
         )
-        DetailRow(
-            label = stringResource(R.string.settings_waiting),
-            value =
-                if (state.pendingChanges == 0) {
-                    stringResource(R.string.settings_all_synced)
-                } else {
+        if (state.pendingChanges > 0) {
+            DetailRow(
+                label = stringResource(R.string.settings_waiting),
+                value =
                     pluralStringResource(
                         R.plurals.settings_pending_changes,
                         state.pendingChanges,
                         state.pendingChanges,
-                    )
-                },
-        )
-        if (isCloud && onOpenBilling != null) {
-            Spacer(Modifier.height(NostosSpacing.medium))
-            NostosButton(
-                text = stringResource(R.string.account_menu_billing),
-                onClick = onOpenBilling,
-                style = NostosButtonStyle.Outline,
-                leadingIcon = painterResource(R.drawable.ic_credit_card),
+                    ),
             )
         }
-
-        SectionHeading(text = stringResource(R.string.settings_section_sync))
-        NostosButton(
-            text =
-                if (state.syncing) {
-                    stringResource(R.string.settings_syncing)
-                } else {
-                    stringResource(R.string.settings_sync_now)
-                },
-            onClick = onSyncNow,
-            enabled = !state.syncing && state.reconnect == null,
-        )
-        if (state.syncing) {
-            Spacer(Modifier.height(NostosSpacing.small))
-            SyncProgressLine()
+        if (isCloud && onOpenBilling != null) {
+            NostosListAction(
+                text = stringResource(R.string.account_menu_billing),
+                onClick = onOpenBilling,
+                trailing = painterResource(R.drawable.ic_caret_right),
+            )
         }
 
         SectionHeading(text = stringResource(R.string.settings_section_storage))
@@ -228,11 +214,10 @@ fun SettingsScreen(
                 onCheckedChange = null,
             )
         }
-        Spacer(Modifier.height(NostosSpacing.medium))
-        NostosButton(
+        NostosListAction(
             text = stringResource(R.string.settings_downloads_and_storage),
             onClick = onOpenDownloads,
-            style = NostosButtonStyle.Outline,
+            trailing = painterResource(R.drawable.ic_caret_right),
         )
 
         SectionHeading(text = stringResource(R.string.settings_section_appearance))
@@ -244,29 +229,24 @@ fun SettingsScreen(
             },
             modifier = Modifier.padding(vertical = NostosSpacing.xSmall),
         )
-        Spacer(Modifier.height(NostosSpacing.small))
-        LineDivider()
-
-        SectionHeading(text = stringResource(R.string.settings_section_language))
-        AppLanguage.entries.forEach { language ->
-            SelectableRow(
-                label = stringResource(languageLabel(language)),
-                selected = state.language == language,
-                onClick = {
-                    if (state.language != language) {
-                        haptics.tapSelection()
-                        onLanguageSelect(language)
-                    }
-                },
-            )
-        }
-
-        if (appVersion != null) {
-            Spacer(Modifier.height(NostosSpacing.large))
-            DetailRow(
-                label = stringResource(R.string.settings_version),
-                value = appVersion,
-            )
+        NostosValueRow(
+            label = stringResource(R.string.settings_section_language),
+            value = stringResource(languageLabel(state.language)),
+            modifier = Modifier.testTag("settings-language"),
+        ) { close ->
+            AppLanguage.entries.forEach { language ->
+                NostosMenuItem(
+                    text = stringResource(languageLabel(language)),
+                    onClick = {
+                        close()
+                        if (state.language != language) {
+                            haptics.tapSelection()
+                            onLanguageSelect(language)
+                        }
+                    },
+                    selected = state.language == language,
+                )
+            }
         }
 
         WebSettingsSectionView(
@@ -278,13 +258,13 @@ fun SettingsScreen(
             },
         )
 
-        SectionHeading(text = stringResource(R.string.settings_section_unpair))
+        Spacer(Modifier.height(NostosSpacing.xLarge))
         when (val prompt = state.prompt) {
             null -> {
-                NostosButton(
+                NostosListAction(
                     text = stringResource(R.string.settings_unpair),
                     onClick = onUnpairClicked,
-                    style = NostosButtonStyle.Danger,
+                    danger = true,
                 )
             }
 
@@ -388,7 +368,50 @@ fun SettingsScreen(
                 }
             }
         }
+        if (appVersion != null) {
+            Text(
+                text = stringResource(R.string.settings_version_line, appVersion),
+                modifier = Modifier.padding(top = NostosSpacing.large),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
     }
+}
+
+/** When the phone last synced, and the way to do it now, on one line. */
+@Composable
+private fun SyncRow(
+    lastSync: String,
+    syncing: Boolean,
+    enabled: Boolean,
+    onSyncNow: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.settings_last_sync),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+            Text(
+                text = lastSync,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.text,
+            )
+        }
+        NostosCompactButton(
+            text = stringResource(if (syncing) R.string.settings_syncing else R.string.settings_sync_now),
+            onClick = onSyncNow,
+            enabled = enabled,
+            style = NostosButtonStyle.Outline,
+        )
+    }
+    if (syncing) SyncProgressLine()
 }
 
 @Composable

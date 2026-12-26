@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +38,6 @@ import page.nostos.app.R
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
-import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCheckbox
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosProgressBar
@@ -166,7 +166,7 @@ fun DocumentPickerSheetContent(
                     onClick = onCancel,
                     enabled = !state.busy,
                     tint = colors.muted,
-                    modifier = Modifier.testTag("document-picker-close"),
+                    modifier = Modifier.offset(x = NostosSizes.topBarIconInset).testTag("document-picker-close"),
                 )
             }
         }
@@ -234,7 +234,6 @@ fun DocumentPickerSheetContent(
                 item(key = "new") {
                     PickerChoiceRow(
                         title = stringResource(R.string.documents_picker_new),
-                        subtitle = stringResource(R.string.documents_picker_new_subtitle),
                         selected = state.newDocument,
                         enabled = !state.busy,
                         onClick = onChooseNew,
@@ -304,7 +303,6 @@ fun DocumentPickerSheetContent(
                         ) { document ->
                             PickerChoiceRow(
                                 title = document.name,
-                                subtitle = null,
                                 selected = state.selectedId == document.id,
                                 enabled = !state.busy,
                                 onClick = { onChooseExisting(document.id) },
@@ -380,29 +378,17 @@ fun DocumentPickerSheetContent(
             }
         } else if (!state.loading && state.supported) {
             item(key = "actions") {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.large),
-                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                ) {
-                    NostosButton(
-                        text =
-                            if (state.busy) {
-                                stringResource(R.string.documents_picker_keeping)
-                            } else {
-                                stringResource(R.string.documents_picker_keep)
-                            },
-                        onClick = onConfirm,
-                        enabled = state.canConfirm,
-                        modifier = Modifier.testTag("document-picker-confirm"),
-                    )
-                    NostosButton(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = onCancel,
-                        enabled = !state.busy,
-                        style = NostosButtonStyle.Outline,
-                        modifier = Modifier.testTag("document-picker-cancel"),
-                    )
-                }
+                NostosButton(
+                    text =
+                        if (state.busy) {
+                            stringResource(R.string.documents_picker_keeping)
+                        } else {
+                            stringResource(R.string.documents_picker_keep)
+                        },
+                    onClick = onConfirm,
+                    enabled = state.canConfirm,
+                    modifier = Modifier.padding(top = NostosSpacing.large).testTag("document-picker-confirm"),
+                )
             }
         }
     }
@@ -411,7 +397,6 @@ fun DocumentPickerSheetContent(
 @Composable
 private fun PickerChoiceRow(
     title: String,
-    subtitle: String?,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -433,23 +418,14 @@ private fun PickerChoiceRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = subtitle,
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-            }
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (selected) {
                 Icon(
                     painter = painterResource(R.drawable.ic_check),
