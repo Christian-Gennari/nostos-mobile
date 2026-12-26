@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +24,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -67,11 +67,13 @@ import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
-import page.nostos.app.ui.components.QuietNotice
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.TopicLabel
@@ -96,12 +98,10 @@ import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
-import page.nostos.shared.repository.Collection
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.parseAudioSeconds
 import java.util.Locale
-import kotlin.math.roundToInt
 
 @Composable
 fun BookScreen(
@@ -152,6 +152,7 @@ fun BookScreen(
                     book = book,
                     collections = state.collections,
                     coverVersion = book.coverVersion,
+                    supportsCoverWrite = state.supportsCoverWrite,
                     supportsCollectionsWrite = state.supportsCollectionsWrite,
                     actions = actions,
                 )
@@ -273,10 +274,17 @@ fun BookScreen(
             onDismiss = actions.onCancelFinishPrompt,
         )
     }
-    if (state.noteEditing == null && state.edit == null) {
+    if (state.noteEditing == null) {
         BookConfirmDialogs(state = state, book = book, actions = actions)
-        if (state.reviewEditor != null) {
-            BookReviewSheet(editor = state.reviewEditor, actions = actions)
+    }
+    if (state.noteEditing == null && state.edit == null) {
+        if (state.reviewEditor != null && book != null) {
+            BookReviewSheet(
+                editor = state.reviewEditor,
+                book = book,
+                hasOtherEditions = state.detail.editions.isNotEmpty(),
+                actions = actions,
+            )
         }
         if (state.editions != null && book != null) {
             BookEditionsSheet(
@@ -338,6 +346,7 @@ private fun BookTopBar(
     showBack: Boolean,
     showMenu: Boolean,
     actions: BookPageUiActions,
+    onRemoveDownload: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -351,7 +360,8 @@ private fun BookTopBar(
                     state.supportsEditionsWrite ||
                     state.supportsCoverWrite ||
                     state.supportsBookDelete ||
-                    book.type != BookType.Physical
+                    book.type != BookType.Physical ||
+                    state.downloaded
             )
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -436,7 +446,8 @@ private fun BookTopBar(
                                 },
                             )
                         }
-                        if (state.supportsCoverWrite) {
+                        // With editing, the cover is changed on the edit page with everything else.
+                        if (state.supportsCoverWrite && !state.supportsBookEdit) {
                             NostosMenuItem(
                                 text =
                                     stringResource(
@@ -465,7 +476,7 @@ private fun BookTopBar(
                                 },
                             )
                         }
-                        if (state.supportsCoverWrite && book.coverVersion != null) {
+                        if (state.supportsCoverWrite && !state.supportsBookEdit && book.coverVersion != null) {
                             NostosMenuItem(
                                 text = stringResource(R.string.book_cover_remove),
                                 onClick = {
@@ -475,7 +486,18 @@ private fun BookTopBar(
                                 danger = true,
                             )
                         }
+                        if (state.downloaded) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_download_remove),
+                                onClick = {
+                                    menuOpen = false
+                                    onRemoveDownload()
+                                },
+                                modifier = Modifier.testTag("book-remove-download"),
+                            )
+                        }
                         if (state.supportsBookDelete) {
+                            NostosMenuSeparator()
                             NostosMenuItem(
                                 text = stringResource(R.string.book_menu_delete),
                                 onClick = {
@@ -511,6 +533,7 @@ private fun BookContent(
     showBack: Boolean,
     actions: BookPageUiActions,
 ) {
+    var confirmRemoveOpen by rememberSaveable(detail.book.id) { mutableStateOf(false) }
     val scrollState = rememberScrollState()
     val density = LocalDensity.current
     val coverGoneThreshold =
@@ -548,6 +571,7 @@ private fun BookContent(
             showBack = showBack,
             showMenu = true,
             actions = actions,
+            onRemoveDownload = { confirmRemoveOpen = true },
         )
         Column(
             modifier =
@@ -586,19 +610,11 @@ private fun BookContent(
                 onOpenBook = onOpenBook,
                 actions = actions,
             )
-            NotesHeading(count = state.annotations.size)
-            NostosActionRow(modifier = Modifier.padding(bottom = NostosSpacing.small)) {
-                NostosCompactButton(
-                    text = stringResource(R.string.book_add_note),
-                    onClick = actions.onAddNote,
-                    style = NostosButtonStyle.Outline,
-                )
-                NostosCompactButton(
-                    text = stringResource(R.string.book_add_photo_quote),
-                    onClick = actions.onAddPhotoQuote,
-                    style = NostosButtonStyle.Outline,
-                )
-            }
+            NotesHeading(
+                count = state.annotations.size,
+                onAddNote = actions.onAddNote,
+                onAddPhotoQuote = actions.onAddPhotoQuote,
+            )
             if (state.annotations.isEmpty()) {
                 Text(
                     text = stringResource(R.string.book_no_notes),
@@ -628,6 +644,19 @@ private fun BookContent(
                 )
             }
         }
+    }
+    if (confirmRemoveOpen) {
+        NostosDialog(
+            title = stringResource(R.string.book_remove_download_title),
+            body = stringResource(R.string.book_remove_download_body),
+            confirmText = stringResource(R.string.book_download_remove),
+            onConfirm = {
+                confirmRemoveOpen = false
+                downloadActions.onRemoveDownload()
+            },
+            onDismiss = { confirmRemoveOpen = false },
+            danger = true,
+        )
     }
 }
 
@@ -685,29 +714,23 @@ private fun BookHeader(
                 }
             }
         }
-        BookVerdictSection(
-            state = state,
-            book = book,
-            detail = detail,
-            actions = actions,
-        )
-        BookStatusSection(
-            state = state,
-            book = book,
-            actions = actions,
-        )
         BookAction(
             state = state,
             detail = detail,
             downloadActions = downloadActions,
             onRead = onRead,
             onListen = onListen,
+            onHandoff = onHandoff,
         )
         BookFileUploadBlock(
             upload = state.fileUpload,
             onRetry = actions.onRetryReplaceFile,
         )
-        EditionHandoffAction(detail = detail, onHandoff = onHandoff)
+        BookStatusSection(
+            state = state,
+            book = book,
+            actions = actions,
+        )
         BookAboutAndDetails(
             state = state,
             detail = detail,
@@ -717,42 +740,50 @@ private fun BookHeader(
     }
 }
 
+/** The same work in its other form: the audiobook of an ebook, or the ebook of an audiobook. */
+private fun handoffTarget(detail: BookDetail): BookSummary? =
+    when (detail.book.type) {
+        BookType.Ebook -> detail.editions.firstOrNull { it.type == BookType.Audiobook }
+        BookType.Audiobook -> detail.editions.firstOrNull { it.type == BookType.Ebook }
+        BookType.Physical -> null
+    }
+
+/** Read and Listen side by side; with one form of the book, one full-width button. */
 @Composable
-private fun EditionHandoffAction(
+private fun PrimaryActionRow(
     detail: BookDetail,
     onHandoff: (String) -> Unit,
+    primary: @Composable (Modifier, Boolean) -> Unit,
 ) {
-    val book = detail.book
-    val target =
-        when (book.type) {
-            BookType.Ebook -> {
-                detail.editions.firstOrNull { it.type == BookType.Audiobook }
-            }
-
-            BookType.Audiobook -> {
-                detail.editions.firstOrNull { it.type == BookType.Ebook }
-            }
-
-            BookType.Physical -> {
-                null
-            }
-        }
-    if (target == null) return
-    val label =
-        stringResource(
-            if (book.type == BookType.Audiobook) {
-                R.string.book_action_continue_reading
-            } else {
-                R.string.book_action_continue_listening
-            },
-        )
-    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
+    val target = handoffTarget(detail)
+    if (target == null) {
+        primary(Modifier, false)
+        return
+    }
+    val toText = target.type == BookType.Ebook
+    val handoff: @Composable (Modifier) -> Unit = { modifier ->
         NostosButton(
-            text = label,
+            text = stringResource(if (toText) R.string.book_action_read else R.string.book_action_listen),
             onClick = { onHandoff(target.id) },
+            modifier = modifier.testTag("book-handoff"),
             style = NostosButtonStyle.Outline,
-            leadingIcon = painterResource(if (book.type == BookType.Audiobook) R.drawable.ic_book else R.drawable.ic_headphones),
+            leadingIcon = painterResource(if (toText) R.drawable.ic_book else R.drawable.ic_headphones),
+            contentDescription =
+                stringResource(
+                    if (toText) R.string.book_action_continue_reading else R.string.book_action_continue_listening,
+                ),
         )
+    }
+    if (LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE) {
+        Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.small)) {
+            primary(Modifier, true)
+            handoff(Modifier)
+        }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium)) {
+            primary(Modifier.weight(1f), true)
+            handoff(Modifier.weight(1f))
+        }
     }
 }
 
@@ -805,112 +836,164 @@ private fun BookAction(
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
     onListen: (String) -> Unit,
+    onHandoff: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     val book = detail.book
     // A paper book has no file to read, so the page stepper is its only action.
     if (book.type == BookType.Physical && state.primaryAction == BookPrimaryAction.None) return
-    var confirmRemoveOpen by rememberSaveable(book.id) { mutableStateOf(false) }
+    val startDownload = {
+        haptics.confirmAction()
+        downloadActions.onDownload()
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
             BookPrimaryAction.Read -> {
-                NostosButton(
-                    text = stringResource(R.string.book_action_read),
-                    onClick = onRead,
-                    leadingIcon =
-                        painterResource(
-                            if (book.format.equals("pdf", ignoreCase = true)) {
-                                R.drawable.ic_file_text
-                            } else {
-                                R.drawable.ic_book
-                            },
-                        ),
-                )
-                if (state.readNotice) {
-                    Spacer(Modifier.height(NostosSpacing.medium))
-                    QuietNotice(text = stringResource(R.string.book_reader_not_ready))
-                }
-                if (state.downloaded) {
-                    NostosTextAction(
-                        text = stringResource(R.string.book_download_remove),
-                        onClick = { confirmRemoveOpen = true },
-                        danger = true,
+                PrimaryActionRow(detail, onHandoff) { modifier, _ ->
+                    NostosButton(
+                        text = stringResource(R.string.book_action_read),
+                        onClick = onRead,
+                        modifier = modifier,
+                        leadingIcon =
+                            painterResource(
+                                if (book.format.equals("pdf", ignoreCase = true)) {
+                                    R.drawable.ic_file_text
+                                } else {
+                                    R.drawable.ic_book
+                                },
+                            ),
                     )
                 }
             }
 
             BookPrimaryAction.Listen -> {
                 val started = book.readingStatus != ReadingStatus.Unread || book.progressPercent > 0.0
-                NostosButton(
-                    text =
+                PrimaryActionRow(detail, onHandoff) { modifier, shared ->
+                    val full =
                         stringResource(
                             if (started) R.string.book_action_continue_listening else R.string.book_action_listen,
-                        ),
-                    onClick = { onListen(book.id) },
-                    leadingIcon = painterResource(R.drawable.ic_headphones),
-                )
-                if (book.hasFile) {
-                    Spacer(Modifier.height(NostosSpacing.medium))
-                    if (state.downloaded) {
-                        NostosTextAction(
-                            text = stringResource(R.string.book_download_remove),
-                            onClick = { confirmRemoveOpen = true },
-                            danger = true,
+                        )
+                    NostosButton(
+                        text = if (shared) stringResource(R.string.book_action_listen) else full,
+                        onClick = { onListen(book.id) },
+                        modifier = modifier,
+                        leadingIcon = painterResource(R.drawable.ic_headphones),
+                        contentDescription = full,
+                    )
+                }
+                if (book.hasFile && !state.downloaded) {
+                    if (state.isDownloadIdle()) {
+                        NostosListAction(
+                            text = stringResource(R.string.book_download_to_phone),
+                            painter = painterResource(R.drawable.ic_download),
+                            onClick = startDownload,
+                            modifier = Modifier.testTag("book-download-audio"),
                         )
                     } else {
-                        BookDownloadBlock(
-                            state = state,
-                            downloadActions = downloadActions,
-                            idleStyle = NostosButtonStyle.Outline,
-                            haptics = haptics,
-                        )
+                        Spacer(Modifier.height(NostosSpacing.medium))
+                        BookDownloadBlock(state = state, downloadActions = downloadActions, haptics = haptics)
                     }
-                }
-                if (state.readNotice) {
-                    Spacer(Modifier.height(NostosSpacing.medium))
-                    QuietNotice(text = stringResource(R.string.book_reader_not_ready))
                 }
             }
 
             BookPrimaryAction.Download -> {
-                BookDownloadBlock(
-                    state = state,
-                    downloadActions = downloadActions,
-                    idleStyle = NostosButtonStyle.Primary,
-                    haptics = haptics,
-                )
+                if (state.isDownloadIdle()) {
+                    PrimaryActionRow(detail, onHandoff) { modifier, _ ->
+                        NostosButton(
+                            text = stringResource(R.string.book_action_download),
+                            onClick = startDownload,
+                            modifier = modifier,
+                            leadingIcon = painterResource(R.drawable.ic_download),
+                        )
+                    }
+                } else {
+                    BookDownloadBlock(state = state, downloadActions = downloadActions, haptics = haptics)
+                    handoffTarget(detail)?.let { target ->
+                        NostosListAction(
+                            text =
+                                stringResource(
+                                    if (target.type == BookType.Ebook) {
+                                        R.string.book_action_continue_reading
+                                    } else {
+                                        R.string.book_action_continue_listening
+                                    },
+                                ),
+                            painter =
+                                painterResource(
+                                    if (target.type == BookType.Ebook) R.drawable.ic_book else R.drawable.ic_headphones,
+                                ),
+                            onClick = { onHandoff(target.id) },
+                        )
+                    }
+                }
             }
 
             BookPrimaryAction.None -> {
-                QuietNotice(
+                Text(
                     text =
                         stringResource(
                             if (book.hasFile) R.string.book_not_on_this_phone else R.string.book_no_file,
                         ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.muted,
                 )
+                handoffTarget(detail)?.let { PrimaryHandoff(it, onHandoff) }
             }
         }
-        if (state.primaryAction == BookPrimaryAction.Download && state.isDownloadIdle()) {
+        if (state.readNotice) {
             Text(
-                text = stringResource(R.string.book_download_hint),
+                text = stringResource(R.string.book_reader_not_ready),
                 modifier = Modifier.padding(top = NostosSpacing.small),
                 style = NostosType.detailMuted,
-                color = colors.lightText,
+                color = colors.muted,
             )
         }
+        if (state.downloaded) {
+            OnThisPhoneLine(bytes = state.downloadedBytes)
+        }
     }
-    if (confirmRemoveOpen) {
-        NostosDialog(
-            title = stringResource(R.string.book_remove_download_title),
-            body = stringResource(R.string.book_remove_download_body),
-            confirmText = stringResource(R.string.book_download_remove),
-            onConfirm = {
-                confirmRemoveOpen = false
-                downloadActions.onRemoveDownload()
-            },
-            onDismiss = { confirmRemoveOpen = false },
-            danger = true,
+}
+
+/** The only thing to do with a book whose own file is missing: go to its other form. */
+@Composable
+private fun PrimaryHandoff(
+    target: BookSummary,
+    onHandoff: (String) -> Unit,
+) {
+    val toText = target.type == BookType.Ebook
+    NostosButton(
+        text =
+            stringResource(
+                if (toText) R.string.book_action_continue_reading else R.string.book_action_continue_listening,
+            ),
+        onClick = { onHandoff(target.id) },
+        modifier = Modifier.padding(top = NostosSpacing.medium),
+        leadingIcon = painterResource(if (toText) R.drawable.ic_book else R.drawable.ic_headphones),
+    )
+}
+
+/** A small mark that the book is on the phone; removing it lives in the page menu. */
+@Composable
+private fun OnThisPhoneLine(bytes: Long?) {
+    val colors = NostosTheme.colors
+    val onPhone = stringResource(R.string.library_filter_on_phone)
+    val size = bytes?.takeIf { it > 0L }?.let { Formatter.formatShortFileSize(LocalContext.current, it) }
+    Row(
+        modifier = Modifier.padding(top = NostosSpacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_check_circle),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconTiny),
+            tint = colors.lightText,
+        )
+        Text(
+            text = if (size != null) stringResource(R.string.book_meta_join, onPhone, size) else onPhone,
+            style = NostosType.detailMuted,
+            color = colors.lightText,
         )
     }
 }
@@ -921,7 +1004,6 @@ private fun BookUiState.isDownloadIdle(): Boolean = !downloading && !paused && !
 private fun BookDownloadBlock(
     state: BookUiState,
     downloadActions: BookDownloadActions,
-    idleStyle: NostosButtonStyle,
     haptics: page.nostos.app.ui.components.NostosHaptics,
 ) {
     val colors = NostosTheme.colors
@@ -1058,18 +1140,6 @@ private fun BookDownloadBlock(
                 }
             }
         }
-
-        else -> {
-            NostosButton(
-                text = stringResource(R.string.book_action_download),
-                onClick = {
-                    haptics.confirmAction()
-                    downloadActions.onDownload()
-                },
-                style = idleStyle,
-                leadingIcon = painterResource(R.drawable.ic_download),
-            )
-        }
     }
 }
 
@@ -1127,6 +1197,9 @@ private fun seriesLine(book: Book): String {
     }
 }
 
+/** Folded, the description runs on as one paragraph so its three lines are all words. */
+private val BLANK_LINES = Regex("\\s*\\n\\s*")
+
 @Composable
 private fun BookAboutAndDetails(
     state: BookUiState,
@@ -1148,10 +1221,10 @@ private fun BookAboutAndDetails(
             var expanded by rememberSaveable(book.id) { mutableStateOf(false) }
             var hasOverflow by remember(book.id, state.description) { mutableStateOf(false) }
             Text(
-                text = state.description,
+                text = if (expanded) state.description else state.description.replace(BLANK_LINES, " "),
                 style = NostosType.readingBody,
                 color = colors.text,
-                maxLines = if (expanded) Int.MAX_VALUE else 4,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
                 overflow = if (expanded) TextOverflow.Clip else TextOverflow.Ellipsis,
                 onTextLayout = { result ->
                     if (!expanded) hasOverflow = result.hasVisualOverflow
@@ -1177,9 +1250,59 @@ private fun BookAboutAndDetails(
                 }
             }
         }
-        SectionHeading(text = stringResource(R.string.book_details_heading))
-        val context = LocalContext.current
-        Column(modifier = Modifier.fillMaxWidth()) {
+        if (detail.editions.isNotEmpty()) {
+            SectionHeading(text = stringResource(R.string.book_other_editions))
+            detail.editions.forEachIndexed { index, edition ->
+                EditionRow(
+                    edition = edition,
+                    showTitle = edition.title != book.title,
+                    onClick = { onOpenBook(edition.id) },
+                )
+                if (index < detail.editions.lastIndex) LineDivider()
+            }
+        }
+        BookDetails(state = state, detail = detail)
+    }
+}
+
+/** The bibliographic facts, folded away until somebody wants them. */
+@Composable
+private fun BookDetails(
+    state: BookUiState,
+    detail: BookDetail,
+) {
+    val book = detail.book
+    val context = LocalContext.current
+    val colors = NostosTheme.colors
+    var open by rememberSaveable(book.id) { mutableStateOf(false) }
+    val stateText = stringResource(if (open) R.string.state_expanded else R.string.state_collapsed)
+    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = NostosSizes.touchTarget)
+                    .clickable(role = Role.Button, onClick = { open = !open })
+                    .semantics(mergeDescendants = true) {
+                        heading()
+                        stateDescription = stateText
+                    }.testTag("book-details-toggle"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.book_details_heading),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.text,
+            )
+            Icon(
+                painter = painterResource(if (open) R.drawable.ic_caret_up else R.drawable.ic_caret_down),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconSmall),
+                tint = colors.lightText,
+            )
+        }
+        if (open) {
             displayLanguage(book.language)?.let { language ->
                 CompactDetailRow(
                     label = stringResource(R.string.book_detail_language),
@@ -1211,10 +1334,6 @@ private fun BookAboutAndDetails(
                     value = Formatter.formatShortFileSize(context, fileBytes),
                 )
             }
-            CompactDetailRow(
-                label = stringResource(R.string.book_detail_reading_status),
-                value = readingStatusLabel(book.readingStatus),
-            )
             val series = seriesLine(book)
             if (series.isNotEmpty()) {
                 CompactDetailRow(
@@ -1222,20 +1341,12 @@ private fun BookAboutAndDetails(
                     value = series,
                 )
             }
-        }
-        if (detail.editions.isNotEmpty()) {
-            SectionHeading(text = stringResource(R.string.book_other_editions))
-            detail.editions.forEachIndexed { index, edition ->
-                EditionRow(
-                    edition = edition,
-                    onClick = { onOpenBook(edition.id) },
+            if (detail.collections.isNotEmpty()) {
+                CompactDetailRow(
+                    label = stringResource(R.string.book_collections_heading),
+                    value = detail.collections.joinToString(stringResource(R.string.book_list_separator)) { it.name },
                 )
-                if (index < detail.editions.lastIndex) LineDivider()
             }
-        }
-        if (detail.collections.isNotEmpty()) {
-            SectionHeading(text = stringResource(R.string.book_collections_heading))
-            CollectionsList(detail.collections)
         }
     }
 }
@@ -1286,11 +1397,11 @@ private fun displayFormat(format: String?): String? {
 @Composable
 private fun EditionRow(
     edition: BookSummary,
+    showTitle: Boolean,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val openLabel = stringResource(R.string.library_open_book, edition.title)
-    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
     val typeLabel =
         stringResource(
             when (edition.type) {
@@ -1328,61 +1439,41 @@ private fun EditionRow(
                     .weight(1f),
         ) {
             Text(
-                text = edition.title,
+                text = typeLabel,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
             )
-            if (!edition.author.isNullOrBlank()) {
+            // The same title and author are already at the top of the page.
+            if (showTitle) {
                 Text(
-                    text = edition.author.orEmpty(),
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
-            if (largeText) {
-                Text(
-                    text = typeLabel,
+                    text = edition.title,
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
                     color = colors.lightText,
                 )
             }
         }
-        if (!largeText) {
-            Text(
-                text = typeLabel,
-                style = NostosType.detailMuted,
-                color = colors.lightText,
-            )
-        }
+        Icon(
+            painter = painterResource(R.drawable.ic_caret_right),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.lightText,
+        )
     }
 }
 
 @Composable
-private fun CollectionsList(collections: List<Collection>) {
+private fun NotesHeading(
+    count: Int,
+    onAddNote: () -> Unit,
+    onAddPhotoQuote: () -> Unit,
+) {
     val colors = NostosTheme.colors
-    Column(modifier = Modifier.fillMaxWidth()) {
-        collections.forEach { collection ->
-            Text(
-                text = collection.name,
-                modifier = Modifier.padding(vertical = NostosSpacing.small),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
-        }
-    }
-}
-
-@Composable
-private fun NotesHeading(count: Int) {
-    val colors = NostosTheme.colors
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(top = NostosSpacing.xLarge, bottom = NostosSpacing.small),
+        modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.medium),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
     ) {
         Text(
             text = stringResource(R.string.book_notes_heading),
@@ -1390,11 +1481,39 @@ private fun NotesHeading(count: Int) {
             style = MaterialTheme.typography.titleMedium,
             color = colors.text,
         )
-        Text(
-            text = count.toString(),
-            style = NostosType.detailMuted,
-            color = colors.lightText,
-        )
+        if (count > 0) {
+            Text(
+                text = count.toString(),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
+        Box {
+            NostosTopBarIconButton(
+                painter = painterResource(R.drawable.ic_plus),
+                contentDescription = stringResource(R.string.book_add_note),
+                onClick = { menuOpen = true },
+                modifier = Modifier.testTag("book-add-note-menu"),
+            )
+            NostosMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                NostosMenuItem(
+                    text = stringResource(R.string.book_write_note),
+                    onClick = {
+                        menuOpen = false
+                        onAddNote()
+                    },
+                    modifier = Modifier.testTag("book-write-note"),
+                )
+                NostosMenuItem(
+                    text = stringResource(R.string.book_add_photo_quote),
+                    onClick = {
+                        menuOpen = false
+                        onAddPhotoQuote()
+                    },
+                    modifier = Modifier.testTag("book-photo-quote"),
+                )
+            }
+        }
     }
 }
 
@@ -1414,7 +1533,6 @@ private fun BookAnnotationItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    val documentActions = LocalDocumentActions.current
     val mentioned = mentionedTopicKeys(annotation.selectedText.orEmpty(), annotation.content)
     val visibleTopicNames = topicNames.filterNot { topicNameKey(it) in mentioned }
     val itemModifier =
@@ -1433,19 +1551,31 @@ private fun BookAnnotationItem(
     Column(modifier = modifier.fillMaxWidth()) {
         Column(modifier = itemModifier) {
             val quote = annotation.selectedText?.takeIf { it.isNotBlank() }
-            if (quote != null) {
-                QuoteBlock(
-                    text = quote,
-                    style = MaterialTheme.typography.titleLarge,
-                    pen = highlightPen(annotation.highlightColour),
-                )
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (quote != null) {
+                        QuoteBlock(
+                            text = quote,
+                            style = MaterialTheme.typography.titleLarge,
+                            pen = highlightPen(annotation.highlightColour),
+                        )
+                    } else {
+                        TopicLinkedText(
+                            text = annotation.content,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = colors.text,
+                            onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
+                        )
+                    }
+                }
+                BookNoteMenu(annotationId = annotation.id, onEdit = onEdit, onDelete = onDelete)
             }
-            if (annotation.content.isNotBlank()) {
+            if (quote != null && annotation.content.isNotBlank()) {
                 TopicLinkedText(
                     text = annotation.content,
-                    modifier = Modifier.padding(top = if (quote != null) NostosSpacing.small else NostosSpacing.xSmall),
+                    modifier = Modifier.padding(top = NostosSpacing.small),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = if (quote != null) colors.muted else colors.text,
+                    color = colors.muted,
                     onOpenTopic = { name -> topicIdsByName[topicNameKey(name)]?.let(onOpenTopic) },
                 )
             }
@@ -1528,32 +1658,56 @@ private fun BookAnnotationItem(
                     }
                 }
             }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                NostosTextAction(
-                    text = stringResource(R.string.notes_edit_action),
-                    onClick = onEdit,
-                )
-                documentActions.onKeepNotes?.let { keep ->
-                    NostosTextAction(
-                        text = stringResource(R.string.documents_keep_action),
-                        onClick = { keep(listOf(annotation.id)) },
-                        modifier = Modifier.testTag("book-note-keep-in-document-${annotation.id}"),
-                    )
-                }
-                NostosTextAction(
-                    text = stringResource(R.string.notes_delete_action),
-                    onClick = onDelete,
-                    danger = true,
-                )
-            }
         }
         if (!isLast) {
             LineDivider(modifier = Modifier.padding(bottom = NostosSpacing.medium))
+        }
+    }
+}
+
+/** What can be done with one note, behind one quiet button. */
+@Composable
+private fun BookNoteMenu(
+    annotationId: String,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val documentActions = LocalDocumentActions.current
+    var open by rememberSaveable(annotationId) { mutableStateOf(false) }
+    Box {
+        NostosTopBarIconButton(
+            painter = painterResource(R.drawable.ic_more_vertical),
+            contentDescription = stringResource(R.string.notes_more_actions),
+            onClick = { open = true },
+            tint = NostosTheme.colors.lightText,
+            modifier = Modifier.testTag("book-note-menu-$annotationId"),
+        )
+        NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+            NostosMenuItem(
+                text = stringResource(R.string.notes_edit_action),
+                onClick = {
+                    open = false
+                    onEdit()
+                },
+            )
+            documentActions.onKeepNotes?.let { keep ->
+                NostosMenuItem(
+                    text = stringResource(R.string.documents_keep_action),
+                    onClick = {
+                        open = false
+                        keep(listOf(annotationId))
+                    },
+                    modifier = Modifier.testTag("book-note-keep-in-document-$annotationId"),
+                )
+            }
+            NostosMenuItem(
+                text = stringResource(R.string.notes_delete_action),
+                onClick = {
+                    open = false
+                    onDelete()
+                },
+                danger = true,
+            )
         }
     }
 }

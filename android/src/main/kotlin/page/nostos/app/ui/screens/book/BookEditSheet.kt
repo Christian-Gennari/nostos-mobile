@@ -26,6 +26,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,6 +50,8 @@ import page.nostos.app.ui.components.NostosCheckbox
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
+import page.nostos.app.ui.components.NostosMenu
+import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosTab
 import page.nostos.app.ui.components.NostosTextField
@@ -168,6 +174,7 @@ internal fun BookEditScreen(
     book: Book,
     collections: List<Collection>,
     coverVersion: String?,
+    supportsCoverWrite: Boolean,
     supportsCollectionsWrite: Boolean,
     actions: BookPageUiActions,
     modifier: Modifier = Modifier,
@@ -226,6 +233,7 @@ internal fun BookEditScreen(
                     lookupBusy = edit.lookupBusy,
                     onFillIsbn = actions.onFillIsbn,
                     onChangeCover = actions.onChangeCover,
+                    onRemoveCover = actions.onRequestRemoveCover.takeIf { supportsCoverWrite && coverVersion != null },
                 )
                 edit.lookupNotice?.let { notice ->
                     Spacer(Modifier.height(NostosSpacing.small))
@@ -260,24 +268,19 @@ internal fun BookEditScreen(
                         onClick = { actions.onSelectEditTab(BookEditTab.Edition) },
                     )
                 }
-                val editionHint =
-                    if (edit.activeTab == BookEditTab.Book) {
-                        pluralStringResource(
-                            R.plurals.book_edit_tab_book_hint,
-                            edit.editionCount,
-                            edit.editionCount,
-                        )
-                    } else {
-                        val format = editionFormatLabel(edit.draft.type, book.format)
-                        val statement = edit.draft.edition.trim()
-                        if (statement.isNotEmpty()) stringResource(R.string.book_meta_join, format, statement) else format
-                    }
-                Text(
-                    text = editionHint,
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
+                if (edit.activeTab == BookEditTab.Book) {
+                    Text(
+                        text =
+                            pluralStringResource(
+                                R.plurals.book_edit_tab_book_hint,
+                                edit.editionCount,
+                                edit.editionCount,
+                            ),
+                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
+                }
             } else {
                 header()
             }
@@ -372,10 +375,11 @@ private fun EditCoverHeader(
     lookupBusy: Boolean,
     onFillIsbn: () -> Unit,
     onChangeCover: () -> Unit,
+    onRemoveCover: (() -> Unit)?,
 ) {
     val colors = NostosTheme.colors
     val format = editionFormatLabel(draft.type, book.format)
-    val publisher = draft.publisher.trim()
+    val statement = draft.edition.trim().ifEmpty { draft.publisher.trim() }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.large),
@@ -392,8 +396,8 @@ private fun EditCoverHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text =
-                    if (publisher.isNotEmpty()) {
-                        stringResource(R.string.book_meta_join, format, publisher)
+                    if (statement.isNotEmpty()) {
+                        stringResource(R.string.book_meta_join, format, statement)
                     } else {
                         format
                     },
@@ -404,11 +408,35 @@ private fun EditCoverHeader(
                 modifier = Modifier.padding(top = NostosSpacing.xSmall),
                 horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
             ) {
-                NostosCompactButton(
-                    text = stringResource(R.string.book_edit_change_cover),
-                    onClick = onChangeCover,
-                    style = NostosButtonStyle.Outline,
-                )
+                var coverMenuOpen by rememberSaveable { mutableStateOf(false) }
+                Box {
+                    NostosCompactButton(
+                        text = stringResource(R.string.book_edit_change_cover),
+                        onClick = { if (onRemoveCover == null) onChangeCover() else coverMenuOpen = true },
+                        style = NostosButtonStyle.Outline,
+                    )
+                    NostosMenu(expanded = coverMenuOpen, onDismissRequest = { coverMenuOpen = false }) {
+                        NostosMenuItem(
+                            text = stringResource(R.string.book_cover_choose),
+                            onClick = {
+                                coverMenuOpen = false
+                                onChangeCover()
+                            },
+                            modifier = Modifier.testTag("book-cover-choose"),
+                        )
+                        if (onRemoveCover != null) {
+                            NostosMenuItem(
+                                text = stringResource(R.string.book_cover_remove),
+                                onClick = {
+                                    coverMenuOpen = false
+                                    onRemoveCover()
+                                },
+                                danger = true,
+                                modifier = Modifier.testTag("book-cover-remove"),
+                            )
+                        }
+                    }
+                }
                 if (draft.type != BookType.Audiobook) {
                     NostosCompactButton(
                         text =

@@ -39,6 +39,7 @@ import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCheckbox
 import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosSheet
@@ -183,10 +184,10 @@ internal fun LibraryCollectionsSheet(
                     )
                 }
             }
-            NostosTextAction(
+            NostosListAction(
                 text = stringResource(R.string.library_collection_new),
                 onClick = onNewCollection,
-                leadingIcon = painterResource(R.drawable.ic_plus),
+                painter = painterResource(R.drawable.ic_plus),
                 modifier = Modifier.testTag("collections-new-root"),
             )
             if (state.collections.isEmpty()) {
