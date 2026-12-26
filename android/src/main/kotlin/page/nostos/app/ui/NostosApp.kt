@@ -741,7 +741,6 @@ private fun AppNavHost(
                                                 onSync = viewModel::sync,
                                                 onRetry = viewModel::retry,
                                                 onOpenBook = openBook,
-                                                onOpenHome = navigateToHome,
                                                 onOpenDownloads = { navController.navigate(DownloadsRoute) },
                                                 onDownloadCollection = viewModel::downloadCollection,
                                                 onRemoveCollectionDownloads = viewModel::removeCollectionDownloads,

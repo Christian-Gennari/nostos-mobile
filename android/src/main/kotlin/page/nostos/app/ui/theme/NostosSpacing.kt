@@ -60,13 +60,6 @@ object NostosSizes {
     val segmentOptionMinHeight = 42.dp
     val segmentPaddingHorizontal = 8.dp
     val tabPillHeight = 32.dp
-    val booksSwitchOuterInsetVertical = 4.dp
-    val booksSwitchPillMinHeight = 34.dp
-    val booksSwitchPaddingHorizontal = 12.dp
-    val booksSwitchGap = 2.dp
-    val booksSwitchIconGap = 6.dp
-    val booksSwitchIconSize = 15.dp
-    val libraryInlineHeaderMinWidth = 520.dp
 
     // Menus, dialogs and sheets.
     val menuInset = 6.dp

@@ -295,7 +295,7 @@ class NewScreensSemanticsTest {
             }
         }
         assertOneHeading()
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.nav_library)).assert(headingMatcher())
+        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).assert(headingMatcher())
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.library_show_list))
             .assert(buttonMatcher())

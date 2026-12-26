@@ -12,8 +12,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,7 +35,6 @@ import page.nostos.app.R
 import page.nostos.app.data.LibraryView
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
-import page.nostos.app.ui.components.BooksViewSwitch
 import page.nostos.app.ui.components.NostosNavigationBar
 import page.nostos.app.ui.components.NostosNavigationRail
 import page.nostos.app.ui.screens.home.HomeScreen
@@ -172,93 +169,70 @@ class BooksNavigationTest {
     }
 
     @Test
-    fun booksViewSwitchExposesTabSemantics48dpTargetsAndSwitchesViews() {
-        var active by mutableStateOf(BooksRootView.Home)
+    fun homeOffersNativeOpenLibraryLinkAndNeitherBooksScreenRendersASwitcher() {
+        var openedLibrary = false
+        var showLibrary by mutableStateOf(false)
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
-                BooksViewSwitch(active = active, onSelect = { active = it })
-            }
-        }
-        val tabRole = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
-        val homeNode = composeRule.onNodeWithTag("books-view-home")
-        val libraryNode = composeRule.onNodeWithTag("books-view-library")
-
-        homeNode.assert(tabRole).assertIsSelected()
-        libraryNode.assert(tabRole).assertIsNotSelected()
-
-        val homeBounds = homeNode.fetchSemanticsNode().boundsInRoot
-        val libraryBounds = libraryNode.fetchSemanticsNode().boundsInRoot
-        assertTrue("Home touch target must be >= 48dp", homeBounds.height >= 47.5f && homeBounds.width >= 47.5f)
-        assertTrue("Library touch target must be >= 48dp", libraryBounds.height >= 47.5f && libraryBounds.width >= 47.5f)
-
-        libraryNode.performClick()
-        composeRule.waitForIdle()
-        assertEquals(BooksRootView.Library, active)
-        homeNode.assertIsNotSelected()
-        libraryNode.assertIsSelected()
-    }
-
-    @Test
-    fun booksViewSwitchStaysAnchoredWithZeroJumpBetweenHomeAndLibrary() {
-        var view by mutableStateOf(BooksRootView.Home)
-        composeRule.setContent {
-            TestScreenshotSurface(ThemeMode.Light) {
-                when (view) {
-                    BooksRootView.Home -> {
-                        HomeScreen(
-                            state =
-                                HomeUiState(
-                                    loaded = true,
-                                    greetingDay = "Tuesday",
-                                    greetingPart = DayPart.Evening,
-                                    current = SampleData.summaries.first(),
-                                    hasAnyBooks = true,
-                                ),
-                            onConnectAgain = {},
-                            onRefresh = {},
-                            onOpenLibrary = { view = BooksRootView.Library },
-                            onOpenBook = { _, _ -> },
-                        )
-                    }
-
-                    BooksRootView.Library -> {
-                        LibraryScreen(
-                            state =
-                                LibraryUiState(
-                                    loaded = true,
-                                    books = SampleData.summaries,
-                                    totalCount = SampleData.summaries.size,
-                                    view = LibraryView.Grid,
-                                    sort = LibrarySort.Recent,
-                                    filter = LibraryFilter(),
-                                ),
-                            onQueryChange = {},
-                            onToggleView = {},
-                            onToggleOptions = {},
-                            onSortSelect = {},
-                            onTypeToggle = {},
-                            onStatusToggle = {},
-                            onDownloadedToggle = {},
-                            onCollectionToggle = {},
-                            onClearFilters = {},
-                            onClearSearchAndFilters = {},
-                            onSync = {},
-                            onRetry = {},
-                            onOpenBook = {},
-                            onOpenHome = { view = BooksRootView.Home },
-                        )
-                    }
+                if (!showLibrary) {
+                    HomeScreen(
+                        state =
+                            HomeUiState(
+                                loaded = true,
+                                greetingDay = "Tuesday",
+                                greetingPart = DayPart.Evening,
+                                current = SampleData.summaries.first(),
+                                hasAnyBooks = true,
+                            ),
+                        onConnectAgain = {},
+                        onRefresh = {},
+                        onOpenLibrary = {
+                            openedLibrary = true
+                            showLibrary = true
+                        },
+                        onOpenBook = { _, _ -> },
+                    )
+                } else {
+                    LibraryScreen(
+                        state =
+                            LibraryUiState(
+                                loaded = true,
+                                books = SampleData.summaries,
+                                totalCount = SampleData.summaries.size,
+                                view = LibraryView.Grid,
+                                sort = LibrarySort.Recent,
+                                filter = LibraryFilter(),
+                            ),
+                        onQueryChange = {},
+                        onToggleView = {},
+                        onToggleOptions = {},
+                        onSortSelect = {},
+                        onTypeToggle = {},
+                        onStatusToggle = {},
+                        onDownloadedToggle = {},
+                        onCollectionToggle = {},
+                        onClearFilters = {},
+                        onClearSearchAndFilters = {},
+                        onSync = {},
+                        onRetry = {},
+                        onOpenBook = {},
+                    )
                 }
             }
         }
-        val homeSwitchBounds = composeRule.onNodeWithTag("books-view-switch").fetchSemanticsNode().boundsInRoot
-        composeRule.onNodeWithTag("books-view-library").performClick()
-        composeRule.waitForIdle()
-        val librarySwitchBounds = composeRule.onNodeWithTag("books-view-switch").fetchSemanticsNode().boundsInRoot
+        composeRule.onNodeWithTag("books-view-switch").assertDoesNotExist()
+        val openLibraryNode = composeRule.onNodeWithTag("home-open-library")
+        openLibraryNode
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+        val bounds = openLibraryNode.fetchSemanticsNode().boundsInRoot
+        assertTrue("Open Library link touch target must be >= 48dp", bounds.height >= 47.5f)
 
-        assertEquals("BooksViewSwitch left edge must stay anchored", homeSwitchBounds.left, librarySwitchBounds.left, 0.5f)
-        assertEquals("BooksViewSwitch top edge must stay anchored", homeSwitchBounds.top, librarySwitchBounds.top, 0.5f)
-        assertEquals("BooksViewSwitch height must stay constant", homeSwitchBounds.height, librarySwitchBounds.height, 0.5f)
+        openLibraryNode.performClick()
+        composeRule.waitForIdle()
+        assertTrue(openedLibrary)
+        composeRule.onNodeWithTag("books-view-switch").assertDoesNotExist()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).assertIsDisplayed()
     }
 
     @Test

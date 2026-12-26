@@ -374,8 +374,7 @@ class AccessibilityAndAdaptiveTest {
 
         composeRule.runOnIdle { screen = 1 }
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.nav_library)).assert(headingMatcher())
-        composeRule.onNodeWithTag("books-view-switch").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).assert(headingMatcher())
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.library_show_grid))
             .assert(buttonMatcher())

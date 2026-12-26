@@ -41,9 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
-import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.ui.components.BookCover
-import page.nostos.app.ui.components.BooksViewSwitch
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
@@ -120,13 +118,8 @@ fun HomeScreen(
                                     },
                             ),
                 ) {
-                    if (largeText) {
-                        BooksViewSwitch(
-                            active = BooksRootView.Home,
-                            onSelect = { view ->
-                                if (view == BooksRootView.Library) onOpenLibrary()
-                            },
-                        )
+                    if (topBarCapture) {
+                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
@@ -137,36 +130,28 @@ fun HomeScreen(
                                 contentDescription = stringResource(R.string.home_to_read),
                                 onClick = onOpenToRead,
                             )
-                            if (topBarCapture) {
-                                NostosTopBarIconButton(
-                                    painter = painterResource(R.drawable.ic_plus),
-                                    contentDescription = stringResource(R.string.home_quick_capture),
-                                    onClick = onOpenCapture,
-                                    modifier = Modifier.testTag("home-capture"),
-                                )
-                            }
+                            NostosTopBarIconButton(
+                                painter = painterResource(R.drawable.ic_plus),
+                                contentDescription = stringResource(R.string.home_quick_capture),
+                                onClick = onOpenCapture,
+                                modifier = Modifier.testTag("home-capture"),
+                            )
                         }
-                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            BooksViewSwitch(
-                                active = BooksRootView.Home,
-                                onSelect = { view ->
-                                    if (view == BooksRootView.Library) onOpenLibrary()
-                                },
+                            ScreenTitle(
+                                text = greetingText(state.greetingDay, state.greetingPart),
+                                modifier = Modifier.weight(1f),
                             )
-                            Spacer(Modifier.weight(1f))
                             NostosTopBarIconButton(
                                 painter = painterResource(R.drawable.ic_bookmark),
                                 contentDescription = stringResource(R.string.home_to_read),
                                 onClick = onOpenToRead,
                             )
                         }
-                        Spacer(Modifier.height(NostosSpacing.medium))
-                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
                     }
                     Spacer(Modifier.height(NostosSpacing.xSmall))
                     val syncLineHeight =
@@ -268,17 +253,19 @@ fun HomeScreen(
                                 onOpen = { onOpenBook(state.current.id, null) },
                                 onContinue = { onContinue(state.current) },
                             )
-                            if (state.openBooks.isNotEmpty()) {
-                                Spacer(Modifier.height(NostosSpacing.large))
-                                LineDivider()
-                                state.openBooks.forEachIndexed { index, book ->
-                                    if (index > 0) LineDivider()
-                                    OpenBookRow(
-                                        book = book,
-                                        onClick = { onOpenBook(book.id, null) },
-                                    )
-                                }
+                            Spacer(Modifier.height(NostosSpacing.large))
+                            LineDivider()
+                            state.openBooks.forEachIndexed { index, book ->
+                                if (index > 0) LineDivider()
+                                OpenBookRow(
+                                    book = book,
+                                    onClick = { onOpenBook(book.id, null) },
+                                )
                             }
+                            if (state.openBooks.isNotEmpty()) {
+                                LineDivider()
+                            }
+                            OpenLibraryRow(onClick = onOpenLibrary)
                             HomeHighlightSection(
                                 highlight = state.highlight,
                                 onOpen = { highlight ->
@@ -575,6 +562,40 @@ private fun OpenBookRow(
             contentDescription = null,
             modifier = Modifier.size(NostosSizes.iconSmall),
             tint = colors.lightText,
+        )
+    }
+}
+
+@Composable
+private fun OpenLibraryRow(onClick: () -> Unit) {
+    val colors = NostosTheme.colors
+    val label = stringResource(R.string.action_open_library)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = label,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) { role = Role.Button }
+                .testTag("home-open-library")
+                .padding(vertical = NostosSizes.rowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.muted,
+        )
+        Spacer(Modifier.width(NostosSpacing.small))
+        Icon(
+            painter = painterResource(R.drawable.ic_arrow_right),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
         )
     }
 }

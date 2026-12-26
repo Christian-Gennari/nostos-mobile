@@ -1,6 +1,8 @@
 package page.nostos.app
 
 import android.app.Application
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -322,7 +324,11 @@ class NavigationTest {
                 container.libraryRepository.observeLibrary(limit = 10).first { it.isNotEmpty() }
             }
         }
-        composeRule.setContent { NostosApp(container) }
+        var backDispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            NostosApp(container)
+        }
         waitForText(strings.getString(R.string.home_continue))
 
         // A book opened from Home closes when Books is re-tapped in the dock.
@@ -331,8 +337,8 @@ class NavigationTest {
         composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
         waitForText(strings.getString(R.string.home_continue))
 
-        // Switch from Home to Library via the in-page Home | Library switcher.
-        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).performClick()
+        // Switch from Home to Library via the native Open Library link.
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
         waitForText(strings.getString(R.string.library_search_placeholder))
         waitForText("Middlemarch")
         composeRule.onNodeWithText("Middlemarch").performClick()
@@ -351,6 +357,12 @@ class NavigationTest {
 
         // Re-tapping Books while already on Library pops back to Home.
         composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_continue))
+
+        // Opening Library from Home and pressing system Back returns cleanly to Home.
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
+        waitForText(strings.getString(R.string.library_search_placeholder))
+        composeRule.runOnIdle { backDispatcher?.onBackPressed() }
         waitForText(strings.getString(R.string.home_continue))
 
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()

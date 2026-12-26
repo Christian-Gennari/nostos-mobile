@@ -20,10 +20,12 @@ Five symmetric slots at the bottom on phones (and in the rail on tablets):
 **Books**, **Brain**, **Ask** (centred), **Studio** (when writings are supported),
 and **You**.
 
-- **Books** unifies the reading desk (**Home**) and the full catalogue
-  (**Library**) behind an in-page **Home | Library** switcher anchored at the
-  top-left of both views. Leaving Books and tapping **Books** returns to the
-  last active Books view; re-tapping **Books** pops back to **Home**.
+- **Books** opens the reading desk (**Home**): the current book with one
+  Continue button, the other open books in a short list, an **Open Library**
+  link to the full catalogue (**Library**, with collections, filters and
+  downloads), and one highlight that comes back from an earlier month. Leaving
+  Books and tapping **Books** returns to the last active Books view; re-tapping
+  **Books** or pressing Back from Library returns to **Home**.
 - **Brain** shows highlights, notes and topics, by book, by topic or on the map.
 - **Ask** opens Ask Nostos from the centre slot.
 - **Studio** lists writing studio documents and folders when supported by the

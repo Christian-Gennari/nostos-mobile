@@ -184,13 +184,6 @@ object NostosType {
             fontSize = 13.sp,
             lineHeight = 18.sp,
         )
-    val segmentLabelSelected: TextStyle =
-        TextStyle(
-            fontFamily = HankenGroteskFontFamily,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            lineHeight = 18.sp,
-        )
     val fieldLabel: TextStyle =
         TextStyle(
             fontFamily = HankenGroteskFontFamily,
