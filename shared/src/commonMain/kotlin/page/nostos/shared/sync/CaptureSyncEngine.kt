@@ -83,13 +83,16 @@ class CaptureSyncEngine(
     /** Creates queued book metadata and syncs the To read list. */
     suspend fun syncReadingList(api: NostosApi): CaptureSyncOutcome =
         mutex.withLock {
-            val readingList = runCatching { syncReadingListLocked(api) }
-            val failure = readingList.exceptionOrNull() as? NostosError
-            CaptureSyncOutcome(
-                syncedReadingList = failure == null,
-                error = failure,
-                outcome = failure?.toStepOutcome() ?: CaptureStepOutcome.Done,
-            )
+            try {
+                syncReadingListLocked(api)
+                CaptureSyncOutcome(syncedReadingList = true, outcome = CaptureStepOutcome.Done)
+            } catch (error: NostosError) {
+                CaptureSyncOutcome(
+                    syncedReadingList = false,
+                    error = error,
+                    outcome = error.toStepOutcome(),
+                )
+            }
         }
 
     /** Pushes queued document writes and pulls the Studio tree. */

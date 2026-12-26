@@ -6,7 +6,7 @@ package page.nostos.shared.util
  */
 fun normalizeIsbn(raw: String?): String? {
     if (raw == null) return null
-    val cleaned = raw.trim().uppercase().filter { it.isDigit() || it == 'X' }
+    val cleaned = raw.trim().uppercase().filter { it.isAsciiDigit() || it == 'X' }
     if (cleaned.length == 10) return cleaned.takeIf { isValidIsbn10(it) }
     if (cleaned.length == 13) return cleaned.takeIf { isValidIsbn13(it) }
     return null
@@ -15,8 +15,8 @@ fun normalizeIsbn(raw: String?): String? {
 /** Whether [isbn] is a 10-character ISBN with a valid checksum. */
 fun isValidIsbn10(isbn: String): Boolean {
     if (isbn.length != 10) return false
-    if (!isbn.take(9).all { it.isDigit() }) return false
-    if (!isbn.last().let { it.isDigit() || it == 'X' }) return false
+    if (!isbn.take(9).all { it.isAsciiDigit() }) return false
+    if (!isbn.last().let { it.isAsciiDigit() || it == 'X' }) return false
     var sum = 0
     for (index in 0 until 9) sum += (isbn[index] - '0') * (10 - index)
     val check = if (isbn[9] == 'X') 10 else isbn[9] - '0'
@@ -25,7 +25,7 @@ fun isValidIsbn10(isbn: String): Boolean {
 
 /** Whether [isbn] is a 13-digit ISBN/EAN with a valid checksum. */
 fun isValidIsbn13(isbn: String): Boolean {
-    if (isbn.length != 13 || !isbn.all { it.isDigit() }) return false
+    if (isbn.length != 13 || !isbn.all { it.isAsciiDigit() }) return false
     var sum = 0
     for (index in 0 until 12) {
         val digit = isbn[index] - '0'
@@ -37,13 +37,15 @@ fun isValidIsbn13(isbn: String): Boolean {
 
 /** Turns a scanned EAN-13 book barcode (978/979 prefix) or ISBN-10 into an ISBN. */
 fun isbnFromBarcode(code: String?): String? {
-    val digits = code?.trim()?.filter { it.isDigit() } ?: return null
-    if (digits.length == 13 && (digits.startsWith("978") || digits.startsWith("979")) && isValidIsbn13(digits)) {
-        return digits
+    val cleaned = code?.trim()?.uppercase()?.filter { it.isAsciiDigit() || it == 'X' } ?: return null
+    if (cleaned.length == 13 && (cleaned.startsWith("978") || cleaned.startsWith("979")) && isValidIsbn13(cleaned)) {
+        return cleaned
     }
-    if (digits.length == 10 && isValidIsbn10(digits.uppercase())) return digits.uppercase()
+    if (cleaned.length == 10 && isValidIsbn10(cleaned)) return cleaned
     return null
 }
+
+private fun Char.isAsciiDigit(): Boolean = this in '0'..'9'
 
 /** Converts a valid ISBN-10 to its 978-prefixed ISBN-13 form. */
 fun isbn13FromIsbn10(isbn10: String): String? {

@@ -195,10 +195,10 @@ object ServerAddressParser {
         if (doubleColon != host.lastIndexOf("::")) return null
 
         val headText = if (doubleColon >= 0) host.substring(0, doubleColon) else host
-        val head = readGroups(headText) ?: return null
+        val head = readGroups(headText, allowEmbeddedIpv4 = doubleColon < 0) ?: return null
         val tail =
             if (doubleColon >= 0) {
-                readGroups(host.substring(doubleColon + 2)) ?: return null
+                readGroups(host.substring(doubleColon + 2), allowEmbeddedIpv4 = true) ?: return null
             } else {
                 emptyList()
             }
@@ -221,25 +221,30 @@ object ServerAddressParser {
         return IpAddress(formatIpv6(groups), isLinkLocal(bytes) || isUniqueLocal(bytes))
     }
 
-    private fun readGroups(text: String): List<Int>? {
+    private fun readGroups(
+        text: String,
+        allowEmbeddedIpv4: Boolean,
+    ): List<Int>? {
         if (text.isEmpty()) return emptyList()
         val parts = text.split(':')
         val groups = mutableListOf<Int>()
         parts.forEachIndexed { index, part ->
             if (part.isEmpty()) return null
-            if (index == parts.lastIndex && part.contains('.')) {
+            if (allowEmbeddedIpv4 && index == parts.lastIndex && part.contains('.')) {
                 val ipv4 = parseIpv4(part) ?: return null
                 val octets = ipv4.text.split('.').map { it.toInt() }
                 groups += (octets[0] shl 8) or octets[1]
                 groups += (octets[2] shl 8) or octets[3]
             } else {
-                if (part.length > 4) return null
+                if (part.length > 4 || !part.all { it.isAsciiHexDigit() }) return null
                 val value = part.toIntOrNull(16) ?: return null
                 groups += value
             }
         }
         return groups
     }
+
+    private fun Char.isAsciiHexDigit(): Boolean = this in '0'..'9' || this in 'a'..'f' || this in 'A'..'F'
 
     private fun isLoopback(bytes: ByteArray): Boolean = bytes.take(15).all { it == 0.toByte() } && bytes[15] == 1.toByte()
 

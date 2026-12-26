@@ -143,7 +143,7 @@ class ShareReceiveActivity : ComponentActivity() {
                     val result =
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                val stagedFile = stageSharedFile(applicationContext, uri, displayName)
+                                val stagedFile = stageSharedFile(applicationContext, uri, displayName, mimeType)
                                 if (stagedFile != null) {
                                     val read = BookMetadataReader.read(File(stagedFile.stagingPath), stagedFile.kind)
                                     stagedFile to read
@@ -324,6 +324,7 @@ private fun ShareFileForm(
     var author by remember(staged.stagingPath) { mutableStateOf(metadata.author.orEmpty()) }
     var isbn by remember(staged.stagingPath) { mutableStateOf("") }
     var error by remember(staged.stagingPath) { mutableStateOf(false) }
+    var submitting by remember(staged.stagingPath) { mutableStateOf(false) }
     Box(
         modifier =
             Modifier
@@ -401,10 +402,13 @@ private fun ShareFileForm(
             Spacer(Modifier.height(NostosSpacing.xLarge))
             NostosButton(
                 text = stringResource(R.string.share_file_add),
+                enabled = !submitting,
                 onClick = {
+                    if (submitting) return@NostosButton
                     if (title.isBlank()) {
                         error = true
                     } else {
+                        submitting = true
                         onAdd(
                             title.trim(),
                             author.trim().takeIf { it.isNotEmpty() },

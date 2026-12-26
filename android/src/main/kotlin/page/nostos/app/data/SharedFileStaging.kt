@@ -134,7 +134,7 @@ suspend fun stageBookFile(
 ): StagedBookFile? {
     val resolver = context.contentResolver
     val name = displayName?.takeIf { it.isNotBlank() } ?: displayNameOf(resolver, uri) ?: "book.bin"
-    val safeName = name.replace('/', '_').replace('\\', '_')
+    val safeName = sanitizeStagingFileName(name, fallbackName = "book.bin")
     val contentType =
         resolver.getType(uri)?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
             ?: mimeTypeForFileName(safeName)
@@ -199,12 +199,23 @@ suspend fun stageSharedFile(
     context: Context,
     uri: Uri,
     displayName: String?,
+    mimeType: String? = null,
 ): StagedSharedFile? {
     val resolver = context.contentResolver
-    val name = displayName?.takeIf { it.isNotBlank() } ?: displayNameOf(resolver, uri) ?: return null
-    val kind = classifySharedFile(null, name) ?: return null
+    val rawName = displayName?.takeIf { it.isNotBlank() } ?: displayNameOf(resolver, uri)
+    val resolvedMime =
+        mimeType?.takeIf { it.isNotBlank() && it != "*/*" }
+            ?: resolver.getType(uri)?.takeIf { it.isNotBlank() && it != "*/*" }
+    val kind = classifySharedFile(resolvedMime, rawName) ?: return null
+    val fallback = "Shared book.${kind.format}"
+    val withExtension =
+        when {
+            rawName.isNullOrBlank() -> fallback
+            rawName.lowercase().endsWith(".${kind.format}") -> rawName
+            else -> "$rawName.${kind.format}"
+        }
+    val safeName = sanitizeStagingFileName(withExtension, fallbackName = fallback)
     val directory = File(context.filesDir, "capture_staging").apply { mkdirs() }
-    val safeName = name.replace('/', '_').replace('\\', '_')
     val target = File(directory, "${System.currentTimeMillis()}-${safeName.hashCode().toUInt()}.${kind.format}")
     val digest = MessageDigest.getInstance("SHA-256")
     var total = 0L
@@ -239,4 +250,52 @@ suspend fun stageSharedFile(
         totalBytes = total,
         sha256 = sha,
     )
+}
+
+internal fun sanitizeStagingFileName(
+    raw: String,
+    fallbackName: String,
+    maxBytes: Int = 120,
+): String {
+    val cleaned =
+        buildString(raw.length) {
+            for (ch in raw) {
+                when {
+                    ch.code < 0x20 || ch.code == 0x7F -> Unit
+                    ch == '/' || ch == '\\' -> append('_')
+                    else -> append(ch)
+                }
+            }
+        }.trim().trimStart('.')
+    if (cleaned.isEmpty()) return fallbackName
+    val dot = cleaned.lastIndexOf('.')
+    val hasExt = dot in 1 until cleaned.lastIndex && cleaned.length - dot - 1 in 1..10
+    val ext = if (hasExt) cleaned.substring(dot) else ""
+    val stem = if (hasExt) cleaned.substring(0, dot) else cleaned
+    val extBytes = ext.toByteArray(Charsets.UTF_8).size
+    val stemBudget = (maxBytes - extBytes).coerceAtLeast(16)
+    val truncatedStem = truncateUtf8(stem, stemBudget).trimEnd('.', ' ')
+    val finalStem = truncatedStem.ifEmpty { fallbackName.substringBeforeLast('.') }
+    return finalStem + ext
+}
+
+private fun truncateUtf8(
+    value: String,
+    maxBytes: Int,
+): String {
+    if (value.toByteArray(Charsets.UTF_8).size <= maxBytes) return value
+    val out = StringBuilder()
+    var used = 0
+    var index = 0
+    while (index < value.length) {
+        val codePoint = Character.codePointAt(value, index)
+        val charCount = Character.charCount(codePoint)
+        val chunk = value.substring(index, index + charCount)
+        val bytes = chunk.toByteArray(Charsets.UTF_8).size
+        if (used + bytes > maxBytes) break
+        out.append(chunk)
+        used += bytes
+        index += charCount
+    }
+    return out.toString()
 }

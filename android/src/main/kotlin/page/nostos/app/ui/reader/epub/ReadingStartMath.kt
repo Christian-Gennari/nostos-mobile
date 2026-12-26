@@ -15,7 +15,8 @@ object ReadingStartMath {
         percent: Double,
     ): ChapterPosition? {
         if (readingOrderSize <= 0) return null
-        val fraction = (percent.coerceIn(0.0, 100.0) / 100.0)
+        val safePercent = if (percent.isFinite()) percent.coerceIn(0.0, 100.0) else 0.0
+        val fraction = safePercent / 100.0
         val exact = fraction * readingOrderSize
         val index = exact.toInt().coerceIn(0, readingOrderSize - 1)
         val within = (exact - index).coerceIn(0.0, 1.0)

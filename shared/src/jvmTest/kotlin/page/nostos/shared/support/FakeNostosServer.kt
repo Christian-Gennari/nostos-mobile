@@ -564,7 +564,7 @@ class FakeNostosServer(
     ) {
         val record =
             progress.getOrPut(bookId) { FakeProgress() }.also {
-                it.locator = if (readingStatus == "unread") null else locator
+                it.locator = if (readingStatus == "unread") null else locator.ifEmpty { null }
                 it.percent = if (readingStatus == "unread") 0 else percent.coerceIn(0, 100)
                 it.lastReadAt = if (readingStatus == "unread") null else lastReadAt
                 it.positionSeconds = if (readingStatus == "unread") null else positionSeconds
@@ -2164,7 +2164,7 @@ class FakeNostosServer(
                     }
                     val clamped = entry.percent.roundToInt().coerceIn(0, 100)
                     val seconds = entry.positionSeconds ?: entry.audioSeconds
-                    record.locator = seconds?.let { formatSeconds(it) } ?: entry.locator
+                    record.locator = seconds?.let { formatSeconds(it) } ?: entry.locator.ifEmpty { null }
                     record.percent = clamped
                     record.lastReadAt = incomingUpdatedAt
                     if (seconds != null) record.positionSeconds = seconds

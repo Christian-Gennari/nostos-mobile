@@ -198,10 +198,20 @@ object BookMetadataReader {
             }
         }
         val decoded = out.toString()
-        return if (decoded.startsWith("\u00FE\u00FF")) {
-            decoded.substring(2)
-        } else {
-            decoded
+        return when {
+            decoded.startsWith("\u00FE\u00FF") -> {
+                val bytes = ByteArray(decoded.length - 2) { idx -> decoded[idx + 2].code.toByte() }
+                String(bytes, Charsets.UTF_16BE)
+            }
+
+            decoded.startsWith("\u00FF\u00FE") -> {
+                val bytes = ByteArray(decoded.length - 2) { idx -> decoded[idx + 2].code.toByte() }
+                String(bytes, Charsets.UTF_16LE)
+            }
+
+            else -> {
+                decoded
+            }
         }
     }
 
@@ -213,8 +223,15 @@ object BookMetadataReader {
             .replace("&apos;", "'")
             .replace("&amp;", "&")
             .replace(Regex("""&#x([0-9A-Fa-f]+);""")) { match ->
-                match.groupValues[1].toIntOrNull(16)?.let { codePoint -> String(Character.toChars(codePoint)) } ?: match.value
+                match.groupValues[1].toIntOrNull(16)?.let(::safeCodePoint) ?: match.value
             }.replace(Regex("""&#(\d+);""")) { match ->
-                match.groupValues[1].toIntOrNull()?.let { codePoint -> String(Character.toChars(codePoint)) } ?: match.value
+                match.groupValues[1].toIntOrNull()?.let(::safeCodePoint) ?: match.value
             }
+
+    private fun safeCodePoint(codePoint: Int): String? =
+        if (codePoint in 1..0x10FFFF && codePoint !in 0xD800..0xDFFF) {
+            String(Character.toChars(codePoint))
+        } else {
+            null
+        }
 }

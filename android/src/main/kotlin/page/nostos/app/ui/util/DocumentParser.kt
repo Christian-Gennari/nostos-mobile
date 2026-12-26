@@ -134,6 +134,8 @@ private class HtmlNode(
     val children = mutableListOf<Any>()
 }
 
+private const val MAX_NESTING_DEPTH = 64
+
 private val htmlVoidTags = setOf("br", "img", "hr", "input", "meta", "link", "col", "area", "base", "source", "wbr")
 private val htmlDropContentTags =
     setOf("script", "style", "iframe", "object", "embed", "svg", "math", "template", "noscript", "title", "head")
@@ -212,7 +214,9 @@ private fun parseDocumentHtml(html: String): List<DocumentBlock> {
                 }
                 val node = HtmlNode(token.name, token.attrs)
                 stack.last().children += node
-                stack.addLast(node)
+                if (!token.selfClosing && stack.size < MAX_NESTING_DEPTH) {
+                    stack.addLast(node)
+                }
             }
 
             is HtmlToken.End -> {
@@ -650,18 +654,54 @@ private fun tableRowsFromHtml(table: HtmlNode): List<DocumentTableRow> {
 // ---- Markdown -----------------------------------------------------------
 
 private val markdownHeadingRegex = Regex("^\\s{0,3}(#{1,6})\\s+(.*?)\\s*#*\\s*$")
-private val markdownRuleRegex = Regex("^\\s{0,3}([-*_])(?:\\s*\\1){2,}\\s*$")
 private val markdownFenceRegex = Regex("^\\s{0,3}(```+|~~~+)(.*)$")
 private val markdownQuoteRegex = Regex("^\\s{0,3}>\\s?(.*)$")
 private val markdownItemRegex = Regex("^(\\s*)([-+*]|\\d+[.)])\\s+(.*)$")
 private val markdownImageLineRegex = Regex("^\\s*!\\[([^\\]]*)\\]\\(([^)\\s]+)(?:\\s+\"[^\"]*\")?\\)\\s*$")
-private val markdownTableDelimiterRegex =
-    Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)*\\|?\\s*$")
+
+private fun isMarkdownRule(line: String): Boolean {
+    var index = 0
+    while (index < line.length && index < 3 && line[index].isWhitespace()) index += 1
+    if (index >= line.length) return false
+    val marker = line[index]
+    if (marker != '-' && marker != '*' && marker != '_') return false
+    var count = 0
+    while (index < line.length) {
+        val ch = line[index]
+        when {
+            ch == marker -> count += 1
+            ch.isWhitespace() -> Unit
+            else -> return false
+        }
+        index += 1
+    }
+    return count >= 3
+}
+
+private fun isMarkdownTableDelimiter(line: String): Boolean {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty()) return false
+    val inner = trimmed.removePrefix("|").removeSuffix("|")
+    if (inner.isEmpty()) return false
+    return inner.split('|').all { rawCell ->
+        val cell = rawCell.trim()
+        val body = cell.removePrefix(":").removeSuffix(":")
+        body.length >= 2 && body.all { it == '-' }
+    }
+}
 
 private fun parseDocumentMarkdown(markdown: String): List<DocumentBlock> =
     parseMarkdownBlocks(markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n'))
 
-private fun parseMarkdownBlocks(lines: List<String>): List<DocumentBlock> {
+private fun parseMarkdownBlocks(
+    lines: List<String>,
+    depth: Int = 0,
+): List<DocumentBlock> {
+    if (depth >= MAX_NESTING_DEPTH) {
+        val joined = joinMarkdownParagraph(lines.map { it.trim() }.filter { it.isNotEmpty() })
+        val inline = normalizeInline(parseMarkdownInline(joined))
+        return if (inline.isEmpty()) emptyList() else listOf(DocumentBlock.Paragraph(inline))
+    }
     val blocks = mutableListOf<DocumentBlock>()
     var index = 0
     while (index < lines.size) {
@@ -698,7 +738,7 @@ private fun parseMarkdownBlocks(lines: List<String>): List<DocumentBlock> {
             index += 1
             continue
         }
-        if (markdownRuleRegex.matches(line)) {
+        if (isMarkdownRule(line)) {
             blocks += DocumentBlock.Rule
             index += 1
             continue
@@ -717,13 +757,13 @@ private fun parseMarkdownBlocks(lines: List<String>): List<DocumentBlock> {
                     break
                 }
             }
-            val inner = parseMarkdownBlocks(quoteLines)
+            val inner = parseMarkdownBlocks(quoteLines, depth + 1)
             if (inner.isNotEmpty()) blocks += DocumentBlock.Quote(inner)
             continue
         }
         val listStart = markdownItemRegex.matchEntire(line)
         if (listStart != null) {
-            val parsed = parseMarkdownList(lines, index)
+            val parsed = parseMarkdownList(lines, index, depth)
             blocks += parsed.first
             index = parsed.second
             continue
@@ -769,7 +809,7 @@ private fun startsMarkdownBlock(
     if (trimmed.isEmpty()) return true
     if (markdownFenceRegex.matches(line)) return true
     if (markdownHeadingRegex.matches(line)) return true
-    if (markdownRuleRegex.matches(line)) return true
+    if (isMarkdownRule(line)) return true
     if (markdownQuoteRegex.matches(line)) return true
     if (markdownItemRegex.matches(line)) return true
     if (markdownImageLineRegex.matches(line) &&
@@ -793,6 +833,7 @@ private fun joinMarkdownParagraph(lines: List<String>): String =
 private fun parseMarkdownList(
     lines: List<String>,
     start: Int,
+    depth: Int = 0,
 ): Pair<DocumentBlock, Int> {
     val first = markdownItemRegex.matchEntire(lines[start]) ?: return DocumentBlock.Paragraph(emptyList<DocumentInline>()) to start + 1
     val baseIndent = first.groupValues[1].length
@@ -848,7 +889,7 @@ private fun parseMarkdownList(
         }
         break
     }
-    val parsedItems = items.map { itemLines -> parseMarkdownBlocks(itemLines) }
+    val parsedItems = items.map { itemLines -> parseMarkdownBlocks(itemLines, depth + 1) }
     return DocumentBlock.ListBlock(ordered, startNumber, parsedItems) to index
 }
 
@@ -860,7 +901,7 @@ private fun isMarkdownTableStart(
     val header = lines[index]
     if ('|' !in header) return false
     val delimiter = lines[index + 1]
-    if (!markdownTableDelimiterRegex.matches(delimiter)) return false
+    if (!isMarkdownTableDelimiter(delimiter)) return false
     return splitTableRow(header).size == splitTableRow(delimiter).size
 }
 
@@ -928,7 +969,14 @@ private fun parseMarkdownInlineInto(
     style: InlineStyle,
     link: String?,
     out: MutableList<DocumentInline>,
+    depth: Int = 0,
 ) {
+    if (depth >= MAX_NESTING_DEPTH) {
+        if (text.isNotEmpty()) {
+            out += DocumentInline(text, style.bold, style.italic, style.underline, style.strike, style.code, link)
+        }
+        return
+    }
     val buffer = StringBuilder()
 
     fun flushBuffer() {
@@ -976,9 +1024,9 @@ private fun parseMarkdownInlineInto(
                     val label = text.substring(index + 1, closeLabel)
                     val href = sanitizeDocumentHref(text.substring(closeLabel + 2, closeParen))
                     if (href != null) {
-                        parseMarkdownInlineInto(label, style, href, out)
+                        parseMarkdownInlineInto(label, style, href, out, depth + 1)
                     } else {
-                        parseMarkdownInlineInto(label, style, link, out)
+                        parseMarkdownInlineInto(label, style, link, out, depth + 1)
                     }
                     index = closeParen + 1
                     continue
@@ -990,7 +1038,7 @@ private fun parseMarkdownInlineInto(
             val end = findClosingMarker(text, marker, index + 2)
             if (end > index + 2) {
                 flushBuffer()
-                parseMarkdownInlineInto(text.substring(index + 2, end), style.copy(bold = true), link, out)
+                parseMarkdownInlineInto(text.substring(index + 2, end), style.copy(bold = true), link, out, depth + 1)
                 index = end + 2
                 continue
             }
@@ -999,7 +1047,7 @@ private fun parseMarkdownInlineInto(
             val end = findClosingMarker(text, "~~", index + 2)
             if (end > index + 2) {
                 flushBuffer()
-                parseMarkdownInlineInto(text.substring(index + 2, end), style.copy(strike = true), link, out)
+                parseMarkdownInlineInto(text.substring(index + 2, end), style.copy(strike = true), link, out, depth + 1)
                 index = end + 2
                 continue
             }
@@ -1014,7 +1062,7 @@ private fun parseMarkdownInlineInto(
                 val end = findClosingSingleMarker(text, ch, index + 1)
                 if (end > index + 1) {
                     flushBuffer()
-                    parseMarkdownInlineInto(text.substring(index + 1, end), style.copy(italic = true), link, out)
+                    parseMarkdownInlineInto(text.substring(index + 1, end), style.copy(italic = true), link, out, depth + 1)
                     index = end + 1
                     continue
                 }

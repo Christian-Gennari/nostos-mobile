@@ -451,9 +451,9 @@ internal fun LibraryBookDto.toEntity(localProgress: ProgressEntity?): BookEntity
         }
     val locationValue =
         if (localProgress != null) {
-            if (localUnread) null else localProgress.locator
+            if (localUnread) null else localProgress.locator.ifEmpty { null }
         } else {
-            location
+            location?.ifEmpty { null }
         }
     val lastReadValue =
         if (localProgress != null) {

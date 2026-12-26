@@ -496,7 +496,7 @@ internal class LibrarySync(
                     bookId = bookId,
                     readingStatus = status.wire,
                     percent = progress.percent,
-                    location = progress.locator,
+                    location = progress.locator.ifEmpty { null },
                     lastReadAtMillis = progress.updatedAtMillis,
                     finishedAtMillis = finishedAt,
                 )
