@@ -1,13 +1,10 @@
 package page.nostos.app.ui.screens.documents
 
 import android.app.Application
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,8 +21,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
 import page.nostos.app.testing.TestScreenshotSurface
-import page.nostos.app.ui.screens.brain.BrainScreen
-import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.LibraryWriteKind
@@ -277,83 +272,5 @@ class DocumentsSemanticsTest {
         }
         composeRule.onNodeWithTag("documents-folder-empty").assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.documents_folder_empty_title)).assertIsDisplayed()
-    }
-
-    private fun brain(local: DocumentActions) {
-        composeRule.setContent {
-            TestScreenshotSurface(ThemeMode.Light) {
-                CompositionLocalProvider(LocalDocumentActions provides local) {
-                    BrainScreen(
-                        state = NotesUiState(loaded = true),
-                        onPlaceSelect = {},
-                        onOrderSelect = {},
-                        onGroupingSelect = {},
-                        onBookFilterSelect = {},
-                        onClearListFilters = {},
-                        onQueryChange = {},
-                        onOpenNote = { _, _ -> },
-                        onEditNote = {},
-                        onDeleteNote = {},
-                        onUndoDelete = {},
-                        onEditTextChange = {},
-                        onUpdateEditColour = {},
-                        onApplyEditTopicSuggestion = {},
-                        onAddEditTopic = {},
-                        onRemoveEditTopic = {},
-                        onSaveEdit = {},
-                        onCancelEdit = {},
-                        onOpenTopic = {},
-                        onCloseTopic = {},
-                        onPlayClip = {},
-                        onOpenCapture = {},
-                        onOpenLibrary = {},
-                        onRetry = {},
-                        onTopicQueryChange = {},
-                        onTopicSortSelect = {},
-                        onTopicKindFilterSelect = {},
-                        onClearTopicFilters = {},
-                        onSaveTopicDescription = { _, _ -> },
-                        onSetTopicKind = { _, _ -> },
-                        onSelectTopicWith = {},
-                        onStartTriage = {},
-                        onTriageToggleTopic = {},
-                        onTriageAddTopic = {},
-                        onTriageSaveAndNext = {},
-                        onTriageSkip = {},
-                        onTriagePrevious = {},
-                        onTriageExit = {},
-                    )
-                }
-            }
-        }
-    }
-
-    @Test
-    fun brainHeaderHidesDocumentsWithoutTheFeature() {
-        var opened = 0
-        brain(DocumentActions(showDocuments = false, onOpenDocuments = { opened += 1 }))
-        composeRule.onNodeWithTag("brain-menu").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("brain-documents").assertDoesNotExist()
-        assertEquals(0, opened)
-    }
-
-    @Test
-    fun brainHeaderShowsDocumentsEntryWhenTheFeatureIsOn() {
-        var opened = 0
-        brain(
-            DocumentActions(
-                showDocuments = true,
-                onOpenDocuments = { opened += 1 },
-            ),
-        )
-        composeRule.onNodeWithTag("brain-menu").performClick()
-        composeRule.waitForIdle()
-        composeRule
-            .onNodeWithTag("brain-documents")
-            .assertIsDisplayed()
-            .assert(hasClickAction())
-            .performClick()
-        assertEquals(1, opened)
     }
 }

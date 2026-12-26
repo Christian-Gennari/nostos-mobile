@@ -3,9 +3,11 @@
     <string name="app_name">Nostos</string>
     <string name="device_default_name">Android phone</string>
 
+    <string name="nav_books">Books</string>
     <string name="nav_home">Home</string>
     <string name="nav_library">Library</string>
     <string name="nav_notes">Brain</string>
+    <string name="nav_studio">Studio</string>
     <string name="nav_search">Search</string>
 
 

@@ -253,17 +253,19 @@ fun HomeScreen(
                                 onOpen = { onOpenBook(state.current.id, null) },
                                 onContinue = { onContinue(state.current) },
                             )
-                            if (state.openBooks.isNotEmpty()) {
-                                Spacer(Modifier.height(NostosSpacing.large))
-                                LineDivider()
-                                state.openBooks.forEachIndexed { index, book ->
-                                    if (index > 0) LineDivider()
-                                    OpenBookRow(
-                                        book = book,
-                                        onClick = { onOpenBook(book.id, null) },
-                                    )
-                                }
+                            Spacer(Modifier.height(NostosSpacing.large))
+                            LineDivider()
+                            state.openBooks.forEachIndexed { index, book ->
+                                if (index > 0) LineDivider()
+                                OpenBookRow(
+                                    book = book,
+                                    onClick = { onOpenBook(book.id, null) },
+                                )
                             }
+                            if (state.openBooks.isNotEmpty()) {
+                                LineDivider()
+                            }
+                            OpenLibraryRow(onClick = onOpenLibrary)
                             HomeHighlightSection(
                                 highlight = state.highlight,
                                 onOpen = { highlight ->
@@ -560,6 +562,40 @@ private fun OpenBookRow(
             contentDescription = null,
             modifier = Modifier.size(NostosSizes.iconSmall),
             tint = colors.lightText,
+        )
+    }
+}
+
+@Composable
+private fun OpenLibraryRow(onClick: () -> Unit) {
+    val colors = NostosTheme.colors
+    val label = stringResource(R.string.action_open_library)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = label,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) { role = Role.Button }
+                .testTag("home-open-library")
+                .padding(vertical = NostosSizes.rowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.muted,
+        )
+        Spacer(Modifier.width(NostosSpacing.small))
+        Icon(
+            painter = painterResource(R.drawable.ic_arrow_right),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
         )
     }
 }

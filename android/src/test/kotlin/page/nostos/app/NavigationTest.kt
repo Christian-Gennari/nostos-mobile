@@ -1,10 +1,14 @@
 package page.nostos.app
 
 import android.app.Application
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -70,6 +74,9 @@ class NavigationTest {
     @Volatile
     private var seeded = false
 
+    @Volatile
+    private var writingsEnabled = false
+
     private class FakePairingGateway : PairingGateway {
         var accountId: String? = null
 
@@ -106,6 +113,7 @@ class NavigationTest {
 
     @Before
     fun setUp() {
+        writingsEnabled = false
         context
             .getSharedPreferences("nostos_session", Application.MODE_PRIVATE)
             .edit()
@@ -132,8 +140,14 @@ class NavigationTest {
             val json = headersOf(HttpHeaders.ContentType, "application/json")
             when (request.url.encodedPath) {
                 "/mobile/v1/capabilities" -> {
+                    val features =
+                        if (writingsEnabled) {
+                            """"pairing","topics","annotations","progress","files","library","collections","account","writings""""
+                        } else {
+                            """"pairing","topics","annotations","progress","files","library","collections","account""""
+                        }
                     respond(
-                        """{"protocol":"1","server_version":"1.4.2","features":["pairing","topics","annotations","progress","files","library","collections","account"]}""",
+                        """{"protocol":"1","server_version":"1.4.2","features":[$features]}""",
                         HttpStatusCode.OK,
                         json,
                     )
@@ -197,6 +211,14 @@ class NavigationTest {
                             HttpHeaders.ETag to listOf("\"ctag-1\""),
                             "X-Nostos-Revision" to listOf("rev-1"),
                         ),
+                    )
+                }
+
+                "/mobile/v1/writings/sync" -> {
+                    respond(
+                        """{"folders":[],"writings":[],"cursor":"2026-12-22T12:00:00Z"}""",
+                        HttpStatusCode.OK,
+                        json,
                     )
                 }
 
@@ -282,7 +304,7 @@ class NavigationTest {
     }
 
     @Test
-    fun realNavHostMovesBetweenTabsAndOpensABookFromTheLibrary() {
+    fun realNavHostMovesBetweenTabsRemembersBooksViewAndOpensABookFromTheLibrary() {
         seeded = true
         val gateway = FakePairingGateway()
         val container =
@@ -304,16 +326,21 @@ class NavigationTest {
                 container.libraryRepository.observeLibrary(limit = 10).first { it.isNotEmpty() }
             }
         }
-        composeRule.setContent { NostosApp(container) }
+        var backDispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            NostosApp(container)
+        }
         waitForText(strings.getString(R.string.home_continue))
 
-        // A book opened from Home closes when Home is tapped.
+        // A book opened from Home closes when Books is re-tapped in the dock.
         composeRule.onNodeWithText(strings.getString(R.string.home_continue)).performClick()
         waitForText(strings.getString(R.string.book_action_download))
-        composeRule.onNodeWithText(strings.getString(R.string.nav_home)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
         waitForText(strings.getString(R.string.home_continue))
 
-        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).performClick()
+        // Switch from Home to Library via the native Open Library link.
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
         waitForText(strings.getString(R.string.library_filter_on_phone))
         waitForText("Middlemarch")
         composeRule.onNodeWithText("Middlemarch").performClick()
@@ -324,10 +351,26 @@ class NavigationTest {
         composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
         waitForText(strings.getString(R.string.library_filter_on_phone))
 
+        // Leaving Books to Brain and tapping Books returns to the remembered Library view.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.notes_empty_title))
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.library_filter_on_phone))
+
+        // Re-tapping Books while already on Library pops back to Home.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_continue))
+
+        // Opening Library from Home and pressing system Back returns cleanly to Home.
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
+        waitForText(strings.getString(R.string.library_filter_on_phone))
+        composeRule.runOnIdle { backDispatcher?.onBackPressed() }
+        waitForText(strings.getString(R.string.home_continue))
+
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
         waitForText(strings.getString(R.string.notes_empty_title))
 
-        // Open the You account popup from the 5th dock slot and navigate to Search everything.
+        // Open the You account popup and navigate to Search everything.
         composeRule.onNodeWithText(strings.getString(R.string.nav_account)).performClick()
         waitForText(strings.getString(R.string.account_menu_search))
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).assertIsDisplayed()
@@ -342,6 +385,86 @@ class NavigationTest {
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).performClick()
         waitForText(strings.getString(R.string.settings_title))
         seeded = false
+    }
+
+    @Test
+    fun studioTabAppearsWhenWritingsSupportedAndOpensDocumentsAtRoot() {
+        writingsEnabled = true
+        val gateway = FakePairingGateway()
+        val container =
+            createContainer(
+                gateway,
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.nav_studio))
+
+        // All five symmetric dock slots appear when writings are supported.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_ask)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_studio)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_account)).assertIsDisplayed()
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_studio)).performClick()
+        waitForText(strings.getString(R.string.documents_title))
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).assertDoesNotExist()
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_first_run_title))
+
+        // Studio has its own slot, so the Brain menu does not repeat it.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.brain_place_topics))
+        composeRule.onNodeWithTag("brain-menu").performClick()
+        composeRule.onNodeWithTag("brain-place-kinds").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.documents_title)).assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-select-toggle").performClick()
+        writingsEnabled = false
+    }
+
+    @Test
+    fun brainKeepsItsPlaceWhenTheReaderGoesHomeAndBack() {
+        val container =
+            createContainer(
+                FakePairingGateway(),
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.home_first_run_title))
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.brain_place_topics))
+        composeRule.onNodeWithTag("brain-place-topics").performClick()
+        composeRule.onNodeWithTag("brain-place-topics").assertIsSelected()
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_first_run_title))
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.brain_place_topics))
+        composeRule.onNodeWithTag("brain-place-topics").assertIsSelected()
     }
 
     @Test

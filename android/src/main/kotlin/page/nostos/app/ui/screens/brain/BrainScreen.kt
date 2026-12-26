@@ -70,7 +70,6 @@ import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.NostosTopHeader
 import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberNostosHaptics
-import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.notes.BrainPlace
 import page.nostos.app.ui.screens.notes.BrainTopicSummary
 import page.nostos.app.ui.screens.notes.NoteDetailPane
@@ -554,7 +553,6 @@ private fun BrainOverflowMenu(
     onPlaceSelect: (BrainPlace) -> Unit,
     onToggleSelecting: () -> Unit,
 ) {
-    val documentActions = LocalDocumentActions.current
     var open by remember { mutableStateOf(false) }
     Box {
         NostosTopBarIconButton(
@@ -584,17 +582,6 @@ private fun BrainOverflowMenu(
                 painter = painterResource(R.drawable.ic_kinds),
                 modifier = Modifier.testTag("brain-place-kinds"),
             )
-            if (documentActions.showDocuments) {
-                NostosMenuItem(
-                    text = stringResource(R.string.documents_title),
-                    onClick = {
-                        open = false
-                        documentActions.onOpenDocuments()
-                    },
-                    painter = painterResource(R.drawable.ic_file_text),
-                    modifier = Modifier.testTag("brain-documents"),
-                )
-            }
         }
     }
 }

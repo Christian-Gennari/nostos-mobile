@@ -34,14 +34,21 @@ New features join a screen without adding to what is always visible.
 
 ## Structure
 
-The dock has **Home**, **Library**, **Brain** and **Ask**. **You** opens a menu with
-search, settings, downloads and the account.
+Five symmetric slots at the bottom on phones (and in the rail on tablets):
+**Books**, **Brain**, **Ask** (centred), **Studio** (when writings are supported),
+and **You**.
 
-- **Home** is a desk: the current book with one Continue button, the other open books
-  in a short list, then one highlight that comes back from an earlier month.
-- **Library** shows collections, filters and downloads.
-- **Notes** shows highlights and notes, by book or by topic.
-- **Search** covers books, notes and topics, and works offline.
+- **Books** opens the reading desk (**Home**): the current book with one
+  Continue button, the other open books in a short list, an **Open Library**
+  link to the full catalogue (**Library**, with collections, filters and
+  downloads), and one highlight that comes back from an earlier month. Leaving
+  Books and tapping **Books** returns to the last active Books view; re-tapping
+  **Books** or pressing Back from Library returns to **Home**.
+- **Brain** shows highlights, notes and topics, by book, by topic or on the map.
+- **Ask** opens Ask Nostos from the centre slot.
+- **Studio** lists writing studio documents and folders when supported by the
+  paired server.
+- **You** opens account, search, downloads and settings.
 
 One capture button saves a thought, a quote or a photographed page. A mini
 player sits above the bottom bar while a book plays.

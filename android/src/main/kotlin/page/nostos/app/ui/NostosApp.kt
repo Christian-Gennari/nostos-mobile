@@ -61,6 +61,7 @@ import page.nostos.app.data.isNostosCloudOrigin
 import page.nostos.app.data.saveLocalCoverJpeg
 import page.nostos.app.data.stageBookFile
 import page.nostos.app.navigation.BookRoute
+import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
 import page.nostos.app.navigation.DocumentRoute
@@ -76,6 +77,8 @@ import page.nostos.app.navigation.SettingsRoute
 import page.nostos.app.navigation.SyncProgressRoute
 import page.nostos.app.navigation.ToReadRoute
 import page.nostos.app.navigation.TopLevelDestination
+import page.nostos.app.navigation.TopLevelTapAction
+import page.nostos.app.navigation.resolveTopLevelTap
 import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.player.ClipPlayerBar
@@ -268,10 +271,14 @@ private fun AppNavHost(
             container.serverFeatures.observeSupports(ServerFeatures.WRITINGS)
         }.collectAsStateWithLifecycle(initialValue = false)
     val isSignedIn = launchState is LaunchState.Home
+    val visibleDestinations =
+        remember(writingsSupported) {
+            TopLevelDestination.visible(showStudio = writingsSupported)
+        }
     val showBottomBar =
         isSignedIn &&
             currentDestination != null &&
-            TopLevelDestination.entries.any { currentDestination.isIn(it) }
+            visibleDestinations.any { currentDestination.isIn(it) }
     val onPlayerScreen = currentDestination?.hierarchy?.any { it.hasRoute<PlayerRoute>() } == true
     val showMiniPlayer = isSignedIn && playerState.bookId != null && playerState.loaded && !onPlayerScreen
     val askViewModel: AskNostosViewModel =
@@ -281,6 +288,7 @@ private fun AppNavHost(
     val currentThemeIsDark = currentTheme.isDark()
     var askOpen by rememberSaveable { mutableStateOf(false) }
     var accountMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var lastBooksView by rememberSaveable { mutableStateOf(BooksRootView.Home) }
     var pickerIdsCsv by rememberSaveable { mutableStateOf("") }
     var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
     var signOutBusy by remember { mutableStateOf(false) }
@@ -300,6 +308,12 @@ private fun AppNavHost(
     val isNotesRoute = currentDestination?.hierarchy?.any { it.hasRoute<NotesRoute>() } == true
     val isSearchRoute = currentDestination?.hierarchy?.any { it.hasRoute<SearchRoute>() } == true
     val isBookRoute = currentDestination?.hierarchy?.any { it.hasRoute<BookRoute>() } == true
+    LaunchedEffect(isHomeRoute, isLibraryRoute) {
+        when {
+            isHomeRoute -> lastBooksView = BooksRootView.Home
+            isLibraryRoute -> lastBooksView = BooksRootView.Library
+        }
+    }
     val bookRoute =
         if (isBookRoute) {
             runCatching { backStackEntry?.toRoute<BookRoute>() }.getOrNull()
@@ -424,13 +438,68 @@ private fun AppNavHost(
             navController.navigate(ConnectRoute)
         }
     }
-    val selectTopLevel: (TopLevelDestination) -> Unit = { destination ->
+    val openBooksView: (BooksRootView) -> Unit = { view ->
         askOpen = false
         accountMenuOpen = false
-        navController.navigateToTopLevel(destination)
+        lastBooksView = view
+        when (view) {
+            BooksRootView.Home -> {
+                // Keep the place in a tab the reader leaves, but not a search or player opened over it.
+                val leavingTab = visibleDestinations.any { currentDestination.isIn(it) }
+                if (!navController.popBackStack<HomeRoute>(inclusive = false, saveState = leavingTab)) {
+                    navController.navigateToRoot(HomeRoute)
+                }
+            }
+
+            BooksRootView.Library -> {
+                if (!navController.popBackStack<LibraryRoute>(inclusive = false, saveState = false)) {
+                    navController.navigateToRoot(LibraryRoute)
+                }
+            }
+        }
+    }
+    val selectTopLevel: (TopLevelDestination) -> Unit = { destination ->
+        val overlayWasOpen = askOpen || accountMenuOpen
+        askOpen = false
+        accountMenuOpen = false
+        when (
+            val action =
+                resolveTopLevelTap(
+                    destination = destination,
+                    currentDestination = currentDestination,
+                    lastBooksView = lastBooksView,
+                    overlayWasOpen = overlayWasOpen,
+                )
+        ) {
+            TopLevelTapAction.Stay -> {}
+
+            TopLevelTapAction.PopBooksToHome -> {
+                lastBooksView = BooksRootView.Home
+                if (!navController.popBackStack<HomeRoute>(inclusive = false, saveState = false)) {
+                    navController.navigateToRoot(HomeRoute)
+                }
+            }
+
+            is TopLevelTapAction.OpenBooks -> {
+                openBooksView(action.view)
+            }
+
+            TopLevelTapAction.PopStudioToDocuments -> {
+                if (!navController.popBackStack<DocumentsRoute>(inclusive = false, saveState = false)) {
+                    navController.navigateToRoot(DocumentsRoute)
+                }
+            }
+
+            is TopLevelTapAction.SwitchTo -> {
+                navController.navigateToRoot(action.destination.route)
+            }
+        }
+    }
+    val navigateToHome = {
+        openBooksView(BooksRootView.Home)
     }
     val navigateToLibrary = {
-        selectTopLevel(TopLevelDestination.Library)
+        openBooksView(BooksRootView.Library)
     }
 
     val openPlayer: () -> Unit = {
@@ -446,10 +515,6 @@ private fun AppNavHost(
     }
     val documentActions =
         DocumentActions(
-            showDocuments = writingsSupported,
-            onOpenDocuments = {
-                navController.navigate(DocumentsRoute) { launchSingleTop = true }
-            },
             onOpenDocument = { id ->
                 navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
             },
@@ -489,6 +554,7 @@ private fun AppNavHost(
                             NostosNavigationBar(
                                 currentDestination = currentDestination,
                                 onSelect = selectTopLevel,
+                                showStudio = writingsSupported,
                                 askSelected = askOpen,
                                 onAskClick = openAskNostos,
                                 accountProfile = accountProfile,
@@ -505,6 +571,7 @@ private fun AppNavHost(
                     NostosNavigationRail(
                         currentDestination = currentDestination,
                         onSelect = selectTopLevel,
+                        showStudio = writingsSupported,
                         askSelected = askOpen,
                         onAskClick = openAskNostos,
                         accountProfile = accountProfile,
@@ -794,6 +861,7 @@ private fun AppNavHost(
                                     },
                                     onFolderUp = { viewModel.goUp() },
                                     onDismissFailure = viewModel::dismissFailure,
+                                    showRootBack = !writingsSupported,
                                 )
                             }
 
@@ -1193,6 +1261,7 @@ private fun AppNavHost(
                                                     filter = choices.filter.copy(collectionId = collectionId),
                                                 ),
                                             )
+                                            lastBooksView = BooksRootView.Library
                                             navController.navigate(LibraryRoute) {
                                                 popUpTo<HomeRoute>()
                                                 launchSingleTop = true
@@ -1215,11 +1284,11 @@ private fun AppNavHost(
                                                 }
 
                                                 SearchCommandId.GoHome -> {
-                                                    selectTopLevel(TopLevelDestination.Home)
+                                                    navigateToHome()
                                                 }
 
                                                 SearchCommandId.GoLibrary -> {
-                                                    selectTopLevel(TopLevelDestination.Library)
+                                                    navigateToLibrary()
                                                 }
 
                                                 SearchCommandId.GoBrain -> {
@@ -1622,13 +1691,8 @@ private data class AskRouteBook(
     val format: String,
 )
 
-private fun NavController.navigateToTopLevel(destination: TopLevelDestination) {
-    // Navigating to Home would restore whatever was opened on top of it, so a
-    // book opened from Home would stay on screen. Go back to Home instead.
-    if (destination == TopLevelDestination.Home && popBackStack<HomeRoute>(inclusive = false, saveState = true)) {
-        return
-    }
-    navigate(destination.route) {
+private fun NavController.navigateToRoot(route: Any) {
+    navigate(route) {
         popUpTo<HomeRoute> {
             saveState = true
         }

@@ -65,16 +65,18 @@ fun DocumentsScreen(
     onFolderUp: () -> Unit,
     onDismissFailure: (LibraryWriteFailure) -> Unit,
     modifier: Modifier = Modifier,
+    showRootBack: Boolean = true,
 ) {
     val colors = NostosTheme.colors
     if (!state.supported) {
         Box(modifier = modifier.fillMaxSize().background(colors.background))
         return
     }
+    val showBack = showRootBack || state.folderId != null
     val goBack: () -> Unit = {
         if (state.folderId != null) onFolderUp() else onBack()
     }
-    BackHandler(onBack = goBack)
+    BackHandler(enabled = showBack, onBack = goBack)
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
@@ -91,9 +93,11 @@ fun DocumentsScreen(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = NostosSpacing.screen)
-                        .padding(top = NostosSpacing.small),
+                        .padding(top = if (showBack) NostosSpacing.small else NostosSpacing.xLarge),
             ) {
-                BackButton(onClick = goBack)
+                if (showBack) {
+                    BackButton(onClick = goBack)
+                }
                 ScreenTitle(
                     text = state.folderName ?: stringResource(R.string.documents_title),
                     modifier = Modifier.testTag("documents-title"),
