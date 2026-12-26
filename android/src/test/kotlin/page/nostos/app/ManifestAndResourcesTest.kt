@@ -100,13 +100,26 @@ class ManifestAndResourcesTest {
         val parser = context.resources.getXml(R.xml.network_security_config)
         try {
             var sawBaseConfig = false
+            var inTrustAnchors = false
+            val trusted = mutableSetOf<String>()
             while (parser.next() != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
-                if (parser.eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "base-config") {
+                val eventType = parser.eventType
+                if (eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "base-config") {
                     sawBaseConfig = true
                     assertEquals("true", parser.getAttributeValue(null, "cleartextTrafficPermitted"))
                 }
+                if (eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "trust-anchors") {
+                    inTrustAnchors = true
+                }
+                if (eventType == org.xmlpull.v1.XmlPullParser.END_TAG && parser.name == "trust-anchors") {
+                    inTrustAnchors = false
+                }
+                if (inTrustAnchors && eventType == org.xmlpull.v1.XmlPullParser.START_TAG && parser.name == "certificates") {
+                    parser.getAttributeValue(null, "src")?.let { trusted += it }
+                }
             }
             assertTrue("base-config must exist", sawBaseConfig)
+            assertEquals("system and user CAs", setOf("system", "user"), trusted)
         } finally {
             parser.close()
         }
