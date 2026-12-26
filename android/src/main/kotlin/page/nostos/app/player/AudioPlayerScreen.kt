@@ -241,11 +241,12 @@ fun AudioPlayerScreen(
                 }
                 if (hasOtherEditions) {
                     Box {
-                        NostosIconButton(
+                        NostosTopBarIconButton(
                             painter = painterResource(R.drawable.ic_more_vertical),
                             contentDescription = stringResource(R.string.player_more_actions),
                             onClick = { playerMenuOpen = true },
                             tint = colors.text,
+                            inset = NostosSizes.topBarOverflowInset,
                         )
                         NostosMenu(
                             expanded = playerMenuOpen,
@@ -1394,6 +1395,7 @@ private fun ClipMenu(
             contentDescription = label,
             onClick = { open = true },
             tint = NostosTheme.colors.muted,
+            inset = NostosSizes.topBarOverflowInset,
         )
         NostosMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onEdit != null) {

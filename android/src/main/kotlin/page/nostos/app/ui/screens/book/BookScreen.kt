@@ -391,9 +391,12 @@ private fun BookTopBar(
             } else {
                 Spacer(Modifier.weight(1f))
             }
+            val hasMenu = showMenu && book != null && hasMenuItems
+            val trailingInset =
+                if (hasMenu) NostosSizes.topBarOverflowInset else NostosSizes.topBarIconInset
             if (book != null && state.supportsBookEdit) {
                 val favourite = book.favourite
-                NostosIconButton(
+                NostosTopBarIconButton(
                     painter =
                         painterResource(
                             if (favourite) R.drawable.ic_heart_filled else R.drawable.ic_heart,
@@ -415,14 +418,16 @@ private fun BookTopBar(
                         stringResource(
                             if (favourite) R.string.settings_selected else R.string.state_not_selected,
                         ),
+                    inset = trailingInset,
                 )
             }
-            if (showMenu && book != null && hasMenuItems) {
+            if (hasMenu) {
                 Box {
-                    NostosIconButton(
+                    NostosTopBarIconButton(
                         painter = painterResource(R.drawable.ic_more_vertical),
                         contentDescription = stringResource(R.string.book_more_actions),
                         onClick = { menuOpen = true },
+                        inset = trailingInset,
                     )
                     NostosMenu(
                         expanded = menuOpen,
@@ -1681,6 +1686,7 @@ private fun BookNoteMenu(
             onClick = { open = true },
             tint = NostosTheme.colors.lightText,
             modifier = Modifier.testTag("book-note-menu-$annotationId"),
+            inset = NostosSizes.topBarOverflowInset,
         )
         NostosMenu(expanded = open, onDismissRequest = { open = false }) {
             NostosMenuItem(

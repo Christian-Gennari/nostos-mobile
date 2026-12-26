@@ -5,6 +5,7 @@ import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicKind
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
@@ -73,9 +74,17 @@ object BrainGraphBuilder {
     const val DEFAULT_ITERATIONS = 90
     const val MAX_DEPTH = 3
     const val NODE_RADIUS_SCALE = 5f
+    internal const val MIN_DISPLAY_RADIUS = 7f
+    internal const val MAX_DISPLAY_RADIUS = 20f
 
     private const val RING_STEP = 56f
+    private const val RING_ARC_SPACING = 34f
     private const val WHOLE_MAP_EXTENT = 170f
+    private const val WHOLE_MAP_REFERENCE_NODES = 12f
+    private const val MAX_WHOLE_MAP_EXTENT = 720f
+    private const val MAX_FINAL_COORD = 900f
+    private const val MIN_NODE_GAP = 14f
+    private const val OVERLAP_PASSES = 24
     private const val IDEAL_DISTANCE = 70f
     private const val GOLDEN_ANGLE = 2.3999632f
     private const val LABEL_PROPAGATION_ROUNDS = 20
@@ -529,21 +538,95 @@ object BrainGraphBuilder {
             xs[i] -= meanX
             ys[i] -= meanY
         }
+        val targetExtent =
+            (WHOLE_MAP_EXTENT * sqrt(count / WHOLE_MAP_REFERENCE_NODES).coerceAtLeast(1f))
+                .coerceAtMost(MAX_WHOLE_MAP_EXTENT)
         var maxExtent = 0f
         for (i in 0 until count) {
             maxExtent = max(maxExtent, hypot(xs[i], ys[i]))
         }
         if (maxExtent > 0.001f) {
-            val scale = WHOLE_MAP_EXTENT / maxExtent
+            val scale = targetExtent / maxExtent
             for (i in 0 until count) {
                 xs[i] *= scale
                 ys[i] *= scale
             }
         }
+        val displayRadii = FloatArray(count) { index -> displayRadiusFor(nodes[index].noteCount) }
+        resolveOverlaps(xs = xs, ys = ys, radii = displayRadii)
+        recenterAndBound(xs = xs, ys = ys)
         return List(count) { index ->
             val x = if (xs[index].isFinite()) xs[index] else 0f
             val y = if (ys[index].isFinite()) ys[index] else 0f
             x to y
+        }
+    }
+
+    private fun displayRadiusFor(noteCount: Int): Float =
+        (NODE_RADIUS_SCALE * sqrt(noteCount.coerceAtLeast(1).toFloat()))
+            .coerceIn(MIN_DISPLAY_RADIUS, MAX_DISPLAY_RADIUS)
+
+    private fun resolveOverlaps(
+        xs: FloatArray,
+        ys: FloatArray,
+        radii: FloatArray,
+    ) {
+        val count = xs.size
+        for (pass in 0 until OVERLAP_PASSES) {
+            var moved = false
+            for (i in 0 until count) {
+                for (j in i + 1 until count) {
+                    var deltaX = xs[i] - xs[j]
+                    var deltaY = ys[i] - ys[j]
+                    var distance = hypot(deltaX, deltaY)
+                    val minDistance = radii[i] + radii[j] + MIN_NODE_GAP
+                    if (distance >= minDistance) continue
+                    moved = true
+                    if (distance < 0.001f) {
+                        val angle = (i * GOLDEN_ANGLE) + (j * 0.37f)
+                        deltaX = cos(angle)
+                        deltaY = sin(angle)
+                        distance = 1f
+                    }
+                    val push = (minDistance - distance) * 0.52f
+                    val ux = deltaX / distance
+                    val uy = deltaY / distance
+                    xs[i] += ux * push
+                    ys[i] += uy * push
+                    xs[j] -= ux * push
+                    ys[j] -= uy * push
+                }
+            }
+            if (!moved) break
+        }
+    }
+
+    private fun recenterAndBound(
+        xs: FloatArray,
+        ys: FloatArray,
+    ) {
+        val count = xs.size
+        if (count == 0) return
+        var meanX = 0f
+        var meanY = 0f
+        for (i in 0 until count) {
+            meanX += xs[i]
+            meanY += ys[i]
+        }
+        meanX /= count
+        meanY /= count
+        var maxCoord = 0f
+        for (i in 0 until count) {
+            xs[i] -= meanX
+            ys[i] -= meanY
+            maxCoord = max(maxCoord, max(abs(xs[i]), abs(ys[i])))
+        }
+        if (maxCoord > MAX_FINAL_COORD) {
+            val scale = MAX_FINAL_COORD / maxCoord
+            for (i in 0 until count) {
+                xs[i] *= scale
+                ys[i] *= scale
+            }
         }
     }
 
@@ -566,8 +649,22 @@ object BrainGraphBuilder {
             positions[root.first.id] = 0f to 0f
         }
         val byHop = nodes.filter { it !== root }.groupBy { it.second }.toSortedMap()
+        var previousRadius = 0f
         for ((hop, ring) in byHop) {
-            val radius = hop.coerceAtLeast(1) * RING_STEP
+            val baseRadius = hop.coerceAtLeast(1) * RING_STEP
+            val circumferenceRadius =
+                if (ring.size <= 1) {
+                    0f
+                } else {
+                    var totalArc = 0f
+                    for ((candidate, _) in ring) {
+                        val diameter = 2f * displayRadiusFor(candidate.noteCount) + MIN_NODE_GAP
+                        totalArc += max(RING_ARC_SPACING, diameter)
+                    }
+                    totalArc / (2f * PI.toFloat())
+                }
+            val radius = max(max(baseRadius, previousRadius + RING_STEP), circumferenceRadius)
+            previousRadius = radius
             val ordered =
                 ring.sortedWith(
                     compareBy<Pair<Candidate, Int>> { (candidate, _) ->

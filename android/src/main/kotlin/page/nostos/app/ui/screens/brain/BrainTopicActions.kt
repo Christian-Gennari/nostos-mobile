@@ -111,6 +111,7 @@ fun BrainTopicMenuButton(
             contentDescription = contentDescription,
             onClick = { expanded = true },
             modifier = Modifier.testTag("$tagPrefix-button"),
+            inset = NostosSizes.topBarOverflowInset,
         )
         BrainTopicMenu(
             expanded = expanded,

@@ -10,6 +10,7 @@ import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicKind
+import kotlin.math.hypot
 import kotlin.math.sqrt
 
 class BrainGraphBuilderTest {
@@ -267,5 +268,95 @@ class BrainGraphBuilderTest {
         assertTrue(graph.nodes.all { it.x.isFinite() && it.y.isFinite() && it.radius.isFinite() })
         assertTrue(graph.nodes.all { it.x in -1000f..1000f && it.y in -1000f..1000f })
         assertEquals(graph.nodes, BrainGraphBuilder.build(request).nodes)
+    }
+
+    @Test
+    fun largeGraphExpandsLayoutAndSeparatesNodes() {
+        val topics = (0 until 120).map { topic("t$it", "Topic $it") }
+        val notes =
+            buildList {
+                // 6 interconnected clusters of 20 topics with dense hubs
+                for (cluster in 0 until 6) {
+                    val base = cluster * 20
+                    for (i in 0 until 20) {
+                        val hub = topics[base + (i % 3)].id
+                        val member = topics[base + i].id
+                        val next = topics[base + ((i + 1) % 20)].id
+                        add(note("c-$cluster-$i", listOf(hub, member, next).distinct()))
+                    }
+                    // Bridge to next cluster
+                    val bridgeA = topics[base].id
+                    val bridgeB = topics[((cluster + 1) % 6) * 20].id
+                    add(note("bridge-$cluster", listOf(bridgeA, bridgeB)))
+                }
+            }
+        val request = BrainGraphRequest(topics = topics, annotations = notes, iterations = 60)
+        val graph = BrainGraphBuilder.build(request)
+        assertEquals(120, graph.nodes.size)
+        assertTrue(graph.nodes.all { it.x.isFinite() && it.y.isFinite() })
+        assertTrue(graph.nodes.all { it.x in -1000f..1000f && it.y in -1000f..1000f })
+
+        val maxRadius = graph.nodes.maxOf { hypot(it.x, it.y) }
+        assertTrue("Expected large graph to expand beyond small-map 170f radius, got $maxRadius", maxRadius > 400f)
+
+        // Verify zero node circles physically overlap
+        for (i in graph.nodes.indices) {
+            val a = graph.nodes[i]
+            val ra = a.radius.coerceIn(BrainGraphBuilder.MIN_DISPLAY_RADIUS, BrainGraphBuilder.MAX_DISPLAY_RADIUS)
+            for (j in i + 1 until graph.nodes.size) {
+                val b = graph.nodes[j]
+                val rb = b.radius.coerceIn(BrainGraphBuilder.MIN_DISPLAY_RADIUS, BrainGraphBuilder.MAX_DISPLAY_RADIUS)
+                val dist = hypot(a.x - b.x, a.y - b.y)
+                assertTrue(
+                    "Nodes ${a.id} and ${b.id} overlap (dist=$dist, radii=${ra + rb})",
+                    dist >= ra + rb + 4f,
+                )
+            }
+        }
+        assertEquals(graph.nodes, BrainGraphBuilder.build(request).nodes)
+    }
+
+    @Test
+    fun localMapExpandsDenseRingToAvoidOverlapAndKeepsHopOrder() {
+        val root = topic("root", "Hub")
+        val hop1 = (0 until 24).map { topic("h1-$it", "Neighbor $it") }
+        val hop2 = (0 until 12).map { topic("h2-$it", "Outer $it") }
+        val notes =
+            buildList {
+                hop1.forEachIndexed { index, neighbor ->
+                    add(note("n1-$index", listOf(root.id, neighbor.id)))
+                }
+                hop2.forEachIndexed { index, outer ->
+                    add(note("n2-$index", listOf(hop1[index * 2].id, outer.id)))
+                }
+            }
+        val graph =
+            BrainGraphBuilder.build(
+                BrainGraphRequest(
+                    topics = listOf(root) + hop1 + hop2,
+                    annotations = notes,
+                    aroundTopicId = root.id,
+                    depth = 2,
+                ),
+            )
+        val hop1Nodes = graph.nodes.filter { it.hop == 1 }
+        val hop2Nodes = graph.nodes.filter { it.hop == 2 }
+        assertEquals(24, hop1Nodes.size)
+        assertEquals(12, hop2Nodes.size)
+
+        // Hop 1 nodes must not overlap around the ring
+        for (i in hop1Nodes.indices) {
+            val a = hop1Nodes[i]
+            val ra = a.radius.coerceIn(BrainGraphBuilder.MIN_DISPLAY_RADIUS, BrainGraphBuilder.MAX_DISPLAY_RADIUS)
+            for (j in i + 1 until hop1Nodes.size) {
+                val b = hop1Nodes[j]
+                val rb = b.radius.coerceIn(BrainGraphBuilder.MIN_DISPLAY_RADIUS, BrainGraphBuilder.MAX_DISPLAY_RADIUS)
+                val dist = hypot(a.x - b.x, a.y - b.y)
+                assertTrue("Dense hop-1 ring nodes overlap: dist=$dist, sum=${ra + rb}", dist >= ra + rb + 4f)
+            }
+        }
+        val r1 = hypot(hop1Nodes.first().x, hop1Nodes.first().y)
+        val r2 = hypot(hop2Nodes.first().x, hop2Nodes.first().y)
+        assertTrue("Expected hop 2 ($r2) strictly outside hop 1 ($r1)", r2 > r1)
     }
 }

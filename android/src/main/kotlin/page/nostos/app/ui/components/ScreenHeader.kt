@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
 
@@ -41,6 +43,7 @@ fun NostosTopHeader(
     actionCount: Int,
     modifier: Modifier = Modifier,
     showSearch: Boolean = true,
+    trailingOverflow: Boolean = false,
     actions: @Composable RowScope.() -> Unit,
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(query.isNotEmpty()) }
@@ -97,12 +100,16 @@ fun NostosTopHeader(
                     ).size.width
                     .toDp()
             }
+        val trailingInset =
+            if (trailingOverflow) NostosSizes.topBarOverflowInset else NostosSizes.topBarIconInset
+        val overflowShift =
+            if (trailingOverflow) NostosSizes.topBarOverflowInset - NostosSizes.topBarIconInset else 0.dp
         val iconsWidth = NostosSizes.touchTarget * (actionCount + if (showSearch) 1 else 0)
-        if (titleWidth + iconsWidth > maxWidth + NostosSizes.topBarIconInset) {
+        if (titleWidth + iconsWidth > maxWidth + trailingInset) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ScreenTitle(text = title)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().offset(x = overflowShift),
                     horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically,
                     content = icons,
@@ -114,7 +121,11 @@ fun NostosTopHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ScreenTitle(text = title, modifier = Modifier.weight(1f))
-                icons()
+                Row(
+                    modifier = Modifier.offset(x = overflowShift),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = icons,
+                )
             }
         }
     }

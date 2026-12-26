@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -151,6 +150,7 @@ internal fun NoteDetailPane(
                         contentDescription = stringResource(R.string.notes_more_actions),
                         onClick = { menuOpen = true },
                         modifier = Modifier.testTag("note-detail-menu"),
+                        inset = NostosSizes.topBarOverflowInset,
                     )
                     NoteMenu(
                         expanded = menuOpen,
@@ -637,12 +637,12 @@ internal fun NoteRow(
             }
             if (!selectionMode) {
                 Box {
-                    NostosIconButton(
+                    NostosTopBarIconButton(
                         painter = painterResource(R.drawable.ic_more_vertical),
                         contentDescription = stringResource(R.string.notes_more_actions),
                         onClick = { menuOpen = true },
-                        modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
                         tint = colors.muted,
+                        inset = NostosSizes.topBarOverflowInset,
                     )
                     NoteMenu(
                         expanded = menuOpen,

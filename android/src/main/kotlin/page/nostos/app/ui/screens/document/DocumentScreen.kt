@@ -46,6 +46,7 @@ import page.nostos.app.ui.components.QuoteBlock
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.screens.documents.formatDocumentDate
+import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
@@ -316,6 +317,7 @@ private fun KeptNoteMenu(
             onClick = { open = true },
             modifier = Modifier.testTag("document-note-menu-$noteId"),
             tint = NostosTheme.colors.muted,
+            inset = NostosSizes.topBarOverflowInset,
         )
         NostosMenu(expanded = open, onDismissRequest = { open = false }) {
             NostosMenuItem(

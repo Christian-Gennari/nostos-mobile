@@ -531,6 +531,7 @@ private fun BrainHeader(
             actionCount = 2,
             modifier = modifier,
             showSearch = state.place != BrainPlace.Map,
+            trailingOverflow = true,
         ) {
             NostosTopBarIconButton(
                 painter = painterResource(R.drawable.ic_plus),

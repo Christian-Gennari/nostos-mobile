@@ -599,6 +599,7 @@ private fun LibraryHeader(
             onQueryChange = onQueryChange,
             searchPlaceholder = stringResource(R.string.library_search_placeholder),
             actionCount = 2,
+            trailingOverflow = true,
         ) {
             LibraryAddBookMenu(
                 onChooseFile = onChooseFile,
