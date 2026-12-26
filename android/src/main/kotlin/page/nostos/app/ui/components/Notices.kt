@@ -201,7 +201,7 @@ fun errorHelp(error: NostosError): HelpText =
                     title = R.string.error_rate_limited_title,
                     body = R.plurals.error_rate_limited_body,
                     bodyArg = seconds.toString(),
-                    bodyQuantity = seconds.toInt(),
+                    bodyQuantity = seconds.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 )
             } else {
                 HelpText(R.string.error_rate_limited_title, R.string.error_rate_limited_body_soon)

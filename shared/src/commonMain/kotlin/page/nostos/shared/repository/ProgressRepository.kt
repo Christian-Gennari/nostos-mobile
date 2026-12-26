@@ -129,7 +129,7 @@ class ProgressRepository(
                         bookId = bookId,
                         readingStatus = readingStatus.wire,
                         percent = clampedPercent,
-                        location = storedLocator,
+                        location = storedLocator.ifEmpty { null },
                         lastReadAtMillis = now,
                         finishedAtMillis = finishedAt,
                     )
@@ -323,7 +323,7 @@ class ProgressRepository(
                         }
                     db
                         .bookDao()
-                        .updateProgressSummary(bookId, status, percent, locator, effective, finishedAt)
+                        .updateProgressSummary(bookId, status, percent, locator.ifEmpty { null }, effective, finishedAt)
                 }
             }
             true

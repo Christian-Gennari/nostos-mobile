@@ -17,13 +17,26 @@ object AudioPlaybackMath {
         absoluteSeconds: Double,
     ): TrackLocation? {
         if (tracks.isEmpty()) return null
-        val target = absoluteSeconds.coerceAtLeast(0.0)
+        val target =
+            when {
+                absoluteSeconds.isNaN() || absoluteSeconds < 0.0 -> 0.0
+                !absoluteSeconds.isFinite() -> Double.MAX_VALUE
+                else -> absoluteSeconds
+            }
         for ((listIndex, track) in tracks.withIndex()) {
             val start = track.startOffsetSeconds
             val end = start + track.durationSeconds.coerceAtLeast(0.0)
             val isLast = listIndex == tracks.lastIndex
             if (target >= start && (target < end || isLast || track.durationSeconds <= 0.0)) {
-                val local = (target - start).coerceAtLeast(0.0)
+                val rawLocal = (target - start).coerceAtLeast(0.0)
+                val local =
+                    if (!absoluteSeconds.isFinite() && track.durationSeconds > 0.0) {
+                        track.durationSeconds
+                    } else if (rawLocal.isFinite()) {
+                        rawLocal
+                    } else {
+                        track.durationSeconds.coerceAtLeast(0.0)
+                    }
                 return TrackLocation(
                     listIndex = listIndex,
                     track = track,
@@ -36,7 +49,7 @@ object AudioPlaybackMath {
         return TrackLocation(
             listIndex = 0,
             track = first,
-            positionInTrackSeconds = first.startOffsetSeconds,
+            positionInTrackSeconds = 0.0,
             absoluteSeconds = first.startOffsetSeconds,
         )
     }
@@ -47,12 +60,18 @@ object AudioPlaybackMath {
         listIndex: Int,
         positionInTrackSeconds: Double,
     ): Double {
-        val track = tracks.getOrNull(listIndex) ?: return positionInTrackSeconds.coerceAtLeast(0.0)
+        val safePosition =
+            if (positionInTrackSeconds.isFinite()) {
+                positionInTrackSeconds.coerceAtLeast(0.0)
+            } else {
+                0.0
+            }
+        val track = tracks.getOrNull(listIndex) ?: return safePosition
         val local =
             track.durationSeconds
-                .takeIf { it > 0.0 }
-                ?.let { positionInTrackSeconds.coerceIn(0.0, it) }
-                ?: positionInTrackSeconds.coerceAtLeast(0.0)
+                .takeIf { it.isFinite() && it > 0.0 }
+                ?.let { safePosition.coerceIn(0.0, it) }
+                ?: safePosition
         return track.startOffsetSeconds + local
     }
 
@@ -62,7 +81,12 @@ object AudioPlaybackMath {
         seconds: Double,
     ): Int {
         if (chapters.isEmpty()) return -1
-        val target = seconds.coerceAtLeast(0.0)
+        val target =
+            when {
+                seconds.isNaN() || seconds < 0.0 -> 0.0
+                !seconds.isFinite() -> Double.MAX_VALUE
+                else -> seconds
+            }
         var found = 0
         for ((index, chapter) in chapters.withIndex()) {
             if (chapter.startSeconds <= target + 0.001) found = index
@@ -76,12 +100,13 @@ object AudioPlaybackMath {
         index: Int,
         durationSeconds: Double?,
     ): Double {
-        val chapter = chapters.getOrNull(index) ?: return durationSeconds ?: 0.0
-        chapter.endSeconds?.takeIf { it > chapter.startSeconds }?.let { return it }
+        val safeDuration = durationSeconds?.takeIf { it.isFinite() && it >= 0.0 }
+        val chapter = chapters.getOrNull(index) ?: return safeDuration ?: 0.0
+        chapter.endSeconds?.takeIf { it.isFinite() && it > chapter.startSeconds }?.let { return it }
         chapters.getOrNull(index + 1)?.let { next ->
-            if (next.startSeconds > chapter.startSeconds) return next.startSeconds
+            if (next.startSeconds.isFinite() && next.startSeconds > chapter.startSeconds) return next.startSeconds
         }
-        return durationSeconds?.takeIf { it > chapter.startSeconds } ?: chapter.startSeconds
+        return safeDuration?.takeIf { it > chapter.startSeconds } ?: chapter.startSeconds
     }
 
     /** Clamps a playback speed to the allowed range and quarter steps. */
