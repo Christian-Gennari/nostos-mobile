@@ -51,6 +51,19 @@ class WebSettingsTest {
             "https://nostos.example.com:8443/settings?section=external",
             links.first { it.section == WebSettingsSection.ExternalMedia }.url,
         )
+        assertEquals(
+            listOf(
+                "https://nostos.example.com:8443/settings?section=library",
+                "https://nostos.example.com:8443/settings?section=import",
+                "https://nostos.example.com:8443/settings?section=assistant",
+                "https://nostos.example.com:8443/settings?section=connections",
+                "https://nostos.example.com:8443/settings?section=external",
+                "https://nostos.example.com:8443/settings?section=apps",
+                "https://nostos.example.com:8443/settings?section=devices",
+                "https://nostos.example.com:8443/settings/library",
+            ),
+            links.map { it.url },
+        )
         assertNull(feedbackUrl("https://nostos.example.com:8443"))
         assertNull(feedbackUrl("https://nostos.example.com"))
         assertTrue(links.all { !it.url.contains("app.nostos.page") })

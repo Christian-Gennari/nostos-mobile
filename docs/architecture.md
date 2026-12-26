@@ -138,6 +138,9 @@ about 64 characters before and after it.
   system backups.
 - HTTPS by default. Plain HTTP is allowed only for private network addresses,
   after a clear warning, because many people self-host on a home network.
+- Self-hosted servers may use a private CA. The app trusts both system and
+  user-installed CA certificates (Android's user certificate store), while
+  hostname verification and certificate chain checks stay enforced.
 - Unpairing deletes books, notes and the token from the phone. If changes have
   not synced, the app says so first.
 - No analytics or trackers. Crash reports are shared only if the person chooses to.
