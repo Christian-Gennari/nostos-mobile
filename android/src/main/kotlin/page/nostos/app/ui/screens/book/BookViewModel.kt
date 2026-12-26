@@ -99,7 +99,6 @@ data class BookUiState(
     val deleteConfirm: Boolean = false,
     val coverRemoveConfirm: Boolean = false,
     val replaceFileConfirm: Boolean = false,
-    val editionRatingRevealed: Boolean = false,
     val localError: BookLocalError? = null,
     val deleted: Boolean = false,
     val noteEditing: NoteEditState? = null,
@@ -123,7 +122,6 @@ private data class LocalUi(
     val deleteConfirm: Boolean = false,
     val coverRemoveConfirm: Boolean = false,
     val replaceFileConfirm: Boolean = false,
-    val editionRatingRevealed: Boolean = false,
     val localError: BookLocalError? = null,
     val deleted: Boolean = false,
 )
@@ -305,7 +303,6 @@ class BookViewModel(
             deleteConfirm = base.ui.deleteConfirm,
             coverRemoveConfirm = base.ui.coverRemoveConfirm,
             replaceFileConfirm = base.ui.replaceFileConfirm,
-            editionRatingRevealed = base.ui.editionRatingRevealed,
             localError = base.ui.localError,
             deleted = base.ui.deleted,
         )
@@ -540,19 +537,6 @@ class BookViewModel(
             }
         if (next == book.editionRating) return
         viewModelScope.launch { actions.editBook(book.id, BookPatch(editionRating = next)) }
-    }
-
-    /** The edition menu's action: reveal the edition rating, or clear it when set. */
-    fun toggleEditionRatingAction() {
-        val detail = currentDetail() ?: return
-        if (detail.editions.isEmpty()) return
-        val book = detail.book
-        if (book.editionRating > 0) {
-            local.update { it.copy(editionRatingRevealed = false) }
-            viewModelScope.launch { actions.editBook(book.id, BookPatch(editionRating = 0)) }
-        } else {
-            local.update { it.copy(editionRatingRevealed = true) }
-        }
     }
 
     fun toggleFavourite() {

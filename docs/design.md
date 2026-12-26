@@ -11,12 +11,31 @@ also feel at home on Android.
 3. **One thumb.** The main actions are in the lower half of the screen.
 4. **Offline is normal.** No error banners for a missing connection. A small
    mark shows what is on the phone.
-5. **No streaks, badges or nagging.** Notifications exist only for playback and
+5. **One of everything.** See the calm rules below.
+6. **No streaks, badges or nagging.** Notifications exist only for playback and
    downloads that the person started.
+
+### Calm rules
+
+New features join a screen without adding to what is always visible.
+
+- **Top of a screen:** the title, at most three icons, and one row of filters.
+  Search opens in place of the title. Anything rarer goes in the one ⋮ menu.
+- **One primary button per screen or sheet.** A sheet closes with its ✕, so it
+  has no second Cancel button.
+- **Row actions live in one place.** A tap opens the row. The rest sits behind a
+  long press or one ⋮ per row, never as a line of buttons under it.
+- **Say things once.** No box explains normal behaviour, no count or date is
+  shown twice, and an empty section is left out with its heading.
+- **Rare fields fold.** Forms show what most people fill in, then "More details".
+
+`NostosTopHeader`, `NostosSelectionBar`, `NostosIconAction`, `NostosListAction` and
+`NostosValueRow` draw these patterns. Use them before you add a new layout.
 
 ## Structure
 
-Four places at the bottom: **Home**, **Library**, **Notes** and **Search**.
+The dock has **Home**, **Library**, **Brain** and **Ask**. **You** opens a menu with
+search, settings, downloads and the account.
 
 - **Home** is a desk: the current book with one Continue button, the other open books
   in a short list, then one highlight that comes back from an earlier month.

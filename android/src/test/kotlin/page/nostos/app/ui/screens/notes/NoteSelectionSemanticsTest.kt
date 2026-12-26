@@ -44,7 +44,6 @@ import page.nostos.app.ui.screens.brain.BrainScreen
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.Annotation
-import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.RelatedNote
 
 @RunWith(RobolectricTestRunner::class)
@@ -245,7 +244,6 @@ class NoteSelectionSemanticsTest {
         assertTouchTarget("notes-select-all")
         assertTouchTarget("notes-add-topic")
         assertTouchTarget("notes-delete-selected")
-        assertTouchTarget("brain-select-toggle")
 
         val selectedRow =
             composeRule.onNode(
@@ -304,6 +302,8 @@ class NoteSelectionSemanticsTest {
         assertTrue(composeRule.onAllNodesWithTag("notes-selection-bar").fetchSemanticsNodes().isEmpty())
 
         // Toolbar Select starts an empty selection and close leaves it.
+        composeRule.onNodeWithTag("brain-menu").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("brain-select-toggle").performClick()
         composeRule.waitForIdle()
         assertTrue(stateByRef().selecting)
@@ -319,11 +319,10 @@ class NoteSelectionSemanticsTest {
         var state by mutableStateOf(sampleState())
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
-                NotesScreen(
+                NotesPlace(
                     state = state,
                     onQueryChange = {},
                     onGroupingSelect = {},
-                    onClearTopicFocus = {},
                     onOpenNote = { _, _ -> },
                     onEditNote = {},
                     onDeleteNote = {},
@@ -331,7 +330,7 @@ class NoteSelectionSemanticsTest {
                     onEditTextChange = {},
                     onSaveEdit = {},
                     onCancelEdit = {},
-                    onClearSearchAndTopic = {},
+                    onClearListFilters = {},
                     onOpenLibrary = {},
                     onRetry = {},
                     selection =
@@ -358,7 +357,9 @@ class NoteSelectionSemanticsTest {
         composeRule.waitForIdle()
         assertFalse(state.selecting)
 
-        composeRule.onNodeWithTag("notes-select-toggle").performClick()
+        composeRule.onNodeWithTag("brain-menu").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brain-select-toggle").performClick()
         composeRule.waitForIdle()
         assertTrue(state.selecting)
         composeRule.onNodeWithText("0 selected").assertIsDisplayed()
@@ -432,8 +433,7 @@ class NoteSelectionSemanticsTest {
             }
         }
         composeRule.onNodeWithText(app.getString(R.string.notes_related_title)).assertIsDisplayed()
-        composeRule.onNodeWithText("· 2").assertIsDisplayed()
-        composeRule.onNodeWithText("sharing Attention, Memory").assertIsDisplayed()
+        composeRule.onNodeWithText("Sharing Attention, Memory").assertIsDisplayed()
         composeRule.onNodeWithText("A shared note about attention").assertIsDisplayed()
         composeRule.onNodeWithText("A quoted related line").assertIsDisplayed()
         composeRule.onNodeWithText(app.getString(R.string.notes_more_from_book)).assertIsDisplayed()

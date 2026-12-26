@@ -1,20 +1,15 @@
 package page.nostos.app.ui.screens.book
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DatePicker
@@ -34,7 +29,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
@@ -42,7 +36,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import page.nostos.app.R
@@ -53,6 +46,7 @@ import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.theme.NostosSizes
@@ -68,7 +62,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -81,6 +74,7 @@ internal fun readingStatusLabel(status: ReadingStatus): String =
         },
     )
 
+/** Where the reader is and what they thought: one quiet line of two controls. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun BookStatusSection(
@@ -89,19 +83,7 @@ internal fun BookStatusSection(
     actions: BookPageUiActions,
     modifier: Modifier = Modifier,
 ) {
-    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
-    val finishedAt = book.finishedAtMillis
-    FlowRow(
-        modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.medium),
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
-        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        BookStatusControl(
-            status = book.readingStatus,
-            percent = percent,
-            onSelect = actions.onRequestReadingStatus,
-        )
+    Column(modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
         if (book.type == BookType.Physical) {
             PaperPageStepper(
                 bookId = book.id,
@@ -112,34 +94,56 @@ internal fun BookStatusSection(
                 onOpenEditDetails = actions.onOpenEditDetails,
             )
         }
-        if (finishedAt != null && state.supportsBookEdit) {
-            FinishedDateControl(
-                bookId = book.id,
-                finishedAtMillis = finishedAt,
-                showLabel = book.readingStatus != ReadingStatus.Finished,
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.none),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            BookStatusControl(
+                book = book,
+                canEditDate = state.supportsBookEdit,
+                onSelect = actions.onRequestReadingStatus,
                 onSetFinishedDate = actions.onSetFinishedDate,
             )
+            if (state.supportsBookEdit) {
+                BookRatingControl(rating = book.rating, onClick = actions.onOpenReview)
+            }
         }
     }
 }
 
+/** The reading status with its progress or finished date; the menu changes any of them. */
 @Composable
 internal fun BookStatusControl(
-    status: ReadingStatus,
-    percent: Int,
+    book: Book,
+    canEditDate: Boolean,
     onSelect: (ReadingStatus) -> Unit,
+    onSetFinishedDate: (Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    val label = readingStatusLabel(status)
+    var pickerOpen by rememberSaveable(book.id) { mutableStateOf(false) }
+    val locale = LocalConfiguration.current.locales[0]
+    val finishedOn =
+        remember(book.finishedAtMillis) {
+            book.finishedAtMillis?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
+        }
+    val finishedLabel =
+        remember(finishedOn, locale) {
+            finishedOn?.let { DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(it) }
+        }
+    val percent = book.progressPercent.roundToInt().coerceIn(0, 100)
+    val label = readingStatusLabel(book.readingStatus)
+    val detail =
+        when {
+            book.readingStatus == ReadingStatus.Reading && percent > 0 -> stringResource(R.string.reader_percent, percent)
+            book.readingStatus == ReadingStatus.Finished -> finishedLabel
+            else -> null
+        }
     Box(modifier = modifier) {
         NostosCompactButton(
-            text =
-                if (status == ReadingStatus.Reading && percent > 0) {
-                    stringResource(R.string.book_meta_join, label, stringResource(R.string.reader_percent, percent))
-                } else {
-                    label
-                },
+            text = if (detail != null) stringResource(R.string.book_meta_join, label, detail) else label,
             onClick = { menuOpen = true },
             style = NostosButtonStyle.Outline,
             trailingIcon = painterResource(R.drawable.ic_caret_down),
@@ -150,14 +154,62 @@ internal fun BookStatusControl(
             onDismissRequest = { menuOpen = false },
         ) {
             BookStatusMenuItems(
-                current = status,
+                current = book.readingStatus,
                 onSelect = { selected ->
                     menuOpen = false
                     onSelect(selected)
                 },
             )
+            if (finishedLabel != null && canEditDate) {
+                NostosMenuSeparator()
+                NostosMenuItem(
+                    text = stringResource(R.string.book_finished_edit),
+                    hint = finishedLabel,
+                    onClick = {
+                        menuOpen = false
+                        pickerOpen = true
+                    },
+                    modifier = Modifier.testTag("book-finished-date"),
+                )
+            }
         }
     }
+    if (pickerOpen && finishedOn != null) {
+        FinishedDatePicker(
+            date = finishedOn,
+            onDismiss = { pickerOpen = false },
+            onSelect = { picked ->
+                pickerOpen = false
+                onSetFinishedDate(picked.year, picked.monthValue, picked.dayOfMonth)
+            },
+        )
+    }
+}
+
+/** The rating at a glance; it opens the sheet that holds the stars and the review. */
+@Composable
+private fun BookRatingControl(
+    rating: Int,
+    onClick: () -> Unit,
+) {
+    val safeRating = rating.coerceIn(0, 5)
+    val description =
+        stringResource(
+            R.string.book_rating_open,
+            if (safeRating == 0) {
+                stringResource(R.string.book_rating_none)
+            } else {
+                stringResource(R.string.book_rating_value, safeRating)
+            },
+        )
+    NostosCompactButton(
+        text = if (safeRating == 0) stringResource(R.string.book_rate) else safeRating.toString(),
+        onClick = onClick,
+        style = NostosButtonStyle.Outline,
+        leadingIcon = painterResource(if (safeRating == 0) R.drawable.ic_star else R.drawable.ic_star_filled),
+        contentDescription = description,
+        modifier = Modifier.testTag("book-rating-control"),
+    )
 }
 
 @Composable
@@ -279,63 +331,6 @@ internal fun PaperPageStepper(
                 onClick = onOpenEditDetails,
             )
         }
-    }
-}
-
-@Composable
-internal fun FinishedDateControl(
-    bookId: String,
-    finishedAtMillis: Long,
-    showLabel: Boolean,
-    onSetFinishedDate: (Int, Int, Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NostosTheme.colors
-    val locale = LocalConfiguration.current.locales[0]
-    val date =
-        remember(finishedAtMillis) {
-            Instant.ofEpochMilli(finishedAtMillis).atZone(ZoneId.systemDefault()).toLocalDate()
-        }
-    val label =
-        remember(date, locale) {
-            DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(date)
-        }
-    var pickerOpen by rememberSaveable(bookId) { mutableStateOf(false) }
-    Row(
-        modifier =
-            modifier
-                .heightIn(min = NostosSizes.touchTarget)
-                .clip(RoundedCornerShape(NostosSizes.corner))
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = stringResource(R.string.book_finished_edit),
-                    onClick = { pickerOpen = true },
-                ).padding(vertical = NostosSpacing.small),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-    ) {
-        if (showLabel) {
-            Text(
-                text = stringResource(R.string.book_finished_on),
-                style = NostosType.detailMuted,
-                color = colors.muted,
-            )
-        }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.text,
-        )
-    }
-    if (pickerOpen) {
-        FinishedDatePicker(
-            date = date,
-            onDismiss = { pickerOpen = false },
-            onSelect = { picked ->
-                pickerOpen = false
-                onSetFinishedDate(picked.year, picked.monthValue, picked.dayOfMonth)
-            },
-        )
     }
 }
 

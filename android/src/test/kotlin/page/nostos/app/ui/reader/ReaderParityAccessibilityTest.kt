@@ -13,7 +13,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
@@ -156,7 +155,7 @@ class ReaderParityAccessibilityTest {
         composeRule.onNodeWithText(strings.getString(R.string.pdf_settings_page_fit)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.pdf_settings_page_colours)).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.pdf_page_colour_printed)).performScrollTo().assertIsDisplayed()
-        composeRule.onAllNodesWithContentDescription(strings.getString(R.string.pdf_zoom_in))[1].assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.pdf_zoom_in)).assertIsDisplayed()
         assertLargeTargets("PDF view settings")
 
         val draft =
@@ -226,10 +225,10 @@ class ReaderParityAccessibilityTest {
                 EpubReaderOverlay(state = state, actions = EpubReaderActions())
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_save_passage)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_complete_passage)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_mark_passage)).assertDoesNotExist()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_add_note)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_save_passage)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_complete_passage)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_mark_passage)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_add_note)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.reader_action_ask)).assertIsDisplayed()
         assertButtonRoles()
         assertLargeTargets("EPUB selection passage bar")

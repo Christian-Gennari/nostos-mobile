@@ -87,6 +87,7 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
 import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
@@ -850,14 +851,9 @@ fun BrainMapScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.medium),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MapControlsTriggerPill(
-                    hasActiveFilters = hasActiveControls,
-                    onClick = { controlsOpen = true },
-                    modifier = Modifier.testTag("brain-map-controls-button"),
-                )
                 MapCameraRail(
                     focusMode = focusMode,
                     canFit = currentGraph != null && currentGraph.nodes.isNotEmpty(),
@@ -865,24 +861,26 @@ fun BrainMapScreen(
                         currentGraph?.let { fitCameraToGraph(it, animated = true) }
                     },
                     onToggleFocusMode = onToggleFocusMode,
-                    onReset = {
-                        val filtersChanged =
-                            hiddenKindsList.isNotEmpty() || minSharedNotes != 1 || aroundTopicId != null
-                        selectedNodeId = null
-                        hiddenKindsList = emptyList()
-                        if (minSharedNotes != 1) onStrengthSelect(1)
-                        if (aroundTopicId != null) onClearScope()
-                        if (filtersChanged) {
-                            lastFittedSignature = null
-                        } else {
-                            currentGraph?.let { fitCameraToGraph(it, animated = true) }
-                        }
-                    },
+                    hasActiveFilters = hasActiveControls,
+                    onOpenControls = { controlsOpen = true },
                 )
             }
         }
     }
 
+    val resetMap = {
+        val filtersChanged =
+            hiddenKindsList.isNotEmpty() || minSharedNotes != 1 || aroundTopicId != null
+        selectedNodeId = null
+        hiddenKindsList = emptyList()
+        if (minSharedNotes != 1) onStrengthSelect(1)
+        if (aroundTopicId != null) onClearScope()
+        if (filtersChanged) {
+            lastFittedSignature = null
+        } else {
+            currentGraph?.let { fitCameraToGraph(it, animated = true) }
+        }
+    }
     if (controlsOpen) {
         NostosSheet(onDismissRequest = { controlsOpen = false }) {
             MapControlsSheetContent(
@@ -903,6 +901,10 @@ fun BrainMapScreen(
                 onDepthSelect = onDepthSelect,
                 onClearScope = {
                     onClearScope()
+                    controlsOpen = false
+                },
+                onReset = {
+                    resetMap()
                     controlsOpen = false
                 },
                 onClose = { controlsOpen = false },
@@ -1135,75 +1137,13 @@ private fun FloatingCircleIconButton(
 }
 
 @Composable
-private fun MapControlsTriggerPill(
-    hasActiveFilters: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NostosTheme.colors
-    val label = stringResource(R.string.brain_map_controls)
-    val shape = RoundedCornerShape(percent = 50)
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = NostosSizes.touchTarget)
-                .clip(shape)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = label,
-                    onClick = onClick,
-                ).semantics {
-                    role = Role.Button
-                    contentDescription = label
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            shape = shape,
-            color = colors.dockSurface,
-            shadowElevation = NostosSizes.coverElevation,
-            modifier = Modifier.border(NostosSpacing.hairline, colors.dockBorder, shape),
-        ) {
-            Row(
-                modifier =
-                    Modifier
-                        .heightIn(min = NostosSizes.buttonHeight)
-                        .padding(horizontal = NostosSizes.buttonCompactPaddingHorizontal),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_filter),
-                    contentDescription = null,
-                    modifier = Modifier.size(NostosSizes.iconSmall),
-                    tint = colors.text,
-                )
-                Text(
-                    text = label,
-                    style = NostosType.navLabelSelected,
-                    color = colors.text,
-                    maxLines = 1,
-                )
-                if (hasActiveFilters) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .size(NostosSizes.badgeSize)
-                                .background(colors.accent, CircleShape),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun MapCameraRail(
     focusMode: Boolean,
     canFit: Boolean,
     onFit: () -> Unit,
     onToggleFocusMode: () -> Unit,
-    onReset: () -> Unit,
+    hasActiveFilters: Boolean,
+    onOpenControls: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(percent = 50)
@@ -1220,6 +1160,24 @@ private fun MapCameraRail(
                     .padding(horizontal = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            Box {
+                RailIconAction(
+                    iconRes = R.drawable.ic_filter,
+                    contentDescription = stringResource(R.string.brain_map_controls),
+                    onClick = onOpenControls,
+                    modifier = Modifier.testTag("brain-map-controls-button"),
+                )
+                if (hasActiveFilters) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(NostosSpacing.small)
+                                .size(NostosSizes.badgeSize)
+                                .background(colors.accent, CircleShape),
+                    )
+                }
+            }
             if (canFit) {
                 RailIconAction(
                     iconRes = R.drawable.ic_fit_view,
@@ -1236,11 +1194,6 @@ private fun MapCameraRail(
                 highlighted = focusMode,
                 onClick = onToggleFocusMode,
             )
-            RailIconAction(
-                iconRes = R.drawable.ic_reset,
-                contentDescription = stringResource(R.string.brain_map_reset),
-                onClick = onReset,
-            )
         }
     }
 }
@@ -1250,12 +1203,13 @@ private fun RailIconAction(
     @androidx.annotation.DrawableRes iconRes: Int,
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     highlighted: Boolean = false,
 ) {
     val colors = NostosTheme.colors
     Box(
         modifier =
-            Modifier
+            modifier
                 .size(NostosSizes.touchTarget)
                 .clip(CircleShape)
                 .clickable(
@@ -1405,6 +1359,7 @@ internal fun MapControlsSheetContent(
     onStrengthSelect: (Int) -> Unit,
     onDepthSelect: (Int) -> Unit,
     onClearScope: () -> Unit,
+    onReset: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1555,6 +1510,12 @@ internal fun MapControlsSheetContent(
                 style = NostosButtonStyle.Outline,
             )
         }
+        NostosListAction(
+            text = stringResource(R.string.brain_map_reset),
+            onClick = onReset,
+            painter = painterResource(R.drawable.ic_reset),
+            modifier = Modifier.padding(top = NostosSpacing.small).testTag("brain-map-reset"),
+        )
     }
 }
 
@@ -1669,7 +1630,7 @@ private fun MapSelectedCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
             ) {
                 BrainKindPill(
                     kind = summary.kind,

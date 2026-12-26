@@ -73,7 +73,6 @@ class BookPageUiActions(
     val onOpenEditDetails: () -> Unit = {},
     val onRate: (Int) -> Unit = {},
     val onRateEdition: (Int) -> Unit = {},
-    val onEditionRatingAction: () -> Unit = {},
     val onToggleFavourite: () -> Unit = {},
     val onOpenReview: () -> Unit = {},
     val onReviewDraftChange: (String) -> Unit = {},

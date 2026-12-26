@@ -50,6 +50,7 @@ it follows Dark.
 | `app-confirm-modal` | `NostosDialog` | 14 dp corner, 1 dp `border`; secondary Cancel, then primary or danger action |
 | popover sheet | `NostosSheet` | 18 dp top corners, 36 x 4 dp handle in 28% `muted` |
 | `nostos-notice` | `QuietNotice`, `HelpNotice` | 10 dp corner, 1 dp border; danger: 7% `error` fill and 22% `error` border |
+| selection bar | `NostosSelectionBar`, `NostosIconAction` | close, count, select all, then one line of icons with short labels |
 | `nostos-empty-state` | `EmptyState` | centred; `faint` icon, 16 sp message, 14 sp `lightText` detail |
 | `nostos-progress` | `NostosProgressBar` | 4 dp, `hover` track, `progress` fill |
 | `nostos-topic-chip` | `TopicLabel` | `surfaceAlt` pill, 1 dp `border` |
@@ -64,3 +65,5 @@ it follows Dark.
 - Press feedback is a ripple in the shape of the control. The web's hover states do not exist here.
 - `controlBorder` is the web's hairline, so in Light, Sepia, Mist and Study it is below 3:1. A field
   is always named by its label or placeholder text, which does meet AA.
+- The web shows many actions at once on hover and in side panels. A phone screen follows the calm rules in
+  [design.md](design.md): rare actions sit in one ⋮ menu, and a sheet closes with its ✕ only.

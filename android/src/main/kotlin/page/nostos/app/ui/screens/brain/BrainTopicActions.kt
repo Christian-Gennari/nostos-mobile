@@ -1,7 +1,6 @@
 package page.nostos.app.ui.screens.brain
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -48,6 +46,7 @@ import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.screens.notes.BrainTopicSummary
 import page.nostos.app.ui.theme.NostosSizes
@@ -68,19 +67,10 @@ fun BrainKindTag(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(percent = 50)
     Row(
-        modifier =
-            modifier
-                .clip(shape)
-                .background(colors.surfaceAlt, shape)
-                .border(NostosSpacing.hairline, colors.border, shape)
-                .padding(
-                    horizontal = NostosSizes.topicLabelPaddingHorizontal,
-                    vertical = NostosSizes.topicLabelPaddingVertical,
-                ),
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
     ) {
         if (kind != null) {
             Box(
@@ -112,71 +102,109 @@ fun BrainTopicMenuButton(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
     contentDescription: String = stringResource(R.string.brain_topic_actions),
+    onSelectNotes: (() -> Unit)? = null,
 ) {
-    val colors = NostosTheme.colors
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = modifier) {
-        NostosIconButton(
+        NostosTopBarIconButton(
             painter = painterResource(R.drawable.ic_more_vertical),
             contentDescription = contentDescription,
             onClick = { expanded = true },
-            tint = colors.muted,
             modifier = Modifier.testTag("$tagPrefix-button"),
         )
-        NostosMenu(
+        BrainTopicMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false },
-        ) {
-            if (canWriteTopics) {
-                NostosMenuItem(
-                    text = stringResource(R.string.brain_topic_action_rename),
-                    painter = painterResource(R.drawable.ic_pencil_simple),
-                    onClick = {
-                        expanded = false
-                        onRename()
-                    },
-                    modifier = Modifier.testTag("$tagPrefix-rename"),
-                )
-                NostosMenuItem(
-                    text = stringResource(R.string.brain_topic_action_merge),
-                    painter = painterResource(R.drawable.ic_git_merge),
-                    onClick = {
-                        expanded = false
-                        onMerge()
-                    },
-                    modifier = Modifier.testTag("$tagPrefix-merge"),
-                )
-                NostosMenuItem(
-                    text = stringResource(R.string.brain_topic_action_kind),
-                    painter = painterResource(R.drawable.ic_kinds),
-                    onClick = {
-                        expanded = false
-                        onKind()
-                    },
-                    modifier = Modifier.testTag("$tagPrefix-kind"),
-                )
-            }
+            onDismiss = { expanded = false },
+            canWriteTopics = canWriteTopics,
+            tagPrefix = tagPrefix,
+            onRename = onRename,
+            onMerge = onMerge,
+            onKind = onKind,
+            onShowOnMap = onShowOnMap,
+            onDelete = onDelete,
+            onSelectNotes = onSelectNotes,
+        )
+    }
+}
+
+/** What can be done with a topic; the list opens it with a long press. */
+@Composable
+internal fun BrainTopicMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    canWriteTopics: Boolean,
+    tagPrefix: String,
+    onRename: () -> Unit,
+    onMerge: () -> Unit,
+    onKind: () -> Unit,
+    onShowOnMap: () -> Unit,
+    onDelete: () -> Unit,
+    onSelectNotes: (() -> Unit)? = null,
+) {
+    NostosMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        if (canWriteTopics) {
             NostosMenuItem(
-                text = stringResource(R.string.brain_topic_show_on_map),
-                painter = painterResource(R.drawable.ic_graph),
+                text = stringResource(R.string.brain_topic_action_rename),
+                painter = painterResource(R.drawable.ic_pencil_simple),
                 onClick = {
-                    expanded = false
-                    onShowOnMap()
+                    onDismiss()
+                    onRename()
                 },
-                modifier = Modifier.testTag("$tagPrefix-map"),
+                modifier = Modifier.testTag("$tagPrefix-rename"),
             )
-            if (canWriteTopics) {
-                NostosMenuItem(
-                    text = stringResource(R.string.brain_topic_action_delete),
-                    painter = painterResource(R.drawable.ic_trash),
-                    danger = true,
-                    onClick = {
-                        expanded = false
-                        onDelete()
-                    },
-                    modifier = Modifier.testTag("$tagPrefix-delete"),
-                )
-            }
+            NostosMenuItem(
+                text = stringResource(R.string.brain_topic_action_merge),
+                painter = painterResource(R.drawable.ic_git_merge),
+                onClick = {
+                    onDismiss()
+                    onMerge()
+                },
+                modifier = Modifier.testTag("$tagPrefix-merge"),
+            )
+            NostosMenuItem(
+                text = stringResource(R.string.brain_topic_action_kind),
+                painter = painterResource(R.drawable.ic_kinds),
+                onClick = {
+                    onDismiss()
+                    onKind()
+                },
+                modifier = Modifier.testTag("$tagPrefix-kind"),
+            )
+        }
+        NostosMenuItem(
+            text = stringResource(R.string.brain_topic_show_on_map),
+            painter = painterResource(R.drawable.ic_graph),
+            onClick = {
+                onDismiss()
+                onShowOnMap()
+            },
+            modifier = Modifier.testTag("$tagPrefix-map"),
+        )
+        if (onSelectNotes != null) {
+            NostosMenuItem(
+                text = stringResource(R.string.notes_select_notes),
+                painter = painterResource(R.drawable.ic_check_square),
+                onClick = {
+                    onDismiss()
+                    onSelectNotes()
+                },
+                modifier = Modifier.testTag("brain-topic-select-toggle"),
+            )
+        }
+        if (canWriteTopics) {
+            NostosMenuItem(
+                text = stringResource(R.string.brain_topic_action_delete),
+                painter = painterResource(R.drawable.ic_trash),
+                danger = true,
+                onClick = {
+                    onDismiss()
+                    onDelete()
+                },
+                modifier = Modifier.testTag("$tagPrefix-delete"),
+            )
         }
     }
 }

@@ -36,14 +36,13 @@ import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteGroup
 import page.nostos.app.ui.screens.notes.NoteTopic
 import page.nostos.app.ui.screens.notes.NotesGrouping
-import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesPlace
 import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.DayPart
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
-import page.nostos.shared.repository.ReadingStatus
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -205,11 +204,10 @@ class TabletAndA11yScreenshotsTest {
     fun notesTwoPaneTabletDarkScreenshot() {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.Dark) {
-                NotesScreen(
+                NotesPlace(
                     state = notesState,
                     onQueryChange = {},
                     onGroupingSelect = {},
-                    onClearTopicFocus = {},
                     onOpenNote = { _, _ -> },
                     onEditNote = {},
                     onDeleteNote = {},
@@ -217,7 +215,7 @@ class TabletAndA11yScreenshotsTest {
                     onEditTextChange = {},
                     onSaveEdit = {},
                     onCancelEdit = {},
-                    onClearSearchAndTopic = {},
+                    onClearListFilters = {},
                     onOpenLibrary = {},
                     onRetry = {},
                 )

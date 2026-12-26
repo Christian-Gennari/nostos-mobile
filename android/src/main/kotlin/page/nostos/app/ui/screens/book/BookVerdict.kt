@@ -1,16 +1,12 @@
 package page.nostos.app.ui.screens.book
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -33,16 +29,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import page.nostos.app.R
 import page.nostos.app.ui.components.NostosButton
-import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -129,74 +126,41 @@ internal fun BookStarRating(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** The stars for the book and, when it has other editions, for the one that is open. */
 @Composable
-internal fun BookVerdictSection(
-    state: BookUiState,
+private fun BookVerdictRatings(
     book: Book,
-    detail: BookDetail,
+    hasOtherEditions: Boolean,
     actions: BookPageUiActions,
-    modifier: Modifier = Modifier,
 ) {
-    if (!state.supportsBookEdit) return
     val colors = NostosTheme.colors
-    val ratingLabel = stringResource(R.string.book_detail_rating)
-    Column(modifier = modifier.fillMaxWidth().padding(top = NostosSpacing.medium)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            BookStarRating(
-                rating = book.rating,
-                onRate = actions.onRate,
-                contentDescription = ratingLabel,
-                modifier = Modifier.offset(x = -NostosSizes.starInset),
+    BookStarRating(
+        rating = book.rating,
+        onRate = actions.onRate,
+        contentDescription = stringResource(R.string.book_detail_rating),
+        modifier = Modifier.offset(x = -NostosSizes.starInset),
+    )
+    if (hasOtherEditions) {
+        val label =
+            stringResource(
+                if (book.type == BookType.Audiobook) {
+                    R.string.book_edition_rating_narration
+                } else {
+                    R.string.book_edition_rating_this
+                },
             )
-            if (book.personalReview.isNullOrBlank() && state.reviewEditor == null) {
-                NostosTextAction(
-                    text = stringResource(R.string.book_write_review),
-                    onClick = actions.onOpenReview,
-                    modifier = Modifier.offset(x = -NostosSpacing.medium),
-                )
-            }
-        }
-        if (detail.editions.isNotEmpty() && (book.editionRating > 0 || state.editionRatingRevealed)) {
-            val label =
-                stringResource(
-                    if (book.type == BookType.Audiobook) {
-                        R.string.book_edition_rating_narration
-                    } else {
-                        R.string.book_edition_rating_this
-                    },
-                )
-            val groupDescription = stringResource(R.string.book_edition_rating_label, label)
-            FlowRow(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = NostosSpacing.xSmall)
-                        .semantics(mergeDescendants = false) {
-                            contentDescription = groupDescription
-                        },
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = label,
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-                BookStarRating(
-                    rating = book.editionRating,
-                    onRate = actions.onRateEdition,
-                    contentDescription = groupDescription,
-                    modifier = Modifier.offset(x = -NostosSizes.starInset),
-                )
-            }
-        }
+        Text(
+            text = label,
+            modifier = Modifier.padding(top = NostosSpacing.small),
+            style = NostosType.detailMuted,
+            color = colors.muted,
+        )
+        BookStarRating(
+            rating = book.editionRating,
+            onRate = actions.onRateEdition,
+            contentDescription = stringResource(R.string.book_edition_rating_label, label),
+            modifier = Modifier.offset(x = -NostosSizes.starInset),
+        )
     }
 }
 
@@ -258,9 +222,11 @@ internal fun BookReviewSection(
                     color = colors.text,
                 )
                 if (canEdit) {
-                    NostosTextAction(
-                        text = stringResource(R.string.book_review_edit),
+                    NostosTopBarIconButton(
+                        painter = painterResource(R.drawable.ic_pencil_simple),
+                        contentDescription = stringResource(R.string.book_review_edit),
                         onClick = actions.onOpenReview,
+                        tint = colors.muted,
                     )
                 }
             }
@@ -306,6 +272,8 @@ internal fun BookReviewSection(
 @Composable
 internal fun BookReviewSheet(
     editor: ReviewEditorState,
+    book: Book,
+    hasOtherEditions: Boolean,
     actions: BookPageUiActions,
 ) {
     val colors = NostosTheme.colors
@@ -320,11 +288,25 @@ internal fun BookReviewSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xLarge),
         ) {
-            Text(
-                text = stringResource(R.string.book_my_review),
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.book_verdict_title),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.text,
+                )
+                if (editor.hadReview) {
+                    NostosTextAction(
+                        text = stringResource(R.string.book_review_clear),
+                        onClick = actions.onClearReview,
+                        modifier = Modifier.offset(x = NostosSpacing.medium),
+                    )
+                }
+            }
+            BookVerdictRatings(book = book, hasOtherEditions = hasOtherEditions, actions = actions)
             Spacer(Modifier.height(NostosSpacing.medium))
             NostosMultilineField(
                 value = editor.draft,
@@ -333,24 +315,10 @@ internal fun BookReviewSheet(
                 placeholder = stringResource(R.string.book_review_placeholder),
                 modifier = Modifier.testTag("book-review-field"),
             )
-            if (editor.hadReview) {
-                Spacer(Modifier.height(NostosSpacing.small))
-                NostosButton(
-                    text = stringResource(R.string.book_review_clear),
-                    onClick = actions.onClearReview,
-                    style = NostosButtonStyle.Danger,
-                )
-            }
             Spacer(Modifier.height(NostosSpacing.large))
             NostosButton(
                 text = stringResource(R.string.action_save),
                 onClick = actions.onSaveReview,
-            )
-            Spacer(Modifier.height(NostosSpacing.small))
-            NostosButton(
-                text = stringResource(R.string.action_cancel),
-                onClick = actions.onDismissReview,
-                style = NostosButtonStyle.Quiet,
             )
         }
     }

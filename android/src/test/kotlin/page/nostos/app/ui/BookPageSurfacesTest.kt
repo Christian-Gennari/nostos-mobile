@@ -12,7 +12,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,11 +27,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -61,12 +57,12 @@ import page.nostos.app.ui.screens.notes.NoteEditState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.app.ui.util.topicIdsByName
-import page.nostos.shared.repository.BookPatch
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.PendingBook
 import page.nostos.shared.repository.PendingBookState
 import page.nostos.shared.repository.ReadingStatus
+import page.nostos.shared.repository.ServerFeatures
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -204,7 +200,11 @@ class BookPageSurfacesTest {
                 )
             }
         }
-        composeRule.onNodeWithText(expectedDate).assertIsDisplayed().performClick()
+        composeRule
+            .onNodeWithTag("book-status-control")
+            .assertTextContains("${strings.getString(R.string.library_status_finished)} · $expectedDate")
+            .performClick()
+        composeRule.onNodeWithTag("book-finished-date").performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_finished_on)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.action_ok)).performClick()
         val pickedValue = picked
@@ -281,6 +281,10 @@ class BookPageSurfacesTest {
                 )
             }
         }
+        composeRule.onNodeWithTag("book-rating-control").performClick()
+        assertTrue(calls.contains("openReview"))
+        composeRule.runOnIdle { state = state.copy(reviewEditor = ReviewEditorState(draft = "Initial", hadReview = true)) }
+        composeRule.waitForIdle()
         val ratingNode = composeRule.onNodeWithContentDescription(strings.getString(R.string.book_detail_rating))
         ratingNode.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
         ratingNode.assert(
@@ -289,13 +293,14 @@ class BookPageSurfacesTest {
                 strings.getString(R.string.book_rating_value, 4),
             ),
         )
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.book_rating_star, 4)).performClick()
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.book_rating_star, 2)).performClick()
+        composeRule.onAllNodesWithContentDescription(strings.getString(R.string.book_rating_star, 4)).onFirst().performClick()
+        composeRule.onAllNodesWithContentDescription(strings.getString(R.string.book_rating_star, 2)).onFirst().performClick()
         assertEquals(listOf("rate:4", "rate:2"), calls.filter { it.startsWith("rate:") })
         val density = composeRule.density.density
         val starBounds =
             composeRule
-                .onNodeWithContentDescription(strings.getString(R.string.book_rating_star, 1))
+                .onAllNodesWithContentDescription(strings.getString(R.string.book_rating_star, 1))
+                .onFirst()
                 .fetchSemanticsNode()
                 .boundsInRoot
         assertTrue(starBounds.width / density >= 48f - 0.5f)
@@ -310,16 +315,16 @@ class BookPageSurfacesTest {
         )
         favourite.performClick()
         assertTrue(calls.contains("favourite"))
-        composeRule.onNodeWithText(strings.getString(R.string.book_write_review)).performClick()
-        assertTrue(calls.contains("openReview"))
-
-        composeRule.runOnIdle { state = state.copy(reviewEditor = ReviewEditorState(draft = "Initial", hadReview = true)) }
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.book_my_review))
             .performTextReplacement("Changed review")
         assertTrue(calls.contains("draft:Changed review"))
         composeRule.onNodeWithText(strings.getString(R.string.action_save)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_review_clear)).performClick()
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.book_rating_star, 5))
+            .onLast()
+            .performClick()
         assertTrue(calls.contains("saveReview"))
         assertTrue(calls.contains("clearReview"))
 
@@ -337,10 +342,6 @@ class BookPageSurfacesTest {
         composeRule.runOnIdle { state = state(detail = withReview).copy(reviewEditor = null) }
         composeRule.onNodeWithText("A personal review").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("This edition differs").performScrollTo().assertIsDisplayed()
-        composeRule
-            .onAllNodesWithContentDescription(strings.getString(R.string.book_rating_star, 5))
-            .onLast()
-            .performClick()
         composeRule
             .onNodeWithContentDescription(
                 strings.getString(R.string.book_review_remove_edition, "EPUB"),
@@ -451,6 +452,7 @@ class BookPageSurfacesTest {
             .performScrollTo()
             .performTextReplacement("Other shelf")
         composeRule.onNodeWithText(strings.getString(R.string.book_edit_create_collection)).performScrollTo().performClick()
+        if (!calls.contains("cover")) composeRule.onNodeWithTag("book-cover-choose").performClick()
         assertTrue(calls.contains("cover"))
         assertTrue(calls.contains("fill"))
         assertTrue(calls.contains("save"))
@@ -490,7 +492,6 @@ class BookPageSurfacesTest {
                 onConfirmLinkEdition = { calls += "confirmLink" },
                 onConfirmUnlinkEdition = { calls += "confirmUnlink" },
                 onDismissEditionsFailure = { calls += "dismissFailure" },
-                onEditionRatingAction = { calls += "ratingAction" },
                 onOpenEditDetails = { calls += "editDetails" },
                 onRequestDelete = { calls += "delete" },
                 onOpenReview = { calls += "review" },
@@ -509,7 +510,6 @@ class BookPageSurfacesTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.book_write_review)).performScrollTo().performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_menu_edit_details)).assertDoesNotExist()
         composeRule.runOnIdle {
             state =
@@ -524,7 +524,7 @@ class BookPageSurfacesTest {
         composeRule.onNodeWithText(strings.getString(R.string.book_editions_hint)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.book_editions_members_heading)).assertExists()
         composeRule.onNodeWithText(strings.getString(R.string.book_editions_member_current)).assertExists()
-        composeRule.onAllNodesWithText("Middlemarch Audio").onLast().performClick()
+        composeRule.onAllNodesWithText(strings.getString(R.string.book_type_audiobook)).onLast().performClick()
         assertTrue(calls.contains("open:${audio.id}"))
         assertTrue(calls.contains("close"))
         composeRule.onAllNodesWithText(strings.getString(R.string.book_editions_link_confirm_action)).onFirst().performClick()
@@ -535,12 +535,6 @@ class BookPageSurfacesTest {
         assertTrue(calls.any { it.startsWith("query:") && it.endsWith("y") })
         composeRule.onAllNodesWithText(strings.getString(R.string.book_editions_unlink)).onFirst().performClick()
         assertTrue(calls.contains("unlink:${audio.id}"))
-        composeRule
-            .onAllNodesWithText(strings.getString(R.string.book_edition_rate_this))
-            .onFirst()
-            .performScrollTo()
-            .performClick()
-        assertTrue(calls.contains("ratingAction"))
 
         composeRule.runOnIdle {
             state =
@@ -628,10 +622,14 @@ class BookPageSurfacesTest {
                 )
             }
         }
+        // Without editing, the cover keeps its own entries in the menu.
+        val features = state.features
+        composeRule.runOnIdle { state = state.copy(features = features - ServerFeatures.BOOK_EDIT) }
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_cover_change)).performClick()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_cover_remove)).performClick()
+        composeRule.runOnIdle { state = state.copy(features = features) }
         assertTrue(calls.contains("changeCover"))
         assertTrue(calls.contains("requestRemoveCover"))
 
@@ -734,7 +732,7 @@ class BookPageSurfacesTest {
             }
         }
         composeRule.onNodeWithTag("book-status-control").assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.book_write_review)).assertDoesNotExist()
+        composeRule.onNodeWithTag("book-rating-control").assertDoesNotExist()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_favourite_yes)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.book_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.book_cover_change)).assertDoesNotExist()
@@ -775,18 +773,25 @@ class BookPageSurfacesTest {
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.book_add_note)).performScrollTo().performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.book_add_photo_quote)).performClick()
+        composeRule.onNodeWithTag("book-add-note-menu").performScrollTo().performClick()
+        composeRule.onNodeWithTag("book-write-note").performClick()
+        composeRule.onNodeWithTag("book-add-note-menu").performClick()
+        composeRule.onNodeWithTag("book-photo-quote").performClick()
         assertTrue(calls.contains("addNote"))
         assertTrue(calls.contains("photoQuote"))
 
         composeRule
-            .onAllNodesWithText(strings.getString(R.string.notes_edit_action))
+            .onAllNodesWithContentDescription(strings.getString(R.string.notes_more_actions))
             .onFirst()
             .performScrollTo()
             .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_edit_action)).performClick()
         assertTrue(calls.any { it.startsWith("edit:") })
-        composeRule.onAllNodesWithText(strings.getString(R.string.notes_delete_action)).onFirst().performClick()
+        composeRule
+            .onAllNodesWithContentDescription(strings.getString(R.string.notes_more_actions))
+            .onFirst()
+            .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.notes_delete_action)).performClick()
         assertTrue(calls.any { it.startsWith("delete:") })
 
         val annotation = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }
@@ -891,7 +896,7 @@ class BookPageSurfacesTest {
             }
         }
         composeRule.onNodeWithTag("book-status-control").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.book_write_review)).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("book-rating-control").performScrollTo().assertIsDisplayed()
         composeRule.runOnIdle { state = state.copy(reviewEditor = ReviewEditorState("Draft survives", true)) }
         val reviewField = composeRule.onNodeWithContentDescription(strings.getString(R.string.book_my_review))
         reviewField.assertIsDisplayed()

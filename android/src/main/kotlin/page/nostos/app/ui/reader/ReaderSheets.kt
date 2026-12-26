@@ -33,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -93,6 +92,7 @@ fun NoteDraftSheet(
         ReaderSheetHeader(
             title = stringResource(R.string.reader_note_new_title),
             onClose = actions.onCancelNote,
+            closeEnabled = !draft.saving,
         )
         QuoteBlock(
             text = draft.selection.text,
@@ -129,13 +129,6 @@ fun NoteDraftSheet(
             onClick = actions.onSaveNote,
             enabled = !draft.saving,
         )
-        Spacer(Modifier.padding(top = NostosSpacing.small))
-        NostosButton(
-            text = stringResource(R.string.action_cancel),
-            onClick = actions.onCancelNote,
-            enabled = !draft.saving,
-            style = NostosButtonStyle.Quiet,
-        )
     }
 }
 
@@ -159,6 +152,7 @@ fun AnnotationEditorSheet(
                     },
                 ),
             onClose = actions.onEditorDismiss,
+            closeEnabled = !editor.saving,
         )
         editor.quote?.let { quote ->
             QuoteBlock(
@@ -198,18 +192,12 @@ fun AnnotationEditorSheet(
             enabled = !editor.saving,
         )
         Spacer(Modifier.padding(top = NostosSpacing.small))
-        NostosButton(
+        NostosTextAction(
             text = stringResource(R.string.reader_delete),
             onClick = actions.onEditorDelete,
             enabled = !editor.saving,
-            style = NostosButtonStyle.Danger,
-        )
-        Spacer(Modifier.padding(top = NostosSpacing.small))
-        NostosButton(
-            text = stringResource(R.string.action_cancel),
-            onClick = actions.onEditorDismiss,
-            enabled = !editor.saving,
-            style = NostosButtonStyle.Quiet,
+            modifier = Modifier.fillMaxWidth(),
+            danger = true,
         )
     }
 }

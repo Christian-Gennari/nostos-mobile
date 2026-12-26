@@ -1,50 +1,51 @@
 package page.nostos.app.ui.screens.brain
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -59,13 +60,14 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosIconButton
+import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTab
 import page.nostos.app.ui.components.NostosTopBarIconButton
-import page.nostos.app.ui.components.ScreenTitle
-import page.nostos.app.ui.components.SearchField
-import page.nostos.app.ui.components.TopicLabel
+import page.nostos.app.ui.components.NostosTopHeader
 import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.screens.documents.LocalDocumentActions
@@ -246,8 +248,15 @@ fun BrainScreen(
     val hideChromeForMapFocus = state.place == BrainPlace.Map && state.selectedTopicId == null && mapFocusMode
     val hideChromeForTopicDetail = !expanded && state.selectedTopicId != null
     Column(modifier = modifier.fillMaxSize().background(colors.background)) {
-        if (!hideChromeForMapFocus && !hideChromeForTopicDetail) {
-            BrainHeader(onOpenCapture = onOpenCapture)
+        if (!hideChromeForMapFocus && !hideChromeForTopicDetail && state.place != BrainPlace.Kinds) {
+            BrainHeader(
+                state = state,
+                onQueryChange = onQueryChange,
+                onTopicQueryChange = onTopicQueryChange,
+                onOpenCapture = onOpenCapture,
+                onPlaceSelect = onPlaceSelect,
+                onToggleSelecting = selection.onToggleSelecting,
+            )
             BrainPlacesBar(state = state, onPlaceSelect = onPlaceSelect)
         }
         if (state.topicFailures.isNotEmpty()) {
@@ -267,11 +276,11 @@ fun BrainScreen(
                 expanded && state.place != BrainPlace.Map && state.place != BrainPlace.Kinds -> {
                     BrainExpandedContent(
                         state = state,
+                        onPlaceSelect = onPlaceSelect,
                         onOrderSelect = onOrderSelect,
                         onGroupingSelect = onGroupingSelect,
                         onBookFilterSelect = onBookFilterSelect,
                         onClearListFilters = onClearListFilters,
-                        onQueryChange = onQueryChange,
                         onOpenNote = onOpenNote,
                         onEditNote = onEditNote,
                         onDeleteNote = onDeleteNote,
@@ -288,7 +297,6 @@ fun BrainScreen(
                         onRemoveEditTopic = onRemoveEditTopic,
                         onSaveEdit = onSaveEdit,
                         onCancelEdit = onCancelEdit,
-                        onTopicQueryChange = onTopicQueryChange,
                         onTopicSortSelect = onTopicSortSelect,
                         onTopicKindFilterSelect = onTopicKindFilterSelect,
                         onClearTopicFilters = onClearTopicFilters,
@@ -333,6 +341,7 @@ fun BrainScreen(
                 state.place == BrainPlace.Kinds -> {
                     BrainKindsScreen(
                         state = state,
+                        onBack = { onPlaceSelect(BrainPlace.Topics) },
                         onOpenTopic = onOpenTopic,
                         onCreateKind = onCreateKind,
                         onUpdateKind = onUpdateKind,
@@ -346,7 +355,6 @@ fun BrainScreen(
                 state.place == BrainPlace.Topics -> {
                     BrainTopicsList(
                         state = state,
-                        onTopicQueryChange = onTopicQueryChange,
                         onTopicSortSelect = onTopicSortSelect,
                         onTopicKindFilterSelect = onTopicKindFilterSelect,
                         onClearTopicFilters = onClearTopicFilters,
@@ -363,7 +371,7 @@ fun BrainScreen(
                 else -> {
                     BrainNotesList(
                         state = state,
-                        onQueryChange = onQueryChange,
+                        onPlaceSelect = onPlaceSelect,
                         onOrderSelect = onOrderSelect,
                         onGroupingSelect = onGroupingSelect,
                         onBookFilterSelect = onBookFilterSelect,
@@ -494,56 +502,98 @@ fun BrainScreen(
     }
 }
 
+/**
+ * The one header for notes, topics and the map: the name, search, add and a
+ * menu for what is needed now and then. The three places sit right under it.
+ */
 @Composable
-private fun BrainHeader(onOpenCapture: () -> Unit) {
-    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
-    val documentActions = LocalDocumentActions.current
-    val documents: @Composable () -> Unit = {
-        if (documentActions.showDocuments) {
+private fun BrainHeader(
+    state: NotesUiState,
+    onQueryChange: (String) -> Unit,
+    onTopicQueryChange: (String) -> Unit,
+    onOpenCapture: () -> Unit,
+    onPlaceSelect: (BrainPlace) -> Unit,
+    onToggleSelecting: () -> Unit,
+) {
+    val topics = state.place == BrainPlace.Topics
+    val modifier =
+        Modifier
+            .padding(horizontal = NostosSpacing.screen)
+            .padding(top = NostosSpacing.medium)
+    key(topics) {
+        NostosTopHeader(
+            title = stringResource(R.string.nav_notes),
+            query = if (topics) state.topicQuery else state.query,
+            onQueryChange = if (topics) onTopicQueryChange else onQueryChange,
+            searchPlaceholder =
+                stringResource(
+                    if (topics) R.string.brain_topics_search_placeholder else R.string.brain_notes_search_placeholder,
+                ),
+            actionCount = 2,
+            modifier = modifier,
+            showSearch = state.place != BrainPlace.Map,
+        ) {
             NostosTopBarIconButton(
-                painter = painterResource(R.drawable.ic_file_text),
-                contentDescription = stringResource(R.string.documents_title),
-                onClick = documentActions.onOpenDocuments,
-                modifier = Modifier.testTag("brain-documents"),
+                painter = painterResource(R.drawable.ic_plus),
+                contentDescription = stringResource(R.string.home_quick_capture),
+                onClick = onOpenCapture,
+                modifier = Modifier.testTag("brain-capture"),
+            )
+            BrainOverflowMenu(
+                state = state,
+                onPlaceSelect = onPlaceSelect,
+                onToggleSelecting = onToggleSelecting,
             )
         }
     }
-    val capture: @Composable () -> Unit = {
+}
+
+@Composable
+private fun BrainOverflowMenu(
+    state: NotesUiState,
+    onPlaceSelect: (BrainPlace) -> Unit,
+    onToggleSelecting: () -> Unit,
+) {
+    val documentActions = LocalDocumentActions.current
+    var open by remember { mutableStateOf(false) }
+    Box {
         NostosTopBarIconButton(
-            painter = painterResource(R.drawable.ic_plus),
-            contentDescription = stringResource(R.string.home_quick_capture),
-            onClick = onOpenCapture,
-            modifier = Modifier.testTag("brain-capture"),
+            painter = painterResource(R.drawable.ic_more_vertical),
+            contentDescription = stringResource(R.string.brain_menu),
+            onClick = { open = true },
+            modifier = Modifier.testTag("brain-menu"),
         )
-    }
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = NostosSpacing.screen)
-                .padding(top = NostosSpacing.medium),
-    ) {
-        if (largeText) {
-            ScreenTitle(text = stringResource(R.string.nav_notes))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                documents()
-                capture()
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ScreenTitle(
-                    text = stringResource(R.string.nav_notes),
-                    modifier = Modifier.weight(1f),
+        NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (state.place != BrainPlace.Topics && state.place != BrainPlace.Map) {
+                NostosMenuItem(
+                    text = stringResource(R.string.notes_select_notes),
+                    onClick = {
+                        open = false
+                        onToggleSelecting()
+                    },
+                    painter = painterResource(R.drawable.ic_check_square),
+                    modifier = Modifier.testTag("brain-select-toggle"),
                 )
-                documents()
-                capture()
+            }
+            NostosMenuItem(
+                text = stringResource(R.string.brain_open_kinds),
+                onClick = {
+                    open = false
+                    onPlaceSelect(BrainPlace.Kinds)
+                },
+                painter = painterResource(R.drawable.ic_kinds),
+                modifier = Modifier.testTag("brain-place-kinds"),
+            )
+            if (documentActions.showDocuments) {
+                NostosMenuItem(
+                    text = stringResource(R.string.documents_title),
+                    onClick = {
+                        open = false
+                        documentActions.onOpenDocuments()
+                    },
+                    painter = painterResource(R.drawable.ic_file_text),
+                    modifier = Modifier.testTag("brain-documents"),
+                )
             }
         }
     }
@@ -554,102 +604,122 @@ private fun BrainPlacesBar(
     state: NotesUiState,
     onPlaceSelect: (BrainPlace) -> Unit,
 ) {
-    val scrollState = rememberScrollState()
     val haptics = rememberNostosHaptics()
-    var viewportWidth by remember { mutableIntStateOf(0) }
-    val tabBounds = remember { mutableStateMapOf<BrainPlace, Pair<Int, Int>>() }
-    val activeBounds = tabBounds[state.place]
-
-    LaunchedEffect(state.place, viewportWidth, scrollState.maxValue, activeBounds) {
-        val (x, width) = activeBounds ?: return@LaunchedEffect
-        if (viewportWidth <= 0 || scrollState.maxValue <= 0) return@LaunchedEffect
-        val target = (x + width / 2 - viewportWidth / 2).coerceIn(0, scrollState.maxValue)
-        scrollState.scrollTo(target)
-    }
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { viewportWidth = it.width }
-                    .horizontalScroll(scrollState)
-                    .padding(horizontal = NostosSpacing.screen)
-                    .testTag("brain-places-bar"),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val places =
-                listOf(
-                    BrainPlaceSpec(
-                        place = BrainPlace.All,
-                        iconRes = R.drawable.ic_notes,
-                        label = stringResource(R.string.brain_place_all),
-                        count = state.totalNotes,
-                    ),
-                    BrainPlaceSpec(
-                        place = BrainPlace.Passages,
-                        iconRes = R.drawable.ic_passage,
-                        label = stringResource(R.string.brain_place_passages),
-                        count = state.passagesCount,
-                    ),
-                    BrainPlaceSpec(
-                        place = BrainPlace.Unsorted,
-                        iconRes = R.drawable.ic_unsorted,
-                        label = stringResource(R.string.brain_place_unsorted),
-                        count = state.unsortedCount,
-                    ),
-                    BrainPlaceSpec(
-                        place = BrainPlace.Topics,
-                        iconRes = R.drawable.ic_topic,
-                        label = stringResource(R.string.brain_place_topics),
-                        count = state.allTopics.size,
-                    ),
-                    BrainPlaceSpec(
-                        place = BrainPlace.Map,
-                        iconRes = R.drawable.ic_graph,
-                        label = stringResource(R.string.brain_place_map),
-                        count = -1,
-                    ),
-                    BrainPlaceSpec(
-                        place = BrainPlace.Kinds,
-                        iconRes = R.drawable.ic_kinds,
-                        label = stringResource(R.string.brain_place_kinds),
-                        count = -1,
-                    ),
-                )
-            places.forEach { spec ->
-                NostosTab(
-                    label = if (spec.count >= 0) "${spec.label} ${spec.count}" else spec.label,
-                    selected = state.place == spec.place,
-                    onClick = {
-                        haptics.tapSelection()
-                        onPlaceSelect(spec.place)
-                    },
-                    modifier =
-                        Modifier
-                            .onGloballyPositioned { coords ->
-                                tabBounds[spec.place] = coords.positionInParent().x.toInt() to coords.size.width
-                            }.testTag("brain-place-${spec.place.name.lowercase()}"),
-                    painter = painterResource(spec.iconRes),
-                )
-            }
+    val places =
+        listOf(
+            BrainPlace.All to stringResource(R.string.brain_place_notes),
+            BrainPlace.Topics to stringResource(R.string.brain_place_topics),
+            BrainPlace.Map to stringResource(R.string.brain_place_map),
+        )
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = NostosSpacing.screen)
+                .testTag("brain-places-bar"),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        places.forEach { (place, label) ->
+            NostosTab(
+                label = label,
+                selected = if (place == BrainPlace.All) state.place.isNotes else state.place == place,
+                onClick = {
+                    haptics.tapSelection()
+                    onPlaceSelect(place)
+                },
+                modifier = Modifier.testTag("brain-place-${place.name.lowercase()}"),
+            )
         }
-        LineDivider()
     }
 }
 
-private data class BrainPlaceSpec(
-    val place: BrainPlace,
-    val iconRes: Int,
-    val label: String,
-    val count: Int,
-)
+/** Passages and unsorted notes are narrower looks at the notes, not places of their own. */
+private val BrainPlace.isNotes: Boolean
+    get() = this == BrainPlace.All || this == BrainPlace.Passages || this == BrainPlace.Unsorted
+
+/** The order button and, beside it, everything that narrows the list. */
+@Composable
+private fun BrainFilterRow(
+    orderLabel: String,
+    ordered: Boolean,
+    orderTag: String,
+    menu: @Composable ColumnScope.(close: () -> Unit) -> Unit,
+    modifier: Modifier = Modifier,
+    chips: @Composable RowScope.() -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.offset(x = -NostosSizes.topBarIconInset)) {
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_sort),
+                contentDescription = orderLabel,
+                onClick = { open = true },
+                modifier = Modifier.testTag(orderTag),
+                showBadge = ordered,
+            )
+            NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+                menu { open = false }
+            }
+        }
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
+            verticalAlignment = Alignment.CenterVertically,
+            content = chips,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrainBookSheet(
+    state: NotesUiState,
+    onSelect: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val check = painterResource(R.drawable.ic_check)
+    NostosSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("brain-book-sheet")) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.large),
+        ) {
+            Text(
+                text = stringResource(R.string.brain_book_filter_title),
+                modifier = Modifier.padding(bottom = NostosSpacing.small).semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = NostosTheme.colors.text,
+            )
+            NostosListAction(
+                text = stringResource(R.string.brain_all_books),
+                onClick = { onSelect(null) },
+                trailing = check.takeIf { state.bookFilterId == null },
+            )
+            state.availableBooks.forEach { book ->
+                NostosListAction(
+                    text = book.title.ifBlank { stringResource(R.string.notes_unknown_book) },
+                    onClick = { onSelect(book.bookId) },
+                    value = book.noteCount.toString(),
+                    trailing = check.takeIf { state.bookFilterId == book.bookId },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun BrainNotesList(
     state: NotesUiState,
-    onQueryChange: (String) -> Unit,
+    onPlaceSelect: (BrainPlace) -> Unit,
     onOrderSelect: (NotesOrder) -> Unit,
     onGroupingSelect: (NotesGrouping) -> Unit,
     onBookFilterSelect: (String?) -> Unit,
@@ -669,8 +739,7 @@ private fun BrainNotesList(
     selection: NoteSelectionActions = NoteSelectionActions(),
 ) {
     val colors = NostosTheme.colors
-    var orderMenuOpen by remember { mutableStateOf(false) }
-    var bookMenuOpen by remember { mutableStateOf(false) }
+    var bookSheetOpen by rememberSaveable { mutableStateOf(false) }
     val nonDefaultOrder = state.grouping == NotesGrouping.ByTopic || state.order != NotesOrder.ByBook
     val selectedBookTitle =
         state.bookFilterId?.let { filterId ->
@@ -686,138 +755,88 @@ private fun BrainNotesList(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = NostosSpacing.screen)
-                    .padding(top = NostosSpacing.medium),
+                    .padding(top = NostosSpacing.xSmall),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            BrainFilterRow(
+                orderLabel = stringResource(R.string.brain_order_menu),
+                ordered = nonDefaultOrder,
+                orderTag = "brain-order-menu",
+                menu = { close ->
+                    NostosMenuItem(
+                        text = stringResource(R.string.notes_group_by_book),
+                        selected = state.grouping == NotesGrouping.ByBook && state.order == NotesOrder.ByBook,
+                        onClick = {
+                            close()
+                            onOrderSelect(NotesOrder.ByBook)
+                        },
+                    )
+                    NostosMenuItem(
+                        text = stringResource(R.string.notes_group_by_topic),
+                        selected = state.grouping == NotesGrouping.ByTopic,
+                        onClick = {
+                            close()
+                            onGroupingSelect(NotesGrouping.ByTopic)
+                        },
+                    )
+                    NostosMenuItem(
+                        text = stringResource(R.string.brain_sort_newest),
+                        selected = state.grouping == NotesGrouping.ByBook && state.order == NotesOrder.Newest,
+                        onClick = {
+                            close()
+                            onOrderSelect(NotesOrder.Newest)
+                        },
+                    )
+                    NostosMenuItem(
+                        text = stringResource(R.string.brain_sort_oldest),
+                        selected = state.grouping == NotesGrouping.ByBook && state.order == NotesOrder.Oldest,
+                        onClick = {
+                            close()
+                            onOrderSelect(NotesOrder.Oldest)
+                        },
+                    )
+                    if (state.availableBooks.isNotEmpty()) {
+                        NostosMenuItem(
+                            text = stringResource(R.string.brain_book_filter_choose),
+                            onClick = {
+                                close()
+                                bookSheetOpen = true
+                            },
+                            modifier = Modifier.testTag("brain-book-filter"),
+                        )
+                    }
+                },
             ) {
-                SearchField(
-                    value = state.query,
-                    onValueChange = onQueryChange,
-                    placeholder = stringResource(R.string.notes_search_placeholder),
-                    modifier = Modifier.weight(1f).testTag("brain-search"),
+                NostosChip(
+                    label = stringResource(R.string.brain_topics_filter_all),
+                    selected = state.place == BrainPlace.All && selectedBookTitle == null,
+                    onClick = {
+                        if (selectedBookTitle != null) onBookFilterSelect(null)
+                        onPlaceSelect(BrainPlace.All)
+                    },
                 )
-                Box {
-                    CompactToolbarIconButton(
-                        iconRes = R.drawable.ic_sort,
-                        contentDescription = stringResource(R.string.brain_order_menu),
-                        active = nonDefaultOrder,
-                        onClick = { orderMenuOpen = true },
-                        modifier = Modifier.testTag("brain-order-menu"),
+                if (selectedBookTitle != null) {
+                    NostosChip(
+                        label = selectedBookTitle,
+                        selected = true,
+                        onClick = { onBookFilterSelect(null) },
+                        removable = true,
                     )
-                    NostosMenu(
-                        expanded = orderMenuOpen,
-                        onDismissRequest = { orderMenuOpen = false },
-                    ) {
-                        NostosMenuItem(
-                            text = stringResource(R.string.brain_sort_newest),
-                            selected = state.grouping == NotesGrouping.ByBook && state.order == NotesOrder.Newest,
-                            onClick = {
-                                orderMenuOpen = false
-                                onOrderSelect(NotesOrder.Newest)
-                            },
-                        )
-                        NostosMenuItem(
-                            text = stringResource(R.string.brain_sort_oldest),
-                            selected = state.grouping == NotesGrouping.ByBook && state.order == NotesOrder.Oldest,
-                            onClick = {
-                                orderMenuOpen = false
-                                onOrderSelect(NotesOrder.Oldest)
-                            },
-                        )
-                        NostosMenuItem(
-                            text = stringResource(R.string.notes_group_by_book),
-                            selected = state.grouping == NotesGrouping.ByBook && state.order == NotesOrder.ByBook,
-                            onClick = {
-                                orderMenuOpen = false
-                                onOrderSelect(NotesOrder.ByBook)
-                            },
-                        )
-                        NostosMenuItem(
-                            text = stringResource(R.string.notes_group_by_topic),
-                            selected = state.grouping == NotesGrouping.ByTopic,
-                            onClick = {
-                                orderMenuOpen = false
-                                onGroupingSelect(NotesGrouping.ByTopic)
-                            },
-                        )
-                    }
                 }
-                Box {
-                    CompactToolbarIconButton(
-                        iconRes = R.drawable.ic_book,
-                        contentDescription = stringResource(R.string.brain_book_filter_menu),
-                        active = state.bookFilterId != null,
-                        onClick = { bookMenuOpen = true },
-                        modifier = Modifier.testTag("brain-book-filter"),
+                if (state.passagesCount > 0 || state.place == BrainPlace.Passages) {
+                    NostosChip(
+                        label = stringResource(R.string.brain_place_passages),
+                        selected = state.place == BrainPlace.Passages,
+                        onClick = { onPlaceSelect(BrainPlace.Passages) },
+                        modifier = Modifier.testTag("brain-place-passages"),
                     )
-                    NostosMenu(
-                        expanded = bookMenuOpen,
-                        onDismissRequest = { bookMenuOpen = false },
-                    ) {
-                        NostosMenuItem(
-                            text = stringResource(R.string.brain_all_books),
-                            selected = state.bookFilterId == null,
-                            onClick = {
-                                bookMenuOpen = false
-                                onBookFilterSelect(null)
-                            },
-                        )
-                        state.availableBooks.forEach { book ->
-                            val title = book.title.ifBlank { stringResource(R.string.notes_unknown_book) }
-                            NostosMenuItem(
-                                text = "$title (${book.noteCount})",
-                                selected = state.bookFilterId == book.bookId,
-                                onClick = {
-                                    bookMenuOpen = false
-                                    onBookFilterSelect(book.bookId)
-                                },
-                            )
-                        }
-                    }
                 }
-                CompactToolbarIconButton(
-                    iconRes = R.drawable.ic_check_square,
-                    contentDescription = stringResource(R.string.notes_select_notes),
-                    active = state.selecting,
-                    onClick = selection.onToggleSelecting,
-                    modifier = Modifier.testTag("brain-select-toggle"),
-                )
-            }
-            if (nonDefaultOrder || selectedBookTitle != null) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(top = NostosSpacing.xSmall),
-                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (nonDefaultOrder) {
-                        val orderLabel =
-                            when {
-                                state.grouping == NotesGrouping.ByTopic -> stringResource(R.string.notes_group_by_topic)
-                                state.order == NotesOrder.Oldest -> stringResource(R.string.brain_sort_oldest)
-                                else -> stringResource(R.string.brain_sort_newest)
-                            }
-                        NostosChip(
-                            label = orderLabel,
-                            selected = true,
-                            onClick = { onOrderSelect(NotesOrder.ByBook) },
-                            removable = true,
-                        )
-                    }
-                    if (selectedBookTitle != null) {
-                        NostosChip(
-                            label = stringResource(R.string.brain_book_filter_selected, selectedBookTitle),
-                            selected = true,
-                            onClick = { onBookFilterSelect(null) },
-                            removable = true,
-                        )
-                    }
+                if (state.unsortedCount > 0 || state.place == BrainPlace.Unsorted) {
+                    NostosChip(
+                        label = stringResource(R.string.brain_unsorted_count, state.unsortedCount),
+                        selected = state.place == BrainPlace.Unsorted,
+                        onClick = { onPlaceSelect(BrainPlace.Unsorted) },
+                        modifier = Modifier.testTag("brain-place-unsorted"),
+                    )
                 }
             }
             if (state.place == BrainPlace.Unsorted && state.unsortedCount > 0) {
@@ -827,8 +846,6 @@ private fun BrainNotesList(
                     onClick = onStartTriage,
                     modifier = Modifier.testTag("brain-sort-one-by-one"),
                 )
-            } else {
-                Spacer(Modifier.height(NostosSpacing.xSmall))
             }
         }
         LazyColumn(
@@ -975,12 +992,21 @@ private fun BrainNotesList(
             )
         }
     }
+    if (bookSheetOpen) {
+        BrainBookSheet(
+            state = state,
+            onSelect = { bookId ->
+                bookSheetOpen = false
+                onBookFilterSelect(bookId)
+            },
+            onDismiss = { bookSheetOpen = false },
+        )
+    }
 }
 
 @Composable
 private fun BrainTopicsList(
     state: NotesUiState,
-    onTopicQueryChange: (String) -> Unit,
     onTopicSortSelect: (NotesTopicSort) -> Unit,
     onTopicKindFilterSelect: (String?) -> Unit,
     onClearTopicFilters: () -> Unit,
@@ -994,7 +1020,6 @@ private fun BrainTopicsList(
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
-    var sortMenuOpen by remember { mutableStateOf(false) }
     var kindPickerTopicId by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
@@ -1003,94 +1028,63 @@ private fun BrainTopicsList(
             PaddingValues(
                 start = NostosSpacing.screen,
                 end = NostosSpacing.screen,
-                top = NostosSpacing.medium,
+                top = NostosSpacing.xSmall,
                 bottom = NostosSpacing.xScreen,
             ),
     ) {
         item(key = "topic-controls") {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                ) {
-                    SearchField(
-                        value = state.topicQuery,
-                        onValueChange = onTopicQueryChange,
-                        placeholder = stringResource(R.string.brain_topics_search_placeholder),
-                        modifier = Modifier.weight(1f).testTag("brain-topic-search"),
+            BrainFilterRow(
+                orderLabel = stringResource(R.string.brain_topic_sort_menu),
+                ordered = state.topicSort != NotesTopicSort.MostUsed,
+                orderTag = "brain-topic-sort-menu",
+                menu = { close ->
+                    NostosMenuItem(
+                        text = stringResource(R.string.brain_topics_sort_most_used),
+                        selected = state.topicSort == NotesTopicSort.MostUsed,
+                        onClick = {
+                            close()
+                            onTopicSortSelect(NotesTopicSort.MostUsed)
+                        },
                     )
-                    Box {
-                        CompactToolbarIconButton(
-                            iconRes = R.drawable.ic_sort,
-                            contentDescription = stringResource(R.string.brain_topic_sort_menu),
-                            active = state.topicSort != NotesTopicSort.MostUsed,
-                            onClick = { sortMenuOpen = true },
-                            modifier = Modifier.testTag("brain-topic-sort-menu"),
-                        )
-                        NostosMenu(
-                            expanded = sortMenuOpen,
-                            onDismissRequest = { sortMenuOpen = false },
-                        ) {
-                            NostosMenuItem(
-                                text = stringResource(R.string.brain_topics_sort_most_used),
-                                selected = state.topicSort == NotesTopicSort.MostUsed,
-                                onClick = {
-                                    sortMenuOpen = false
-                                    onTopicSortSelect(NotesTopicSort.MostUsed)
-                                },
-                            )
-                            NostosMenuItem(
-                                text = stringResource(R.string.brain_topics_sort_az),
-                                selected = state.topicSort == NotesTopicSort.Alphabetical,
-                                onClick = {
-                                    sortMenuOpen = false
-                                    onTopicSortSelect(NotesTopicSort.Alphabetical)
-                                },
-                            )
-                        }
-                    }
+                    NostosMenuItem(
+                        text = stringResource(R.string.brain_topics_sort_az),
+                        selected = state.topicSort == NotesTopicSort.Alphabetical,
+                        onClick = {
+                            close()
+                            onTopicSortSelect(NotesTopicSort.Alphabetical)
+                        },
+                    )
+                },
+            ) {
+                NostosChip(
+                    label = stringResource(R.string.brain_topics_filter_all),
+                    selected = state.topicKindFilter == null,
+                    onClick = {
+                        haptics.tapSelection()
+                        onTopicKindFilterSelect(null)
+                    },
+                )
+                state.topicKinds.sortedBy { it.sortOrder }.forEach { kind ->
+                    NostosChip(
+                        label = kind.name,
+                        selected = state.topicKindFilter == kind.id,
+                        onClick = {
+                            haptics.tapSelection()
+                            onTopicKindFilterSelect(kind.id)
+                        },
+                        swatchBackground = topicKindColor(kind.colorKey),
+                    )
                 }
                 if (state.topicKinds.isNotEmpty()) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(top = NostosSpacing.xSmall),
-                        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        NostosChip(
-                            label = stringResource(R.string.brain_topics_filter_all),
-                            selected = state.topicKindFilter == null,
-                            onClick = {
-                                haptics.tapSelection()
-                                onTopicKindFilterSelect(null)
-                            },
-                        )
-                        NostosChip(
-                            label = stringResource(R.string.brain_topics_filter_no_kind),
-                            selected = state.topicKindFilter == NotesViewModel.NO_KIND_FILTER,
-                            onClick = {
-                                haptics.tapSelection()
-                                onTopicKindFilterSelect(NotesViewModel.NO_KIND_FILTER)
-                            },
-                        )
-                        state.topicKinds.sortedBy { it.sortOrder }.forEach { kind ->
-                            NostosChip(
-                                label = kind.name,
-                                selected = state.topicKindFilter == kind.id,
-                                onClick = {
-                                    haptics.tapSelection()
-                                    onTopicKindFilterSelect(kind.id)
-                                },
-                                swatchBackground = topicKindColor(kind.colorKey),
-                            )
-                        }
-                    }
+                    NostosChip(
+                        label = stringResource(R.string.brain_topics_filter_no_kind),
+                        selected = state.topicKindFilter == NotesViewModel.NO_KIND_FILTER,
+                        onClick = {
+                            haptics.tapSelection()
+                            onTopicKindFilterSelect(NotesViewModel.NO_KIND_FILTER)
+                        },
+                    )
                 }
-                Spacer(Modifier.height(NostosSpacing.xSmall))
             }
         }
         if (state.topics.isEmpty()) {
@@ -1145,56 +1139,8 @@ private fun BrainTopicsList(
     }
 }
 
-@Composable
-private fun CompactToolbarIconButton(
-    @androidx.annotation.DrawableRes iconRes: Int,
-    contentDescription: String,
-    active: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.corner)
-    Box(
-        modifier =
-            modifier
-                .size(NostosSizes.touchTarget)
-                .clip(shape)
-                .background(colors.surface, shape)
-                .border(
-                    NostosSpacing.hairline,
-                    if (active) colors.accent else colors.controlBorder,
-                    shape,
-                ).clickable(
-                    role = Role.Button,
-                    onClickLabel = contentDescription,
-                    onClick = onClick,
-                ).semantics {
-                    role = Role.Button
-                    this.contentDescription = contentDescription
-                    this.selected = active
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconSmall),
-            tint = if (active) colors.accent else colors.text,
-        )
-        if (active) {
-            Box(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = NostosSpacing.small, end = NostosSpacing.small)
-                        .size(NostosSizes.badgeSize)
-                        .background(colors.accent, CircleShape),
-            )
-        }
-    }
-}
-
+/** A topic on one or two calm lines; a long press opens the actions its own page has too. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TopicRow(
     summary: BrainTopicSummary,
@@ -1209,70 +1155,81 @@ private fun TopicRow(
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     val topic = summary.topic
-    val description = topic.description?.trim().orEmpty()
+    var menuOpen by remember { mutableStateOf(false) }
+    val actionsLabel = stringResource(R.string.brain_topic_row_actions, topic.name)
+    val countLabel = pluralStringResource(R.plurals.brain_topic_notes_count, summary.noteCount, summary.noteCount)
+    val about =
+        listOfNotNull(
+            summary.kind?.name?.takeIf { it.isNotBlank() },
+            topic.description?.trim()?.takeIf { it.isNotEmpty() },
+        ).joinToString(" · ")
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
+        Box {
+            Row(
                 modifier =
                     Modifier
-                        .weight(1f)
-                        .clickable(
+                        .fillMaxWidth()
+                        .heightIn(min = NostosSizes.touchTarget)
+                        .combinedClickable(
                             role = Role.Button,
+                            onLongClickLabel = actionsLabel,
+                            onLongClick = {
+                                haptics.tapSelection()
+                                menuOpen = true
+                            },
                             onClick = {
                                 haptics.tapSelection()
                                 onClick()
                             },
-                        ).semantics { role = Role.Button }
+                        ).semantics {
+                            customActions =
+                                listOf(
+                                    CustomAccessibilityAction(actionsLabel) {
+                                        menuOpen = true
+                                        true
+                                    },
+                                )
+                        }.testTag("brain-topic-row-${topic.id}")
                         .padding(vertical = NostosSpacing.medium),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (summary.kind != null) {
-                        TopicKindDot(kind = summary.kind)
-                        Spacer(Modifier.padding(end = NostosSpacing.xSmall))
-                    }
-                    Text(
-                        text = topic.name,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = pluralStringResource(R.plurals.brain_topic_notes_count, summary.noteCount, summary.noteCount),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-                if (summary.kind != null || description.isNotEmpty()) {
+                Column(modifier = Modifier.weight(1f)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                     ) {
-                        if (summary.kind != null) {
-                            TopicLabel(name = summary.kind.name)
-                            Spacer(Modifier.padding(end = NostosSpacing.xSmall))
-                        }
-                        if (description.isNotEmpty()) {
-                            Text(
-                                text = description,
-                                modifier = Modifier.weight(1f),
-                                style = NostosType.detailMuted,
-                                color = colors.muted,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
+                        summary.kind?.let { TopicKindDot(kind = it) }
+                        Text(
+                            text = topic.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (about.isNotEmpty()) {
+                        Text(
+                            text = about,
+                            modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                            style = NostosType.detailMuted,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
+                Text(
+                    text = summary.noteCount.toString(),
+                    modifier = Modifier.semantics { contentDescription = countLabel },
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
             }
-            BrainTopicMenuButton(
+            BrainTopicMenu(
+                expanded = menuOpen,
+                onDismiss = { menuOpen = false },
                 canWriteTopics = canWriteTopics,
                 tagPrefix = "brain-topic-row-menu-${topic.id}",
-                contentDescription = stringResource(R.string.brain_topic_row_actions, topic.name),
                 onRename = onRename,
                 onMerge = onMerge,
                 onKind = onKind,
@@ -1287,11 +1244,11 @@ private fun TopicRow(
 @Composable
 private fun BrainExpandedContent(
     state: NotesUiState,
+    onPlaceSelect: (BrainPlace) -> Unit,
     onOrderSelect: (NotesOrder) -> Unit,
     onGroupingSelect: (NotesGrouping) -> Unit,
     onBookFilterSelect: (String?) -> Unit,
     onClearListFilters: () -> Unit,
-    onQueryChange: (String) -> Unit,
     onOpenNote: (bookId: String, annotationId: String) -> Unit,
     onEditNote: (String) -> Unit,
     onDeleteNote: (String) -> Unit,
@@ -1308,7 +1265,6 @@ private fun BrainExpandedContent(
     onRemoveEditTopic: (String) -> Unit,
     onSaveEdit: () -> Unit,
     onCancelEdit: () -> Unit,
-    onTopicQueryChange: (String) -> Unit,
     onTopicSortSelect: (NotesTopicSort) -> Unit,
     onTopicKindFilterSelect: (String?) -> Unit,
     onClearTopicFilters: () -> Unit,
@@ -1330,7 +1286,6 @@ private fun BrainExpandedContent(
             start = {
                 BrainTopicsList(
                     state = state,
-                    onTopicQueryChange = onTopicQueryChange,
                     onTopicSortSelect = onTopicSortSelect,
                     onTopicKindFilterSelect = onTopicKindFilterSelect,
                     onClearTopicFilters = onClearTopicFilters,
@@ -1373,7 +1328,7 @@ private fun BrainExpandedContent(
         start = {
             BrainNotesList(
                 state = state,
-                onQueryChange = onQueryChange,
+                onPlaceSelect = onPlaceSelect,
                 onOrderSelect = onOrderSelect,
                 onGroupingSelect = onGroupingSelect,
                 onBookFilterSelect = onBookFilterSelect,

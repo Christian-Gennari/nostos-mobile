@@ -11,7 +11,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -75,7 +74,7 @@ import page.nostos.app.ui.screens.notes.NoteEntry
 import page.nostos.app.ui.screens.notes.NoteGroup
 import page.nostos.app.ui.screens.notes.NoteTopic
 import page.nostos.app.ui.screens.notes.NotesGrouping
-import page.nostos.app.ui.screens.notes.NotesScreen
+import page.nostos.app.ui.screens.notes.NotesPlace
 import page.nostos.app.ui.screens.notes.NotesUiState
 import page.nostos.app.ui.screens.search.SearchNoteResult
 import page.nostos.app.ui.screens.search.SearchScreen
@@ -99,7 +98,6 @@ import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.ReadingListEntry
-import page.nostos.shared.repository.ReadingStatus
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -376,16 +374,16 @@ class AccessibilityAndAdaptiveTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.nav_library)).assert(headingMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.library_show_grid))
+            .onNodeWithContentDescription(strings.getString(R.string.library_search_placeholder))
             .assert(buttonMatcher())
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.library_filters_and_sort))
             .assert(buttonMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.library_open_downloads))
+            .onNodeWithContentDescription(strings.getString(R.string.library_add_book))
             .assert(buttonMatcher())
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.toread_open))
+            .onNodeWithContentDescription(strings.getString(R.string.library_more_actions))
             .assert(buttonMatcher())
         composeRule
             .onNodeWithText(strings.getString(R.string.library_filter_all))
@@ -417,11 +415,10 @@ class AccessibilityAndAdaptiveTest {
             TestScreenshotSurface(ThemeMode.Light) {
                 when (screen) {
                     0 -> {
-                        NotesScreen(
+                        NotesPlace(
                             state = notesState(),
                             onQueryChange = {},
                             onGroupingSelect = {},
-                            onClearTopicFocus = {},
                             onOpenNote = { _, _ -> },
                             onEditNote = {},
                             onDeleteNote = {},
@@ -429,7 +426,7 @@ class AccessibilityAndAdaptiveTest {
                             onEditTextChange = {},
                             onSaveEdit = {},
                             onCancelEdit = {},
-                            onClearSearchAndTopic = {},
+                            onClearListFilters = {},
                             onOpenLibrary = {},
                             onRetry = {},
                         )
@@ -596,11 +593,10 @@ class AccessibilityAndAdaptiveTest {
                     }
 
                     3 -> {
-                        NotesScreen(
+                        NotesPlace(
                             state = notesState(),
                             onQueryChange = {},
                             onGroupingSelect = {},
-                            onClearTopicFocus = {},
                             onOpenNote = { _, _ -> },
                             onEditNote = {},
                             onDeleteNote = {},
@@ -608,7 +604,7 @@ class AccessibilityAndAdaptiveTest {
                             onEditTextChange = {},
                             onSaveEdit = {},
                             onCancelEdit = {},
-                            onClearSearchAndTopic = {},
+                            onClearListFilters = {},
                             onOpenLibrary = {},
                             onRetry = {},
                         )
@@ -961,11 +957,10 @@ class AccessibilityAndAdaptiveTest {
         val creatureQuote = noteQuote(SampleData.ANNOTATION_CREATURE)
         restorationTester.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
-                NotesScreen(
+                NotesPlace(
                     state = state,
                     onQueryChange = {},
                     onGroupingSelect = {},
-                    onClearTopicFocus = {},
                     onOpenNote = { _, _ -> },
                     onEditNote = { id ->
                         val entry = state.groups.flatMap { it.notes }.firstOrNull { it.annotation.id == id }
@@ -985,7 +980,7 @@ class AccessibilityAndAdaptiveTest {
                     onEditTextChange = { state = state.copy(editing = state.editing?.copy(text = it)) },
                     onSaveEdit = { state = state.copy(editing = null) },
                     onCancelEdit = { state = state.copy(editing = null) },
-                    onClearSearchAndTopic = {},
+                    onClearListFilters = {},
                     onOpenLibrary = {},
                     onRetry = {},
                 )

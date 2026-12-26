@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -219,7 +218,8 @@ fun TopicLabel(
                         modifier =
                             Modifier
                                 .size(NostosSizes.badgeSize)
-                                .background(topicKindColor(kind.colorKey), RoundedCornerShape(percent = 50)),
+                                .background(topicKindColor(kind.colorKey), RoundedCornerShape(percent = 50))
+                                .semantics { if (kind.name.isNotBlank()) contentDescription = kind.name },
                     )
                 }
                 Text(
@@ -229,15 +229,6 @@ fun TopicLabel(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (kind != null && kind.name.isNotBlank()) {
-                    Text(
-                        text = kind.name,
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
         }
     }
