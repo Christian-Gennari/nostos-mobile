@@ -88,7 +88,7 @@ fun NostosListAction(
         if (value != null && !stacked) {
             Text(
                 text = value,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.lightText,
                 textAlign = TextAlign.End,
