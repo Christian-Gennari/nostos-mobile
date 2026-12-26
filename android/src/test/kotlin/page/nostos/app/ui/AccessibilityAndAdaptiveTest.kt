@@ -374,7 +374,8 @@ class AccessibilityAndAdaptiveTest {
 
         composeRule.runOnIdle { screen = 1 }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText(strings.getString(R.string.nav_library)).assert(headingMatcher())
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.nav_library)).assert(headingMatcher())
+        composeRule.onNodeWithTag("books-view-switch").assertIsDisplayed()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.library_show_grid))
             .assert(buttonMatcher())
@@ -891,9 +892,9 @@ class AccessibilityAndAdaptiveTest {
             composeRule.onNodeWithContentDescription(strings.getString(label)).assertIsDisplayed()
         }
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.nav_library))
+            .onNodeWithContentDescription(strings.getString(R.string.nav_books))
             .performClick()
-        assertEquals("Library", selected)
+        assertEquals("Books", selected)
         val nodes = composeRule.onAllNodes(hasClickAction()).fetchSemanticsNodes()
         assertTrue(nodes.isNotEmpty())
         for (node in nodes) {
@@ -904,9 +905,9 @@ class AccessibilityAndAdaptiveTest {
 
     private val topLevelLabels =
         listOf(
-            R.string.nav_home,
-            R.string.nav_library,
+            R.string.nav_books,
             R.string.nav_notes,
+            R.string.nav_studio,
             R.string.nav_account,
         )
 

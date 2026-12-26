@@ -49,26 +49,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.data.LibraryView
+import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.ui.components.AdaptiveTwoPane
 import page.nostos.app.ui.components.BookCover
+import page.nostos.app.ui.components.BooksViewSwitch
 import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpText
@@ -85,7 +86,6 @@ import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTopBarIconButton
-import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SearchField
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
@@ -125,6 +125,7 @@ fun LibraryScreen(
     onRetry: () -> Unit,
     onOpenBook: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenHome: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onDownloadCollection: (String) -> Unit = {},
     onRemoveCollectionDownloads: (String) -> Unit = {},
@@ -207,6 +208,7 @@ fun LibraryScreen(
                             LibraryHeader(
                                 state = state,
                                 largeText = largeText,
+                                onOpenHome = onOpenHome,
                                 onQueryChange = onQueryChange,
                                 onToggleView = onToggleView,
                                 onToggleOptions = onToggleOptions,
@@ -267,6 +269,7 @@ fun LibraryScreen(
                             LibraryHeader(
                                 state = state,
                                 largeText = largeText,
+                                onOpenHome = onOpenHome,
                                 onQueryChange = onQueryChange,
                                 onToggleView = onToggleView,
                                 onToggleOptions = onToggleOptions,
@@ -576,6 +579,7 @@ private fun LibraryError(onRetry: () -> Unit) {
 private fun LibraryHeader(
     state: LibraryUiState,
     largeText: Boolean,
+    onOpenHome: () -> Unit,
     onQueryChange: (String) -> Unit,
     onToggleView: () -> Unit,
     onToggleOptions: () -> Unit,
@@ -599,26 +603,26 @@ private fun LibraryHeader(
     onDismissFileAddFailure: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        val title = stringResource(R.string.nav_library)
+        Box(
+            modifier =
+                Modifier
+                    .size(NostosSpacing.none)
+                    .semantics {
+                        heading()
+                        contentDescription = title
+                    },
+        )
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val title = stringResource(R.string.nav_library)
-            val density = LocalDensity.current
-            val textMeasurer = rememberTextMeasurer()
-            val titleWidth =
-                with(density) {
-                    textMeasurer
-                        .measure(
-                            text = title,
-                            style = MaterialTheme.typography.headlineLarge,
-                            layoutDirection = LocalLayoutDirection.current,
-                            density = density,
-                        ).size.width
-                        .toDp()
-                }
-            val iconsWidth = NostosSizes.touchTarget * 6
-            val stacked = largeText || titleWidth + iconsWidth > maxWidth
+            val stacked = largeText || maxWidth < NostosSizes.libraryInlineHeaderMinWidth
             if (stacked) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    ScreenTitle(text = title)
+                    BooksViewSwitch(
+                        active = BooksRootView.Library,
+                        onSelect = { view ->
+                            if (view == BooksRootView.Home) onOpenHome()
+                        },
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.End,
@@ -642,10 +646,13 @@ private fun LibraryHeader(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ScreenTitle(
-                        text = title,
-                        modifier = Modifier.weight(1f),
+                    BooksViewSwitch(
+                        active = BooksRootView.Library,
+                        onSelect = { view ->
+                            if (view == BooksRootView.Home) onOpenHome()
+                        },
                     )
+                    Spacer(Modifier.weight(1f))
                     LibraryHeaderIcons(
                         state = state,
                         onToggleView = onToggleView,

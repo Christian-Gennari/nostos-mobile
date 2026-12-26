@@ -23,6 +23,9 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
+import androidx.navigation.NavDestinationBuilder
+import androidx.navigation.Navigator
+import androidx.navigation.NavigatorProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -77,6 +80,7 @@ import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.TopicKind
+import kotlin.reflect.KClass
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -388,7 +392,7 @@ class UxParityScreenshotsTest {
                         modifier = Modifier.weight(1f),
                     )
                     NostosNavigationBar(
-                        currentDestination = navDestinationFor(HomeRoute::class.qualifiedName!!),
+                        currentDestination = navDestinationFor(HomeRoute::class),
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
@@ -412,7 +416,7 @@ class UxParityScreenshotsTest {
                     Column(modifier = Modifier.fillMaxSize()) {
                         Spacer(Modifier.weight(1f))
                         NostosNavigationBar(
-                            currentDestination = navDestinationFor(HomeRoute::class.qualifiedName!!),
+                            currentDestination = navDestinationFor(HomeRoute::class),
                             onSelect = {},
                             askSelected = false,
                             onAskClick = {},
@@ -535,7 +539,7 @@ class UxParityScreenshotsTest {
                 Column(modifier = Modifier.fillMaxSize()) {
                     SampleBrainScreen(richBrainState(BrainPlace.All), Modifier.weight(1f))
                     NostosNavigationBar(
-                        currentDestination = navDestinationFor(NotesRoute::class.qualifiedName!!),
+                        currentDestination = navDestinationFor(NotesRoute::class),
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
@@ -550,7 +554,7 @@ class UxParityScreenshotsTest {
                 Column(modifier = Modifier.fillMaxSize()) {
                     SampleBrainScreen(richBrainState(BrainPlace.Topics), Modifier.weight(1f))
                     NostosNavigationBar(
-                        currentDestination = navDestinationFor(NotesRoute::class.qualifiedName!!),
+                        currentDestination = navDestinationFor(NotesRoute::class),
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
@@ -565,7 +569,7 @@ class UxParityScreenshotsTest {
                 Column(modifier = Modifier.fillMaxSize()) {
                     SampleBrainScreen(richBrainState(BrainPlace.Map), Modifier.weight(1f))
                     NostosNavigationBar(
-                        currentDestination = navDestinationFor(NotesRoute::class.qualifiedName!!),
+                        currentDestination = navDestinationFor(NotesRoute::class),
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
@@ -594,7 +598,7 @@ class UxParityScreenshotsTest {
                         modifier = Modifier.weight(1f),
                     )
                     NostosNavigationBar(
-                        currentDestination = navDestinationFor(NotesRoute::class.qualifiedName!!),
+                        currentDestination = navDestinationFor(NotesRoute::class),
                         onSelect = {},
                         askSelected = false,
                         onAskClick = {},
@@ -693,7 +697,16 @@ class UxParityScreenshotsTest {
         }
     }
 
-    private fun navDestinationFor(routeName: String): NavDestination = NavDestination("test").apply { route = routeName }
+    @Navigator.Name("fake")
+    private class FakeNavigator : Navigator<NavDestination>() {
+        override fun createDestination(): NavDestination = NavDestination(this)
+    }
+
+    private fun navDestinationFor(routeClass: KClass<*>): NavDestination {
+        val navigator = FakeNavigator()
+        val provider = NavigatorProvider().apply { addNavigator(navigator) }
+        return NavDestinationBuilder(provider.getNavigator<FakeNavigator>("fake"), routeClass, emptyMap()).build()
+    }
 
     @Composable
     private fun SampleBrainScreen(

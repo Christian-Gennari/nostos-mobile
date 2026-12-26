@@ -41,7 +41,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import page.nostos.app.R
 import page.nostos.app.ReconnectReason
+import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.ui.components.BookCover
+import page.nostos.app.ui.components.BooksViewSwitch
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
@@ -118,8 +120,13 @@ fun HomeScreen(
                                     },
                             ),
                 ) {
-                    if (topBarCapture) {
-                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
+                    if (largeText) {
+                        BooksViewSwitch(
+                            active = BooksRootView.Home,
+                            onSelect = { view ->
+                                if (view == BooksRootView.Library) onOpenLibrary()
+                            },
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.End,
@@ -130,28 +137,36 @@ fun HomeScreen(
                                 contentDescription = stringResource(R.string.home_to_read),
                                 onClick = onOpenToRead,
                             )
-                            NostosTopBarIconButton(
-                                painter = painterResource(R.drawable.ic_plus),
-                                contentDescription = stringResource(R.string.home_quick_capture),
-                                onClick = onOpenCapture,
-                                modifier = Modifier.testTag("home-capture"),
-                            )
+                            if (topBarCapture) {
+                                NostosTopBarIconButton(
+                                    painter = painterResource(R.drawable.ic_plus),
+                                    contentDescription = stringResource(R.string.home_quick_capture),
+                                    onClick = onOpenCapture,
+                                    modifier = Modifier.testTag("home-capture"),
+                                )
+                            }
                         }
+                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
                     } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ScreenTitle(
-                                text = greetingText(state.greetingDay, state.greetingPart),
-                                modifier = Modifier.weight(1f),
+                            BooksViewSwitch(
+                                active = BooksRootView.Home,
+                                onSelect = { view ->
+                                    if (view == BooksRootView.Library) onOpenLibrary()
+                                },
                             )
+                            Spacer(Modifier.weight(1f))
                             NostosTopBarIconButton(
                                 painter = painterResource(R.drawable.ic_bookmark),
                                 contentDescription = stringResource(R.string.home_to_read),
                                 onClick = onOpenToRead,
                             )
                         }
+                        Spacer(Modifier.height(NostosSpacing.medium))
+                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
                     }
                     Spacer(Modifier.height(NostosSpacing.xSmall))
                     val syncLineHeight =

@@ -70,6 +70,9 @@ class NavigationTest {
     @Volatile
     private var seeded = false
 
+    @Volatile
+    private var writingsEnabled = false
+
     private class FakePairingGateway : PairingGateway {
         var accountId: String? = null
 
@@ -106,6 +109,7 @@ class NavigationTest {
 
     @Before
     fun setUp() {
+        writingsEnabled = false
         context
             .getSharedPreferences("nostos_session", Application.MODE_PRIVATE)
             .edit()
@@ -132,8 +136,14 @@ class NavigationTest {
             val json = headersOf(HttpHeaders.ContentType, "application/json")
             when (request.url.encodedPath) {
                 "/mobile/v1/capabilities" -> {
+                    val features =
+                        if (writingsEnabled) {
+                            """"pairing","topics","annotations","progress","files","library","collections","account","writings""""
+                        } else {
+                            """"pairing","topics","annotations","progress","files","library","collections","account""""
+                        }
                     respond(
-                        """{"protocol":"1","server_version":"1.4.2","features":["pairing","topics","annotations","progress","files","library","collections","account"]}""",
+                        """{"protocol":"1","server_version":"1.4.2","features":[$features]}""",
                         HttpStatusCode.OK,
                         json,
                     )
@@ -197,6 +207,14 @@ class NavigationTest {
                             HttpHeaders.ETag to listOf("\"ctag-1\""),
                             "X-Nostos-Revision" to listOf("rev-1"),
                         ),
+                    )
+                }
+
+                "/mobile/v1/writings/sync" -> {
+                    respond(
+                        """{"folders":[],"writings":[],"cursor":"2026-12-22T12:00:00Z"}""",
+                        HttpStatusCode.OK,
+                        json,
                     )
                 }
 
@@ -282,7 +300,7 @@ class NavigationTest {
     }
 
     @Test
-    fun realNavHostMovesBetweenTabsAndOpensABookFromTheLibrary() {
+    fun realNavHostMovesBetweenTabsRemembersBooksViewAndOpensABookFromTheLibrary() {
         seeded = true
         val gateway = FakePairingGateway()
         val container =
@@ -307,12 +325,13 @@ class NavigationTest {
         composeRule.setContent { NostosApp(container) }
         waitForText(strings.getString(R.string.home_continue))
 
-        // A book opened from Home closes when Home is tapped.
+        // A book opened from Home closes when Books is re-tapped in the dock.
         composeRule.onNodeWithText(strings.getString(R.string.home_continue)).performClick()
         waitForText(strings.getString(R.string.book_action_download))
-        composeRule.onNodeWithText(strings.getString(R.string.nav_home)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
         waitForText(strings.getString(R.string.home_continue))
 
+        // Switch from Home to Library via the in-page Home | Library switcher.
         composeRule.onNodeWithText(strings.getString(R.string.nav_library)).performClick()
         waitForText(strings.getString(R.string.library_search_placeholder))
         waitForText("Middlemarch")
@@ -324,10 +343,20 @@ class NavigationTest {
         composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
         waitForText(strings.getString(R.string.library_search_placeholder))
 
+        // Leaving Books to Brain and tapping Books returns to the remembered Library view.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.notes_empty_title))
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.library_search_placeholder))
+
+        // Re-tapping Books while already on Library pops back to Home.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_continue))
+
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
         waitForText(strings.getString(R.string.notes_empty_title))
 
-        // Open the You account popup from the 5th dock slot and navigate to Search everything.
+        // Open the You account popup and navigate to Search everything.
         composeRule.onNodeWithText(strings.getString(R.string.nav_account)).performClick()
         waitForText(strings.getString(R.string.account_menu_search))
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).assertIsDisplayed()
@@ -342,6 +371,45 @@ class NavigationTest {
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).performClick()
         waitForText(strings.getString(R.string.settings_title))
         seeded = false
+    }
+
+    @Test
+    fun studioTabAppearsWhenWritingsSupportedAndOpensDocumentsAtRoot() {
+        writingsEnabled = true
+        val gateway = FakePairingGateway()
+        val container =
+            createContainer(
+                gateway,
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.nav_studio))
+
+        // All five symmetric dock slots appear when writings are supported.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_ask)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_studio)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.nav_account)).assertIsDisplayed()
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_studio)).performClick()
+        waitForText(strings.getString(R.string.documents_title))
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).assertDoesNotExist()
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_first_run_title))
+        writingsEnabled = false
     }
 
     @Test

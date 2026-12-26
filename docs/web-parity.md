@@ -40,6 +40,7 @@ it follows Dark.
 | `appIconButton` | `NostosIconButton` | 6 dp press shape, no fill at rest |
 | `appChip` | `NostosChip` | selected: 10% `accent` fill (the web uses 12%, which leaves the Mist label at 4.43:1), 35% `accent` border, `accent` label; unselected: `hover` fill, `border`, `lightText` |
 | `nostos-segmented`, view toggle | `NostosSegmented` | `hover` tray, 8 dp corner, 3 dp inset; selected option `controlActive`, 5 dp corner, 1 dp `border` |
+| `BooksViewSwitch` | `BooksViewSwitch` | inline `hover` tray, 8 dp corner, 1 dp `border`; active `Home` or `Library` pill in `controlActive` with 5 dp corner and subtle shadow inside 48 dp targets |
 | settings section tabs | `NostosTab` | pill; selected `surface` fill, 1 dp `text` border |
 | `nostos-switch` | `NostosSwitch` | 42 x 24 dp track, 18 dp thumb; on `accentFill`, off `border`; thumb `onAccentFill` |
 | `nostos-check` | `NostosCheckbox` | 18 dp box, 4 dp corner, on `accentFill` |

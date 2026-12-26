@@ -16,13 +16,19 @@ also feel at home on Android.
 
 ## Structure
 
-Four places at the bottom: **Home**, **Library**, **Notes** and **Search**.
+Five symmetric slots at the bottom on phones (and in the rail on tablets):
+**Books**, **Brain**, **Ask** (centred), **Studio** (when writings are supported),
+and **You**.
 
-- **Home** is a desk: the current book with one Continue button, the other open books
-  in a short list, then one highlight that comes back from an earlier month.
-- **Library** shows collections, filters and downloads.
-- **Notes** shows highlights and notes, by book or by topic.
-- **Search** covers books, notes and topics, and works offline.
+- **Books** unifies the reading desk (**Home**) and the full catalogue
+  (**Library**) behind an in-page **Home | Library** switcher anchored at the
+  top-left of both views. Leaving Books and tapping **Books** returns to the
+  last active Books view; re-tapping **Books** pops back to **Home**.
+- **Brain** shows highlights, notes and topics, by book, by topic or on the map.
+- **Ask** opens Ask Nostos from the centre slot.
+- **Studio** lists writing studio documents and folders when supported by the
+  paired server.
+- **You** opens account, search, downloads and settings.
 
 One capture button saves a thought, a quote or a photographed page. A mini
 player sits above the bottom bar while a book plays.

@@ -303,6 +303,7 @@ fun NostosNavigationRail(
     currentDestination: NavDestination?,
     onSelect: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier,
+    showStudio: Boolean = true,
     askSelected: Boolean = false,
     onAskClick: (() -> Unit)? = null,
     accountProfile: AccountDockProfile? = null,
@@ -310,8 +311,9 @@ fun NostosNavigationRail(
     onAccountClick: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
-    val leading = TopLevelDestination.entries.take(2)
-    val trailing = TopLevelDestination.entries.drop(2)
+    val destinations = TopLevelDestination.visible(showStudio)
+    val leading = destinations.take(2)
+    val trailing = destinations.drop(2)
     Row(modifier = modifier.fillMaxHeight().testTag("nostos-navigation-rail")) {
         Column(
             modifier =
@@ -387,7 +389,8 @@ private fun NavRailDestinationItem(
                 ).semantics(mergeDescendants = true) {
                     contentDescription = label
                     stateDescription = state
-                }.padding(vertical = NostosSpacing.small),
+                }.padding(vertical = NostosSpacing.small)
+                .testTag("nostos-nav-${destination.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -410,13 +413,15 @@ private fun NavRailDestinationItem(
 
 /**
  * The phone bottom navigation bar matching the Nostos mobile web dock:
- * Home | Library | Ask (centered brand-accent pill) | Brain | You (account popup).
+ * Books | Brain | Ask (centered brand-accent pill) | Studio | You (account popup).
+ * When Studio or Ask is unavailable, the remaining slots keep equal weights cleanly.
  */
 @Composable
 fun NostosNavigationBar(
     currentDestination: NavDestination?,
     onSelect: (TopLevelDestination) -> Unit,
     modifier: Modifier = Modifier,
+    showStudio: Boolean = true,
     askSelected: Boolean = false,
     onAskClick: (() -> Unit)? = null,
     accountProfile: AccountDockProfile? = null,
@@ -424,8 +429,9 @@ fun NostosNavigationBar(
     onAccountClick: (() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
-    val leading = TopLevelDestination.entries.take(2)
-    val trailing = TopLevelDestination.entries.drop(2)
+    val destinations = TopLevelDestination.visible(showStudio)
+    val leading = destinations.take(2)
+    val trailing = destinations.drop(2)
     Column(
         modifier =
             modifier
@@ -500,7 +506,8 @@ private fun NavBarDestinationItem(
                 ).semantics(mergeDescendants = true) {
                     contentDescription = label
                     stateDescription = state
-                }.padding(vertical = NostosSizes.navItemPaddingVertical),
+                }.padding(vertical = NostosSizes.navItemPaddingVertical)
+                .testTag("nostos-nav-${destination.name.lowercase()}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {

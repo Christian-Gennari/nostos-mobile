@@ -3,10 +3,13 @@
     <string name="app_name">Nostos</string>
     <string name="device_default_name">Android-telefon</string>
 
+    <string name="nav_books">Böcker</string>
     <string name="nav_home">Hem</string>
     <string name="nav_library">Bibliotek</string>
     <string name="nav_notes">Hjärna</string>
+    <string name="nav_studio">Studio</string>
     <string name="nav_search">Sök</string>
+    <string name="books_views_a11y">Bokvyer</string>
 
 
     <string name="action_back">Tillbaka</string>
