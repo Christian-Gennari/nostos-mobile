@@ -114,7 +114,7 @@ asks for it.
    send before attaches and detaches, a definite refusal drops the row and
    records a `LibraryWriteFailure`, and a 404 for a document deleted on the
    web drops its local copy. Every opened document and its kept notes stay
-   readable offline. Without the `writings` feature the app hides Documents
+   readable offline. Without the `writings` feature the app hides Studio
    and queues nothing.
 
 ## Highlight anchors

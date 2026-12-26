@@ -4,9 +4,11 @@ import android.app.Application
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.sqlite.driver.AndroidSQLiteDriver
@@ -421,7 +423,48 @@ class NavigationTest {
 
         composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
         waitForText(strings.getString(R.string.home_first_run_title))
+
+        // Studio has its own slot, so the Brain menu does not repeat it.
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.brain_place_topics))
+        composeRule.onNodeWithTag("brain-menu").performClick()
+        composeRule.onNodeWithTag("brain-place-kinds").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.documents_title)).assertDoesNotExist()
+        composeRule.onNodeWithTag("brain-select-toggle").performClick()
         writingsEnabled = false
+    }
+
+    @Test
+    fun brainKeepsItsPlaceWhenTheReaderGoesHomeAndBack() {
+        val container =
+            createContainer(
+                FakePairingGateway(),
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.home_first_run_title))
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.brain_place_topics))
+        composeRule.onNodeWithTag("brain-place-topics").performClick()
+        composeRule.onNodeWithTag("brain-place-topics").assertIsSelected()
+
+        composeRule.onNodeWithText(strings.getString(R.string.nav_books)).performClick()
+        waitForText(strings.getString(R.string.home_first_run_title))
+        composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).performClick()
+        waitForText(strings.getString(R.string.brain_place_topics))
+        composeRule.onNodeWithTag("brain-place-topics").assertIsSelected()
     }
 
     @Test

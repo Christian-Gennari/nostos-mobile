@@ -444,7 +444,9 @@ private fun AppNavHost(
         lastBooksView = view
         when (view) {
             BooksRootView.Home -> {
-                if (!navController.popBackStack<HomeRoute>(inclusive = false, saveState = isLibraryRoute)) {
+                // Keep the place in a tab the reader leaves, but not a search or player opened over it.
+                val leavingTab = visibleDestinations.any { currentDestination.isIn(it) }
+                if (!navController.popBackStack<HomeRoute>(inclusive = false, saveState = leavingTab)) {
                     navController.navigateToRoot(HomeRoute)
                 }
             }
@@ -513,10 +515,6 @@ private fun AppNavHost(
     }
     val documentActions =
         DocumentActions(
-            showDocuments = writingsSupported,
-            onOpenDocuments = {
-                selectTopLevel(TopLevelDestination.Studio)
-            },
             onOpenDocument = { id ->
                 navController.navigate(DocumentRoute(id)) { launchSingleTop = true }
             },

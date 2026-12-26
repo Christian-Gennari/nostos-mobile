@@ -177,7 +177,7 @@ the local UUID, so a retry never makes a second document; creates send before
 attaches and detaches, and every request is idempotent. A definite refusal
 drops the row, records a `LibraryWriteFailure` for the screen and removes an
 optimistic kept note; a 404 for a document deleted on the web drops the local
-copy. Without `writings` the app hides the Documents entry and refuses to
+copy. Without `writings` the app hides the Studio tab and refuses to
 queue document writes.
 
 ## Assistant voice
