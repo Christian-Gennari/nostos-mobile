@@ -40,6 +40,7 @@ import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
 import page.nostos.app.ui.reader.epub.ReaderSheet
@@ -388,19 +389,21 @@ private fun ReaderTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            NostosIconButton(
+            NostosTopBarIconButton(
                 painter = painterResource(R.drawable.ic_search),
                 contentDescription = stringResource(R.string.reader_search),
                 onClick = onSearch,
                 tint = colors.text,
+                inset = NostosSpacing.medium,
             )
             if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong || hasOtherEditions) {
                 Box {
-                    NostosIconButton(
+                    NostosTopBarIconButton(
                         painter = painterResource(R.drawable.ic_more_vertical),
                         contentDescription = stringResource(R.string.reader_more_actions),
                         onClick = { menuExpanded = true },
                         tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
+                        inset = NostosSpacing.medium,
                     )
                     NostosMenu(
                         expanded = menuExpanded,

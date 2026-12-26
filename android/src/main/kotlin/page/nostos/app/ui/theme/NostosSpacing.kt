@@ -97,6 +97,9 @@ object NostosSizes {
     /** Shifts a trailing 48 dp icon target so its glyph ends at the content margin. */
     val topBarIconInset = (touchTarget - iconMedium) / 2f
 
+    /** Shifts a trailing 48 dp three-dots overflow target so its narrow dots sit at the content margin. */
+    val topBarOverflowInset = NostosSpacing.xLarge
+
     /** Shifts the brand mark so its drawn left edge sits on the text's left edge. */
     val emptyMarkInset = 13.dp
     val searchMarkInset = 7.dp

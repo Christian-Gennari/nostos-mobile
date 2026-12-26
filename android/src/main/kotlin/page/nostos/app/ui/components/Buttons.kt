@@ -438,12 +438,13 @@ fun NostosTopBarIconButton(
     tint: Color = NostosTheme.colors.text,
     showBadge: Boolean = false,
     stateDescription: String? = null,
+    inset: Dp = NostosSizes.topBarIconInset,
 ) {
     NostosIconButton(
         painter = painter,
         contentDescription = contentDescription,
         onClick = onClick,
-        modifier = modifier.offset(x = NostosSizes.topBarIconInset),
+        modifier = modifier.offset(x = inset),
         enabled = enabled,
         tint = tint,
         showBadge = showBadge,

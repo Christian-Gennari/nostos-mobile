@@ -1133,6 +1133,8 @@
     <string name="brain_map_controls">Controls</string>
     <string name="brain_map_controls_title">Map controls</string>
     <string name="brain_map_fit">Fit to view</string>
+    <string name="brain_map_zoom_in">Zoom in</string>
+    <string name="brain_map_zoom_out">Zoom out</string>
     <string name="brain_map_center_selection">Center on selection</string>
     <string name="brain_map_focus_enter">Focus mode</string>
     <string name="brain_map_focus_exit">Exit focus mode</string>

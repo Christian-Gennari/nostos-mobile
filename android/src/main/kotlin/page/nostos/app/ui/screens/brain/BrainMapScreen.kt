@@ -1,14 +1,23 @@
 package page.nostos.app.ui.screens.brain
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateCentroidSize
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,8 +66,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -108,9 +118,11 @@ import page.nostos.app.ui.theme.TopicKindLightColors
 import page.nostos.app.ui.theme.TopicKindLightNone
 import page.nostos.app.ui.theme.topicKindColor
 import page.nostos.app.ui.util.topicNameKey
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal enum class MapColourMode {
@@ -119,21 +131,48 @@ internal enum class MapColourMode {
     None,
 }
 
-private data class MapCamera(
+internal data class MapCamera(
     val panX: Float = 0f,
     val panY: Float = 0f,
     val zoom: Float = 1f,
 )
 
-private const val MIN_ZOOM = 0.35f
-private const val MAX_ZOOM = 4.5f
+internal data class MapGraphBounds(
+    val minX: Float,
+    val maxX: Float,
+    val minY: Float,
+    val maxY: Float,
+)
+
+private data class IndexedGraphEdge(
+    val fromIndex: Int,
+    val toIndex: Int,
+    val fromId: String,
+    val toId: String,
+    val strength: Float,
+)
+
+private const val MIN_ZOOM_DEFAULT = 0.30f
+private const val MIN_ZOOM_FLOOR = 0.14f
+private const val MAX_ZOOM = 8.0f
 private const val MAX_AUTO_FIT_ZOOM = 1.65f
 private const val FOCUS_ZOOM = 1.45f
 private const val DOUBLE_TAP_ZOOM = 1.85f
+private const val DOUBLE_TAP_ZOOM_STEP = 2.0f
+private const val RAIL_ZOOM_STEP = 1.6f
 private const val MIN_HIT_RADIUS_DP = 24f
-private const val MIN_NODE_RADIUS = 7f
-private const val MAX_NODE_RADIUS = 20f
-private const val CAMERA_ANIMATION_MILLIS = 300
+private const val HIT_SLOP_EXTRA_DP = 6f
+private const val MIN_NODE_RADIUS = BrainGraphBuilder.MIN_DISPLAY_RADIUS
+private const val MAX_NODE_RADIUS = BrainGraphBuilder.MAX_DISPLAY_RADIUS
+private const val MIN_SCREEN_NODE_RADIUS_DP = 3.5f
+private const val MAX_SCREEN_NODE_RADIUS_DP = 26f
+private const val DENSE_EDGE_THRESHOLD = 160
+private const val EDGE_LOD_MIN_ZOOM = 0.35f
+private const val EDGE_LOD_FULL_ZOOM = 0.95f
+private const val MAX_VISIBLE_LABELS = 28
+private const val MIN_FLING_VELOCITY_DP = 120f
+private const val FLING_FRICTION_MULTIPLIER = 2.4f
+private const val CAMERA_ANIMATION_MILLIS = 260
 private const val LEGEND_NONE_KEY = BrainGraphBuilder.NO_KIND
 private const val FIND_RESULT_LIMIT = 20
 private const val CO_TOPIC_CARD_LIMIT = 4
@@ -221,8 +260,33 @@ fun BrainMapScreen(
             value = withContext(Dispatchers.Default) { BrainGraphBuilder.build(request) }
         }
 
+    val currentGraph = graph
+    val nodesById = remember(currentGraph) { currentGraph?.nodes?.associateBy { it.id }.orEmpty() }
+    val graphBounds = remember(currentGraph) { currentGraph?.let(::computeGraphBounds) }
+    val fitCamera =
+        remember(currentGraph, graphBounds, canvasSize, density) {
+            if (currentGraph != null && graphBounds != null) {
+                computeFitCamera(currentGraph, graphBounds, canvasSize, density)
+            } else {
+                MapCamera()
+            }
+        }
+    val minZoom = remember(fitCamera) { computeMinZoom(fitCamera.zoom) }
+
+    fun clampCurrent(target: MapCamera): MapCamera {
+        val bounds = graphBounds ?: return target.copy(zoom = target.zoom.coerceIn(minZoom, MAX_ZOOM))
+        return clampMapCamera(
+            camera = target,
+            bounds = bounds,
+            canvasSize = canvasSize,
+            density = density,
+            minZoom = minZoom,
+        )
+    }
+
     fun animateCameraTo(target: MapCamera) {
         cameraJob?.cancel()
+        val clampedTarget = clampCurrent(target)
         val start = camera
         cameraJob =
             scope.launch {
@@ -233,10 +297,45 @@ fun BrainMapScreen(
                 ) { progress, _ ->
                     camera =
                         MapCamera(
-                            panX = start.panX + (target.panX - start.panX) * progress,
-                            panY = start.panY + (target.panY - start.panY) * progress,
-                            zoom = start.zoom + (target.zoom - start.zoom) * progress,
+                            panX = start.panX + (clampedTarget.panX - start.panX) * progress,
+                            panY = start.panY + (clampedTarget.panY - start.panY) * progress,
+                            zoom = start.zoom + (clampedTarget.zoom - start.zoom) * progress,
                         )
+                }
+            }
+    }
+
+    fun flingCamera(velocity: Offset) {
+        val bounds = graphBounds ?: return
+        if (canvasSize.width <= 0 || canvasSize.height <= 0) return
+        cameraJob?.cancel()
+        val startPan = Offset(camera.panX, camera.panY)
+        val startZoom = camera.zoom
+        cameraJob =
+            scope.launch {
+                var previous = startPan
+                AnimationState(
+                    typeConverter = Offset.VectorConverter,
+                    initialValue = startPan,
+                    initialVelocity = velocity,
+                ).animateDecay(
+                    animationSpec = exponentialDecay(frictionMultiplier = FLING_FRICTION_MULTIPLIER),
+                ) {
+                    val clamped =
+                        clampMapCamera(
+                            camera = MapCamera(panX = value.x, panY = value.y, zoom = startZoom),
+                            bounds = bounds,
+                            canvasSize = canvasSize,
+                            density = density,
+                            minZoom = minZoom,
+                        )
+                    camera = clamped
+                    val applied = Offset(clamped.panX, clamped.panY)
+                    val hitBound = abs(clamped.panX - value.x) > 1f && abs(clamped.panY - value.y) > 1f
+                    if (hitBound && (applied - previous).getDistance() < 0.5f) {
+                        cancelAnimation()
+                    }
+                    previous = applied
                 }
             }
     }
@@ -245,7 +344,8 @@ fun BrainMapScreen(
         targetGraph: BrainGraph,
         animated: Boolean,
     ) {
-        val target = computeFitCamera(targetGraph, canvasSize, density)
+        val bounds = computeGraphBounds(targetGraph)
+        val target = computeFitCamera(targetGraph, bounds, canvasSize, density)
         if (animated) {
             animateCameraTo(target)
         } else {
@@ -256,16 +356,34 @@ fun BrainMapScreen(
 
     fun focusCameraOn(
         node: BrainGraphNode,
-        minZoom: Float = FOCUS_ZOOM,
+        minTargetZoom: Float = FOCUS_ZOOM,
         cardOffset: Boolean = true,
     ) {
-        val targetZoom = maxOf(camera.zoom, minZoom).coerceAtMost(MAX_ZOOM)
+        val targetZoom = maxOf(camera.zoom, minTargetZoom).coerceAtMost(MAX_ZOOM)
         val verticalOffsetPx = if (cardOffset) -56f * density else 0f
         val target =
             MapCamera(
                 panX = -node.x * targetZoom * density,
                 panY = verticalOffsetPx - node.y * targetZoom * density,
                 zoom = targetZoom,
+            )
+        animateCameraTo(target)
+    }
+
+    fun zoomAroundOffset(
+        targetZoom: Float,
+        anchorOffset: Offset,
+    ) {
+        val bounds = graphBounds ?: return
+        val target =
+            zoomCameraAround(
+                current = camera,
+                targetZoom = targetZoom,
+                anchorOffset = anchorOffset,
+                canvasSize = canvasSize,
+                bounds = bounds,
+                density = density,
+                minZoom = minZoom,
             )
         animateCameraTo(target)
     }
@@ -287,9 +405,6 @@ fun BrainMapScreen(
         pendingFocusId = null
         focusCameraOn(node)
     }
-
-    val currentGraph = graph
-    val nodesById = remember(currentGraph) { currentGraph?.nodes?.associateBy { it.id }.orEmpty() }
     val selectedSummary =
         selectedNodeId?.let { id ->
             if (nodesById.containsKey(id)) {
@@ -380,10 +495,31 @@ fun BrainMapScreen(
                         }
                     }
                 val maxShared = remember(currentGraph) { currentGraph.edges.maxOfOrNull { it.sharedNotes } ?: 1 }
-                val orderedNodes =
+                val nodeIndexById =
+                    remember(currentGraph) {
+                        currentGraph.nodes.withIndex().associate { (index, node) -> node.id to index }
+                    }
+                val indexedEdges =
+                    remember(currentGraph, nodeIndexById, maxShared) {
+                        val denom = maxShared.toFloat().coerceAtLeast(1f)
+                        currentGraph.edges.mapNotNull { edge ->
+                            val fromIndex = nodeIndexById[edge.fromId] ?: return@mapNotNull null
+                            val toIndex = nodeIndexById[edge.toId] ?: return@mapNotNull null
+                            IndexedGraphEdge(
+                                fromIndex = fromIndex,
+                                toIndex = toIndex,
+                                fromId = edge.fromId,
+                                toId = edge.toId,
+                                strength = (edge.sharedNotes.toFloat() / denom).coerceIn(0f, 1f),
+                            )
+                        }
+                    }
+                val orderedNodeIndices =
                     remember(currentGraph, activeSelectedId, neighborIds) {
+                        val indices = currentGraph.nodes.indices.toList()
                         if (activeSelectedId != null) {
-                            currentGraph.nodes.sortedBy { node ->
+                            indices.sortedBy { index ->
+                                val node = currentGraph.nodes[index]
                                 when {
                                     node.id == activeSelectedId -> 2
                                     node.id in neighborIds || node.id == currentGraph.rootId -> 1
@@ -391,14 +527,15 @@ fun BrainMapScreen(
                                 }
                             }
                         } else {
-                            currentGraph.nodes
+                            indices
                         }
                     }
-                val labelPriorityNodes =
+                val labelPriorityIndices =
                     remember(currentGraph, activeSelectedId, neighborIds) {
-                        currentGraph.nodes.sortedWith(
-                            compareBy<BrainGraphNode>(
-                                { node ->
+                        currentGraph.nodes.indices.sortedWith(
+                            compareBy<Int>(
+                                { index ->
+                                    val node = currentGraph.nodes[index]
                                     when {
                                         node.id == activeSelectedId -> 0
                                         node.id == currentGraph.rootId -> 1
@@ -406,8 +543,8 @@ fun BrainMapScreen(
                                         else -> 3
                                     }
                                 },
-                            ).thenByDescending { it.noteCount }
-                                .thenBy { it.id },
+                            ).thenByDescending { currentGraph.nodes[it].noteCount }
+                                .thenBy { currentGraph.nodes[it].id },
                         )
                     }
                 val textMeasurer = rememberTextMeasurer()
@@ -479,16 +616,20 @@ fun BrainMapScreen(
                             .onSizeChanged { canvasSize = it }
                             .testTag("brain-map-canvas"),
                 ) {
+                    val activeBounds = graphBounds ?: computeGraphBounds(currentGraph)
                     Canvas(
                         modifier =
                             Modifier
                                 .fillMaxSize()
                                 .pointerInputMapCanvas(
                                     graph = currentGraph,
+                                    bounds = activeBounds,
                                     density = density,
+                                    minZoom = { minZoom },
                                     camera = { camera },
                                     onCameraChange = { camera = it },
                                     onCancelAnimation = { cameraJob?.cancel() },
+                                    onFling = { velocity -> flingCamera(velocity) },
                                     onTap = { nodeId ->
                                         if (findOpen) {
                                             findOpen = false
@@ -496,11 +637,16 @@ fun BrainMapScreen(
                                         }
                                         selectedNodeId = nodeId
                                     },
-                                    onDoubleTap = { nodeId ->
+                                    onDoubleTap = { nodeId, offset ->
                                         val node = nodeId?.let(nodesById::get)
                                         if (node != null) {
                                             selectedNodeId = node.id
-                                            focusCameraOn(node, minZoom = DOUBLE_TAP_ZOOM)
+                                            focusCameraOn(node, minTargetZoom = DOUBLE_TAP_ZOOM)
+                                        } else if (camera.zoom < DOUBLE_TAP_ZOOM - 0.1f) {
+                                            zoomAroundOffset(
+                                                targetZoom = (camera.zoom * DOUBLE_TAP_ZOOM_STEP).coerceAtMost(MAX_ZOOM),
+                                                anchorOffset = offset,
+                                            )
                                         } else {
                                             fitCameraToGraph(currentGraph, animated = true)
                                         }
@@ -511,146 +657,214 @@ fun BrainMapScreen(
                         val centerY = size.height / 2f
                         val scale = camera.zoom * density
                         val hasSelection = activeSelectedId != null
+                        val nodes = currentGraph.nodes
+                        val nodeCount = nodes.size
+                        val screenX = FloatArray(nodeCount)
+                        val screenY = FloatArray(nodeCount)
+                        val screenR = FloatArray(nodeCount)
+                        val visibleIndices = IntArray(nodeCount)
+                        var visibleCount = 0
+                        val cullMargin = 36f * density
+                        for (index in 0 until nodeCount) {
+                            val node = nodes[index]
+                            val sx = centerX + camera.panX + node.x * scale
+                            val sy = centerY + camera.panY + node.y * scale
+                            val sr = nodeScreenRadiusPx(node, camera.zoom, density)
+                            screenX[index] = sx
+                            screenY[index] = sy
+                            screenR[index] = sr
+                            if (sx + sr >= -cullMargin &&
+                                sx - sr <= size.width + cullMargin &&
+                                sy + sr >= -cullMargin &&
+                                sy - sr <= size.height + cullMargin
+                            ) {
+                                visibleIndices[visibleCount++] = index
+                            }
+                        }
 
-                        withTransform({
-                            translate(left = centerX + camera.panX, top = centerY + camera.panY)
-                            scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
-                        }) {
-                            // Edges
-                            currentGraph.edges.forEach { edge ->
-                                val from = nodesById[edge.fromId] ?: return@forEach
-                                val to = nodesById[edge.toId] ?: return@forEach
-                                val strength = (edge.sharedNotes.toFloat() / maxShared.toFloat()).coerceIn(0f, 1f)
-                                val incident =
-                                    hasSelection &&
-                                        (edge.fromId == activeSelectedId || edge.toId == activeSelectedId)
-                                val color =
-                                    when {
-                                        incident -> {
-                                            accentColor.copy(
-                                                alpha =
-                                                    if (isLightTheme) {
-                                                        0.48f + 0.38f * strength
-                                                    } else {
-                                                        0.56f + 0.36f * strength
-                                                    },
-                                            )
-                                        }
+                        // Edges: viewport-culled with overview LOD for dense graphs, incident edges on top
+                        val totalEdges = indexedEdges.size
+                        val lodProgress =
+                            if (!hasSelection && totalEdges > DENSE_EDGE_THRESHOLD && camera.zoom < EDGE_LOD_FULL_ZOOM) {
+                                ((camera.zoom - EDGE_LOD_MIN_ZOOM) / (EDGE_LOD_FULL_ZOOM - EDGE_LOD_MIN_ZOOM))
+                                    .coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
+                        val backgroundEdgeLimit =
+                            if (lodProgress < 1f) {
+                                (DENSE_EDGE_THRESHOLD + ((totalEdges - DENSE_EDGE_THRESHOLD) * lodProgress))
+                                    .roundToInt()
+                                    .coerceIn(DENSE_EDGE_THRESHOLD, totalEdges)
+                            } else {
+                                totalEdges
+                            }
+                        val overviewAlphaScale = 0.50f + 0.50f * lodProgress
+                        val dimmedEdgeColor = edgeColor.copy(alpha = if (isLightTheme) 0.06f else 0.11f)
+                        val incidentEdges = if (hasSelection) mutableListOf<IndexedGraphEdge>() else null
 
-                                        hasSelection -> {
-                                            edgeColor.copy(alpha = if (isLightTheme) 0.07f else 0.12f)
+                        for (edgeIndex in 0 until totalEdges) {
+                            val edge = indexedEdges[edgeIndex]
+                            val incident =
+                                hasSelection &&
+                                    (edge.fromId == activeSelectedId || edge.toId == activeSelectedId)
+                            if (incident) {
+                                incidentEdges?.add(edge)
+                                continue
+                            }
+                            if (edgeIndex >= backgroundEdgeLimit) continue
+                            val x1 = screenX[edge.fromIndex]
+                            val y1 = screenY[edge.fromIndex]
+                            val x2 = screenX[edge.toIndex]
+                            val y2 = screenY[edge.toIndex]
+                            if (max(x1, x2) < -cullMargin ||
+                                min(x1, x2) > size.width + cullMargin ||
+                                max(y1, y2) < -cullMargin ||
+                                min(y1, y2) > size.height + cullMargin
+                            ) {
+                                continue
+                            }
+                            val color =
+                                if (hasSelection) {
+                                    dimmedEdgeColor
+                                } else {
+                                    val baseAlpha =
+                                        if (isLightTheme) {
+                                            0.16f + 0.30f * edge.strength
+                                        } else {
+                                            0.24f + 0.34f * edge.strength
                                         }
+                                    edgeColor.copy(alpha = baseAlpha * overviewAlphaScale)
+                                }
+                            drawLine(
+                                color = color,
+                                start = Offset(x1, y1),
+                                end = Offset(x2, y2),
+                                strokeWidth = (0.75f + 1.35f * edge.strength) * density,
+                                cap = StrokeCap.Round,
+                            )
+                        }
 
-                                        else -> {
-                                            edgeColor.copy(
-                                                alpha =
-                                                    if (isLightTheme) {
-                                                        0.16f + 0.30f * strength
-                                                    } else {
-                                                        0.24f + 0.34f * strength
-                                                    },
-                                            )
-                                        }
-                                    }
-                                val stroke =
-                                    if (incident) {
-                                        1.5f + 2.4f * strength
-                                    } else {
-                                        1.0f + 2.0f * strength
-                                    }
-                                drawLine(
-                                    color = color,
-                                    start = Offset(from.x, from.y),
-                                    end = Offset(to.x, to.y),
-                                    strokeWidth = stroke,
-                                    cap = StrokeCap.Round,
+                        incidentEdges?.forEach { edge ->
+                            val x1 = screenX[edge.fromIndex]
+                            val y1 = screenY[edge.fromIndex]
+                            val x2 = screenX[edge.toIndex]
+                            val y2 = screenY[edge.toIndex]
+                            if (max(x1, x2) < -cullMargin ||
+                                min(x1, x2) > size.width + cullMargin ||
+                                max(y1, y2) < -cullMargin ||
+                                min(y1, y2) > size.height + cullMargin
+                            ) {
+                                return@forEach
+                            }
+                            val alpha =
+                                if (isLightTheme) {
+                                    0.48f + 0.38f * edge.strength
+                                } else {
+                                    0.56f + 0.36f * edge.strength
+                                }
+                            drawLine(
+                                color = accentColor.copy(alpha = alpha),
+                                start = Offset(x1, y1),
+                                end = Offset(x2, y2),
+                                strokeWidth = (1.5f + 2.0f * edge.strength) * density,
+                                cap = StrokeCap.Round,
+                            )
+                        }
+
+                        // Nodes (dimmed first, then highlighted/selected on top) in screen pixels
+                        val haloExtra = 2.0f * density
+                        val selectedGlowExtra = 6.0f * density
+                        val selectedStroke = Stroke(width = 2.0f * density)
+                        val rootStroke = Stroke(width = 1.6f * density)
+                        orderedNodeIndices.forEach { index ->
+                            val node = nodes[index]
+                            val sx = screenX[index]
+                            val sy = screenY[index]
+                            val r = screenR[index]
+                            val drawExtent = r + selectedGlowExtra
+                            if (sx + drawExtent < 0f ||
+                                sx - drawExtent > size.width ||
+                                sy + drawExtent < 0f ||
+                                sy - drawExtent > size.height
+                            ) {
+                                return@forEach
+                            }
+                            val fill = fillColors[node.id] ?: colors.muted
+                            val center = Offset(sx, sy)
+                            val isSelected = node.id == activeSelectedId
+                            val isRoot = node.id == currentGraph.rootId
+                            val isNeighbor = node.id in neighborIds
+                            val alpha = if (hasSelection && !isSelected && !isNeighbor && !isRoot) 0.26f else 1f
+
+                            // Crisp background halo separates nodes from edges
+                            drawCircle(
+                                color = bgColor,
+                                radius = r + haloExtra,
+                                center = center,
+                            )
+                            if (isSelected) {
+                                drawCircle(
+                                    color = accentColor.copy(alpha = 0.22f),
+                                    radius = r + selectedGlowExtra,
+                                    center = center,
                                 )
                             }
-
-                            // Nodes (dimmed nodes first, then highlighted/selected on top)
-                            orderedNodes.forEach { node ->
-                                val r = displayRadius(node)
-                                val fill = fillColors[node.id] ?: colors.muted
-                                val center = Offset(node.x, node.y)
-                                val isSelected = node.id == activeSelectedId
-                                val isRoot = node.id == currentGraph.rootId
-                                val isNeighbor = node.id in neighborIds
-                                val alpha = if (hasSelection && !isSelected && !isNeighbor && !isRoot) 0.26f else 1f
-
-                                // Crisp background halo separates nodes from edges
+                            drawCircle(
+                                color = fill.copy(alpha = alpha),
+                                radius = r,
+                                center = center,
+                            )
+                            if (isSelected) {
                                 drawCircle(
-                                    color = bgColor,
-                                    radius = r + 2.2f,
+                                    color = textColor,
+                                    radius = r + 1.6f * density,
                                     center = center,
+                                    style = selectedStroke,
                                 )
-                                if (isSelected) {
-                                    drawCircle(
-                                        color = accentColor.copy(alpha = 0.22f),
-                                        radius = r + 6.5f,
-                                        center = center,
-                                    )
-                                }
+                            } else if (isRoot) {
                                 drawCircle(
-                                    color = fill.copy(alpha = alpha),
-                                    radius = r,
+                                    color = textColor.copy(alpha = 0.85f),
+                                    radius = r + 1.4f * density,
                                     center = center,
+                                    style = rootStroke,
                                 )
-                                if (isSelected) {
-                                    drawCircle(
-                                        color = textColor,
-                                        radius = r + 1.6f,
-                                        center = center,
-                                        style = Stroke(width = 2.0f),
-                                    )
-                                } else if (isRoot) {
-                                    drawCircle(
-                                        color = textColor.copy(alpha = 0.85f),
-                                        radius = r + 1.4f,
-                                        center = center,
-                                        style = Stroke(width = 1.6f),
-                                    )
-                                }
                             }
                         }
 
                         // Collision-culled screen-space labels with subtle backdrop pills
-                        val placedRects = mutableListOf<Rect>()
+                        val placedRects = ArrayList<Rect>(MAX_VISIBLE_LABELS)
                         val padH = 5f * density
                         val padV = 2f * density
                         val collisionMargin = 4f * density
+                        val nodeCollisionPad = 2f * density
                         val cornerRadius = CornerRadius(NostosSizes.segmentOptionCorner.toPx())
-                        val nodeScreenRects =
-                            currentGraph.nodes.associate { n ->
-                                val nx = centerX + camera.panX + n.x * scale
-                                val ny = centerY + camera.panY + n.y * scale
-                                val nr = displayRadius(n) * scale + 2f * density
-                                n.id to Rect(nx - nr, ny - nr, nx + nr, ny + nr)
-                            }
+                        val labelStroke = Stroke(width = 1f * density)
 
-                        labelPriorityNodes.forEach { node ->
+                        for (index in labelPriorityIndices) {
+                            val node = nodes[index]
                             val isSelected = node.id == activeSelectedId
+                            if (placedRects.size >= MAX_VISIBLE_LABELS && !isSelected) break
                             val isRoot = node.id == currentGraph.rootId
                             val isNeighbor = node.id in neighborIds
                             if (hasSelection && !isSelected && !isNeighbor && !isRoot && camera.zoom < 1.6f) {
-                                return@forEach
+                                continue
                             }
-                            val sx = centerX + camera.panX + node.x * scale
-                            val sy = centerY + camera.panY + node.y * scale
+                            val sx = screenX[index]
+                            val sy = screenY[index]
                             val outOfBounds =
                                 sx < -60f * density ||
                                     sx > size.width + 60f * density ||
                                     sy < -40f * density ||
                                     sy > size.height + 40f * density
-                            if (outOfBounds) {
-                                return@forEach
-                            }
+                            if (outOfBounds) continue
                             val layout =
                                 when {
                                     isSelected || isRoot -> measuredLabels.highlighted[node.id]
                                     hasSelection && !isNeighbor -> measuredLabels.dimmed[node.id]
                                     else -> measuredLabels.normal[node.id]
-                                } ?: return@forEach
-                            val radiusPx = displayRadius(node) * scale
+                                } ?: continue
+                            val radiusPx = screenR[index]
                             val textX = sx - layout.size.width / 2f
                             val belowY = sy + radiusPx + 4f * density
                             val aboveY = sy - radiusPx - 4f * density - layout.size.height
@@ -664,11 +878,35 @@ fun BrainMapScreen(
                                 )
 
                             fun collides(rect: Rect): Boolean {
-                                val inflated = rect.inflate(collisionMargin)
-                                if (placedRects.any { it.overlaps(inflated) }) return true
-                                return nodeScreenRects.any { (otherId, nRect) ->
-                                    otherId != node.id && nRect.overlaps(rect)
+                                val inflatedLeft = rect.left - collisionMargin
+                                val inflatedTop = rect.top - collisionMargin
+                                val inflatedRight = rect.right + collisionMargin
+                                val inflatedBottom = rect.bottom + collisionMargin
+                                for (pIndex in 0 until placedRects.size) {
+                                    val placed = placedRects[pIndex]
+                                    if (placed.left < inflatedRight &&
+                                        placed.right > inflatedLeft &&
+                                        placed.top < inflatedBottom &&
+                                        placed.bottom > inflatedTop
+                                    ) {
+                                        return true
+                                    }
                                 }
+                                for (vIndex in 0 until visibleCount) {
+                                    val otherIndex = visibleIndices[vIndex]
+                                    if (otherIndex == index) continue
+                                    val nr = screenR[otherIndex] + nodeCollisionPad
+                                    val ox = screenX[otherIndex]
+                                    val oy = screenY[otherIndex]
+                                    if (ox - nr < rect.right &&
+                                        ox + nr > rect.left &&
+                                        oy - nr < rect.bottom &&
+                                        oy + nr > rect.top
+                                    ) {
+                                        return true
+                                    }
+                                }
+                                return false
                             }
 
                             val belowRect = rectFor(belowY)
@@ -679,7 +917,7 @@ fun BrainMapScreen(
                                     !collides(aboveRect) -> aboveY to aboveRect
                                     isSelected -> belowY to belowRect
                                     else -> null
-                                } ?: return@forEach
+                                } ?: continue
                             val (textY, pillRect) = chosen
                             placedRects += pillRect
 
@@ -695,7 +933,7 @@ fun BrainMapScreen(
                                     topLeft = Offset(pillRect.left, pillRect.top),
                                     size = Size(pillRect.width, pillRect.height),
                                     cornerRadius = cornerRadius,
-                                    style = Stroke(width = 1f * density),
+                                    style = labelStroke,
                                 )
                             }
                             drawText(
@@ -854,9 +1092,24 @@ fun BrainMapScreen(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val viewportCenter = Offset(canvasSize.width / 2f, canvasSize.height / 2f)
                 MapCameraRail(
                     focusMode = focusMode,
                     canFit = currentGraph != null && currentGraph.nodes.isNotEmpty(),
+                    canZoomOut = camera.zoom > minZoom + 0.01f,
+                    canZoomIn = camera.zoom < MAX_ZOOM - 0.01f,
+                    onZoomOut = {
+                        zoomAroundOffset(
+                            targetZoom = (camera.zoom / RAIL_ZOOM_STEP).coerceAtLeast(minZoom),
+                            anchorOffset = viewportCenter,
+                        )
+                    },
+                    onZoomIn = {
+                        zoomAroundOffset(
+                            targetZoom = (camera.zoom * RAIL_ZOOM_STEP).coerceAtMost(MAX_ZOOM),
+                            anchorOffset = viewportCenter,
+                        )
+                    },
                     onFit = {
                         currentGraph?.let { fitCameraToGraph(it, animated = true) }
                     },
@@ -934,13 +1187,23 @@ private data class MeasuredLabelSet(
 
 private fun displayRadius(node: BrainGraphNode): Float = node.radius.coerceIn(MIN_NODE_RADIUS, MAX_NODE_RADIUS)
 
-private fun computeFitCamera(
-    graph: BrainGraph,
-    canvasSize: IntSize,
+internal fun nodeScreenRadiusPx(
+    node: BrainGraphNode,
+    zoom: Float,
     density: Float,
-): MapCamera {
-    if (graph.nodes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
-        return MapCamera()
+): Float {
+    val base = displayRadius(node)
+    val safeZoom = zoom.coerceAtLeast(MIN_ZOOM_FLOOR)
+    val zoomFactor = if (safeZoom >= 1f) safeZoom.pow(0.45f) else safeZoom.pow(0.62f)
+    return (base * zoomFactor * density).coerceIn(
+        MIN_SCREEN_NODE_RADIUS_DP * density,
+        MAX_SCREEN_NODE_RADIUS_DP * density,
+    )
+}
+
+internal fun computeGraphBounds(graph: BrainGraph): MapGraphBounds {
+    if (graph.nodes.isEmpty()) {
+        return MapGraphBounds(-60f, 60f, -60f, 60f)
     }
     var minX = Float.POSITIVE_INFINITY
     var maxX = Float.NEGATIVE_INFINITY
@@ -953,20 +1216,34 @@ private fun computeFitCamera(
         minY = min(minY, node.y - r - 12f)
         maxY = max(maxY, node.y + r + 24f)
     }
-    val padHorizontal = 28f * density
+    return MapGraphBounds(minX = minX, maxX = maxX, minY = minY, maxY = maxY)
+}
+
+internal fun computeMinZoom(fitZoom: Float): Float = min(MIN_ZOOM_DEFAULT, fitZoom * 0.72f).coerceAtLeast(MIN_ZOOM_FLOOR)
+
+internal fun computeFitCamera(
+    graph: BrainGraph,
+    bounds: MapGraphBounds,
+    canvasSize: IntSize,
+    density: Float,
+): MapCamera {
+    if (graph.nodes.isEmpty() || canvasSize.width <= 0 || canvasSize.height <= 0) {
+        return MapCamera()
+    }
+    val padHorizontal = 24f * density
     val padTop = 64f * density
     val padBottom = 88f * density
-    val graphW = max(maxX - minX, 60f)
-    val graphH = max(maxY - minY, 60f)
+    val graphW = max(bounds.maxX - bounds.minX, 60f)
+    val graphH = max(bounds.maxY - bounds.minY, 60f)
     val availW = max(canvasSize.width - padHorizontal * 2f, 120f)
     val availH = max(canvasSize.height - padTop - padBottom, 120f)
     val zoom =
         min(
             availW / (graphW * density),
             availH / (graphH * density),
-        ).coerceIn(MIN_ZOOM, MAX_AUTO_FIT_ZOOM)
-    val midX = (minX + maxX) / 2f
-    val midY = (minY + maxY) / 2f
+        ).coerceIn(MIN_ZOOM_FLOOR, MAX_AUTO_FIT_ZOOM)
+    val midX = (bounds.minX + bounds.maxX) / 2f
+    val midY = (bounds.minY + bounds.maxY) / 2f
     val targetCenterOffsetY = (padTop - padBottom) / 2f
     return MapCamera(
         panX = -midX * zoom * density,
@@ -975,34 +1252,145 @@ private fun computeFitCamera(
     )
 }
 
+internal fun clampMapCamera(
+    camera: MapCamera,
+    bounds: MapGraphBounds,
+    canvasSize: IntSize,
+    density: Float,
+    minZoom: Float,
+): MapCamera {
+    val zoom = camera.zoom.coerceIn(minZoom, MAX_ZOOM)
+    if (canvasSize.width <= 0 || canvasSize.height <= 0) {
+        return camera.copy(zoom = zoom)
+    }
+    val scale = zoom * density
+    val marginX = canvasSize.width * 0.22f
+    val marginY = canvasSize.height * 0.28f
+    val minPanX = -bounds.maxX * scale - marginX
+    val maxPanX = -bounds.minX * scale + marginX
+    val minPanY = -bounds.maxY * scale - marginY
+    val maxPanY = -bounds.minY * scale + marginY
+    return MapCamera(
+        panX = if (minPanX <= maxPanX) camera.panX.coerceIn(minPanX, maxPanX) else (minPanX + maxPanX) / 2f,
+        panY = if (minPanY <= maxPanY) camera.panY.coerceIn(minPanY, maxPanY) else (minPanY + maxPanY) / 2f,
+        zoom = zoom,
+    )
+}
+
+internal fun zoomCameraAround(
+    current: MapCamera,
+    targetZoom: Float,
+    anchorOffset: Offset,
+    canvasSize: IntSize,
+    bounds: MapGraphBounds,
+    density: Float,
+    minZoom: Float,
+): MapCamera {
+    val clampedZoom = targetZoom.coerceIn(minZoom, MAX_ZOOM)
+    val factor = clampedZoom / current.zoom.coerceAtLeast(MIN_ZOOM_FLOOR)
+    val focusX = anchorOffset.x - canvasSize.width / 2f
+    val focusY = anchorOffset.y - canvasSize.height / 2f
+    return clampMapCamera(
+        camera =
+            MapCamera(
+                panX = focusX - (focusX - current.panX) * factor,
+                panY = focusY - (focusY - current.panY) * factor,
+                zoom = clampedZoom,
+            ),
+        bounds = bounds,
+        canvasSize = canvasSize,
+        density = density,
+        minZoom = minZoom,
+    )
+}
+
 private fun Modifier.pointerInputMapCanvas(
     graph: BrainGraph,
+    bounds: MapGraphBounds,
     density: Float,
+    minZoom: () -> Float,
     camera: () -> MapCamera,
     onCameraChange: (MapCamera) -> Unit,
     onCancelAnimation: () -> Unit,
+    onFling: (Offset) -> Unit,
     onTap: (String?) -> Unit,
-    onDoubleTap: (String?) -> Unit,
+    onDoubleTap: (String?, Offset) -> Unit,
 ): Modifier =
     this
         .then(
-            Modifier.pointerInput(graph) {
-                detectTransformGestures { centroid, pan, zoomChange, _ ->
+            Modifier.pointerInput(graph, bounds) {
+                val touchSlop = viewConfiguration.touchSlop
+                val minFlingVelocityPx = MIN_FLING_VELOCITY_DP * density
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
                     onCancelAnimation()
-                    val current = camera()
-                    val newZoom = (current.zoom * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    val factor = newZoom / current.zoom
-                    val centerX = size.width / 2f
-                    val centerY = size.height / 2f
-                    val focusX = centroid.x - centerX
-                    val focusY = centroid.y - centerY
-                    onCameraChange(
-                        MapCamera(
-                            panX = focusX - (focusX - current.panX) * factor + pan.x,
-                            panY = focusY - (focusY - current.panY) * factor + pan.y,
-                            zoom = newZoom,
-                        ),
-                    )
+                    val velocityTracker = VelocityTracker()
+                    var zoomAccum = 1f
+                    var panAccum = Offset.Zero
+                    var pastTouchSlop = false
+                    var wasMultiTouch = false
+                    do {
+                        val event = awaitPointerEvent()
+                        val canceled = event.changes.any { it.isConsumed }
+                        if (canceled) break
+                        val pressedChanges = event.changes.filter { it.pressed }
+                        if (pressedChanges.size > 1) {
+                            wasMultiTouch = true
+                            velocityTracker.resetTracking()
+                        }
+                        val zoomChange = event.calculateZoom()
+                        val panChange = event.calculatePan()
+                        val centroid = event.calculateCentroid(useCurrent = false)
+                        if (!pastTouchSlop) {
+                            zoomAccum *= zoomChange
+                            panAccum += panChange
+                            val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                            val zoomMotion = abs(1f - zoomAccum) * centroidSize
+                            val panMotion = panAccum.getDistance()
+                            if (zoomMotion > touchSlop || panMotion > touchSlop) {
+                                pastTouchSlop = true
+                            }
+                        }
+                        if (pastTouchSlop) {
+                            if (pressedChanges.size == 1 && !wasMultiTouch) {
+                                val pointer = pressedChanges[0]
+                                velocityTracker.addPosition(pointer.uptimeMillis, pointer.position)
+                            }
+                            if (zoomChange != 1f || panChange != Offset.Zero) {
+                                val current = camera()
+                                val floorZoom = minZoom()
+                                val newZoom = (current.zoom * zoomChange).coerceIn(floorZoom, MAX_ZOOM)
+                                val factor = newZoom / current.zoom.coerceAtLeast(MIN_ZOOM_FLOOR)
+                                val focusX = centroid.x - size.width / 2f
+                                val focusY = centroid.y - size.height / 2f
+                                val updated =
+                                    clampMapCamera(
+                                        camera =
+                                            MapCamera(
+                                                panX = focusX - (focusX - current.panX) * factor + panChange.x,
+                                                panY = focusY - (focusY - current.panY) * factor + panChange.y,
+                                                zoom = newZoom,
+                                            ),
+                                        bounds = bounds,
+                                        canvasSize = size,
+                                        density = density,
+                                        minZoom = floorZoom,
+                                    )
+                                onCameraChange(updated)
+                            }
+                            event.changes.forEach { change ->
+                                if (change.positionChanged()) {
+                                    change.consume()
+                                }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    if (pastTouchSlop && !wasMultiTouch) {
+                        val velocity = velocityTracker.calculateVelocity()
+                        if (hypot(velocity.x, velocity.y) > minFlingVelocityPx) {
+                            onFling(Offset(velocity.x, velocity.y))
+                        }
+                    }
                 }
             },
         ).then(
@@ -1012,13 +1400,15 @@ private fun Modifier.pointerInputMapCanvas(
                     val scale = current.zoom * density
                     val centerX = size.width / 2f
                     val centerY = size.height / 2f
-                    val gx = (offset.x - centerX - current.panX) / scale
-                    val gy = (offset.y - centerY - current.panY) / scale
+                    val minHitPx = MIN_HIT_RADIUS_DP * density
+                    val extraSlopPx = HIT_SLOP_EXTRA_DP * density
                     var bestId: String? = null
                     var bestDistance = Float.MAX_VALUE
                     for (node in graph.nodes) {
-                        val distance = hypot(gx - node.x, gy - node.y)
-                        val hitRadius = maxOf(displayRadius(node), MIN_HIT_RADIUS_DP / current.zoom)
+                        val sx = centerX + current.panX + node.x * scale
+                        val sy = centerY + current.panY + node.y * scale
+                        val distance = hypot(offset.x - sx, offset.y - sy)
+                        val hitRadius = maxOf(nodeScreenRadiusPx(node, current.zoom, density) + extraSlopPx, minHitPx)
                         if (distance <= hitRadius && distance < bestDistance) {
                             bestId = node.id
                             bestDistance = distance
@@ -1029,7 +1419,7 @@ private fun Modifier.pointerInputMapCanvas(
 
                 detectTapGestures(
                     onTap = { offset -> onTap(hitTest(offset)) },
-                    onDoubleTap = { offset -> onDoubleTap(hitTest(offset)) },
+                    onDoubleTap = { offset -> onDoubleTap(hitTest(offset), offset) },
                 )
             },
         )
@@ -1140,6 +1530,10 @@ private fun FloatingCircleIconButton(
 private fun MapCameraRail(
     focusMode: Boolean,
     canFit: Boolean,
+    canZoomOut: Boolean,
+    canZoomIn: Boolean,
+    onZoomOut: () -> Unit,
+    onZoomIn: () -> Unit,
     onFit: () -> Unit,
     onToggleFocusMode: () -> Unit,
     hasActiveFilters: Boolean,
@@ -1180,9 +1574,24 @@ private fun MapCameraRail(
             }
             if (canFit) {
                 RailIconAction(
+                    iconRes = R.drawable.ic_minus,
+                    contentDescription = stringResource(R.string.brain_map_zoom_out),
+                    enabled = canZoomOut,
+                    onClick = onZoomOut,
+                    modifier = Modifier.testTag("brain-map-zoom-out"),
+                )
+                RailIconAction(
+                    iconRes = R.drawable.ic_plus,
+                    contentDescription = stringResource(R.string.brain_map_zoom_in),
+                    enabled = canZoomIn,
+                    onClick = onZoomIn,
+                    modifier = Modifier.testTag("brain-map-zoom-in"),
+                )
+                RailIconAction(
                     iconRes = R.drawable.ic_fit_view,
                     contentDescription = stringResource(R.string.brain_map_fit),
                     onClick = onFit,
+                    modifier = Modifier.testTag("brain-map-fit"),
                 )
             }
             RailIconAction(
@@ -1205,6 +1614,7 @@ private fun RailIconAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -1213,6 +1623,7 @@ private fun RailIconAction(
                 .size(NostosSizes.touchTarget)
                 .clip(CircleShape)
                 .clickable(
+                    enabled = enabled,
                     role = Role.Button,
                     onClickLabel = contentDescription,
                     onClick = onClick,
@@ -1226,7 +1637,12 @@ private fun RailIconAction(
             painter = painterResource(iconRes),
             contentDescription = null,
             modifier = Modifier.size(NostosSizes.iconSmall),
-            tint = if (highlighted) colors.accent else colors.text,
+            tint =
+                when {
+                    !enabled -> colors.lightText
+                    highlighted -> colors.accent
+                    else -> colors.text
+                },
         )
     }
 }

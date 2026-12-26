@@ -492,6 +492,7 @@ private fun ToReadRowMenu(
             contentDescription = stringResource(R.string.toread_row_actions, title),
             onClick = { open = true },
             tint = NostosTheme.colors.muted,
+            inset = NostosSizes.topBarOverflowInset,
         )
         NostosMenu(expanded = open, onDismissRequest = { open = false }) {
             if (onAcquire != null) {

@@ -845,6 +845,7 @@ private fun KindMenu(
             onClick = { open = true },
             tint = NostosTheme.colors.muted,
             modifier = Modifier.testTag("brain-kind-menu-${kind.id}"),
+            inset = NostosSizes.topBarOverflowInset,
         )
         NostosMenu(expanded = open, onDismissRequest = { open = false }) {
             NostosMenuItem(
