@@ -82,6 +82,7 @@ import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
@@ -90,6 +91,7 @@ import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.reader.switchEditionTargets
@@ -494,17 +496,6 @@ private fun PlayerBookHeader(player: PlayerUiState) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text =
-                            stringResource(
-                                R.string.player_time_progress,
-                                AudioPlaybackMath.formatTime(player.positionSeconds),
-                                AudioPlaybackMath.formatTime(player.durationSeconds),
-                            ),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
                 }
             }
             if (stacked) {
@@ -1036,18 +1027,10 @@ private fun SpeedSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xScreen),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.player_speed_title),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
-                NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
-            }
+            ReaderSheetHeader(
+                title = stringResource(R.string.player_speed_title),
+                onClose = onDismiss,
+            )
             Spacer(Modifier.height(NostosSpacing.small))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
@@ -1133,18 +1116,10 @@ private fun SleepSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xScreen),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.player_sleep_timer_title),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
-                NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
-            }
+            ReaderSheetHeader(
+                title = stringResource(R.string.player_sleep_timer_title),
+                onClose = onDismiss,
+            )
             Spacer(Modifier.height(NostosSpacing.small))
             SleepOptionRow(
                 label = stringResource(R.string.player_sleep_off),
@@ -1239,18 +1214,10 @@ private fun ClipsSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xScreen),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.player_clips_title),
-                    modifier = Modifier.weight(1f).semantics { heading() },
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = colors.text,
-                )
-                NostosTextAction(text = stringResource(R.string.reader_close), onClick = onDismiss)
-            }
+            ReaderSheetHeader(
+                title = stringResource(R.string.player_clips_title),
+                onClose = onDismiss,
+            )
             if (state.clipEditFailed) {
                 HelpNotice(
                     title = stringResource(R.string.player_clip_save_failed),
@@ -1335,46 +1302,53 @@ private fun ClipSummary(
     val topicNames =
         annotation.topicIds.mapNotNull { id -> topics.firstOrNull { it.id == id }?.name }
     val needsRepin = annotation.placedState == page.nostos.shared.repository.PlacedState.NotPlaced
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (start != null && end != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.player_clip_range,
-                            AudioPlaybackMath.formatTime(start),
-                            AudioPlaybackMath.formatTime(end),
-                        ),
-                    modifier = Modifier.weight(1f),
-                    style = NostosType.chipLabel,
-                    color = colors.text,
+    val isClip = start != null && end != null
+    val noteTime = start ?: parseAudioSeconds(annotation.cfiRange)
+    val timeText =
+        when {
+            start != null && end != null -> {
+                stringResource(
+                    R.string.player_clip_range,
+                    AudioPlaybackMath.formatTime(start),
+                    AudioPlaybackMath.formatTime(end),
                 )
-                NostosTextAction(
-                    text = stringResource(R.string.player_clip_play),
+            }
+
+            noteTime != null -> {
+                stringResource(R.string.player_note_time, AudioPlaybackMath.formatTime(noteTime))
+            }
+
+            else -> {
+                ""
+            }
+        }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = timeText,
+                modifier = Modifier.weight(1f),
+                style = NostosType.detailMuted,
+                color = colors.muted,
+            )
+            if (isClip) {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_play),
+                    contentDescription = stringResource(R.string.player_clip_play),
                     onClick = onPlay,
                 )
             }
-        } else {
-            val noteTime = start ?: parseAudioSeconds(annotation.cfiRange)
-            if (noteTime != null) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.player_note_time,
-                            AudioPlaybackMath.formatTime(noteTime),
-                        ),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
+            ClipMenu(
+                label = stringResource(R.string.player_clip_actions, timeText),
+                onEdit = onEdit.takeIf { isClip },
+                onDelete = onDelete,
+            )
         }
         if (annotation.content.isNotBlank()) {
             TopicLinkedText(
                 text = annotation.content,
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.text,
             )
@@ -1388,32 +1362,55 @@ private fun ClipSummary(
             }
         }
         if (needsRepin) {
-            Text(
-                text = stringResource(R.string.reader_not_placed_description),
-                modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                style = NostosType.detailMuted,
-                color = colors.text,
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (start != null && end != null) {
-                NostosTextAction(
-                    text = stringResource(R.string.player_clip_edit),
-                    onClick = onEdit,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_not_placed_description),
+                    modifier = Modifier.weight(1f),
+                    style = NostosType.detailMuted,
+                    color = colors.muted,
                 )
-            }
-            if (needsRepin) {
                 NostosTextAction(
                     text = stringResource(R.string.reader_repin_action),
                     onClick = onRepin,
                 )
             }
-            NostosTextAction(
+        }
+    }
+}
+
+@Composable
+private fun ClipMenu(
+    label: String,
+    onEdit: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        NostosTopBarIconButton(
+            painter = painterResource(R.drawable.ic_more_vertical),
+            contentDescription = label,
+            onClick = { open = true },
+            tint = NostosTheme.colors.muted,
+        )
+        NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (onEdit != null) {
+                NostosMenuItem(
+                    text = stringResource(R.string.player_clip_edit),
+                    onClick = {
+                        open = false
+                        onEdit()
+                    },
+                )
+            }
+            NostosMenuItem(
                 text = stringResource(R.string.audio_clip_delete),
-                onClick = onDelete,
+                onClick = {
+                    open = false
+                    onDelete()
+                },
                 danger = true,
             )
         }
@@ -1642,29 +1639,11 @@ private fun AudioNoteSheet(
                     .padding(bottom = NostosSpacing.xScreen),
             verticalArrangement = Arrangement.spacedBy(NostosSpacing.medium),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.player_note_new_title, timeLabel),
-                        modifier = Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = colors.text,
-                    )
-                    Text(
-                        text = stringResource(R.string.player_note_time, timeLabel),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-                NostosTextAction(
-                    text = stringResource(R.string.reader_close),
-                    onClick = onDismiss,
-                    enabled = !draft.saving,
-                )
-            }
+            ReaderSheetHeader(
+                title = stringResource(R.string.player_note_new_title, timeLabel),
+                onClose = onDismiss,
+                closeEnabled = !draft.saving,
+            )
             NostosMultilineField(
                 value = fieldValue,
                 onValueChange = { value ->
@@ -1704,25 +1683,11 @@ private fun AudioNoteSheet(
                     danger = true,
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NostosButton(
-                    text = stringResource(R.string.action_cancel),
-                    onClick = onDismiss,
-                    enabled = !draft.saving,
-                    style = NostosButtonStyle.Outline,
-                    modifier = Modifier.weight(1f),
-                )
-                NostosButton(
-                    text = stringResource(R.string.action_save),
-                    onClick = onSave,
-                    enabled = !draft.saving && draft.content.isNotBlank(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            NostosButton(
+                text = stringResource(R.string.action_save),
+                onClick = onSave,
+                enabled = !draft.saving && draft.content.isNotBlank(),
+            )
         }
     }
 }

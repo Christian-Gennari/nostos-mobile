@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
@@ -172,6 +173,7 @@ fun ReaderSheetHeader(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     closeDescription: String = stringResource(R.string.reader_close),
+    closeEnabled: Boolean = true,
 ) {
     val colors = NostosTheme.colors
     Row(
@@ -188,6 +190,8 @@ fun ReaderSheetHeader(
             painter = painterResource(R.drawable.ic_close),
             contentDescription = closeDescription,
             onClick = onClose,
+            modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
+            enabled = closeEnabled,
             tint = colors.muted,
         )
     }

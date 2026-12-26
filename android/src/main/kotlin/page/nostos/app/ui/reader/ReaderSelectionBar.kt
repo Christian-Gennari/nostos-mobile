@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,10 +34,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import page.nostos.app.R
 import page.nostos.app.ui.components.NostosButton
-import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosIconAction
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
+import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
@@ -157,55 +156,87 @@ fun SelectionBarOverlay(
                         tint = colors.muted,
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NostosButton(
-                        text = stringResource(R.string.reader_action_add_note),
-                        onClick = actions.onAddNote,
-                        enabled = !state.savingSelection,
-                        style = NostosButtonStyle.Outline,
-                        modifier = Modifier.weight(1f),
-                    )
-                    NostosButton(
-                        text = stringResource(R.string.reader_action_highlight),
-                        onClick = actions.onSaveHighlight,
-                        enabled = !state.savingSelection,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NostosTextAction(
-                        text = stringResource(R.string.reader_action_save_passage),
-                        onClick = actions.onSavePassage,
-                        enabled = !state.savingSelection,
-                    )
-                    NostosTextAction(
-                        text =
-                            stringResource(
-                                if (state.passageMark != null) {
-                                    R.string.reader_action_complete_passage
-                                } else {
-                                    R.string.reader_action_mark_passage
-                                },
-                            ),
-                        onClick = actions.onMarkPassage,
-                        enabled = !state.savingSelection,
-                    )
-                    NostosTextAction(
-                        text = stringResource(R.string.reader_action_ask),
-                        onClick = actions.onAskNostos,
-                        enabled = !state.savingSelection,
-                    )
-                }
+                SelectionActions(
+                    passageStarted = state.passageMark != null,
+                    enabled = !state.savingSelection,
+                    onHighlight = actions.onSaveHighlight,
+                    onAddNote = actions.onAddNote,
+                    onSavePassage = actions.onSavePassage,
+                    onMarkPassage = actions.onMarkPassage,
+                    onAsk = actions.onAskNostos,
+                )
             }
         }
     }
 }
+
+/** What can be done with selected words, on one quiet line in both readers. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SelectionActions(
+    passageStarted: Boolean,
+    enabled: Boolean,
+    onAddNote: () -> Unit,
+    onSavePassage: () -> Unit,
+    onMarkPassage: () -> Unit,
+    onAsk: () -> Unit,
+    modifier: Modifier = Modifier,
+    onHighlight: (() -> Unit)? = null,
+) {
+    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        maxItemsInEachRow = if (largeText) ACTIONS_PER_LINE_LARGE_TEXT else Int.MAX_VALUE,
+    ) {
+        val cell = Modifier.weight(1f)
+        if (onHighlight != null) {
+            NostosIconAction(
+                label = stringResource(R.string.reader_action_highlight),
+                painter = painterResource(R.drawable.ic_bookmark),
+                onClick = onHighlight,
+                modifier = cell,
+                enabled = enabled,
+            )
+        }
+        NostosIconAction(
+            label = stringResource(R.string.reader_action_note_short),
+            description = stringResource(R.string.reader_action_add_note),
+            painter = painterResource(R.drawable.ic_notes),
+            onClick = onAddNote,
+            modifier = cell,
+            enabled = enabled,
+        )
+        NostosIconAction(
+            label = stringResource(R.string.reader_action_passage_short),
+            description = stringResource(R.string.reader_action_save_passage),
+            painter = painterResource(R.drawable.ic_passage),
+            onClick = onSavePassage,
+            modifier = cell,
+            enabled = enabled,
+        )
+        NostosIconAction(
+            label =
+                stringResource(
+                    if (passageStarted) R.string.reader_action_end_short else R.string.reader_action_start_short,
+                ),
+            description =
+                stringResource(
+                    if (passageStarted) R.string.reader_action_complete_passage else R.string.reader_action_mark_passage,
+                ),
+            painter = painterResource(if (passageStarted) R.drawable.ic_check else R.drawable.ic_arrow_right),
+            onClick = onMarkPassage,
+            modifier = cell,
+            enabled = enabled,
+        )
+        NostosIconAction(
+            label = stringResource(R.string.reader_action_ask),
+            painter = painterResource(R.drawable.ic_sparkle),
+            onClick = onAsk,
+            modifier = cell,
+            enabled = enabled,
+        )
+    }
+}
+
+private const val ACTIONS_PER_LINE_LARGE_TEXT = 3
