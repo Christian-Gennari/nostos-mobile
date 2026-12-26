@@ -8,11 +8,14 @@
     use a private or LAN certificate installed in Android's user store; the
     platform still verifies the hostname and certificate chain.
 -->
-<network-security-config>
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
-            <certificates src="user" />
+            <!-- Intentional: self-hosters install a private/LAN CA in Android's user store. -->
+            <certificates
+                src="user"
+                tools:ignore="AcceptsUserCertificates" />
         </trust-anchors>
     </base-config>
 </network-security-config>
