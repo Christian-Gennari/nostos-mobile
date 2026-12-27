@@ -51,7 +51,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.DiscoverCover
@@ -85,6 +88,8 @@ import page.nostos.shared.repository.DiscoverMood
 import page.nostos.shared.repository.DiscoverPick
 
 private const val UPDATING_CONTENT_ALPHA = 0.56f
+private const val INTERNAL_SOURCE_LABEL = "editorial shelf"
+private const val META_SEPARATOR = " · "
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -368,29 +373,28 @@ private fun DiscoverHeader(
                 refreshButton()
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text =
-                    stringResource(
-                        if (freshStart) {
-                            R.string.discover_subtitle_fresh
-                        } else {
-                            R.string.discover_subtitle_library
-                        },
-                    ),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
-            )
-            if (state.refreshing) {
-                Text(
-                    text = stringResource(R.string.discover_updating),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
+        if (freshStart || state.refreshing) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (freshStart) {
+                    Text(
+                        text = stringResource(R.string.discover_subtitle_fresh),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.muted,
+                    )
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+                if (state.refreshing) {
+                    Text(
+                        text = stringResource(R.string.discover_updating),
+                        style = NostosType.detailMuted,
+                        color = colors.lightText,
+                    )
+                }
             }
         }
         Spacer(Modifier.height(NostosSpacing.small))
@@ -424,16 +428,6 @@ private fun moodLabel(mood: DiscoverMood): String =
             DiscoverMood.Atmospheric -> R.string.discover_mood_atmospheric
             DiscoverMood.Essays -> R.string.discover_mood_essays
             DiscoverMood.Audio -> R.string.discover_mood_audio
-        },
-    )
-
-@Composable
-private fun freeEditionLabel(pick: DiscoverPick): String =
-    stringResource(
-        if (pick.mediaKind.equals("audiobook", ignoreCase = true)) {
-            R.string.discover_free_audiobook
-        } else {
-            R.string.discover_free_ebook
         },
     )
 
@@ -481,22 +475,19 @@ private fun SpotlightSection(
                 )
             }
             Spacer(Modifier.height(NostosSpacing.large))
-            Text(
-                text = stringResource(R.string.discover_start_here),
-                style = NostosType.menuLabel,
-                color = colors.accent,
-            )
             if (pick.signal.isNotBlank()) {
                 Text(
                     text = pick.signal,
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = NostosType.detailMuted,
                     color = colors.muted,
                 )
             }
             Text(
                 text = pick.title,
-                modifier = Modifier.padding(top = NostosSpacing.small),
+                modifier =
+                    Modifier.padding(
+                        top = if (pick.signal.isNotBlank()) NostosSpacing.xSmall else NostosSpacing.none,
+                    ),
                 style = MaterialTheme.typography.headlineSmall,
                 color = colors.text,
             )
@@ -508,23 +499,10 @@ private fun SpotlightSection(
                     color = colors.muted,
                 )
             }
-            val meta = joinMetaLine(pick.lengthLabel, pick.formatLabel, pick.sourceLabel)
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = NostosType.detailMuted,
-                    color = colors.lightText,
-                )
-            }
-            if (pick.isInstantDownload) {
-                Text(
-                    text = freeEditionLabel(pick),
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.accent,
-                )
-            }
+            PickMetaLine(
+                pick = pick,
+                modifier = Modifier.padding(top = NostosSpacing.small),
+            )
             if (pick.why.isNotBlank()) {
                 Text(
                     text = pick.why,
@@ -586,7 +564,10 @@ private fun DiscoverTableRow(
                 }
                 Text(
                     text = pick.title,
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    modifier =
+                        Modifier.padding(
+                            top = if (pick.signal.isNotBlank()) NostosSpacing.xSmall else NostosSpacing.none,
+                        ),
                     style = NostosType.cardTitle,
                     color = colors.text,
                 )
@@ -598,23 +579,10 @@ private fun DiscoverTableRow(
                         color = colors.muted,
                     )
                 }
-                val meta = tableMetaLine(pick)
-                if (meta.isNotEmpty()) {
-                    Text(
-                        text = meta,
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.lightText,
-                    )
-                }
-                if (pick.isInstantDownload) {
-                    Text(
-                        text = freeEditionLabel(pick),
-                        modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.detailMuted,
-                        color = colors.accent,
-                    )
-                }
+                PickMetaLine(
+                    pick = pick,
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                )
             }
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_close),
@@ -645,20 +613,61 @@ private fun DiscoverTableRow(
 }
 
 @Composable
-private fun tableMetaLine(pick: DiscoverPick): String {
+private fun PickMetaLine(
+    pick: DiscoverPick,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
     val length = pick.lengthLabel?.trim().orEmpty()
-    val includeFormat =
-        length.isEmpty() ||
-            (
-                pick.mediaKind.equals("audiobook", ignoreCase = true) &&
-                    !pick.isInstantDownload &&
-                    !length.contains("audio", ignoreCase = true)
+    val isAudio = pick.mediaKind.equals("audiobook", ignoreCase = true)
+    val audioLabel =
+        if (!pick.isInstantDownload && isAudio && !length.contains("audio", ignoreCase = true)) {
+            stringResource(R.string.discover_format_audiobook)
+        } else {
+            ""
+        }
+    val freeLabel =
+        if (pick.isInstantDownload) {
+            stringResource(
+                if (isAudio) R.string.discover_free_audiobook else R.string.discover_free,
             )
-    return if (includeFormat) {
-        joinMetaLine(pick.lengthLabel, pick.formatLabel, pick.sourceLabel)
-    } else {
-        joinMetaLine(pick.lengthLabel, pick.sourceLabel)
-    }
+        } else {
+            ""
+        }
+    val rawSource = pick.sourceLabel.trim()
+    val source =
+        if (rawSource.isNotEmpty() && !rawSource.equals(INTERNAL_SOURCE_LABEL, ignoreCase = true)) {
+            rawSource
+        } else {
+            ""
+        }
+
+    val segments =
+        buildList {
+            if (length.isNotEmpty()) add(length to false)
+            if (audioLabel.isNotEmpty()) add(audioLabel to false)
+            if (freeLabel.isNotEmpty()) add(freeLabel to true)
+            if (source.isNotEmpty()) add(source to false)
+        }
+    if (segments.isEmpty()) return
+
+    val annotated =
+        buildAnnotatedString {
+            segments.forEachIndexed { index, (text, accented) ->
+                if (index > 0) append(META_SEPARATOR)
+                if (accented) {
+                    withStyle(SpanStyle(color = colors.accent)) { append(text) }
+                } else {
+                    append(text)
+                }
+            }
+        }
+    Text(
+        text = annotated,
+        modifier = modifier,
+        style = NostosType.detailMuted,
+        color = colors.lightText,
+    )
 }
 
 @Composable
@@ -1129,15 +1138,4 @@ private fun TuneCheckboxRow(
             )
         }
     }
-}
-
-@Composable
-private fun joinMetaLine(vararg parts: String?): String {
-    val present = parts.mapNotNull { it?.trim() }.filter { it.isNotEmpty() }
-    if (present.isEmpty()) return ""
-    var joined = present.first()
-    for (index in 1 until present.size) {
-        joined = stringResource(R.string.book_meta_join, joined, present[index])
-    }
-    return joined
 }
