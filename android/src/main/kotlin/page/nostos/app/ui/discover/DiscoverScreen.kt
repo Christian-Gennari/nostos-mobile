@@ -1,11 +1,14 @@
 package page.nostos.app.ui.discover
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -30,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -53,6 +57,7 @@ import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.DiscoverCover
 import page.nostos.app.ui.components.EmptyState
 import page.nostos.app.ui.components.LineDivider
+import page.nostos.app.ui.components.LocalReducedMotion
 import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
@@ -79,6 +84,9 @@ import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.DiscoverMood
 import page.nostos.shared.repository.DiscoverPick
 
+private const val UPDATING_CONTENT_ALPHA = 0.56f
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DiscoverScreen(
     state: DiscoverUiState,
@@ -101,174 +109,195 @@ fun DiscoverScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val reducedMotion = LocalReducedMotion.current
     var confirmReset by rememberSaveable { mutableStateOf(false) }
-    Box(
+    val targetAlpha = if (state.refreshing && state.loaded) UPDATING_CONTENT_ALPHA else 1f
+    val contentAlpha by
+        animateFloatAsState(
+            targetValue = targetAlpha,
+            label = "discoverContentAlpha",
+        )
+    val effectiveContentAlpha = if (reducedMotion) targetAlpha else contentAlpha
+
+    PullToRefreshBox(
+        isRefreshing = state.refreshing && state.loaded,
+        onRefresh = onRefresh,
         modifier = modifier.fillMaxSize().background(colors.background),
-        contentAlignment = Alignment.TopCenter,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = adaptiveContentMaxWidth())
-                    .fillMaxSize(),
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            LazyColumn(
-                modifier = Modifier.weight(1f).testTag("discover-list"),
-                contentPadding =
-                    PaddingValues(
-                        start = NostosSpacing.screen,
-                        end = NostosSpacing.screen,
-                        top = NostosSpacing.xSmall,
-                        bottom = NostosSpacing.xScreen,
-                    ),
+            Column(
+                modifier =
+                    Modifier
+                        .widthIn(max = adaptiveContentMaxWidth())
+                        .fillMaxSize(),
             ) {
-                item(key = "discover-header") {
-                    DiscoverHeader(
-                        state = state,
-                        onBack = onBack,
-                        onRefresh = onRefresh,
-                        onOpenTune = onOpenTune,
-                        onSelectMood = onSelectMood,
-                    )
-                }
-                if (state.stale) {
-                    item(key = "discover-stale") {
-                        QuietNotice(
-                            text =
-                                stringResource(
-                                    if (state.loaded) {
-                                        R.string.discover_offline_notice
-                                    } else {
-                                        R.string.discover_offline_notice_empty
-                                    },
-                                ),
-                            modifier = Modifier.padding(top = NostosSpacing.small),
-                        )
-                    }
-                }
-                if (state.saveFailed) {
-                    item(key = "discover-save-failed") {
-                        QuietNotice(
-                            text = stringResource(R.string.discover_save_failed),
-                            modifier = Modifier.padding(top = NostosSpacing.small),
-                        )
-                    }
-                }
-                when {
-                    !state.loaded && state.stale -> {
-                        item(key = "discover-offline-empty") {
-                            EmptyState(
-                                title = stringResource(R.string.discover_offline_title),
-                                body = stringResource(R.string.discover_offline_body),
-                                modifier = Modifier.testTag("discover-empty"),
-                            ) {
-                                NostosButton(
-                                    text = stringResource(R.string.action_try_again),
-                                    onClick = onRefresh,
-                                    style = NostosButtonStyle.Outline,
-                                )
-                            }
-                        }
-                    }
-
-                    !state.loaded -> {
-                        if (state.refreshing) {
-                            item(key = "discover-loading") {
-                                Text(
-                                    text = stringResource(R.string.discover_loading),
-                                    modifier = Modifier.padding(top = NostosSpacing.xLarge),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.muted,
-                                )
-                            }
-                        }
-                    }
-
-                    !state.hasPicks -> {
-                        item(key = "discover-no-picks") {
-                            EmptyState(
-                                title = stringResource(R.string.discover_empty_title),
-                                body = stringResource(R.string.discover_empty_body),
-                                modifier = Modifier.testTag("discover-empty"),
-                            ) {
-                                NostosButton(
-                                    text = stringResource(R.string.discover_reset_preferences),
-                                    onClick = { confirmReset = true },
-                                    style = NostosButtonStyle.Outline,
-                                )
-                            }
-                        }
-                    }
-
-                    else -> {
-                        state.spotlight?.let { pick ->
-                            item(key = "discover-spotlight") {
-                                SpotlightSection(
-                                    ui = pick,
-                                    onSave = onSavePick,
-                                    onDismiss = onDismissPick,
-                                    onOpenToRead = onOpenToRead,
-                                )
-                            }
-                        }
-                        if (state.table.isNotEmpty()) {
-                            item(key = "discover-table-heading") {
-                                SectionHeading(text = stringResource(R.string.discover_more_on_the_table))
-                            }
-                            itemsIndexed(
-                                items = state.table,
-                                key = { _, ui -> "discover-pick-${ui.pick.key}" },
-                            ) { index, ui ->
-                                if (index > 0) LineDivider()
-                                DiscoverTableRow(
-                                    ui = ui,
-                                    onSave = onSavePick,
-                                    onDismiss = onDismissPick,
-                                    onOpenToRead = onOpenToRead,
-                                )
-                            }
-                        }
-                    }
-                }
-                if (
-                    state.loaded &&
-                    state.preferences.includeShelves &&
-                    state.waitingOnShelves.isNotEmpty()
+                LazyColumn(
+                    modifier = Modifier.weight(1f).testTag("discover-list"),
+                    contentPadding =
+                        PaddingValues(
+                            start = NostosSpacing.screen,
+                            end = NostosSpacing.screen,
+                            top = NostosSpacing.xSmall,
+                            bottom = NostosSpacing.xScreen,
+                        ),
                 ) {
-                    item(key = "discover-shelves-heading") {
-                        SectionHeading(text = stringResource(R.string.discover_waiting_on_shelves))
-                    }
-                    itemsIndexed(
-                        items = state.waitingOnShelves,
-                        key = { index, shelf ->
-                            "discover-shelf-$index-${shelf.pick.kind}-" +
-                                "${shelf.pick.bookId ?: shelf.pick.readingListEntryId ?: shelf.pick.title}"
-                        },
-                    ) { index, shelf ->
-                        if (index > 0) LineDivider()
-                        val opensBook = shelf.pick.kind == "library" && shelf.bookId?.isNotBlank() == true
-                        ShelfRow(
-                            ui = shelf,
-                            onClick = {
-                                if (opensBook) onOpenBook(shelf.bookId.orEmpty()) else onOpenToRead()
-                            },
+                    item(key = "discover-header") {
+                        DiscoverHeader(
+                            state = state,
+                            onBack = onBack,
+                            onRefresh = onRefresh,
+                            onOpenTune = onOpenTune,
+                            onSelectMood = onSelectMood,
                         )
+                    }
+                    if (state.stale && state.loaded) {
+                        item(key = "discover-stale") {
+                            QuietNotice(
+                                text = stringResource(R.string.discover_offline_notice),
+                                modifier = Modifier.padding(top = NostosSpacing.small),
+                            )
+                        }
+                    }
+                    if (state.saveFailed) {
+                        item(key = "discover-save-failed") {
+                            QuietNotice(
+                                text = stringResource(R.string.discover_save_failed),
+                                modifier = Modifier.padding(top = NostosSpacing.small),
+                            )
+                        }
+                    }
+                    when {
+                        !state.loaded && state.stale -> {
+                            item(key = "discover-offline-empty") {
+                                EmptyState(
+                                    title = stringResource(R.string.discover_offline_title),
+                                    body = stringResource(R.string.discover_offline_body),
+                                    modifier = Modifier.testTag("discover-empty"),
+                                ) {
+                                    NostosButton(
+                                        text = stringResource(R.string.action_try_again),
+                                        onClick = onRefresh,
+                                        style = NostosButtonStyle.Outline,
+                                    )
+                                }
+                            }
+                        }
+
+                        !state.loaded -> {
+                            if (state.refreshing) {
+                                item(key = "discover-loading") {
+                                    Text(
+                                        text = stringResource(R.string.discover_loading),
+                                        modifier = Modifier.padding(top = NostosSpacing.xLarge),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = colors.muted,
+                                    )
+                                }
+                            }
+                        }
+
+                        !state.hasPicks -> {
+                            item(key = "discover-no-picks") {
+                                EmptyState(
+                                    title = stringResource(R.string.discover_empty_title),
+                                    body = stringResource(R.string.discover_empty_body),
+                                    modifier = Modifier.testTag("discover-empty"),
+                                ) {
+                                    NostosButton(
+                                        text = stringResource(R.string.discover_reset_preferences),
+                                        onClick = { confirmReset = true },
+                                        style = NostosButtonStyle.Outline,
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            state.spotlight?.let { pick ->
+                                item(key = "discover-spotlight") {
+                                    SpotlightSection(
+                                        ui = pick,
+                                        onSave = onSavePick,
+                                        onDismiss = onDismissPick,
+                                        onOpenBook = onOpenBook,
+                                        onOpenToRead = onOpenToRead,
+                                        modifier = Modifier.alpha(effectiveContentAlpha),
+                                    )
+                                }
+                            }
+                            if (state.table.isNotEmpty()) {
+                                item(key = "discover-table-heading") {
+                                    SectionHeading(
+                                        text = stringResource(R.string.discover_more_on_the_table),
+                                        modifier = Modifier.alpha(effectiveContentAlpha),
+                                    )
+                                }
+                                itemsIndexed(
+                                    items = state.table,
+                                    key = { _, ui -> "discover-pick-${ui.pick.key}" },
+                                ) { index, ui ->
+                                    Column(modifier = Modifier.alpha(effectiveContentAlpha)) {
+                                        if (index > 0) LineDivider()
+                                        DiscoverTableRow(
+                                            ui = ui,
+                                            onSave = onSavePick,
+                                            onDismiss = onDismissPick,
+                                            onOpenBook = onOpenBook,
+                                            onOpenToRead = onOpenToRead,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (
+                        state.loaded &&
+                        state.preferences.includeShelves &&
+                        state.waitingOnShelves.isNotEmpty()
+                    ) {
+                        item(key = "discover-shelves-heading") {
+                            SectionHeading(
+                                text = stringResource(R.string.discover_waiting_on_shelves),
+                                modifier = Modifier.alpha(effectiveContentAlpha),
+                            )
+                        }
+                        itemsIndexed(
+                            items = state.waitingOnShelves,
+                            key = { index, shelf ->
+                                "discover-shelf-$index-${shelf.pick.kind}-" +
+                                    "${shelf.pick.bookId ?: shelf.pick.readingListEntryId ?: shelf.pick.title}"
+                            },
+                        ) { index, shelf ->
+                            Column(modifier = Modifier.alpha(effectiveContentAlpha)) {
+                                if (index > 0) LineDivider()
+                                val opensBook = shelf.pick.kind == "library" && shelf.bookId?.isNotBlank() == true
+                                ShelfRow(
+                                    ui = shelf,
+                                    onClick = {
+                                        if (opensBook) onOpenBook(shelf.bookId.orEmpty()) else onOpenToRead()
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
-        }
-        if (state.tuneOpen) {
-            DiscoverTuneSheet(
-                state = state,
-                onClose = onCloseTune,
-                onSetUseLibrary = onSetUseLibrary,
-                onSetUseNotes = onSetUseNotes,
-                onSetIncludeShelves = onSetIncludeShelves,
-                onSetInstantOnly = onSetInstantOnly,
-                onSetIncludeAudio = onSetIncludeAudio,
-                onToggleCollectionExcluded = onToggleCollectionExcluded,
-                onRequestReset = { confirmReset = true },
-            )
+            if (state.tuneOpen) {
+                DiscoverTuneSheet(
+                    state = state,
+                    onClose = onCloseTune,
+                    onSetUseLibrary = onSetUseLibrary,
+                    onSetUseNotes = onSetUseNotes,
+                    onSetIncludeShelves = onSetIncludeShelves,
+                    onSetInstantOnly = onSetInstantOnly,
+                    onSetIncludeAudio = onSetIncludeAudio,
+                    onToggleCollectionExcluded = onToggleCollectionExcluded,
+                    onRequestReset = { confirmReset = true },
+                )
+            }
         }
     }
     if (confirmReset) {
@@ -285,6 +314,7 @@ fun DiscoverScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiscoverHeader(
     state: DiscoverUiState,
@@ -294,11 +324,12 @@ private fun DiscoverHeader(
     onSelectMood: (DiscoverMood) -> Unit,
 ) {
     val colors = NostosTheme.colors
+    val freshStart = !state.preferences.useLibrary || (state.loaded && !state.usingLibrarySignals)
     Column(modifier = Modifier.fillMaxWidth()) {
         BackButton(onClick = onBack, modifier = Modifier.testTag("discover-back"))
         val tuneButton: @Composable () -> Unit = {
             NostosTopBarIconButton(
-                painter = painterResource(R.drawable.ic_settings),
+                painter = painterResource(R.drawable.ic_sliders_horizontal),
                 contentDescription = stringResource(R.string.discover_tune_preferences),
                 onClick = onOpenTune,
                 modifier = Modifier.testTag("discover-tune"),
@@ -307,7 +338,7 @@ private fun DiscoverHeader(
         }
         val refreshButton: @Composable () -> Unit = {
             NostosTopBarIconButton(
-                painter = painterResource(R.drawable.ic_reset),
+                painter = painterResource(R.drawable.ic_refresh),
                 contentDescription = stringResource(R.string.discover_refresh_picks),
                 onClick = onRefresh,
                 modifier = Modifier.testTag("discover-refresh"),
@@ -344,7 +375,7 @@ private fun DiscoverHeader(
             Text(
                 text =
                     stringResource(
-                        if (!state.preferences.useLibrary) {
+                        if (freshStart) {
                             R.string.discover_subtitle_fresh
                         } else {
                             R.string.discover_subtitle_library
@@ -363,11 +394,16 @@ private fun DiscoverHeader(
             }
         }
         Spacer(Modifier.height(NostosSpacing.small))
-        LazyRow(
+        val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+        FlowRow(
             modifier = Modifier.fillMaxWidth().testTag("discover-moods"),
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            verticalArrangement =
+                Arrangement.spacedBy(
+                    if (largeText) NostosSpacing.small else NostosSpacing.none,
+                ),
         ) {
-            items(DiscoverMood.entries, key = { it.wire }) { mood ->
+            DiscoverMood.entries.forEach { mood ->
                 NostosChip(
                     label = moodLabel(mood),
                     selected = state.selectedMood == mood,
@@ -392,20 +428,32 @@ private fun moodLabel(mood: DiscoverMood): String =
     )
 
 @Composable
+private fun freeEditionLabel(pick: DiscoverPick): String =
+    stringResource(
+        if (pick.mediaKind.equals("audiobook", ignoreCase = true)) {
+            R.string.discover_free_audiobook
+        } else {
+            R.string.discover_free_ebook
+        },
+    )
+
+@Composable
 private fun SpotlightSection(
     ui: DiscoverPickUi,
     onSave: (DiscoverPick, Boolean) -> Unit,
     onDismiss: (DiscoverPick) -> Unit,
+    onOpenBook: (String) -> Unit,
     onOpenToRead: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
     val pick = ui.pick
     val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
     Box(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
-                .padding(top = NostosSpacing.large)
+                .padding(top = NostosSpacing.medium)
                 .background(colors.surface, shape)
                 .border(NostosSpacing.hairline, colors.border, shape)
                 .padding(NostosSpacing.large)
@@ -429,24 +477,27 @@ private fun SpotlightSection(
                     contentDescription = stringResource(R.string.discover_dismiss_pick),
                     onClick = { onDismiss(pick) },
                     modifier = Modifier.align(Alignment.TopEnd).testTag("discover-spotlight-dismiss"),
-                    tint = colors.muted,
+                    tint = colors.lightText,
                 )
             }
-            Spacer(Modifier.height(NostosSpacing.medium))
+            Spacer(Modifier.height(NostosSpacing.large))
             Text(
-                text =
-                    if (pick.signal.isBlank()) {
-                        stringResource(R.string.discover_start_here)
-                    } else {
-                        stringResource(R.string.discover_spotlight_kicker, pick.signal)
-                    },
+                text = stringResource(R.string.discover_start_here),
                 style = NostosType.menuLabel,
-                color = colors.muted,
+                color = colors.accent,
             )
+            if (pick.signal.isNotBlank()) {
+                Text(
+                    text = pick.signal,
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.muted,
+                )
+            }
             Text(
                 text = pick.title,
                 modifier = Modifier.padding(top = NostosSpacing.small),
-                style = NostosType.cardTitle,
+                style = MaterialTheme.typography.headlineSmall,
                 color = colors.text,
             )
             if (pick.author.isNotBlank()) {
@@ -468,7 +519,7 @@ private fun SpotlightSection(
             }
             if (pick.isInstantDownload) {
                 Text(
-                    text = stringResource(R.string.discover_instant_download),
+                    text = freeEditionLabel(pick),
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
                     color = colors.accent,
@@ -488,6 +539,7 @@ private fun SpotlightSection(
                 prominent = true,
                 testTagPrefix = "discover-spotlight",
                 onSave = onSave,
+                onOpenBook = onOpenBook,
                 onOpenToRead = onOpenToRead,
             )
         }
@@ -499,6 +551,7 @@ private fun DiscoverTableRow(
     ui: DiscoverPickUi,
     onSave: (DiscoverPick, Boolean) -> Unit,
     onDismiss: (DiscoverPick) -> Unit,
+    onOpenBook: (String) -> Unit,
     onOpenToRead: () -> Unit,
 ) {
     val colors = NostosTheme.colors
@@ -508,7 +561,7 @@ private fun DiscoverTableRow(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(vertical = NostosSpacing.medium)
+                .padding(vertical = NostosSpacing.large)
                 .testTag(prefix),
     ) {
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -525,7 +578,7 @@ private fun DiscoverTableRow(
                 if (pick.signal.isNotBlank()) {
                     Text(
                         text = pick.signal,
-                        style = NostosType.menuLabel,
+                        style = NostosType.detailMuted,
                         color = colors.lightText,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -545,7 +598,7 @@ private fun DiscoverTableRow(
                         color = colors.muted,
                     )
                 }
-                val meta = joinMetaLine(pick.lengthLabel, pick.formatLabel, pick.sourceLabel)
+                val meta = tableMetaLine(pick)
                 if (meta.isNotEmpty()) {
                     Text(
                         text = meta,
@@ -556,7 +609,7 @@ private fun DiscoverTableRow(
                 }
                 if (pick.isInstantDownload) {
                     Text(
-                        text = stringResource(R.string.discover_instant_download),
+                        text = freeEditionLabel(pick),
                         modifier = Modifier.padding(top = NostosSpacing.xSmall),
                         style = NostosType.detailMuted,
                         color = colors.accent,
@@ -568,7 +621,7 @@ private fun DiscoverTableRow(
                 contentDescription = stringResource(R.string.discover_dismiss_pick),
                 onClick = { onDismiss(pick) },
                 modifier = Modifier.testTag("$prefix-dismiss"),
-                tint = colors.muted,
+                tint = colors.lightText,
             )
         }
         if (pick.why.isNotBlank()) {
@@ -585,8 +638,26 @@ private fun DiscoverTableRow(
             prominent = false,
             testTagPrefix = prefix,
             onSave = onSave,
+            onOpenBook = onOpenBook,
             onOpenToRead = onOpenToRead,
         )
+    }
+}
+
+@Composable
+private fun tableMetaLine(pick: DiscoverPick): String {
+    val length = pick.lengthLabel?.trim().orEmpty()
+    val includeFormat =
+        length.isEmpty() ||
+            (
+                pick.mediaKind.equals("audiobook", ignoreCase = true) &&
+                    !pick.isInstantDownload &&
+                    !length.contains("audio", ignoreCase = true)
+            )
+    return if (includeFormat) {
+        joinMetaLine(pick.lengthLabel, pick.formatLabel, pick.sourceLabel)
+    } else {
+        joinMetaLine(pick.lengthLabel, pick.sourceLabel)
     }
 }
 
@@ -596,49 +667,67 @@ private fun PickActions(
     prominent: Boolean,
     testTagPrefix: String,
     onSave: (DiscoverPick, Boolean) -> Unit,
+    onOpenBook: (String) -> Unit,
     onOpenToRead: () -> Unit,
 ) {
     val haptics = rememberNostosHaptics()
     val pick = ui.pick
+    val ownedBookId = ui.ownedBookId
     NostosActionRow {
-        if (ui.tier == DiscoverPickTier.NextUp) {
-            SavedTierAction(
-                text = stringResource(R.string.discover_in_next_up),
-                onClick = onOpenToRead,
-                modifier = Modifier.testTag("$testTagPrefix-save-next"),
-            )
-        } else {
+        if (ownedBookId != null) {
             NostosCompactButton(
-                text = stringResource(R.string.discover_save_next_up),
-                onClick = {
-                    haptics.confirmAction()
-                    onSave(pick, true)
-                },
-                modifier = Modifier.testTag("$testTagPrefix-save-next"),
+                text = stringResource(R.string.discover_open_in_library),
+                onClick = { onOpenBook(ownedBookId) },
+                modifier = Modifier.testTag("$testTagPrefix-open-library"),
                 style = if (prominent) NostosButtonStyle.Primary else NostosButtonStyle.Outline,
             )
-        }
-        if (ui.tier == DiscoverPickTier.Someday) {
-            SavedTierAction(
-                text = stringResource(R.string.discover_in_someday),
-                onClick = onOpenToRead,
-                modifier = Modifier.testTag("$testTagPrefix-save-someday"),
-            )
         } else {
-            NostosCompactButton(
-                text =
-                    if (prominent) {
-                        stringResource(R.string.discover_save_someday)
-                    } else {
-                        stringResource(R.string.toread_section_later)
+            if (ui.tier == DiscoverPickTier.NextUp) {
+                SavedTierAction(
+                    text = stringResource(R.string.discover_in_next_up),
+                    onClick = onOpenToRead,
+                    modifier = Modifier.testTag("$testTagPrefix-save-next"),
+                )
+            } else {
+                NostosCompactButton(
+                    text =
+                        stringResource(
+                            if (ui.tier == DiscoverPickTier.Someday) {
+                                R.string.discover_move_next_up
+                            } else {
+                                R.string.discover_save_next_up
+                            },
+                        ),
+                    onClick = {
+                        haptics.confirmAction()
+                        onSave(pick, true)
                     },
-                onClick = {
-                    haptics.confirmAction()
-                    onSave(pick, false)
-                },
-                modifier = Modifier.testTag("$testTagPrefix-save-someday"),
-                style = if (prominent) NostosButtonStyle.Outline else NostosButtonStyle.Quiet,
-            )
+                    modifier = Modifier.testTag("$testTagPrefix-save-next"),
+                    style = if (prominent) NostosButtonStyle.Primary else NostosButtonStyle.Outline,
+                )
+            }
+            if (ui.tier == DiscoverPickTier.Someday) {
+                SavedTierAction(
+                    text = stringResource(R.string.discover_in_someday),
+                    onClick = onOpenToRead,
+                    modifier = Modifier.testTag("$testTagPrefix-save-someday"),
+                )
+            } else {
+                NostosCompactButton(
+                    text =
+                        if (prominent) {
+                            stringResource(R.string.discover_save_someday)
+                        } else {
+                            stringResource(R.string.toread_section_later)
+                        },
+                    onClick = {
+                        haptics.confirmAction()
+                        onSave(pick, false)
+                    },
+                    modifier = Modifier.testTag("$testTagPrefix-save-someday"),
+                    style = if (prominent) NostosButtonStyle.Outline else NostosButtonStyle.Quiet,
+                )
+            }
         }
     }
 }
@@ -650,27 +739,41 @@ private fun SavedTierAction(
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    Row(
+    val shape = RoundedCornerShape(NostosSizes.corner)
+    val fill = lerp(colors.surface, colors.accent, NostosSizes.CHIP_SELECTED_FILL_ALPHA)
+    val borderColor = colors.accent.copy(alpha = NostosSizes.CHIP_SELECTED_BORDER_ALPHA)
+    Box(
         modifier =
             modifier
                 .heightIn(min = NostosSizes.touchTarget)
-                .clip(RoundedCornerShape(NostosSizes.corner))
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = NostosSpacing.medium),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                .clip(shape)
+                .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_check),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconSmall),
-            tint = colors.accent,
-        )
-        Text(
-            text = text,
-            style = NostosType.buttonCompact,
-            color = colors.accent,
-        )
+        Row(
+            modifier =
+                Modifier
+                    .heightIn(min = NostosSizes.buttonCompactHeight)
+                    .background(fill, shape)
+                    .border(NostosSpacing.hairline, borderColor, shape)
+                    .padding(horizontal = NostosSizes.buttonCompactPaddingHorizontal, vertical = NostosSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconSmall),
+                tint = colors.accent,
+            )
+            Text(
+                text = text,
+                style = NostosType.buttonCompact,
+                color = colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -715,7 +818,7 @@ private fun ShelfRow(
             if (pick.originLabel.isNotBlank()) {
                 Text(
                     text = pick.originLabel,
-                    style = NostosType.menuLabel,
+                    style = NostosType.detailMuted,
                     color = colors.lightText,
                 )
             }
@@ -861,7 +964,7 @@ private fun DiscoverTuneSheet(
                 },
                 testTag = "discover-switch-audio",
             )
-            if (state.collections.isNotEmpty()) {
+            if (preferences.useLibrary && state.collections.isNotEmpty()) {
                 Spacer(Modifier.height(NostosSpacing.large))
                 Text(
                     text = stringResource(R.string.discover_tune_exclude_collections),
@@ -879,8 +982,8 @@ private fun DiscoverTuneSheet(
                     val checked = collection.id in preferences.excludedCollectionIds
                     TuneCheckboxRow(
                         label = collection.name,
+                        bookCount = collection.bookCount,
                         checked = checked,
-                        enabled = preferences.useLibrary,
                         onCheckedChange = {
                             haptics.tapSelection()
                             onToggleCollectionExcluded(collection.id)
@@ -987,8 +1090,8 @@ private fun TuneSwitchRow(
 @Composable
 private fun TuneCheckboxRow(
     label: String,
+    bookCount: Int,
     checked: Boolean,
-    enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     testTag: String,
 ) {
@@ -1000,7 +1103,6 @@ private fun TuneCheckboxRow(
                 .heightIn(min = NostosSizes.touchTarget)
                 .toggleable(
                     value = checked,
-                    enabled = enabled,
                     role = Role.Checkbox,
                     onValueChange = onCheckedChange,
                 ).testTag(testTag)
@@ -1010,15 +1112,22 @@ private fun TuneCheckboxRow(
     ) {
         NostosCheckbox(
             checked = checked,
-            enabled = enabled,
+            enabled = true,
             onCheckedChange = null,
         )
         Text(
             text = label,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
-            color = if (enabled) colors.text else colors.lightText,
+            color = colors.text,
         )
+        if (bookCount > 0) {
+            Text(
+                text = bookCount.toString(),
+                style = NostosType.detailMuted,
+                color = colors.lightText,
+            )
+        }
     }
 }
 

@@ -1685,10 +1685,12 @@
     <string name="discover_mood_essays">Essäer &amp; tankar</string>
     <string name="discover_mood_audio">Ljudböcker</string>
     <string name="discover_start_here">BÖRJA HÄR</string>
-    <string name="discover_spotlight_kicker">BÖRJA HÄR · %1$s</string>
-    <string name="discover_instant_download">Direktnedladdning</string>
+    <string name="discover_free_ebook">Gratis e-bok</string>
+    <string name="discover_free_audiobook">Gratis ljudbok</string>
     <string name="discover_save_next_up">Spara till Härnäst</string>
+    <string name="discover_move_next_up">Flytta till Härnäst</string>
     <string name="discover_save_someday">Spara till Någon gång</string>
+    <string name="discover_open_in_library">Öppna i biblioteket</string>
     <string name="discover_in_next_up">I Härnäst</string>
     <string name="discover_in_someday">I Någon gång</string>
     <string name="discover_dismiss_pick">Inte för mig</string>
@@ -1715,8 +1717,8 @@
     <string name="discover_tune_use_notes_hint">Forma förslag utifrån dina markeringar och ämnen i Hjärna.</string>
     <string name="discover_tune_include_shelves">Väntar i hyllorna</string>
     <string name="discover_tune_include_shelves_hint">Visa olästa böcker och böcker i Att läsa igen.</string>
-    <string name="discover_tune_instant_only">Endast direktnedladdning</string>
-    <string name="discover_tune_instant_only_hint">Visa bara böcker som du kan börja läsa direkt.</string>
+    <string name="discover_tune_instant_only">Endast fria utgåvor</string>
+    <string name="discover_tune_instant_only_hint">Visa bara fria utgåvor från anslutna kataloger.</string>
     <string name="discover_tune_include_audio">Ljudböcker</string>
     <string name="discover_tune_include_audio_hint">Låt uppläsningar dyka upp bland förslagen.</string>
     <string name="discover_tune_exclude_collections">Uteslut samlingar</string>
@@ -1727,5 +1729,4 @@
     </plurals>
     <string name="discover_tune_live">Ändringar sparas direkt</string>
     <string name="discover_save_failed">Det gick inte att spara boken. Försök igen.</string>
-    <string name="discover_offline_notice_empty">Du är offline. Förslagen i Upptäck hämtas från din server.</string>
 </resources>

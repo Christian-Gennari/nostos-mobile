@@ -116,10 +116,14 @@ object NostosSizes {
     val coverElevation = 3.dp
     val coverPlaceholderPadding = 6.dp
     val coverCompactWidth = 64.dp
+    val coverNarrowWidth = 80.dp
+    val coverNarrowPadding = 5.dp
     val coverTitleMinFontSize = 4.sp
     val coverTitleMaxFontSize = 14.sp
+    val coverNarrowTitleMaxFontSize = 11.sp
     val coverAuthorMinFontSize = 6.sp
     val coverAuthorMaxFontSize = 11.sp
+    val coverNarrowAuthorMaxFontSize = 9.sp
     val coverMonogramMinFontSize = 8.sp
     val coverMonogramMaxFontSize = 18.sp
     val coverFontStep = 1.sp
@@ -128,7 +132,7 @@ object NostosSizes {
     val suggestionCoverWidth = 28.dp
     val bookCoverWidth = 124.dp
     val discoverSpotlightCoverWidth = 104.dp
-    val discoverRowCoverWidth = 64.dp
+    val discoverRowCoverWidth = 68.dp
     val discoverShelfCoverWidth = 40.dp
     val fabSize = 56.dp
     val fabCorner = 16.dp

@@ -100,6 +100,22 @@ class DiscoverScreenshotsTest {
             readingListTier = "someday",
         )
 
+    private val tablePickThree =
+        DiscoverPick(
+            key = "editorial:dalloway",
+            title = "Mrs Dalloway",
+            author = "Virginia Woolf",
+            lengthLabel = "~5 h · 194 pages",
+            formatLabel = "Ebook",
+            mediaKind = "ebook",
+            sourceLabel = "Editorial shelf",
+            why = "One London day and the whole weather of a life.",
+            signal = "Because you finished Nausea",
+            recommendedBy = "Nostos editors",
+            isInstantDownload = false,
+            coverUrl = null,
+        )
+
     private val mainState =
         DiscoverUiState(
             selectedMood = DiscoverMood.All,
@@ -132,6 +148,10 @@ class DiscoverScreenshotsTest {
                         pick = tablePickTwo,
                         tier = DiscoverPickTier.Someday,
                         localEntryId = "entry-someday",
+                    ),
+                    DiscoverPickUi(
+                        pick = tablePickThree,
+                        tier = DiscoverPickTier.None,
                     ),
                 ),
             waitingOnShelves =
@@ -250,8 +270,9 @@ class DiscoverScreenshotsTest {
         capture("discover-empty-light.png", Preview.Empty, ThemeMode.Light)
         capture("discover-empty-dark.png", Preview.Empty, ThemeMode.Dark)
 
-        captureScrolled("discover-waiting-light.png", ThemeMode.Light, "Waiting on your shelves")
-        captureScrolled("discover-waiting-dark.png", ThemeMode.Dark, "Waiting on your shelves")
+        captureScrolled("discover-table-dark.png", ThemeMode.Dark, "Mrs Dalloway")
+        captureScrolled("discover-waiting-light.png", ThemeMode.Light, "Invisible Cities")
+        captureScrolled("discover-waiting-dark.png", ThemeMode.Dark, "Invisible Cities")
         captureScrolled("discover-more-200-light.png", ThemeMode.Light, "More on the table", scale = 2f)
     }
 

@@ -24,7 +24,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.TextUnitType
 import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -100,7 +107,7 @@ fun BookCover(
         CoverPlaceholder(
             title = title,
             author = author,
-            compact = maxWidth < NostosSizes.coverCompactWidth,
+            maxWidth = maxWidth,
             modifier =
                 Modifier
                     .matchParentSize()
@@ -164,7 +171,7 @@ fun DiscoverCover(
         CoverPlaceholder(
             title = title,
             author = author,
-            compact = maxWidth < NostosSizes.coverCompactWidth,
+            maxWidth = maxWidth,
             modifier =
                 Modifier
                     .matchParentSize()
@@ -193,15 +200,18 @@ fun DiscoverCover(
 private fun CoverPlaceholder(
     title: String,
     author: String?,
-    compact: Boolean,
+    maxWidth: Dp,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
+    val compact = maxWidth < NostosSizes.coverCompactWidth
+    val narrow = !compact && maxWidth < NostosSizes.coverNarrowWidth
+    val padding = if (narrow) NostosSizes.coverNarrowPadding else NostosSizes.coverPlaceholderPadding
     Box(
         modifier =
             modifier
                 .clearAndSetSemantics {}
-                .padding(NostosSizes.coverPlaceholderPadding),
+                .padding(padding),
         contentAlignment = Alignment.Center,
     ) {
         if (compact) {
@@ -218,34 +228,79 @@ private fun CoverPlaceholder(
                     ),
             )
         } else {
+            val density = LocalDensity.current
+            val innerWidthPx = with(density) { (maxWidth - padding * 2).roundToPx().coerceAtLeast(1) }
+            val textMeasurer = rememberTextMeasurer()
+            val baseTitleMax =
+                if (narrow) NostosSizes.coverNarrowTitleMaxFontSize else NostosSizes.coverTitleMaxFontSize
+            val titleMaxFontSize =
+                fitLongestWordFontSize(
+                    text = title,
+                    baseStyle = NostosType.coverTitle,
+                    maxWidthPx = innerWidthPx,
+                    maxFontSize = baseTitleMax,
+                    minFontSize = NostosSizes.coverTitleMinFontSize,
+                    stepSize = NostosSizes.coverFontStep,
+                    measurer = textMeasurer,
+                )
+            val titleStyle =
+                if (titleMaxFontSize < NostosType.coverTitle.fontSize) {
+                    NostosType.coverTitle.copy(
+                        fontSize = titleMaxFontSize,
+                        lineHeight = titleMaxFontSize * 1.24f,
+                    )
+                } else {
+                    NostosType.coverTitle
+                }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = title,
-                    style = NostosType.coverTitle,
+                    style = titleStyle,
                     color = colors.muted,
                     textAlign = TextAlign.Center,
                     maxLines = 4,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Ellipsis,
                     autoSize =
                         TextAutoSize.StepBased(
                             minFontSize = NostosSizes.coverTitleMinFontSize,
-                            maxFontSize = NostosSizes.coverTitleMaxFontSize,
+                            maxFontSize = titleMaxFontSize,
                             stepSize = NostosSizes.coverFontStep,
                         ),
                 )
                 if (!author.isNullOrBlank()) {
+                    val baseAuthorMax =
+                        if (narrow) NostosSizes.coverNarrowAuthorMaxFontSize else NostosSizes.coverAuthorMaxFontSize
+                    val authorMaxFontSize =
+                        fitLongestWordFontSize(
+                            text = author,
+                            baseStyle = NostosType.coverAuthor,
+                            maxWidthPx = innerWidthPx,
+                            maxFontSize = baseAuthorMax,
+                            minFontSize = NostosSizes.coverAuthorMinFontSize,
+                            stepSize = NostosSizes.coverFontStep,
+                            measurer = textMeasurer,
+                        )
+                    val authorStyle =
+                        if (authorMaxFontSize < NostosType.coverAuthor.fontSize) {
+                            NostosType.coverAuthor.copy(
+                                fontSize = authorMaxFontSize,
+                                lineHeight = authorMaxFontSize * 1.25f,
+                            )
+                        } else {
+                            NostosType.coverAuthor
+                        }
                     Text(
                         text = author,
                         modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                        style = NostosType.coverAuthor,
+                        style = authorStyle,
                         color = colors.lightText,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        overflow = TextOverflow.Ellipsis,
                         autoSize =
                             TextAutoSize.StepBased(
                                 minFontSize = NostosSizes.coverAuthorMinFontSize,
-                                maxFontSize = NostosSizes.coverAuthorMaxFontSize,
+                                maxFontSize = authorMaxFontSize,
                                 stepSize = NostosSizes.coverFontStep,
                             ),
                     )
@@ -253,6 +308,43 @@ private fun CoverPlaceholder(
             }
         }
     }
+}
+
+private fun fitLongestWordFontSize(
+    text: String,
+    baseStyle: TextStyle,
+    maxWidthPx: Int,
+    maxFontSize: TextUnit,
+    minFontSize: TextUnit,
+    stepSize: TextUnit,
+    measurer: TextMeasurer,
+): TextUnit {
+    val longestWord =
+        text
+            .trim()
+            .split(Regex("\\s+"))
+            .maxByOrNull { it.length }
+            ?: return maxFontSize
+    if (longestWord.isEmpty()) return maxFontSize
+
+    val minSp = minFontSize.value
+    val stepSp = stepSize.value.coerceAtLeast(0.5f)
+    var candidateSp = maxFontSize.value
+    while (candidateSp > minSp) {
+        val candidate = TextUnit(candidateSp, TextUnitType.Sp)
+        val measured =
+            measurer.measure(
+                text = longestWord,
+                style = baseStyle.copy(fontSize = candidate),
+                maxLines = 1,
+                softWrap = false,
+            )
+        if (measured.size.width <= maxWidthPx) {
+            return candidate
+        }
+        candidateSp = (candidateSp - stepSp).coerceAtLeast(minSp)
+    }
+    return minFontSize
 }
 
 /** Content description for a cover that is announced as one image. */
