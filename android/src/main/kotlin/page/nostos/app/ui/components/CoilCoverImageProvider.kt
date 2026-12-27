@@ -20,6 +20,7 @@ import page.nostos.app.data.LOCAL_COVER_PREFIX
 import page.nostos.app.data.coverCacheKey
 import page.nostos.app.data.coverRequestWidth
 import page.nostos.app.data.coverUrl
+import page.nostos.app.data.coverUrlFromPath
 import page.nostos.app.data.fallbackCoverWidths
 import page.nostos.app.data.localCoverFile
 import java.io.File
@@ -131,6 +132,43 @@ class CoilCoverImageProvider(
                     contentScale = ContentScale.Crop,
                 )
             }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                imageLoader = imageLoader,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+
+    @Composable
+    override fun CoverImageFromPath(
+        path: String?,
+        cacheKey: String,
+        widthPx: Int,
+        contentDescription: String?,
+        modifier: Modifier,
+    ) {
+        val origin = originProvider() ?: return
+        val requestWidth = coverRequestWidth(widthPx)
+        val url =
+            remember(path, origin, requestWidth) {
+                coverUrlFromPath(origin, path, requestWidth)
+            } ?: return
+        val fadeMillis = if (LocalReducedMotion.current) 0 else COVER_FADE_MILLIS
+        val key = "$cacheKey|$requestWidth"
+        val request =
+            remember(url, key, fadeMillis) {
+                ImageRequest
+                    .Builder(context)
+                    .data(url)
+                    .diskCacheKey(key)
+                    .memoryCacheKey(key)
+                    .crossfade(fadeMillis)
+                    .build()
+            }
+        Box(modifier = modifier) {
             AsyncImage(
                 model = request,
                 contentDescription = contentDescription,

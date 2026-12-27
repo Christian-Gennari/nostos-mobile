@@ -17,6 +17,7 @@ import page.nostos.app.data.stageSharedFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
+import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
 import page.nostos.app.ui.screens.book.BookViewModel
 import page.nostos.app.ui.screens.connect.ConnectViewModel
@@ -551,6 +552,47 @@ class AppViewModelFactory(
                         lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
                         isOnline = { NetworkStatus.isOnline(container.applicationContext) },
                         onLocalChange = { container.requestCaptureSync() },
+                    )
+                }
+
+                modelClass.isAssignableFrom(DiscoverViewModel::class.java) -> {
+                    DiscoverViewModel(
+                        observeSnapshot = { mood -> container.discoverRepository.observeSnapshot(mood) },
+                        observePreferences = { container.discoverRepository.observePreferences() },
+                        observePendingDismissKeys = { container.discoverRepository.observePendingDismissKeys() },
+                        observePendingCount = { container.discoverRepository.observePendingCount() },
+                        observeReadingList = { container.readingListRepository.observeAll() },
+                        observeBooks = { container.libraryRepository.observeLibrary() },
+                        writePreferences = { patch ->
+                            container.runInAppScope {
+                                container.discoverRepository.updatePreferences(patch)
+                            }
+                        },
+                        dismissPickLocally = { key ->
+                            container.runInAppScope {
+                                container.discoverRepository.dismiss(key)
+                            }
+                        },
+                        resetPreferencesLocally = {
+                            container.runInAppScope {
+                                container.discoverRepository.reset()
+                            }
+                        },
+                        refreshRemote = { mood, seed -> container.refreshDiscover(mood, seed) },
+                        saveReadingListEntry = { draft ->
+                            runCatching {
+                                container.runInAppScope {
+                                    container.readingListRepository.save(draft)
+                                }
+                            }.getOrNull()
+                        },
+                        setNextUp = { id, nextUp ->
+                            container.runInAppScope {
+                                container.readingListRepository.setNextUp(id, nextUp)
+                            }
+                        },
+                        onPendingChange = { container.requestCaptureSync() },
+                        isOnline = { NetworkStatus.isOnline(container.applicationContext) },
                     )
                 }
 

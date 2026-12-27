@@ -64,6 +64,7 @@ import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
+import page.nostos.app.navigation.DiscoverRoute
 import page.nostos.app.navigation.DocumentRoute
 import page.nostos.app.navigation.DocumentsRoute
 import page.nostos.app.navigation.DownloadsRoute
@@ -102,6 +103,8 @@ import page.nostos.app.ui.components.NostosNavigationRail
 import page.nostos.app.ui.components.ScreenMotion
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
+import page.nostos.app.ui.discover.DiscoverScreen
+import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.screens.book.BookPageUiActions
@@ -269,6 +272,10 @@ private fun AppNavHost(
     val writingsSupported by
         remember(container) {
             container.serverFeatures.observeSupports(ServerFeatures.WRITINGS)
+        }.collectAsStateWithLifecycle(initialValue = false)
+    val discoverSupported by
+        remember(container) {
+            container.serverFeatures.observeSupports(ServerFeatures.DISCOVER)
         }.collectAsStateWithLifecycle(initialValue = false)
     val isSignedIn = launchState is LaunchState.Home
     val visibleDestinations =
@@ -713,6 +720,10 @@ private fun AppNavHost(
                                         },
                                         onOpenCapture = { navController.navigate(CaptureRoute()) },
                                         onOpenToRead = { navController.navigate(ToReadRoute) },
+                                        discoverSupported = discoverSupported,
+                                        onOpenDiscover = {
+                                            navController.navigate(DiscoverRoute) { launchSingleTop = true }
+                                        },
                                     )
                                 }
                             }
@@ -743,6 +754,10 @@ private fun AppNavHost(
                                                 onDownloadCollection = viewModel::downloadCollection,
                                                 onRemoveCollectionDownloads = viewModel::removeCollectionDownloads,
                                                 onOpenToRead = { navController.navigate(ToReadRoute) },
+                                                discoverSupported = discoverSupported,
+                                                onOpenDiscover = {
+                                                    navController.navigate(DiscoverRoute) { launchSingleTop = true }
+                                                },
                                                 onFavouritesToggle = viewModel::toggleFavourites,
                                                 onUnsortedToggle = viewModel::toggleUnsorted,
                                                 onFormatToggle = viewModel::toggleFormat,
@@ -951,6 +966,10 @@ private fun AppNavHost(
                                     onOpenScanner = viewModel::openEditScanner,
                                     onCloseScanner = viewModel::closeEditScanner,
                                     onBarcodeScanned = viewModel::onEditBarcodeScanned,
+                                    discoverSupported = discoverSupported,
+                                    onOpenDiscover = {
+                                        navController.navigate(DiscoverRoute) { launchSingleTop = true }
+                                    },
                                     onAddBookForAcquire = { acquire ->
                                         viewModel.closeAcquire()
                                         navController.navigate(
@@ -964,6 +983,38 @@ private fun AppNavHost(
                                         )
                                     },
                                 )
+                            }
+
+                            composable<DiscoverRoute> {
+                                if (discoverSupported) {
+                                    val viewModel: DiscoverViewModel = viewModel(factory = factory)
+                                    val state by viewModel.state.collectAsStateWithLifecycle()
+                                    DiscoverScreen(
+                                        state = state,
+                                        onBack = { navController.popBackStack() },
+                                        onSelectMood = viewModel::selectMood,
+                                        onRefresh = viewModel::refreshPicks,
+                                        onOpenTune = viewModel::openTune,
+                                        onCloseTune = viewModel::closeTune,
+                                        onSetUseLibrary = viewModel::setUseLibrary,
+                                        onSetUseNotes = viewModel::setUseNotes,
+                                        onSetIncludeShelves = viewModel::setIncludeShelves,
+                                        onSetInstantOnly = viewModel::setInstantOnly,
+                                        onSetIncludeAudio = viewModel::setIncludeAudio,
+                                        onToggleCollectionExcluded = viewModel::toggleCollectionExcluded,
+                                        onResetPreferences = viewModel::resetPreferences,
+                                        onSavePick = viewModel::savePick,
+                                        onDismissPick = viewModel::dismiss,
+                                        onOpenBook = { bookId ->
+                                            navController.navigate(BookRoute(bookId)) { launchSingleTop = true }
+                                        },
+                                        onOpenToRead = {
+                                            navController.navigate(ToReadRoute) { launchSingleTop = true }
+                                        },
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) { navController.popBackStack() }
+                                }
                             }
 
                             composable<CaptureRoute> { entry ->

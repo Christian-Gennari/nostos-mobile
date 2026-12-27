@@ -1059,6 +1059,51 @@ class NostosApi(
             readJson<WorkSuggestionsResponse>(response).books
         }
 
+    /** Reads the Discover reading table for [mood] and [seed]. */
+    suspend fun discover(
+        mood: String,
+        seed: Int,
+    ): DiscoverResponseDto =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/discover") {
+                    parameter("mood", mood)
+                    parameter("seed", seed)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Updates only the given Discover tuning fields and returns the saved preferences. */
+    suspend fun updateDiscoverPreferences(request: UpdateDiscoverPreferencesRequest): DiscoverPreferencesDto =
+        call {
+            val response =
+                authenticatedJson("PUT", "/mobile/v1/discover/preferences") {
+                    setBody(request)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Dismisses one Discover pick; the server answers 204. */
+    suspend fun dismissDiscover(key: String) {
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/discover/dismiss") {
+                    setBody(DiscoverDismissRequest(key = key))
+                }
+            checkStatus(response)
+        }
+    }
+
+    /** Resets Discover preferences and dismissed picks, returning the defaults. */
+    suspend fun resetDiscover(): DiscoverPreferencesDto =
+        call {
+            val response = authenticatedPost("/mobile/v1/discover/reset") {}
+            checkStatus(response)
+            readJson(response)
+        }
+
     /** Looks up book metadata for [isbn] on the paired server. */
     suspend fun lookupIsbn(isbn: String): IsbnLookupResponse =
         call {

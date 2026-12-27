@@ -107,6 +107,8 @@ fun ToReadScreen(
     onOpenScanner: () -> Unit = {},
     onCloseScanner: () -> Unit = {},
     onBarcodeScanned: (String) -> Unit = {},
+    discoverSupported: Boolean = false,
+    onOpenDiscover: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     Box(
@@ -134,6 +136,8 @@ fun ToReadScreen(
                     ToReadHeader(
                         onBack = onBack,
                         onAdd = onAdd,
+                        discoverSupported = discoverSupported,
+                        onOpenDiscover = onOpenDiscover,
                     )
                 }
                 if (state.failures.isNotEmpty()) {
@@ -318,6 +322,8 @@ private fun ToReadSectionHeading(
 private fun ToReadHeader(
     onBack: () -> Unit,
     onAdd: () -> Unit,
+    discoverSupported: Boolean,
+    onOpenDiscover: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         BackButton(onClick = onBack)
@@ -329,6 +335,14 @@ private fun ToReadHeader(
                 text = stringResource(R.string.toread_title),
                 modifier = Modifier.weight(1f),
             )
+            if (discoverSupported) {
+                NostosTopBarIconButton(
+                    painter = painterResource(R.drawable.ic_binoculars),
+                    contentDescription = stringResource(R.string.discover_title),
+                    onClick = onOpenDiscover,
+                    modifier = Modifier.testTag("toread-open-discover"),
+                )
+            }
             NostosTopBarIconButton(
                 painter = painterResource(R.drawable.ic_plus),
                 contentDescription = stringResource(R.string.toread_add),

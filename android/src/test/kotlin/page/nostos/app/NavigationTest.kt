@@ -6,6 +6,7 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -77,6 +78,9 @@ class NavigationTest {
     @Volatile
     private var writingsEnabled = false
 
+    @Volatile
+    private var discoverEnabled = false
+
     private class FakePairingGateway : PairingGateway {
         var accountId: String? = null
 
@@ -114,6 +118,7 @@ class NavigationTest {
     @Before
     fun setUp() {
         writingsEnabled = false
+        discoverEnabled = false
         context
             .getSharedPreferences("nostos_session", Application.MODE_PRIVATE)
             .edit()
@@ -141,13 +146,21 @@ class NavigationTest {
             when (request.url.encodedPath) {
                 "/mobile/v1/capabilities" -> {
                     val features =
-                        if (writingsEnabled) {
-                            """"pairing","topics","annotations","progress","files","library","collections","account","writings""""
-                        } else {
-                            """"pairing","topics","annotations","progress","files","library","collections","account""""
-                        }
+                        buildList {
+                            addAll(listOf("pairing", "topics", "annotations", "progress", "files", "library", "collections", "account"))
+                            if (writingsEnabled) add("writings")
+                            if (discoverEnabled) add("discover")
+                        }.joinToString(",") { "\"$it\"" }
                     respond(
                         """{"protocol":"1","server_version":"1.4.2","features":[$features]}""",
+                        HttpStatusCode.OK,
+                        json,
+                    )
+                }
+
+                "/mobile/v1/discover" -> {
+                    respond(
+                        """{"preferences":{"use_library":true,"use_notes":true,"include_shelves":true,"instant_only":false,"include_audio":true,"excluded_collection_ids":[],"dismissed_count":0},"mood":"all","library_book_count":1,"using_library_signals":true,"spotlight":{"key":"k1","title":"Discover Pick","author":"Author","format_label":"Ebook","media_kind":"ebook","source_label":"Editorial shelf","why":"Why this book","signal":"Beside Middlemarch","recommended_by":"Editors"},"table":[],"waiting_on_shelves":[],"collections":[]}""",
                         HttpStatusCode.OK,
                         json,
                     )
@@ -495,5 +508,86 @@ class NavigationTest {
         composeRule.onNodeWithText(strings.getString(R.string.pairing_use_another_server)).performClick()
         waitForText(strings.getString(R.string.connect_tagline))
         composeRule.onNodeWithText(strings.getString(R.string.connect_tagline)).assertIsDisplayed()
+    }
+
+    @Test
+    fun discoverEntryPointsAreHiddenWhenCapabilitiesLackDiscover() {
+        discoverEnabled = false
+        val container =
+            createContainer(
+                FakePairingGateway(),
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.home_first_run_title))
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            container.syncStatus.value.lastSuccessAtMillis != null
+        }
+        composeRule.onNodeWithTag("home-open-discover").assertDoesNotExist()
+
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
+        waitForText(strings.getString(R.string.library_filter_on_phone))
+        composeRule.onNodeWithTag("library-toolbar-menu").performClick()
+        composeRule.onNodeWithTag("library-open-discover").assertDoesNotExist()
+        composeRule.onNodeWithTag("library-open-to-read").performClick()
+        waitForText(strings.getString(R.string.toread_title))
+        composeRule.onNodeWithTag("toread-open-discover").assertDoesNotExist()
+    }
+
+    @Test
+    fun discoverEntryPointsAppearOnlyWithDiscoverFeatureAndOpenTheScreen() {
+        discoverEnabled = true
+        val container =
+            createContainer(
+                FakePairingGateway(),
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+        }
+        composeRule.setContent { NostosApp(container) }
+        waitForText(strings.getString(R.string.home_first_run_title))
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("home-open-discover").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("home-open-discover").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("discover-list").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(strings.getString(R.string.discover_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.discover_mood_all)).assertIsDisplayed()
+
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
+        waitForText(strings.getString(R.string.home_first_run_title))
+
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
+        waitForText(strings.getString(R.string.library_filter_on_phone))
+        composeRule.onNodeWithTag("library-toolbar-menu").performClick()
+        composeRule.onNodeWithTag("library-open-discover").assertIsDisplayed()
+        composeRule.onNodeWithTag("library-open-to-read").performClick()
+        waitForText(strings.getString(R.string.toread_title))
+        composeRule.onNodeWithTag("toread-open-discover").assertIsDisplayed().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("discover-list").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

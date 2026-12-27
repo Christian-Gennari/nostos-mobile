@@ -127,6 +127,8 @@ fun LibraryScreen(
     onDownloadCollection: (String) -> Unit = {},
     onRemoveCollectionDownloads: (String) -> Unit = {},
     onOpenToRead: () -> Unit = {},
+    discoverSupported: Boolean = false,
+    onOpenDiscover: () -> Unit = {},
     onFavouritesToggle: () -> Unit = {},
     onUnsortedToggle: () -> Unit = {},
     onFormatToggle: (String) -> Unit = {},
@@ -216,6 +218,8 @@ fun LibraryScreen(
                                 onDownloadCollection = onDownloadCollection,
                                 onRemoveCollectionDownloads = onRemoveCollectionDownloads,
                                 onOpenToRead = onOpenToRead,
+                                discoverSupported = discoverSupported,
+                                onOpenDiscover = onOpenDiscover,
                                 onFavouritesToggle = onFavouritesToggle,
                                 onUnsortedToggle = onUnsortedToggle,
                                 onFormatToggle = onFormatToggle,
@@ -276,6 +280,8 @@ fun LibraryScreen(
                                 onDownloadCollection = onDownloadCollection,
                                 onRemoveCollectionDownloads = onRemoveCollectionDownloads,
                                 onOpenToRead = onOpenToRead,
+                                discoverSupported = discoverSupported,
+                                onOpenDiscover = onOpenDiscover,
                                 onFavouritesToggle = onFavouritesToggle,
                                 onUnsortedToggle = onUnsortedToggle,
                                 onFormatToggle = onFormatToggle,
@@ -581,6 +587,8 @@ private fun LibraryHeader(
     onDownloadCollection: (String) -> Unit,
     onRemoveCollectionDownloads: (String) -> Unit,
     onOpenToRead: () -> Unit,
+    discoverSupported: Boolean,
+    onOpenDiscover: () -> Unit,
     onFavouritesToggle: () -> Unit,
     onUnsortedToggle: () -> Unit,
     onFormatToggle: (String) -> Unit,
@@ -612,6 +620,8 @@ private fun LibraryHeader(
                 onEnterSelection = onEnterSelection,
                 onManageCollections = onManageCollections,
                 onOpenToRead = onOpenToRead,
+                discoverSupported = discoverSupported,
+                onOpenDiscover = onOpenDiscover,
                 onOpenDownloads = onOpenDownloads,
                 onDownloadCollection = onDownloadCollection,
                 onRemoveCollectionDownloads = onRemoveCollectionDownloads,
@@ -757,6 +767,8 @@ private fun LibraryOverflowMenu(
     onEnterSelection: () -> Unit,
     onManageCollections: () -> Unit,
     onOpenToRead: () -> Unit,
+    discoverSupported: Boolean,
+    onOpenDiscover: () -> Unit,
     onOpenDownloads: () -> Unit,
     onDownloadCollection: (String) -> Unit,
     onRemoveCollectionDownloads: (String) -> Unit,
@@ -825,6 +837,13 @@ private fun LibraryOverflowMenu(
                 onClick = choose(onOpenToRead),
                 modifier = Modifier.testTag("library-open-to-read"),
             )
+            if (discoverSupported) {
+                NostosMenuItem(
+                    text = stringResource(R.string.discover_title),
+                    onClick = choose(onOpenDiscover),
+                    modifier = Modifier.testTag("library-open-discover"),
+                )
+            }
             NostosMenuItem(
                 text = stringResource(R.string.library_open_downloads),
                 onClick = choose(onOpenDownloads),

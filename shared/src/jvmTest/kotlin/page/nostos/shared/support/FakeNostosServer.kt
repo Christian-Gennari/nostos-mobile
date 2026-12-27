@@ -31,6 +31,12 @@ import page.nostos.shared.protocol.CreateBookResponse
 import page.nostos.shared.protocol.CreateCollectionRequest
 import page.nostos.shared.protocol.CreateTopicKindRequest
 import page.nostos.shared.protocol.CreateWritingRequest
+import page.nostos.shared.protocol.DiscoverCollectionOptionDto
+import page.nostos.shared.protocol.DiscoverDismissRequest
+import page.nostos.shared.protocol.DiscoverPickDto
+import page.nostos.shared.protocol.DiscoverPreferencesDto
+import page.nostos.shared.protocol.DiscoverResponseDto
+import page.nostos.shared.protocol.DiscoverShelfPickDto
 import page.nostos.shared.protocol.IsbnLookupResponse
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
@@ -61,6 +67,7 @@ import page.nostos.shared.protocol.TopicsResponse
 import page.nostos.shared.protocol.TopicsSyncRequest
 import page.nostos.shared.protocol.TopicsSyncResponse
 import page.nostos.shared.protocol.UpdateCollectionRequest
+import page.nostos.shared.protocol.UpdateDiscoverPreferencesRequest
 import page.nostos.shared.protocol.UpdateTopicKindRequest
 import page.nostos.shared.protocol.UploadCompleteResponse
 import page.nostos.shared.protocol.UploadCreateRequest
@@ -338,7 +345,38 @@ class FakeNostosServer(
             "isbn_lookup",
             "read_aloud",
             "read_along",
+            "discover",
         )
+
+    /** The version `GET /mobile/v1/capabilities` advertises. */
+    var capabilitiesServerVersion: String = "1.0.0"
+
+    /** Discover preferences the server stores and returns. */
+    var discoverPreferences: DiscoverPreferencesDto = DiscoverPreferencesDto()
+
+    /** Discover pick keys the server has dismissed. */
+    val discoverDismissedKeys: MutableList<String> = mutableListOf()
+
+    /** Optional complete answer override for `GET /mobile/v1/discover`. */
+    var discoverOverride: ((String, Int) -> DiscoverResponseDto?)? = null
+
+    /** The Discover pick the next `GET /mobile/v1/discover` returns as spotlight. */
+    var discoverSpotlight: DiscoverPickDto? = null
+
+    /** The Discover picks the next `GET /mobile/v1/discover` returns in its table. */
+    var discoverTable: List<DiscoverPickDto> = emptyList()
+
+    /** The waiting-on-shelves picks the next `GET /mobile/v1/discover` returns. */
+    var discoverWaitingOnShelves: List<DiscoverShelfPickDto> = emptyList()
+
+    /** The collection options the next `GET /mobile/v1/discover` returns. */
+    var discoverCollections: List<DiscoverCollectionOptionDto> = emptyList()
+
+    /** Book count reported by `GET /mobile/v1/discover`. */
+    var discoverLibraryBookCount: Int = 0
+
+    /** Whether `GET /mobile/v1/discover` reports using library signals. */
+    var discoverUsingLibrarySignals: Boolean = true
 
     /** The status `GET /mobile/v1/read-aloud/status` answers. */
     var readAloudStatus: page.nostos.shared.protocol.ReadAloudStatusDto =
@@ -464,6 +502,15 @@ class FakeNostosServer(
         writingNotes.clear()
         uploads.clear()
         isbnMetadata.clear()
+        discoverPreferences = DiscoverPreferencesDto()
+        discoverDismissedKeys.clear()
+        discoverOverride = null
+        discoverSpotlight = null
+        discoverTable = emptyList()
+        discoverWaitingOnShelves = emptyList()
+        discoverCollections = emptyList()
+        discoverLibraryBookCount = 0
+        discoverUsingLibrarySignals = true
         isbnLookupUnavailable = false
         libraryVersion = 0
         fileVersionCounter = 0
@@ -761,7 +808,7 @@ class FakeNostosServer(
                 200,
                 CapabilitiesResponse(
                     protocol = "1",
-                    serverVersion = "1.0.0",
+                    serverVersion = capabilitiesServerVersion,
                     features = capabilitiesFeatures,
                 ),
                 CapabilitiesResponse.serializer(),
@@ -891,6 +938,22 @@ class FakeNostosServer(
                 readAlongMapRoute(request, path)
             }
 
+            method == "GET" && path == "/mobile/v1/discover" -> {
+                discoverGet(request)
+            }
+
+            method == "PUT" && path == "/mobile/v1/discover/preferences" -> {
+                discoverUpdatePreferences(request)
+            }
+
+            method == "POST" && path == "/mobile/v1/discover/dismiss" -> {
+                discoverDismiss(request)
+            }
+
+            method == "POST" && path == "/mobile/v1/discover/reset" -> {
+                discoverReset()
+            }
+
             method == "GET" && path == "/mobile/v1/reading-list" -> {
                 readingListGet()
             }
@@ -1003,6 +1066,70 @@ class FakeNostosServer(
                 FakeResponse(404)
             }
         }
+    }
+
+    // ---- discover ----------------------------------------------------------
+
+    private fun discoverGet(request: FakeRequest): FakeResponse {
+        val mood = request.query["mood"]?.takeIf { it.isNotBlank() } ?: "all"
+        val seed = request.query["seed"]?.toIntOrNull() ?: 0
+        val override = discoverOverride?.invoke(mood, seed)
+        if (override != null) {
+            return json(200, override, DiscoverResponseDto.serializer())
+        }
+        val dismissed = discoverDismissedKeys.toSet()
+        val spotlight = discoverSpotlight?.takeIf { it.key !in dismissed }
+        val table = discoverTable.filter { it.key !in dismissed }
+        val response =
+            DiscoverResponseDto(
+                preferences = discoverPreferences,
+                mood = mood,
+                libraryBookCount = discoverLibraryBookCount,
+                usingLibrarySignals = discoverUsingLibrarySignals,
+                spotlight = spotlight,
+                table = table,
+                waitingOnShelves = discoverWaitingOnShelves,
+                collections = discoverCollections,
+            )
+        return json(200, response, DiscoverResponseDto.serializer())
+    }
+
+    private fun discoverUpdatePreferences(request: FakeRequest): FakeResponse {
+        val body =
+            decode(request, UpdateDiscoverPreferencesRequest.serializer())
+                ?: return errorJson(400, "request body is required")
+        val current = discoverPreferences
+        discoverPreferences =
+            current.copy(
+                useLibrary = body.useLibrary ?: current.useLibrary,
+                useNotes = body.useNotes ?: current.useNotes,
+                includeShelves = body.includeShelves ?: current.includeShelves,
+                instantOnly = body.instantOnly ?: current.instantOnly,
+                includeAudio = body.includeAudio ?: current.includeAudio,
+                excludedCollectionIds =
+                    body.excludedCollectionIds ?: current.excludedCollectionIds,
+            )
+        return json(200, discoverPreferences, DiscoverPreferencesDto.serializer())
+    }
+
+    private fun discoverDismiss(request: FakeRequest): FakeResponse {
+        val body =
+            decode(request, DiscoverDismissRequest.serializer())
+                ?: return errorJson(400, "request body is required")
+        val key = body.key.trim()
+        if (key.isEmpty()) return errorJson(400, "key is required")
+        if (key !in discoverDismissedKeys) {
+            discoverDismissedKeys += key
+            discoverPreferences =
+                discoverPreferences.copy(dismissedCount = discoverPreferences.dismissedCount + 1)
+        }
+        return FakeResponse(204)
+    }
+
+    private fun discoverReset(): FakeResponse {
+        discoverDismissedKeys.clear()
+        discoverPreferences = DiscoverPreferencesDto()
+        return json(200, discoverPreferences, DiscoverPreferencesDto.serializer())
     }
 
     // ---- writings ----------------------------------------------------------
@@ -1163,6 +1290,7 @@ class FakeNostosServer(
                         path == "/mobile/v1/library" ||
                         path == "/mobile/v1/collections" ||
                         path == "/mobile/v1/reading-list" ||
+                        path == "/mobile/v1/discover" ||
                         path == "/mobile/v1/writings" ||
                         path.matches(Regex("/mobile/v1/writings/[^/]+")) ||
                         path.matches(Regex("/mobile/v1/writings/[^/]+/notes")) ||
@@ -1191,6 +1319,8 @@ class FakeNostosServer(
                             path == "/mobile/v1/read-aloud/speech" ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/prepare")) ||
                             path == "/mobile/v1/reading-list" ||
+                            path == "/mobile/v1/discover/dismiss" ||
+                            path == "/mobile/v1/discover/reset" ||
                             path == "/mobile/v1/books" ||
                             path == "/mobile/v1/collections" ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/file/uploads")) ||
@@ -1203,6 +1333,7 @@ class FakeNostosServer(
                 method == "PUT" &&
                     (
                         path == "/mobile/v1/reading-list/order" ||
+                            path == "/mobile/v1/discover/preferences" ||
                             path.matches(Regex("/mobile/v1/reading-list/[^/]+/link")) ||
                             path == "/mobile/v1/topics/kind" ||
                             path.matches(Regex("/mobile/v1/topics/[^/]+/description")) ||

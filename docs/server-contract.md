@@ -52,7 +52,7 @@ A change to any of them changes the library revision and page ETag.
 The paired phone protocol adds these features, in order, after the existing
 ones: `book_edit`, `book_delete`, `cover_write`, `collections_write`,
 `editions_write`, `topics_write`, `topic_kinds_write`, `reading_list_link`,
-`assistant_voice`, `writings`, `isbn_lookup`. The app does not require them to pair; it
+`assistant_voice`, `writings`, `isbn_lookup` and `discover`. The app does not require them to pair; it
 reads the stored feature list and refuses to queue an edit the server does not
 advertise.
 
@@ -220,6 +220,53 @@ metadata is found and 503 when the metadata services are unavailable.
 
 The app calls this route when the server advertises the feature and the phone
 is online. Without the feature or offline it keeps its Open Library lookup.
+
+## Discover
+
+`discover` adds the paired-phone Discover reading table. The app does not
+require it to pair; its entry points appear only when the stored capabilities
+list `discover`.
+
+- `GET /mobile/v1/discover?mood={all|short|atmospheric|essays|audio}&seed={int}`
+  answers `snake_case` JSON: `preferences` (`use_library`, `use_notes`,
+  `include_shelves`, `instant_only`, `include_audio`,
+  `excluded_collection_ids`, `dismissed_count`), `mood`, `library_book_count`,
+  `using_library_signals`, `spotlight`, `table`, `waiting_on_shelves` and
+  `collections` (`{ id, name, book_count }`). Picks carry `key`, `title`,
+  `author`, `isbn`, `published_date`, `length_label`, `format_label`,
+  `media_kind`, `source_label`, `why`, `signal`, `recommended_by`,
+  `is_instant_download`, `provider_id`, `external_id`, `cover_url`,
+  `reading_list_entry_id`, `reading_list_tier` and `owned_book_id`. Shelf picks
+  carry `kind`, `title`, `author`, `why`, `origin_label`,
+  `reading_list_entry_id`, `book_id`, `cover_url`, `cover_version` and
+  `format`. Cover URLs are already rewritten to same-origin
+  `/mobile/v1/books/{id}/cover` or
+  `/mobile/v1/discover/providers/{providerId}/items/{externalId}/cover`.
+- `PUT /mobile/v1/discover/preferences` takes a nullable update (`use_library`,
+  `use_notes`, `include_shelves`, `instant_only`, `include_audio`,
+  `excluded_collection_ids`) and returns the full preferences.
+- `POST /mobile/v1/discover/dismiss` `{ "key": "..." }` answers `204 No
+  Content`.
+- `POST /mobile/v1/discover/reset` with an empty body restores defaults and
+  clears dismissed picks, returning the preferences.
+- `GET /mobile/v1/discover/providers/{providerId}/items/{externalId}/cover`
+  returns image bytes and uses the normal mobile Bearer token. The app loads
+  covers only from same-origin `/mobile/v1/...` paths through the shared
+  authenticated OkHttp client, preserving the path's existing encoding and
+  rejecting third-party absolute URLs.
+
+Snapshots per mood, tuning preferences and the outbound `PREFERENCES`,
+`DISMISS` and `RESET` rows live in `CaptureDatabase` (`nostos-capture.db`,
+schema version 5; migration 4→5). The screen reads only the local database.
+Dismissing a pick removes it from cached snapshots and queues its key; tuning
+changes merge into one pending preference patch; reset clears pending tuning
+and dismissals and queues a reset. Sync drains `RESET` → `PREFERENCES` →
+`DISMISS`, removing only confirmed generations; a 404 or 405 for an older
+server drops that row quietly while other errors keep it for retry. Refresh
+stores the snapshot and server preferences in one transaction, but pending
+local tuning wins until it confirms. The app also refreshes
+`server_account.features` and `serverVersion` on each sync round so already
+paired devices pick up `discover` without pairing again.
 
 ## Rules
 

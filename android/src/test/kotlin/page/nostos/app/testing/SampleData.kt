@@ -574,10 +574,38 @@ class TestCoverImageProvider : CoverImageProvider {
         }
     }
 
+    @Composable
+    override fun CoverImageFromPath(
+        path: String?,
+        cacheKey: String,
+        widthPx: Int,
+        contentDescription: String?,
+        modifier: Modifier,
+    ) {
+        val bookId = remember(path, cacheKey) { bookIdFromCoverPath(path) }
+        val bitmap = remember(bookId) { bookId?.let(::loadBitmap) }
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = contentDescription,
+                modifier = modifier,
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+
     private fun loadBitmap(bookId: String): ImageBitmap? {
         val asset = SampleData.coverAsset(bookId) ?: return null
         val stream = javaClass.classLoader?.getResourceAsStream("covers/$asset.jpg") ?: return null
         return stream.use { BitmapFactory.decodeStream(it)?.asImageBitmap() }
+    }
+
+    private fun bookIdFromCoverPath(path: String?): String? {
+        val value = path?.trim().orEmpty()
+        if (!value.startsWith("/mobile/v1/")) return null
+        val match = Regex("/mobile/v1/books/([^/?]+)/cover").find(value) ?: return null
+        val raw = match.groupValues[1]
+        return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
     }
 }
 

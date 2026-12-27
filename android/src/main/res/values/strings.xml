@@ -1671,4 +1671,61 @@
         <item quantity="one">" · %1$d already there"</item>
         <item quantity="other">" · %1$d already there"</item>
     </plurals>
+
+    <!-- Discover -->
+    <string name="discover_title">Discover</string>
+    <string name="discover_tune_preferences">Tune preferences</string>
+    <string name="discover_refresh_picks">Refresh picks</string>
+    <string name="discover_updating">Updating…</string>
+    <string name="discover_subtitle_library">Tuned around your library</string>
+    <string name="discover_subtitle_fresh">Fresh-start picks</string>
+    <string name="discover_mood_all">All</string>
+    <string name="discover_mood_short">Short &amp; focused</string>
+    <string name="discover_mood_atmospheric">Atmospheric</string>
+    <string name="discover_mood_essays">Essays &amp; ideas</string>
+    <string name="discover_mood_audio">Audiobooks</string>
+    <string name="discover_start_here">START HERE</string>
+    <string name="discover_spotlight_kicker">START HERE · %1$s</string>
+    <string name="discover_instant_download">Instant download</string>
+    <string name="discover_save_next_up">Save to Next up</string>
+    <string name="discover_save_someday">Save to Someday</string>
+    <string name="discover_in_next_up">In Next up</string>
+    <string name="discover_in_someday">In Someday</string>
+    <string name="discover_dismiss_pick">Not for me</string>
+    <string name="discover_more_on_the_table">More on the table</string>
+    <string name="discover_waiting_on_shelves">Waiting on your shelves</string>
+    <string name="discover_empty_title">No picks match these filters</string>
+    <string name="discover_empty_body">Try loosening your tuning preferences or resetting dismissed picks.</string>
+    <string name="discover_reset_preferences">Reset preferences</string>
+    <string name="discover_reset_to_defaults">Reset to defaults</string>
+    <string name="discover_reset_title">Reset Discover preferences?</string>
+    <string name="discover_reset_body">This restores the default tuning and brings back dismissed picks.</string>
+    <string name="discover_reset_confirm">Reset</string>
+    <string name="discover_offline_title">Discover needs a connection</string>
+    <string name="discover_offline_body">Connect to your server to get your first picks.</string>
+    <string name="discover_offline_notice">Saved picks stay on this phone. Connect to refresh.</string>
+    <string name="discover_loading">Setting the reading table…</string>
+    <string name="discover_open_to_read">Open To read</string>
+    <string name="discover_tune_title">Tune Discover</string>
+    <string name="discover_tune_close">Close</string>
+    <string name="discover_tune_lens">Lens</string>
+    <string name="discover_lens_library">Your library</string>
+    <string name="discover_lens_fresh">Fresh start</string>
+    <string name="discover_tune_use_notes">Reading notes</string>
+    <string name="discover_tune_use_notes_hint">Shape picks from your highlights and Brain topics.</string>
+    <string name="discover_tune_include_shelves">Waiting on shelves</string>
+    <string name="discover_tune_include_shelves_hint">Bring back unread and To read books.</string>
+    <string name="discover_tune_instant_only">Instant downloads only</string>
+    <string name="discover_tune_instant_only_hint">Show only books you can start right away.</string>
+    <string name="discover_tune_include_audio">Audiobooks</string>
+    <string name="discover_tune_include_audio_hint">Let listening editions appear in your picks.</string>
+    <string name="discover_tune_exclude_collections">Exclude collections</string>
+    <string name="discover_tune_exclude_collections_hint">Keep shelves like work or reference out of your picks.</string>
+    <plurals name="discover_tune_dismissed">
+        <item quantity="one">%1$d dismissed</item>
+        <item quantity="other">%1$d dismissed</item>
+    </plurals>
+    <string name="discover_tune_live">Changes apply live</string>
+    <string name="discover_save_failed">Could not save that book. Try again.</string>
+    <string name="discover_offline_notice_empty">You are offline. Discover picks load from your server.</string>
 </resources>

@@ -606,22 +606,52 @@ class SyncEngine(
     }
 
     private suspend fun ensureAccount(session: page.nostos.shared.auth.Session?) {
-        if (db.serverAccountDao().count() > 0) return
-        val capabilities = api.capabilities()
+        val existing = db.serverAccountDao().get()
+        val capabilities =
+            try {
+                api.capabilities()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: NostosError) {
+                // An already-paired server that cannot be reached keeps its
+                // stored features; the rest of the sync round reports offline.
+                if (existing != null) return
+                throw error
+            }
         val now = clock.nowMillis()
-        db.writeTransaction {
-            db.serverAccountDao().upsert(
-                ServerAccountEntity(
-                    origin = session?.origin ?: api.baseUrl,
-                    deviceName = session?.deviceName,
-                    serverVersion = capabilities.serverVersion,
-                    protocol = capabilities.protocol,
-                    features = capabilities.features.sorted().joinToString(","),
-                    state = AccountStates.SIGNED_IN,
-                    clockOffsetMillis = 0L,
-                    pairedAtMillis = now,
-                ),
-            )
+        val features = capabilities.features.sorted().joinToString(",")
+        if (existing == null) {
+            db.writeTransaction {
+                db.serverAccountDao().upsert(
+                    ServerAccountEntity(
+                        origin = session?.origin ?: api.baseUrl,
+                        deviceName = session?.deviceName,
+                        serverVersion = capabilities.serverVersion,
+                        protocol = capabilities.protocol,
+                        features = features,
+                        state = AccountStates.SIGNED_IN,
+                        clockOffsetMillis = 0L,
+                        pairedAtMillis = now,
+                    ),
+                )
+            }
+            return
+        }
+        if (existing.serverVersion != capabilities.serverVersion ||
+            existing.protocol != capabilities.protocol ||
+            existing.features != features
+        ) {
+            db.writeTransaction {
+                // Copy the latest row so state, clock offset and pairing time stay.
+                val latest = db.serverAccountDao().get() ?: return@writeTransaction
+                db.serverAccountDao().upsert(
+                    latest.copy(
+                        serverVersion = capabilities.serverVersion,
+                        protocol = capabilities.protocol,
+                        features = features,
+                    ),
+                )
+            }
         }
     }
 
