@@ -90,6 +90,49 @@ internal fun coverUrl(
     return "$base/mobile/v1/books/$encoded/cover?width=${widthPx.coerceAtLeast(1)}"
 }
 
+/**
+ * Resolves a same-origin `/mobile/v1/...` cover path to a full URL. The path
+ * keeps its existing percent-encoding exactly: it is appended as sent by the
+ * server, never encoded again. Third-party absolute URLs, protocol-relative
+ * paths and anything outside `/mobile/v1/` return null.
+ */
+internal fun coverUrlFromPath(
+    origin: String,
+    path: String?,
+    widthPx: Int,
+): String? {
+    val raw = path?.trim().orEmpty()
+    if (raw.isEmpty()) return null
+    if (!raw.startsWith("/mobile/v1/")) return null
+    if (raw.startsWith("//") || raw.contains("://") || raw.contains('\\')) return null
+    if (raw.any { it.isWhitespace() || it.isISOControl() } || raw.contains('#')) return null
+    val base = origin.trimEnd('/')
+    val originUrl =
+        base.toHttpUrlOrNull() ?: return null
+    if (!isAllowedNetworkAddress(originUrl.scheme, originUrl.host)) return null
+    val query =
+        if (
+            raw.startsWith("/mobile/v1/books/") &&
+            raw.endsWith("/cover") &&
+            !raw.contains('?')
+        ) {
+            "?width=${widthPx.coerceAtLeast(1)}"
+        } else {
+            ""
+        }
+    val candidate = base + raw + query
+    val parsed = candidate.toHttpUrlOrNull() ?: return null
+    if (
+        parsed.scheme != originUrl.scheme ||
+        parsed.host != originUrl.host ||
+        parsed.port != originUrl.port
+    ) {
+        return null
+    }
+    if (!parsed.encodedPath.startsWith("/mobile/v1/")) return null
+    return candidate
+}
+
 /** The disk and memory cache key for a cover; it changes with the cover version. */
 internal fun coverCacheKey(
     bookId: String,

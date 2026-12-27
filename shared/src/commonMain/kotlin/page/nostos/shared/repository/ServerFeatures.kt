@@ -43,6 +43,9 @@ class ServerFeatures(
         /** The paired server has the dense read-along sync routes. */
         const val READ_ALONG = "read_along"
 
+        /** The paired server has the Discover reading table routes. */
+        const val DISCOVER = "discover"
+
         /** Parses the comma-separated sorted feature list stored on the account row. */
         fun parse(features: String?): Set<String> =
             features

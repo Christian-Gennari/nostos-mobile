@@ -138,7 +138,7 @@ class PerformanceTest {
             val emptyMs = (System.nanoTime() - emptyStart) / 1_000_000
             assertIs<SyncResult.Success>(empty)
             println("Empty sync: $emptyMs ms (${server.requestCount} requests)")
-            assertEquals(4, server.requestCount, "empty sync only checks the four cursors/revision")
+            assertEquals(5, server.requestCount, "empty sync checks capabilities and the four cursors/revision")
             assertEquals(0, device.database.outboxDao().count())
 
             // Warm each list query once, then measure it.

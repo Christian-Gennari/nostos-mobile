@@ -97,6 +97,8 @@ import page.nostos.shared.repository.AudioRepository
 import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
+import page.nostos.shared.repository.DiscoverMood
+import page.nostos.shared.repository.DiscoverRepository
 import page.nostos.shared.repository.EditionHandoff
 import page.nostos.shared.repository.EditionHandoffTarget
 import page.nostos.shared.repository.LibraryRepository
@@ -284,6 +286,8 @@ class AppContainer(
         private set
     lateinit var captureRepository: CaptureRepository
         private set
+    lateinit var discoverRepository: DiscoverRepository
+        private set
     lateinit var captureSyncEngine: CaptureSyncEngine
         private set
     lateinit var annotationRepository: AnnotationRepository
@@ -328,6 +332,7 @@ class AppContainer(
     private var editTriggerJob: Job? = null
     private var tombstoneWakeJob: Job? = null
     private var captureEditTriggerJob: Job? = null
+    private var discoverEditTriggerJob: Job? = null
     private var writingEditTriggerJob: Job? = null
     private var captureWakeJob: Job? = null
     private var statusJob: Job? = null
@@ -455,6 +460,7 @@ class AppContainer(
         editTriggerJob?.cancel()
         tombstoneWakeJob?.cancel()
         captureEditTriggerJob?.cancel()
+        discoverEditTriggerJob?.cancel()
         writingEditTriggerJob?.cancel()
         captureWakeJob?.cancel()
         if (::downloadManager.isInitialized) downloadManager.close()
@@ -525,10 +531,26 @@ class AppContainer(
                 annotations = annotationRepository,
                 clock = clock,
             )
-        captureSyncEngine = CaptureSyncEngine(database, captureDatabase, clock)
+        discoverRepository = DiscoverRepository(captureDatabase, clock)
+        captureSyncEngine =
+            CaptureSyncEngine(
+                database,
+                captureDatabase,
+                clock,
+                discoverRepository = discoverRepository,
+            )
         captureEditTriggerJob =
             scope.launch {
                 readingListRepository
+                    .observePendingCount()
+                    .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
+                    .collect { pending ->
+                        if (pending > 0) requestCaptureSync()
+                    }
+            }
+        discoverEditTriggerJob =
+            scope.launch {
+                discoverRepository
                     .observePendingCount()
                     .debounce(EDIT_SYNC_DEBOUNCE_MILLIS)
                     .collect { pending ->
@@ -807,6 +829,32 @@ class AppContainer(
         return captureSyncMutex.withLock {
             try {
                 captureSyncEngine.syncWritings(currentApi).syncedWritings
+            } catch (cancellation: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                false
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    /**
+     * Pushes queued Discover writes, then fetches fresh picks for [mood] and
+     * [seed] into the local database. False when offline or not paired.
+     */
+    suspend fun refreshDiscover(
+        mood: DiscoverMood,
+        seed: Int,
+    ): Boolean {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return false
+        if (home.reconnect != null) return false
+        val currentApi = api ?: return false
+        return captureSyncMutex.withLock {
+            try {
+                discoverRepository.pushPending(currentApi)
+                discoverRepository.refresh(currentApi, mood, seed)
+                true
             } catch (cancellation: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 false

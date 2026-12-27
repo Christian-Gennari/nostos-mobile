@@ -250,6 +250,16 @@ object NostosType {
             fontSize = 16.sp,
             lineHeight = 26.sp,
         )
+
+    /** Newsreader title for one editorial row or card. */
+    val cardTitle: TextStyle =
+        TextStyle(
+            fontFamily = NewsreaderFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 18.sp,
+            lineHeight = 23.sp,
+            letterSpacing = (-0.005).em,
+        )
 }
 
 internal val NostosTypography =

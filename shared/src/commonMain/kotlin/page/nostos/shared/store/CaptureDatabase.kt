@@ -25,8 +25,11 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
         CaptureStateEntity::class,
         WritingOutboxEntity::class,
         WritingFailureEntity::class,
+        DiscoverSnapshotEntity::class,
+        DiscoverPreferencesEntity::class,
+        DiscoverOutboxEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @ConstructedBy(CaptureDatabaseConstructor::class)
@@ -49,8 +52,14 @@ abstract class CaptureDatabase : RoomDatabase() {
 
     internal abstract fun writingFailureDao(): WritingFailureDao
 
+    internal abstract fun discoverSnapshotDao(): DiscoverSnapshotDao
+
+    internal abstract fun discoverPreferencesDao(): DiscoverPreferencesDao
+
+    internal abstract fun discoverOutboxDao(): DiscoverOutboxDao
+
     companion object {
-        const val VERSION: Int = 4
+        const val VERSION: Int = 5
         const val DATABASE_NAME: String = "nostos-capture.db"
 
         /** Adds stored reading-list suggestions, local dismissals and write refusals. */
@@ -118,7 +127,36 @@ abstract class CaptureDatabase : RoomDatabase() {
                 }
             }
 
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+        /** Adds the cached Discover snapshots, tuning preferences and outbox. */
+        val MIGRATION_4_5: Migration =
+            object : Migration(4, 5) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    val statements =
+                        listOf(
+                            "CREATE TABLE IF NOT EXISTS `discover_snapshots` (" +
+                                "`mood` TEXT NOT NULL, `seed` INTEGER NOT NULL, " +
+                                "`payloadJson` TEXT NOT NULL, `fetchedAtMillis` INTEGER NOT NULL, " +
+                                "PRIMARY KEY(`mood`))",
+                            "CREATE TABLE IF NOT EXISTS `discover_preferences` (" +
+                                "`id` INTEGER NOT NULL, `useLibrary` INTEGER NOT NULL, " +
+                                "`useNotes` INTEGER NOT NULL, `includeShelves` INTEGER NOT NULL, " +
+                                "`instantOnly` INTEGER NOT NULL, `includeAudio` INTEGER NOT NULL, " +
+                                "`excludedCollectionIdsJson` TEXT NOT NULL, " +
+                                "`dismissedCount` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, " +
+                                "PRIMARY KEY(`id`))",
+                            "CREATE TABLE IF NOT EXISTS `discover_outbox` (" +
+                                "`kind` TEXT NOT NULL, `entityId` TEXT NOT NULL, `payload` TEXT, " +
+                                "`generation` INTEGER NOT NULL, `queuedAtMillis` INTEGER NOT NULL, " +
+                                "PRIMARY KEY(`kind`, `entityId`))",
+                        )
+                    for (sql in statements) {
+                        connection.prepare(sql).use { statement -> statement.step() }
+                    }
+                }
+            }
+
+        val MIGRATIONS: Array<Migration> =
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
     }
 }
 

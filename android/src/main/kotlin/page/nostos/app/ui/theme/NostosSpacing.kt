@@ -127,6 +127,9 @@ object NostosSizes {
     val rowCoverWidth = 40.dp
     val suggestionCoverWidth = 28.dp
     val bookCoverWidth = 124.dp
+    val discoverSpotlightCoverWidth = 104.dp
+    val discoverRowCoverWidth = 64.dp
+    val discoverShelfCoverWidth = 40.dp
     val fabSize = 56.dp
     val fabCorner = 16.dp
 

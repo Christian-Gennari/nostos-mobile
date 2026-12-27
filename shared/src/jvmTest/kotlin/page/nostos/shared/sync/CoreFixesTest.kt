@@ -324,7 +324,7 @@ class CoreFixesTest {
                 device.annotations.save(
                     AnnotationDraft(bookId = bookId, selectedText = "Quote", content = "Create answer lost", cfiRange = cfi),
                 )
-            val annotationsRequestIndex = server.requestCount + 1
+            val annotationsRequestIndex = server.requestCount + 2
             server.cut = Cut(annotationsRequestIndex, CutKind.AfterSave)
             assertIs<SyncResult.Failed>(device.engine.syncNow())
             assertTrue(server.notesSnapshot().any { it.id == lostCreateNote }, "server saved the create before the cut")
@@ -367,7 +367,7 @@ class CoreFixesTest {
 
             // Topic delete after a create whose answer was lost.
             val lostCreateTopic = device.topics.save(TopicDraft(name = "Lost create topic"))
-            server.cut = Cut(server.requestCount, CutKind.AfterSave)
+            server.cut = Cut(server.requestCount + 1, CutKind.AfterSave)
             assertIs<SyncResult.Failed>(device.engine.syncNow())
             assertTrue(server.topicsSnapshot().any { it.id == lostCreateTopic })
             assertNull(

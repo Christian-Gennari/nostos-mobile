@@ -47,6 +47,9 @@ data class DocumentRoute(
 data object ToReadRoute
 
 @Serializable
+data object DiscoverRoute
+
+@Serializable
 data class CaptureRoute(
     val initialText: String? = null,
     val bookTitle: String? = null,

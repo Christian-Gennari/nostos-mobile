@@ -9,6 +9,7 @@ import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.ReadingListEntryDto
 import page.nostos.shared.protocol.SaveReadingListRequest
 import page.nostos.shared.protocol.UploadCreateRequest
+import page.nostos.shared.repository.DiscoverRepository
 import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.ReadingListAcquiredPayload
 import page.nostos.shared.repository.ReadingListLinkPayload
@@ -52,6 +53,7 @@ data class CaptureSyncOutcome(
     val createdBooks: Int = 0,
     val syncedReadingList: Boolean = false,
     val syncedWritings: Boolean = false,
+    val syncedDiscover: Boolean = false,
     val error: NostosError? = null,
     val outcome: CaptureStepOutcome = CaptureStepOutcome.Done,
 )
@@ -74,11 +76,27 @@ class CaptureSyncEngine(
     private val captureDb: CaptureDatabase,
     private val clock: LocalClock = LocalClock.System,
     private val random: Random = Random.Default,
+    private val discoverRepository: DiscoverRepository = DiscoverRepository(captureDb, clock),
 ) {
     private val mutex = Mutex()
 
     /** Creates queued books and syncs the To read list. */
     suspend fun syncAll(api: NostosApi): CaptureSyncOutcome = mutex.withLock { syncAllLocked(api) }
+
+    /** Pushes queued Discover preference, dismissal and reset writes. */
+    suspend fun syncDiscover(api: NostosApi): CaptureSyncOutcome =
+        mutex.withLock {
+            try {
+                discoverRepository.pushPending(api)
+                CaptureSyncOutcome(syncedDiscover = true, outcome = CaptureStepOutcome.Done)
+            } catch (error: NostosError) {
+                CaptureSyncOutcome(
+                    syncedDiscover = false,
+                    error = error,
+                    outcome = error.toStepOutcome(),
+                )
+            }
+        }
 
     /** Creates queued book metadata and syncs the To read list. */
     suspend fun syncReadingList(api: NostosApi): CaptureSyncOutcome =
@@ -177,7 +195,17 @@ class CaptureSyncEngine(
             }
         return try {
             syncWritingsLocked(api)
-            readingList.copy(syncedWritings = true)
+            val writingsDone = readingList.copy(syncedWritings = true)
+            try {
+                discoverRepository.pushPending(api)
+                writingsDone.copy(syncedDiscover = true)
+            } catch (error: NostosError) {
+                writingsDone.copy(
+                    syncedDiscover = false,
+                    error = error,
+                    outcome = error.toStepOutcome(),
+                )
+            }
         } catch (error: NostosError) {
             readingList.copy(
                 syncedWritings = false,

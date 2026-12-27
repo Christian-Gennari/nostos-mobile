@@ -117,6 +117,7 @@ class SyncEngineTest {
             syncOk(device)
             assertEquals(
                 listOf(
+                    "/mobile/v1/capabilities",
                     "/mobile/v1/topics/sync",
                     "/mobile/v1/annotations/sync",
                     "/mobile/v1/progress/sync",
@@ -842,7 +843,7 @@ class SyncEngineTest {
             val paths = server.requestLog.map { it.path }
             assertEquals(2, paths.count { it == "/mobile/v1/topics/sync" }, "exactly one extra round: $paths")
             assertEquals(2, paths.count { it == "/mobile/v1/annotations/sync" })
-            assertEquals(8, paths.size)
+            assertEquals(10, paths.size)
             scope.cancel()
             device.close()
         }

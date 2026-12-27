@@ -1671,4 +1671,61 @@
         <item quantity="one">" · %1$d fanns redan där"</item>
         <item quantity="other">" · %1$d fanns redan där"</item>
     </plurals>
+
+    <!-- Discover -->
+    <string name="discover_title">Upptäck</string>
+    <string name="discover_tune_preferences">Anpassa inställningar</string>
+    <string name="discover_refresh_picks">Uppdatera förslag</string>
+    <string name="discover_updating">Uppdaterar…</string>
+    <string name="discover_subtitle_library">Anpassat efter ditt bibliotek</string>
+    <string name="discover_subtitle_fresh">Förslag från början</string>
+    <string name="discover_mood_all">Alla</string>
+    <string name="discover_mood_short">Kort &amp; fokuserat</string>
+    <string name="discover_mood_atmospheric">Stämningsfullt</string>
+    <string name="discover_mood_essays">Essäer &amp; tankar</string>
+    <string name="discover_mood_audio">Ljudböcker</string>
+    <string name="discover_start_here">BÖRJA HÄR</string>
+    <string name="discover_spotlight_kicker">BÖRJA HÄR · %1$s</string>
+    <string name="discover_instant_download">Direktnedladdning</string>
+    <string name="discover_save_next_up">Spara till Härnäst</string>
+    <string name="discover_save_someday">Spara till Någon gång</string>
+    <string name="discover_in_next_up">I Härnäst</string>
+    <string name="discover_in_someday">I Någon gång</string>
+    <string name="discover_dismiss_pick">Inte för mig</string>
+    <string name="discover_more_on_the_table">Fler på bordet</string>
+    <string name="discover_waiting_on_shelves">Väntar i dina hyllor</string>
+    <string name="discover_empty_title">Inga förslag matchar filtren</string>
+    <string name="discover_empty_body">Prova att göra inställningarna mindre strikta eller återställ ignorerade förslag.</string>
+    <string name="discover_reset_preferences">Återställ inställningar</string>
+    <string name="discover_reset_to_defaults">Återställ standard</string>
+    <string name="discover_reset_title">Återställ inställningar för Upptäck?</string>
+    <string name="discover_reset_body">Detta återställer standardinställningarna och tar tillbaka ignorerade förslag.</string>
+    <string name="discover_reset_confirm">Återställ</string>
+    <string name="discover_offline_title">Upptäck kräver en anslutning</string>
+    <string name="discover_offline_body">Anslut till din server för att få dina första förslag.</string>
+    <string name="discover_offline_notice">Sparade förslag finns kvar i telefonen. Anslut för att uppdatera.</string>
+    <string name="discover_loading">Dukar bordet…</string>
+    <string name="discover_open_to_read">Öppna Att läsa</string>
+    <string name="discover_tune_title">Anpassa Upptäck</string>
+    <string name="discover_tune_close">Stäng</string>
+    <string name="discover_tune_lens">Lins</string>
+    <string name="discover_lens_library">Ditt bibliotek</string>
+    <string name="discover_lens_fresh">Ny start</string>
+    <string name="discover_tune_use_notes">Läsanteckningar</string>
+    <string name="discover_tune_use_notes_hint">Forma förslag utifrån dina markeringar och ämnen i Hjärna.</string>
+    <string name="discover_tune_include_shelves">Väntar i hyllorna</string>
+    <string name="discover_tune_include_shelves_hint">Visa olästa böcker och böcker i Att läsa igen.</string>
+    <string name="discover_tune_instant_only">Endast direktnedladdning</string>
+    <string name="discover_tune_instant_only_hint">Visa bara böcker som du kan börja läsa direkt.</string>
+    <string name="discover_tune_include_audio">Ljudböcker</string>
+    <string name="discover_tune_include_audio_hint">Låt uppläsningar dyka upp bland förslagen.</string>
+    <string name="discover_tune_exclude_collections">Uteslut samlingar</string>
+    <string name="discover_tune_exclude_collections_hint">Håll hyllor som arbete eller referens borta från förslagen.</string>
+    <plurals name="discover_tune_dismissed">
+        <item quantity="one">%1$d ignorerat</item>
+        <item quantity="other">%1$d ignorerade</item>
+    </plurals>
+    <string name="discover_tune_live">Ändringar sparas direkt</string>
+    <string name="discover_save_failed">Det gick inte att spara boken. Försök igen.</string>
+    <string name="discover_offline_notice_empty">Du är offline. Förslagen i Upptäck hämtas från din server.</string>
 </resources>

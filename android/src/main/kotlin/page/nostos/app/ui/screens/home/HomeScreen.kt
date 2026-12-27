@@ -82,6 +82,8 @@ fun HomeScreen(
     onContinue: (BookSummary) -> Unit = {},
     onOpenCapture: () -> Unit = {},
     onOpenToRead: () -> Unit = {},
+    discoverSupported: Boolean = false,
+    onOpenDiscover: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { onForeground() }
@@ -238,6 +240,8 @@ fun HomeScreen(
                                     ),
                                 onOpenLibrary = onOpenLibrary,
                                 onOpenToRead = onOpenToRead,
+                                discoverSupported = discoverSupported,
+                                onOpenDiscover = onOpenDiscover,
                             )
                             HomeHighlightSection(
                                 highlight = state.highlight,
@@ -266,6 +270,9 @@ fun HomeScreen(
                                 LineDivider()
                             }
                             OpenLibraryRow(onClick = onOpenLibrary)
+                            if (discoverSupported) {
+                                DiscoverRow(onClick = onOpenDiscover)
+                            }
                             HomeHighlightSection(
                                 highlight = state.highlight,
                                 onOpen = { highlight ->
@@ -329,6 +336,8 @@ private fun HomeEmptyState(
     body: String,
     onOpenLibrary: () -> Unit,
     onOpenToRead: () -> Unit,
+    discoverSupported: Boolean,
+    onOpenDiscover: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
@@ -366,6 +375,14 @@ private fun HomeEmptyState(
             onClick = onOpenToRead,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (discoverSupported) {
+            NostosTextAction(
+                text = stringResource(R.string.discover_title),
+                onClick = onOpenDiscover,
+                leadingIcon = painterResource(R.drawable.ic_binoculars),
+                modifier = Modifier.fillMaxWidth().testTag("home-open-discover"),
+            )
+        }
     }
 }
 
@@ -584,6 +601,47 @@ private fun OpenLibraryRow(onClick: () -> Unit) {
                 .padding(vertical = NostosSizes.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.muted,
+        )
+        Spacer(Modifier.width(NostosSpacing.small))
+        Icon(
+            painter = painterResource(R.drawable.ic_arrow_right),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun DiscoverRow(onClick: () -> Unit) {
+    val colors = NostosTheme.colors
+    val label = stringResource(R.string.discover_title)
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(
+                    onClickLabel = label,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics(mergeDescendants = true) { role = Role.Button }
+                .testTag("home-open-discover")
+                .padding(vertical = NostosSizes.rowVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_binoculars),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconSmall),
+            tint = colors.muted,
+        )
+        Spacer(Modifier.width(NostosSpacing.small))
         Text(
             text = label,
             modifier = Modifier.weight(1f),

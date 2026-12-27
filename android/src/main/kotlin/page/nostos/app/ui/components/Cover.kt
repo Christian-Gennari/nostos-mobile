@@ -41,6 +41,19 @@ interface CoverImageProvider {
         contentDescription: String?,
         modifier: Modifier = Modifier,
     )
+
+    /**
+     * Draws a cover from a same-origin `/mobile/v1/...` path. The provider
+     * ignores other paths and URLs, so third-party images never load.
+     */
+    @Composable
+    fun CoverImageFromPath(
+        path: String?,
+        cacheKey: String,
+        widthPx: Int,
+        contentDescription: String?,
+        modifier: Modifier = Modifier,
+    ) {}
 }
 
 val LocalCoverImageProvider = staticCompositionLocalOf<CoverImageProvider?> { null }
@@ -98,6 +111,70 @@ fun BookCover(
             provider.CoverImage(
                 bookId = bookId,
                 coverVersion = coverVersion,
+                widthPx = widthPx,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .matchParentSize()
+                        .border(NostosSpacing.hairline, colors.coverScrim, shape),
+            )
+        }
+    }
+}
+
+/**
+ * A 2:3 cover for Discover picks and shelf suggestions. The server supplies a
+ * same-origin `/mobile/v1/...` cover path; the typographic placeholder stays
+ * underneath while the image loads, offline without a cache, or when the path
+ * is empty or rejected.
+ */
+@Composable
+fun DiscoverCover(
+    path: String?,
+    cacheKey: String,
+    title: String,
+    author: String?,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+) {
+    val colors = NostosTheme.colors
+    val shape = RoundedCornerShape(NostosSizes.coverCorner)
+    val provider = LocalCoverImageProvider.current
+    val semanticsModifier =
+        if (contentDescription != null) {
+            Modifier.semantics {
+                role = Role.Image
+                this.contentDescription = contentDescription
+            }
+        } else {
+            Modifier
+        }
+    BoxWithConstraints(
+        modifier =
+            modifier
+                .aspectRatio(NostosSizes.COVER_ASPECT)
+                .shadow(NostosSizes.coverElevation, shape, clip = false)
+                .clip(shape)
+                .background(colors.surfaceAlt)
+                .then(semanticsModifier),
+    ) {
+        CoverPlaceholder(
+            title = title,
+            author = author,
+            compact = maxWidth < NostosSizes.coverCompactWidth,
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .border(NostosSpacing.hairline, colors.border, shape),
+        )
+        if (!path.isNullOrBlank() && provider != null) {
+            val widthPx = with(LocalDensity.current) { maxWidth.roundToPx().coerceAtLeast(1) }
+            provider.CoverImageFromPath(
+                path = path,
+                cacheKey = cacheKey,
                 widthPx = widthPx,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
