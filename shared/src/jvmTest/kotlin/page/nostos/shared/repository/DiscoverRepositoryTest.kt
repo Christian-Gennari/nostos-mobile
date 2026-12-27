@@ -315,6 +315,22 @@ class DiscoverRepositoryTest {
         }
 
     @Test
+    fun dismissBeforePreferencesRowExistsInitializesDismissedCount(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                assertNull(harness.repository.observePreferences().first())
+                harness.repository.dismiss(spotlight.key)
+
+                val preferences = assertNotNull(harness.repository.observePreferences().first())
+                assertEquals(1, preferences.dismissedCount)
+                assertEquals(setOf(spotlight.key), harness.repository.observePendingDismissKeys().first())
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
     fun resetClearsOptimisticEditsAndQueuesResetFirst(): Unit =
         runBlocking {
             val harness = Harness()

@@ -135,6 +135,7 @@ class DiscoverViewModel(
     private val stale = MutableStateFlow(false)
     private val tuneOpen = MutableStateFlow(false)
     private val saveFailed = MutableStateFlow(false)
+    private var lastKnownCollections: List<DiscoverCollectionOption> = emptyList()
     private var refreshJob: Job? = null
     private var refreshToken = 0L
     private val inFlightSaves = mutableSetOf<String>()
@@ -375,6 +376,9 @@ class DiscoverViewModel(
         flags: DiscoverFlags,
     ): DiscoverUiState {
         val snapshot = base.snapshot
+        if (snapshot != null) {
+            lastKnownCollections = snapshot.collections
+        }
         val preferences =
             base.preferences
                 ?: snapshot?.preferences
@@ -434,7 +438,7 @@ class DiscoverViewModel(
                         DiscoverShelfUi(
                             pick = shelf,
                             entryId = shelfEntryId,
-                            bookId = ownedBookId?.takeIf { booksById.containsKey(it) } ?: ownedBookId,
+                            bookId = ownedBookId,
                         )
                     }
             }
@@ -450,7 +454,7 @@ class DiscoverViewModel(
             spotlight = spotlightUi,
             table = tableUi,
             waitingOnShelves = shelves,
-            collections = snapshot?.collections.orEmpty(),
+            collections = snapshot?.collections ?: lastKnownCollections,
             pendingCount = library.pendingCount,
             fetchedAtMillis = snapshot?.fetchedAtMillis,
             tuneOpen = flags.tuneOpen,

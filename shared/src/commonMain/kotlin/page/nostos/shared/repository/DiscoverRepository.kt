@@ -147,8 +147,8 @@ class DiscoverRepository(
                     queuedAtMillis = now,
                 ),
             )
-            val preferences = db.discoverPreferencesDao().get()?.toModel()
-            if (preferences != null && existing == null) {
+            val preferences = db.discoverPreferencesDao().get()?.toModel() ?: DiscoverPreferences()
+            if (existing == null) {
                 db
                     .discoverPreferencesDao()
                     .upsert(

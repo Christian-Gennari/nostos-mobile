@@ -612,4 +612,38 @@ class DiscoverViewModelTest {
             assertEquals(2, viewModel.state.value.waitingOnShelves.size)
             assertNull(viewModel.state.value.spotlight)
         }
+
+    @Test
+    fun collectionsSurviveUncachedMoodSwitchAndOwnedBookIdIsPreserved(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val collections =
+                listOf(
+                    DiscoverCollectionOption("c1", "Classics", 8),
+                    DiscoverCollectionOption("c2", "Essays", 3),
+                )
+            fixture.snapshots.value =
+                mapOf(
+                    DiscoverMood.All to
+                        snapshot(
+                            spotlight = pick("owned", ownedBookId = ownedBook.id),
+                            collections = collections,
+                        ),
+                )
+            val viewModel = fixture.create()
+            start(viewModel)
+
+            assertEquals(collections, viewModel.state.value.collections)
+            assertEquals(
+                ownedBook.id,
+                viewModel.state.value.spotlight
+                    ?.ownedBookId,
+            )
+
+            viewModel.selectMood(DiscoverMood.Short)
+            runCurrent()
+
+            assertEquals(DiscoverMood.Short, viewModel.state.value.selectedMood)
+            assertEquals(collections, viewModel.state.value.collections)
+        }
 }

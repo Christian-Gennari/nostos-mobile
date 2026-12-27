@@ -1685,10 +1685,12 @@
     <string name="discover_mood_essays">Essays &amp; ideas</string>
     <string name="discover_mood_audio">Audiobooks</string>
     <string name="discover_start_here">START HERE</string>
-    <string name="discover_spotlight_kicker">START HERE · %1$s</string>
-    <string name="discover_instant_download">Instant download</string>
+    <string name="discover_free_ebook">Free ebook</string>
+    <string name="discover_free_audiobook">Free audiobook</string>
     <string name="discover_save_next_up">Save to Next up</string>
+    <string name="discover_move_next_up">Move to Next up</string>
     <string name="discover_save_someday">Save to Someday</string>
+    <string name="discover_open_in_library">Open in library</string>
     <string name="discover_in_next_up">In Next up</string>
     <string name="discover_in_someday">In Someday</string>
     <string name="discover_dismiss_pick">Not for me</string>
@@ -1715,8 +1717,8 @@
     <string name="discover_tune_use_notes_hint">Shape picks from your highlights and Brain topics.</string>
     <string name="discover_tune_include_shelves">Waiting on shelves</string>
     <string name="discover_tune_include_shelves_hint">Bring back unread and To read books.</string>
-    <string name="discover_tune_instant_only">Instant downloads only</string>
-    <string name="discover_tune_instant_only_hint">Show only books you can start right away.</string>
+    <string name="discover_tune_instant_only">Free public editions only</string>
+    <string name="discover_tune_instant_only_hint">Show only free public-domain editions from connected providers.</string>
     <string name="discover_tune_include_audio">Audiobooks</string>
     <string name="discover_tune_include_audio_hint">Let listening editions appear in your picks.</string>
     <string name="discover_tune_exclude_collections">Exclude collections</string>
@@ -1727,5 +1729,4 @@
     </plurals>
     <string name="discover_tune_live">Changes apply live</string>
     <string name="discover_save_failed">Could not save that book. Try again.</string>
-    <string name="discover_offline_notice_empty">You are offline. Discover picks load from your server.</string>
 </resources>
