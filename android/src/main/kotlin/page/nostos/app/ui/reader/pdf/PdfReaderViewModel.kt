@@ -608,6 +608,9 @@ class PdfReaderViewModel(
         pendingPosition = position
         pendingPercent = percentFor(position.pageNumber, pages)
         savedPlace = LookupPlace(position.locator(), pendingPercent)
+        if (savedReadingStatus == ReadingStatus.Unread) {
+            savedReadingStatus = ReadingStatus.Reading
+        }
         positionJob?.cancel()
         positionJob =
             viewModelScope.launch {
@@ -640,6 +643,9 @@ class PdfReaderViewModel(
         if (saved) {
             lastSavedPosition = position
             savedPlace = LookupPlace(position.locator(), percent)
+            if (savedReadingStatus == ReadingStatus.Unread) {
+                savedReadingStatus = ReadingStatus.Reading
+            }
             if (pendingPosition?.isSame(position) == true) pendingPosition = null
         }
     }
@@ -708,6 +714,9 @@ class PdfReaderViewModel(
         if (saved) {
             lastSavedPosition = position
             savedPlace = LookupPlace(position.locator(), percent)
+            if (savedReadingStatus == ReadingStatus.Unread) {
+                savedReadingStatus = ReadingStatus.Reading
+            }
         }
     }
 

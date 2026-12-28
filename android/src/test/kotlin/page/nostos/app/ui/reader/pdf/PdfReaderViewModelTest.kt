@@ -1635,4 +1635,53 @@ class PdfReaderViewModelTest {
             assertTrue(h.savedPositions.isEmpty())
             assertNotNull(h.viewModel.state.value.remoteOffer)
         }
+
+    @Test
+    fun undoAfterNormalScrollOnUnreadPdfRestoresReadingStatusAndPlace() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note = annotation("n1", cfiRange = """{"pageNumber":7,"yPercent":0.25,"rects":[]}""", content = "A note")
+            val detail = pdfDetail()
+            val h =
+                Harness(
+                    detail =
+                        detail.copy(
+                            book =
+                                detail.book.copy(
+                                    readingStatus = ReadingStatus.Unread,
+                                    finishedAtMillis = null,
+                                ),
+                        ),
+                    stored = null,
+                    initialAnnotations = listOf(note),
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+
+            // First position report resolves initial layout, second schedules a normal debounced save.
+            h.viewModel.onPositionChanged(pageNumber = 1, yPercent = 0.0, numPages = 10)
+            h.viewModel.onPositionChanged(pageNumber = 3, yPercent = 0.0, numPages = 10)
+            advanceTimeBy(1000)
+            runCurrent()
+            assertEquals(3, PdfHighlightCodec.parsePosition(h.savedPositions.last().second)?.pageNumber)
+
+            h.viewModel.openNotesEntry("n1")
+            runCurrent()
+            h.viewModel.readFromHereLookup()
+            runCurrent()
+            assertEquals(7, PdfHighlightCodec.parsePosition(h.savedPositions.last().second)?.pageNumber)
+
+            h.viewModel.undoLookupMove()
+            runCurrent()
+            val restored = h.restoredProgress.single()
+            assertEquals(posJson(3), restored.locator)
+            assertEquals(ReadingStatus.Reading, restored.readingStatus)
+            assertNull(restored.finishedAtMillis)
+            assertFalse(restored.reopenPending)
+            assertEquals(
+                3,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+        }
 }
