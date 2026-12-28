@@ -78,6 +78,22 @@ data class ToReadAcquireState(
     val failed: Boolean = false,
 )
 
+/** The "From your library" picker sheet state. */
+data class ToReadLibraryPickerState(
+    val busy: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** Book ids already linked to or suggested for a live entry. */
+internal fun List<ReadingListEntry>.listedBookIds(): Set<String> =
+    buildSet {
+        this@listedBookIds.forEach { entry ->
+            entry.bookId?.let(::add)
+            entry.linkedBookId?.let(::add)
+            entry.visibleSuggestedBooks.forEach { suggestion -> add(suggestion.id) }
+        }
+    }
+
 /** The deleted entry waiting for an undo. */
 data class ToReadUndo(
     val id: String,
@@ -93,6 +109,7 @@ data class ToReadUiState(
     val someday: List<ToReadEntry> = emptyList(),
     val editing: ToReadEditState? = null,
     val acquire: ToReadAcquireState? = null,
+    val libraryPicker: ToReadLibraryPickerState? = null,
     val undo: ToReadUndo? = null,
     val pendingCount: Int = 0,
     val books: List<BookSummary> = emptyList(),
@@ -112,6 +129,7 @@ private data class ToReadContent(
 private data class ToReadOverlays(
     val editing: ToReadEditState?,
     val acquire: ToReadAcquireState?,
+    val libraryPicker: ToReadLibraryPickerState?,
     val undo: ToReadUndo?,
     val pendingCount: Int,
 )
@@ -140,6 +158,7 @@ class ToReadViewModel(
     private val loadingVisible = MutableStateFlow(false)
     private val editing = MutableStateFlow<ToReadEditState?>(null)
     private val acquire = MutableStateFlow<ToReadAcquireState?>(null)
+    private val libraryPicker = MutableStateFlow<ToReadLibraryPickerState?>(null)
     private val undo = MutableStateFlow<ToReadUndo?>(null)
     private var observeJob: Job? = null
     private var undoTimer: Job? = null
@@ -194,8 +213,8 @@ class ToReadViewModel(
         ) { currentContent, hasError, showLoading ->
             Triple(currentContent, hasError, showLoading)
         }.combine(
-            combine(editing, acquire, undo, observePendingCount()) { edit, acquiring, deleted, pending ->
-                ToReadOverlays(edit, acquiring, deleted, pending)
+            combine(editing, acquire, undo, libraryPicker, observePendingCount()) { edit, acquiring, deleted, picker, pending ->
+                ToReadOverlays(edit, acquiring, picker, deleted, pending)
             },
         ) { (currentContent, hasError, showLoading), overlays ->
             val entries = currentContent?.let { toEntries(it) }.orEmpty()
@@ -209,6 +228,7 @@ class ToReadViewModel(
                 someday = rest,
                 editing = overlays.editing,
                 acquire = overlays.acquire,
+                libraryPicker = overlays.libraryPicker,
                 undo = overlays.undo,
                 pendingCount = overlays.pendingCount,
                 books = currentContent?.books.orEmpty(),
@@ -218,7 +238,12 @@ class ToReadViewModel(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = ToReadUiState(editing = editing.value, acquire = acquire.value),
+            initialValue =
+                ToReadUiState(
+                    editing = editing.value,
+                    acquire = acquire.value,
+                    libraryPicker = libraryPicker.value,
+                ),
         )
 
     fun retry() {
@@ -384,7 +409,14 @@ class ToReadViewModel(
             unlink(current.id)
             return
         }
-        editing.value = current.copy(bookId = book?.id, bookTitle = book?.title)
+        editing.value =
+            current.copy(
+                bookId = book?.id,
+                bookTitle = book?.title,
+                title = if (book != null && current.title.isBlank()) book.title else current.title,
+                author = if (book != null && current.author.isBlank()) book.author.orEmpty() else current.author,
+                missingTitle = if (book != null && current.title.isBlank()) false else current.missingTitle,
+            )
     }
 
     fun unlink(id: String) {
@@ -467,6 +499,49 @@ class ToReadViewModel(
 
     fun closeAcquire() {
         acquire.value = null
+    }
+
+    fun openLibraryPicker() {
+        if (libraryPicker.value?.busy == true) return
+        libraryPicker.value = ToReadLibraryPickerState()
+    }
+
+    fun closeLibraryPicker() {
+        val current = libraryPicker.value ?: return
+        if (current.busy) return
+        libraryPicker.value = null
+    }
+
+    fun addFromLibrary(book: BookSummary) {
+        val current = libraryPicker.value ?: return
+        if (current.busy) return
+        val entries = content.value?.entries.orEmpty()
+        if (book.id in entries.listedBookIds()) return
+        libraryPicker.value = current.copy(busy = true, failed = false)
+        viewModelScope.launch {
+            val result =
+                try {
+                    saveEntry(
+                        ReadingListDraft(
+                            title = book.title,
+                            author = book.author,
+                            bookId = book.id,
+                            isNextUp = false,
+                        ),
+                    )
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (failure: Throwable) {
+                    Result.failure(failure)
+                }
+            if (result.isSuccess) {
+                libraryPicker.value = null
+                onLocalChange()
+            } else {
+                val latest = libraryPicker.value ?: return@launch
+                libraryPicker.value = latest.copy(busy = false, failed = true)
+            }
+        }
     }
 
     fun acquireWithBook(bookId: String) {

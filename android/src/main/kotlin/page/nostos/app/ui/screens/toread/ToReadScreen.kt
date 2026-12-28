@@ -107,10 +107,17 @@ fun ToReadScreen(
     onOpenScanner: () -> Unit = {},
     onCloseScanner: () -> Unit = {},
     onBarcodeScanned: (String) -> Unit = {},
+    onOpenLibraryPicker: () -> Unit = {},
+    onCloseLibraryPicker: () -> Unit = {},
+    onPickLibraryBook: (BookSummary) -> Unit = {},
     discoverSupported: Boolean = false,
     onOpenDiscover: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    val listedBookIds =
+        remember(state.nextUp, state.someday) {
+            (state.nextUp + state.someday).map { it.entry }.listedBookIds()
+        }
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
@@ -136,6 +143,7 @@ fun ToReadScreen(
                     ToReadHeader(
                         onBack = onBack,
                         onAdd = onAdd,
+                        onOpenLibraryPicker = onOpenLibraryPicker,
                         discoverSupported = discoverSupported,
                         onOpenDiscover = onOpenDiscover,
                     )
@@ -188,10 +196,22 @@ fun ToReadScreen(
                                 title = stringResource(R.string.toread_empty_title),
                                 body = stringResource(R.string.toread_empty_body),
                             ) {
-                                NostosButton(
-                                    text = stringResource(R.string.toread_add),
-                                    onClick = onAdd,
-                                )
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    NostosButton(
+                                        text = stringResource(R.string.toread_add),
+                                        onClick = onAdd,
+                                    )
+                                    Spacer(Modifier.height(NostosSpacing.small))
+                                    NostosButton(
+                                        text = stringResource(R.string.toread_acquire_from_library),
+                                        onClick = onOpenLibraryPicker,
+                                        style = NostosButtonStyle.Outline,
+                                        modifier = Modifier.testTag("toread-empty-from-library"),
+                                    )
+                                }
                             }
                         }
                     }
@@ -293,6 +313,15 @@ fun ToReadScreen(
             onAddBook = onAddBookForAcquire,
         )
     }
+    state.libraryPicker?.let { picker ->
+        ToReadLibraryPickerSheet(
+            picker = picker,
+            books = state.books,
+            listedBookIds = listedBookIds,
+            onClose = onCloseLibraryPicker,
+            onPick = onPickLibraryBook,
+        )
+    }
 }
 
 @Composable
@@ -322,6 +351,7 @@ private fun ToReadSectionHeading(
 private fun ToReadHeader(
     onBack: () -> Unit,
     onAdd: () -> Unit,
+    onOpenLibraryPicker: () -> Unit,
     discoverSupported: Boolean,
     onOpenDiscover: () -> Unit,
 ) {
@@ -343,6 +373,12 @@ private fun ToReadHeader(
                     modifier = Modifier.testTag("toread-open-discover"),
                 )
             }
+            NostosTopBarIconButton(
+                painter = painterResource(R.drawable.ic_library),
+                contentDescription = stringResource(R.string.toread_acquire_from_library),
+                onClick = onOpenLibraryPicker,
+                modifier = Modifier.testTag("toread-add-from-library"),
+            )
             NostosTopBarIconButton(
                 painter = painterResource(R.drawable.ic_plus),
                 contentDescription = stringResource(R.string.toread_add),
