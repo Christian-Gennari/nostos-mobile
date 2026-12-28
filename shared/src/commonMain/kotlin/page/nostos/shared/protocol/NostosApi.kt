@@ -739,6 +739,51 @@ class NostosApi(
         }
 
     /**
+     * Finds the audio moment for the visible text [excerpt] of [textBookId]
+     * inside [targetBookId]. A refusal keeps its status and safe message.
+     */
+    suspend fun locateAudio(
+        textBookId: String,
+        targetBookId: String,
+        excerpt: String,
+    ): LocateAudioResponse =
+        call {
+            val response =
+                authenticatedPost(
+                    "/mobile/v1/books/${textBookId.encodeURLPathPart()}/alignment/locate-audio",
+                ) {
+                    setBody(LocateAudioRequest(targetBookId = targetBookId, excerpt = excerpt))
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
+     * Finds the ebook place in [targetBookId] for [positionSeconds] of
+     * [audioBookId]. A refusal keeps its status and safe message.
+     */
+    suspend fun locateText(
+        audioBookId: String,
+        targetBookId: String,
+        positionSeconds: Double,
+    ): LocateTextResponse =
+        call {
+            val response =
+                authenticatedPost(
+                    "/mobile/v1/books/${audioBookId.encodeURLPathPart()}/alignment/locate-text",
+                ) {
+                    setBody(
+                        LocateTextRequest(
+                            targetBookId = targetBookId,
+                            positionSeconds = positionSeconds,
+                        ),
+                    )
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /**
      * Fetches the dense read-along sync map for a pair. Sends [ifNoneMatch]
      * as `If-None-Match`, so an unchanged map answers [SyncMapFetchResult.NotModified].
      */

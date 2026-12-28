@@ -88,6 +88,7 @@ class ReadAlongUiTest {
         syncPreparing: Boolean = false,
         syncStatus: BookSyncStatusDto? = null,
         synced: Boolean = false,
+        followTextEnabled: Boolean = true,
     ): ReadAlongUiState =
         ReadAlongUiState(
             available = true,
@@ -107,6 +108,7 @@ class ReadAlongUiTest {
             hasSyncCues = synced || detached || syncStatus?.cueCount?.let { it > 0 } == true,
             syncPreparing = syncPreparing,
             detached = detached,
+            followTextEnabled = followTextEnabled,
         )
 
     private fun renderBar(
@@ -115,6 +117,7 @@ class ReadAlongUiTest {
         editions: List<BookSummary> = emptyList(),
         canSyncText: Boolean = true,
         canMatchPlace: Boolean = true,
+        canReadAloud: Boolean = true,
         resting: Boolean = false,
     ) {
         composeRule.setContent {
@@ -125,6 +128,7 @@ class ReadAlongUiTest {
                     editions = editions,
                     canSyncText = canSyncText,
                     canMatchPlace = canMatchPlace,
+                    canReadAloud = canReadAloud,
                     resting = resting,
                 )
             }
@@ -184,12 +188,11 @@ class ReadAlongUiTest {
     }
 
     @Test
-    fun optionsMenuOffersSyncMatchEditionsAndTheFullPlayer() {
-        var prepared = 0
-        var matchPage = 0
-        var matchAudio = 0
+    fun optionsMenuOffersFollowToggleReadAloudEditionsAndTheBarHasFullPlayer() {
+        var followed: Boolean? = null
         var edition: String? = null
         var full = 0
+        var readAloud = 0
         val editions =
             listOf(
                 audiobookSummary("audio-1", narrator = "Scott Brick"),
@@ -198,36 +201,33 @@ class ReadAlongUiTest {
         renderBar(
             { active(synced = true) },
             ReadAlongActions(
-                onPrepareSync = { prepared++ },
-                onMatchPageToAudio = { matchPage++ },
-                onMatchAudioToPage = { matchAudio++ },
+                onToggleFollowText = { followed = it },
                 onSelectEdition = { edition = it },
                 onOpenInPlayer = { full++ },
+                onReadAloud = { readAloud++ },
             ),
             editions = editions,
         )
 
-        composeRule.onNodeWithTag("read-along-options").performClick()
-        composeRule.onNodeWithTag("read-along-sync-text").assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.read_along_sync_text)).assertIsDisplayed()
-        composeRule.onNodeWithTag("read-along-sync-text").performClick()
-        assertEquals(1, prepared)
+        composeRule.onNodeWithTag("read-along-full-player").performClick()
+        assertEquals(1, full)
 
         composeRule.onNodeWithTag("read-along-options").performClick()
-        composeRule.onNodeWithTag("read-along-match-page").performClick()
-        assertEquals(1, matchPage)
-
-        composeRule.onNodeWithTag("read-along-options").performClick()
-        composeRule.onNodeWithTag("read-along-match-audio").performClick()
-        assertEquals(1, matchAudio)
+        composeRule.onAllNodesWithTag("read-along-sync-text").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("read-along-match-page").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("read-along-match-audio").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("read-along-open-full").assertCountEquals(0)
+        composeRule.onNodeWithTag("read-along-follow-text").assertIsDisplayed()
+        composeRule.onNodeWithTag("read-along-follow-text").performClick()
+        assertEquals(false, followed)
 
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onNodeWithTag("read-along-edition-audio-2").performClick()
         assertEquals("audio-2", edition)
 
         composeRule.onNodeWithTag("read-along-options").performClick()
-        composeRule.onNodeWithTag("read-along-open-full").performClick()
-        assertEquals(1, full)
+        composeRule.onNodeWithTag("read-along-read-aloud").performClick()
+        assertEquals(1, readAloud)
     }
 
     @Test
@@ -257,47 +257,106 @@ class ReadAlongUiTest {
     }
 
     @Test
-    fun matchingNeedsASyncedText() {
-        renderBar({ active() })
-        composeRule.onNodeWithTag("read-along-options").performClick()
-        composeRule.onNodeWithTag("read-along-match-page").assertIsNotEnabled()
-        composeRule.onNodeWithTag("read-along-match-audio").assertIsNotEnabled()
-        composeRule.onAllNodes(hasText(strings.getString(R.string.read_along_match_needs_sync))).assertCountEquals(2)
-    }
-
-    @Test
-    fun syncMenuNamesItsStatesAndDisablesWhileBusyOrUnavailable() {
+    fun syncActionAppearsOnlyWhenFailedOrStaleAndRetriesTextSync() {
+        var prepared = 0
         val state =
             mutableStateOf(
                 active(
                     syncStatus =
                         BookSyncStatusDto(
-                            status = BookSyncStatus.PARTIAL,
+                            status = BookSyncStatus.FAILED,
                             sttAvailable = true,
-                            completedChunks = 2,
-                            totalChunks = 4,
-                            cueCount = 1,
+                            errorMessage = "The audio file could not be read.",
+                        ),
+                ),
+            )
+        renderBar(
+            { state.value },
+            ReadAlongActions(onPrepareSync = { prepared++ }),
+        )
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onNodeWithTag("read-along-sync-text").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.read_along_retry_sync)).assertIsDisplayed()
+        composeRule.onNodeWithTag("read-along-sync-text").performClick()
+        assertEquals(1, prepared)
+
+        state.value =
+            active(
+                syncStatus =
+                    BookSyncStatusDto(
+                        status = BookSyncStatus.READY,
+                        sttAvailable = true,
+                        stale = true,
+                    ),
+            )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.read_along_resync_text)).assertIsDisplayed()
+
+        state.value =
+            active(
+                syncStatus =
+                    BookSyncStatusDto(
+                        status = BookSyncStatus.NOT_STARTED,
+                        sttAvailable = true,
+                    ),
+            )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onAllNodesWithTag("read-along-sync-text").assertCountEquals(0)
+
+        state.value =
+            active(
+                syncStatus =
+                    BookSyncStatusDto(
+                        status = BookSyncStatus.PARTIAL,
+                        sttAvailable = true,
+                        completedChunks = 2,
+                        totalChunks = 4,
+                        cueCount = 1,
+                    ),
+                syncPreparing = true,
+            )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onAllNodesWithTag("read-along-sync-text").assertCountEquals(0)
+    }
+
+    @Test
+    fun syncRetryIsDisabledWhileBusyOrUnavailable() {
+        val state =
+            mutableStateOf(
+                active(
+                    syncStatus =
+                        BookSyncStatusDto(
+                            status = BookSyncStatus.FAILED,
+                            sttAvailable = false,
                         ),
                     syncPreparing = true,
                 ),
             )
         renderBar({ state.value })
         composeRule.onNodeWithTag("read-along-options").performClick()
-        assertTrue(
-            composeRule
-                .onAllNodes(hasText(strings.getString(R.string.read_along_syncing_chunks, 2, 4)))
-                .fetchSemanticsNodes()
-                .size >= 2,
-        )
         composeRule.onNodeWithTag("read-along-sync-text").assertIsNotEnabled()
     }
 
     @Test
     fun optionsHideSyncTextWhenTheHostDoesNotAdvertiseReadAlong() {
-        renderBar({ active() }, canSyncText = false)
+        renderBar(
+            {
+                active(
+                    syncStatus =
+                        BookSyncStatusDto(
+                            status = BookSyncStatus.FAILED,
+                            sttAvailable = true,
+                        ),
+                )
+            },
+            canSyncText = false,
+        )
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onAllNodesWithTag("read-along-sync-text").assertCountEquals(0)
-        composeRule.onNodeWithTag("read-along-match-page").assertIsDisplayed()
+        composeRule.onNodeWithTag("read-along-follow-text").assertIsDisplayed()
     }
 
     @Test
@@ -349,9 +408,9 @@ class ReadAlongUiTest {
     }
 
     @Test
-    fun preparingShowsItsProgressPill() {
-        renderBar(
-            {
+    fun syncingProgressPillIsGoneAndOnlyFindingPlaceShowsIt() {
+        val state =
+            mutableStateOf(
                 active(
                     syncStatus =
                         BookSyncStatusDto(
@@ -361,11 +420,31 @@ class ReadAlongUiTest {
                             totalChunks = 4,
                         ),
                     syncPreparing = true,
-                )
-            },
-        )
+                ),
+            )
+        renderBar({ state.value })
+        composeRule.onAllNodesWithTag("read-along-status").assertCountEquals(0)
+
+        state.value = active(matching = true)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("read-along-status").assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.read_along_syncing_chunks, 2, 4)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.read_along_matching)).assertIsDisplayed()
+    }
+
+    @Test
+    fun audioAheadNoticeOffersAQuietJumpAction() {
+        var jumped = 0
+        val state =
+            mutableStateOf(
+                active(notice = ReadAlongNotice.AudioAhead(500.0, withHours = false)),
+            )
+        renderBar(
+            { state.value },
+            ReadAlongActions(onJumpToAheadAudio = { jumped++ }),
+        )
+        composeRule.onNodeWithText("Audiobook is at 8:20.").assertIsDisplayed()
+        composeRule.onNodeWithTag("read-along-jump-audio").performClick()
+        assertEquals(1, jumped)
     }
 
     @Test
@@ -568,6 +647,87 @@ class ReadAlongUiTest {
         }
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen_paired_hint)).assertIsDisplayed()
+    }
+
+    @Test
+    fun topBarHeadphonesStartsThePairedAudiobookFromTheCurrentPageWithoutASheet() {
+        var along: String? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state = epubState(editions = listOf(audiobookSummary("audio-1"))),
+                    actions = EpubReaderActions(onListenAlong = { along = it }),
+                    readAloudState = ReadAloudUiState(available = true),
+                    readAlongEnabled = true,
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_topbar_listen))
+            .performClick()
+        assertEquals("audio-1", along)
+        composeRule.onAllNodes(hasText(strings.getString(R.string.listen_sheet_title))).assertCountEquals(0)
+    }
+
+    @Test
+    fun topBarHeadphonesStartsReadAloudWhenNoAudiobookIsPaired() {
+        var readAloud = 0
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state = epubState(),
+                    actions = EpubReaderActions(),
+                    readAloudState = ReadAloudUiState(available = true),
+                    readAloudActions = ReadAloudActions(onReadAloud = { readAloud++ }),
+                    readAlongEnabled = true,
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_topbar_listen))
+            .performClick()
+        assertEquals(1, readAloud)
+        composeRule.onAllNodes(hasText(strings.getString(R.string.listen_sheet_title))).assertCountEquals(0)
+    }
+
+    @Test
+    fun topBarHeadphonesStopsActiveListening() {
+        var stopped = 0
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state = epubState(),
+                    actions = EpubReaderActions(),
+                    readAlongState = active(),
+                    readAlongActions = ReadAlongActions(onStop = { stopped++ }),
+                    readAloudState = ReadAloudUiState(available = true, status = ReadAloudStatus.Playing),
+                    readAloudActions = ReadAloudActions(),
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_topbar_stop_listening))
+            .performClick()
+        assertEquals(1, stopped)
+    }
+
+    @Test
+    fun readAloudBarSwitchesDirectlyToThePairedAudiobook() {
+        var along: String? = null
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(
+                    state = epubState(editions = listOf(audiobookSummary("audio-1"))),
+                    actions = EpubReaderActions(onListenAlong = { along = it }),
+                    readAloudState = ReadAloudUiState(available = true, status = ReadAloudStatus.Playing),
+                    readAlongEnabled = true,
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.read_aloud_switch_audiobook))
+            .performClick()
+        assertEquals("audio-1", along)
     }
 
     @Test

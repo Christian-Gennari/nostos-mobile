@@ -16,6 +16,8 @@ private class FakeEpubReadAlongSyncHost(
     private val chapters: Int = 2,
     var spine: Int = 0,
     var visibleOffset: Int? = 0,
+    var prose: String? = null,
+    var progressPercentValue: Double? = null,
 ) : EpubReadAlongSyncHost {
     data class Mark(
         val spine: Int,
@@ -53,6 +55,10 @@ private class FakeEpubReadAlongSyncHost(
     }
 
     override suspend fun visibleProseOffset(): Int? = visibleOffset
+
+    override suspend fun currentProse(): String? = prose
+
+    override fun progressPercent(): Double? = progressPercentValue
 }
 
 private fun cue(
@@ -198,6 +204,41 @@ class EpubReadAlongSyncTest {
             assertFalse(sync.hasReadableText())
             assertEquals("epub-1", sync.textBookId())
             assertTrue(sync.canSyncText())
+        }
+
+    @Test
+    fun visibleExcerptStartsAtTheVisibleOffsetAndCutsCleanlyAt800Chars() =
+        awaitTest {
+            val longProse = "Opening. " + "word ".repeat(400).trimEnd()
+            val host =
+                FakeEpubReadAlongSyncHost(
+                    visibleOffset = longProse.indexOf("word"),
+                    prose = longProse,
+                )
+            val sync = EpubReadAlongSync(host, "epub-1")
+            val excerpt = sync.visibleExcerpt()
+            assertTrue(excerpt != null)
+            assertTrue(excerpt!!.length <= 800)
+            assertTrue(excerpt.startsWith("word"))
+            assertFalse(excerpt.endsWith("wor"))
+
+            host.visibleOffset = null
+            assertNull(sync.visibleExcerpt())
+            host.visibleOffset = 9
+            host.prose = null
+            assertNull(sync.visibleExcerpt())
+        }
+
+    @Test
+    fun progressPercentIsClampedWhenTheHostKnowsIt() =
+        awaitTest {
+            val host = FakeEpubReadAlongSyncHost(progressPercentValue = 42.5)
+            val sync = EpubReadAlongSync(host, "epub-1")
+            assertEquals(42.5, sync.progressPercent() ?: 0.0, 0.001)
+            host.progressPercentValue = 150.0
+            assertEquals(100.0, sync.progressPercent() ?: 0.0, 0.001)
+            host.progressPercentValue = null
+            assertNull(sync.progressPercent())
         }
 
     @Test

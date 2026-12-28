@@ -3,6 +3,7 @@ package page.nostos.shared.readaloud
 import page.nostos.shared.protocol.SyncMapCueDto
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -247,5 +248,22 @@ class ReadAlongLookupsTest {
         assertEquals("1:01:05", formatCompanionTime(3665.0, true))
         assertEquals("0:00:00", formatCompanionTime(0.0, true))
         assertEquals("0:00", formatCompanionTime(-3.0, false))
+    }
+
+    @Test
+    fun visibleExcerptStartsAtTheVisibleOffsetAndCutsCleanly() {
+        val prose = "  Opening paragraph. " + "word ".repeat(300).trimEnd()
+        val offset = prose.indexOf("word")
+        val excerpt = excerptFromVisibleProse(prose, offset)
+        assertTrue(excerpt != null)
+        assertTrue(excerpt!!.length <= READ_ALONG_EXCERPT_MAX_CHARS)
+        assertTrue(excerpt.startsWith("word"))
+        assertFalse(excerpt.endsWith(" "))
+        assertFalse(excerpt.endsWith("wor"))
+        assertNull(excerptFromVisibleProse("   ", 0))
+        assertNull(excerptFromVisibleProse("abc", 3))
+        assertEquals("abc", excerptFromVisibleProse("abc", 0))
+        assertEquals("bc", excerptFromVisibleProse("abc", -5).let { excerptFromVisibleProse("abc", 1) })
+        assertEquals("x", excerptFromVisibleProse("x", 0, maxChars = 1))
     }
 }

@@ -106,6 +106,7 @@ import page.nostos.shared.repository.AudioChapter
 import page.nostos.shared.repository.AudioDefaults
 import page.nostos.shared.repository.AudioPlaybackMath
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.formatAudioSeconds
 import page.nostos.shared.repository.parseAudioSeconds
@@ -159,6 +160,7 @@ fun AudioPlayerScreen(
     onRepin: (Annotation) -> Unit = {},
     onChooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
     onOpenEditionWhereLeft: (String) -> Unit = {},
+    onOpenPairedEbook: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val player = state.player
@@ -170,6 +172,10 @@ fun AudioPlayerScreen(
     val hasOtherEditions =
         remember(player.bookId, state.editions) {
             switchEditionTargets(player.bookId, state.editions).isNotEmpty()
+        }
+    val pairedEbook =
+        remember(player.bookId, state.editions, state.ebookEdition) {
+            state.ebookEdition ?: state.editions.firstOrNull { it.type == BookType.Ebook }
         }
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
@@ -232,11 +238,19 @@ fun AudioPlayerScreen(
                     }
                 }
                 val hasSwitchAction = hasOtherEditions || state.ebookEdition != null
-                if (player.loaded || hasSwitchAction) {
+                if (pairedEbook != null || player.loaded || hasSwitchAction) {
                     Row(
                         modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (pairedEbook != null) {
+                            NostosIconButton(
+                                painter = painterResource(R.drawable.ic_book),
+                                contentDescription = stringResource(R.string.player_open_paired_ebook),
+                                onClick = onOpenPairedEbook,
+                                tint = colors.text,
+                            )
+                        }
                         if (player.loaded) {
                             NostosIconButton(
                                 painter = painterResource(R.drawable.ic_notebook),

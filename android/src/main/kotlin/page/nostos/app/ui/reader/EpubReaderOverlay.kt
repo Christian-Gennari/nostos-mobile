@@ -48,6 +48,7 @@ import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.shared.repository.BookSummary
 import kotlin.math.roundToInt
 
 /**
@@ -183,6 +184,8 @@ fun EpubReaderOverlay(
                                 readAlongActions = readAlongActions,
                                 onOpenListen = { listenSheetOpen = true },
                                 canListenAlong = canListenAlong,
+                                audiobooks = audiobooks,
+                                onListenAlong = actions.onListenAlong,
                                 hasOtherEditions = hasOtherEditions,
                                 onOpenSwitchEdition = { switchEditionOpen = true },
                             )
@@ -218,6 +221,7 @@ fun EpubReaderOverlay(
                             editions = audiobooks,
                             canSyncText = readAlongEnabled,
                             canMatchPlace = true,
+                            canReadAloud = readAloudState.available || readAloudState.active,
                             resting = !showChrome,
                             modifier = barModifier,
                         )
@@ -227,6 +231,8 @@ fun EpubReaderOverlay(
                             actions = readAloudActions,
                             resting = !showChrome,
                             modifier = barModifier,
+                            audiobooks = if (canListenAlong) audiobooks else emptyList(),
+                            onSelectAudiobook = actions.onListenAlong,
                         )
                     }
                     if (showChrome) {
@@ -362,6 +368,8 @@ private fun ReaderTopBar(
     readAlongActions: ReadAlongActions,
     onOpenListen: () -> Unit,
     canListenAlong: Boolean,
+    audiobooks: List<BookSummary>,
+    onListenAlong: (String) -> Unit,
     hasOtherEditions: Boolean,
     onOpenSwitchEdition: () -> Unit,
     modifier: Modifier = Modifier,
@@ -423,6 +431,15 @@ private fun ReaderTopBar(
                     contentDescription = stringResource(R.string.reader_search),
                     onClick = onSearch,
                     tint = colors.text,
+                )
+                ReaderListenButton(
+                    readAlongState = readAlongState,
+                    readAlongActions = readAlongActions,
+                    readAloudState = readAloudState,
+                    readAloudActions = readAloudActions,
+                    canListenAlong = canListenAlong,
+                    audiobooks = audiobooks,
+                    onListenAlong = onListenAlong,
                 )
                 if (hasMoreMenu) {
                     Box {

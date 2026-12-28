@@ -188,6 +188,41 @@ class AudioPlayerScreenTest {
     }
 
     @Test
+    fun playerTopBarHasOneTapReadButtonForThePairedEbook() {
+        var opened = 0
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state().copy(editions = listOf(ebookEdition), ebookEdition = ebookEdition),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                    onOpenPairedEbook = { opened++ },
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_open_paired_ebook))
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, opened)
+    }
+
+    @Test
     fun playerMenuOffersContinueInAnotherEditionAndItsDeclineOpensWhereLeft() {
         var chosen: String? = null
         var openedWhereLeft: String? = null

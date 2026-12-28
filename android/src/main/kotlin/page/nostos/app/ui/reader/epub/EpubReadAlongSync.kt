@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import page.nostos.app.readalong.ReadAlongReader
 import page.nostos.shared.protocol.SyncMapCueDto
 import page.nostos.shared.readaloud.epubCueAtOffset
+import page.nostos.shared.readaloud.excerptFromVisibleProse
 import page.nostos.shared.readaloud.syncCueKey
 
 /** What the EPUB read-along sync needs from the open reader. */
@@ -28,6 +29,12 @@ interface EpubReadAlongSyncHost {
 
     /** Normalized prose offset of the first visible reading character, or null. */
     suspend fun visibleProseOffset(): Int?
+
+    /** The current chapter's normalized prose, or null when the chapter is not ready. */
+    suspend fun currentProse(): String? = null
+
+    /** Whole-book reading progress percent (0..100) when the host knows it. */
+    fun progressPercent(): Double? = null
 }
 
 /**
@@ -114,6 +121,19 @@ class EpubReadAlongSync(
     }
 
     override suspend fun hasReadableText(): Boolean = host.currentSpineIndex() >= 0 && safely { host.visibleProseOffset() } != null
+
+    override suspend fun visibleExcerpt(): String? {
+        if (host.currentSpineIndex() < 0) return null
+        val offset = safely { host.visibleProseOffset() } ?: return null
+        val prose = safely { host.currentProse() } ?: return null
+        return excerptFromVisibleProse(prose, offset)
+    }
+
+    override fun progressPercent(): Double? =
+        runCatching { host.progressPercent() }
+            .getOrNull()
+            ?.takeIf { it.isFinite() }
+            ?.coerceIn(0.0, 100.0)
 
     private suspend fun applyCue(
         cue: SyncMapCueDto?,

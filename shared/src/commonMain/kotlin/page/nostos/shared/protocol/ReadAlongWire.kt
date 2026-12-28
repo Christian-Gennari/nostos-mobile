@@ -102,3 +102,63 @@ sealed interface SyncMapFetchResult {
         val etag: String?,
     ) : SyncMapFetchResult
 }
+
+/** The snake_case body of `POST /mobile/v1/books/{textId}/alignment/locate-audio`. */
+@Serializable
+data class LocateAudioRequest(
+    @SerialName("target_book_id")
+    val targetBookId: String,
+    val excerpt: String,
+)
+
+/** The answer to `locate-audio`: the audio moment for a visible text excerpt. */
+@Serializable
+data class LocateAudioResponse(
+    val located: Boolean = false,
+    val reason: String? = null,
+    val positionSeconds: Double = 0.0,
+    val approximatePositionSeconds: Double? = null,
+    val probes: Int = 0,
+    val score: Double = 0.0,
+    val anchorStored: Boolean = false,
+)
+
+/** The snake_case body of `POST /mobile/v1/books/{audioId}/alignment/locate-text`. */
+@Serializable
+data class LocateTextRequest(
+    @SerialName("target_book_id")
+    val targetBookId: String,
+    @SerialName("position_seconds")
+    val positionSeconds: Double,
+)
+
+/** An EPUB locator returned by `locate-text`. */
+@Serializable
+data class AlignmentLocatorDto(
+    val spineIndex: Int = 0,
+    val resourceHref: String = "",
+    val cfi: String? = null,
+    val textOffset: Int = 0,
+)
+
+/** A PDF locator returned by `locate-text`. */
+@Serializable
+data class AlignmentPdfLocatorDto(
+    val pageIndex: Int = 0,
+    val pageNumber: Int = 1,
+    val pageLabel: String? = null,
+    val textOffset: Int = 0,
+)
+
+/** The answer to `locate-text`: the ebook place for an audio moment. */
+@Serializable
+data class LocateTextResponse(
+    val located: Boolean = false,
+    val reason: String? = null,
+    val score: Double = 0.0,
+    val excerpt: String? = null,
+    val locator: AlignmentLocatorDto? = null,
+    val pdf: AlignmentPdfLocatorDto? = null,
+    val sourceText: String? = null,
+    val anchorStored: Boolean = false,
+)
