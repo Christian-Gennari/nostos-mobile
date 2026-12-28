@@ -65,6 +65,7 @@ class ToReadViewModelTest {
         val linkSupported = MutableStateFlow(true)
         var changes = 0
         var saveResult: Result<String> = Result.success("ok")
+        var saveGate: CompletableDeferred<Unit>? = null
         var deleteResult = true
         var restoreResult = true
         var unlinkResult: LibraryWriteResult = LibraryWriteResult.Queued("a")
@@ -77,6 +78,7 @@ class ToReadViewModelTest {
                 observePendingCount = { pending },
                 saveEntry = { draft ->
                     savedDrafts += draft
+                    saveGate?.await()
                     saveResult
                 },
                 setNextUp = { id, next ->
@@ -611,6 +613,156 @@ class ToReadViewModelTest {
             val draft = fixture.savedDrafts.single()
             assertEquals("My Title", draft.title)
             assertEquals("My Author", draft.author)
+        }
+
+    @Test
+    fun libraryPickerOpensAndAddFromLibrarySavesDraftAndClosesSheet(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openLibraryPicker()
+            runCurrent()
+            val opened = viewModel.state.value.libraryPicker
+            assertNotNull(opened)
+            assertFalse(opened!!.busy)
+            assertFalse(opened.failed)
+
+            val book = SampleData.summaries[2]
+            viewModel.addFromLibrary(book)
+            runCurrent()
+            val draft = fixture.savedDrafts.single()
+            assertEquals("Meditations", draft.title)
+            assertEquals("Marcus Aurelius", draft.author)
+            assertEquals(book.id, draft.bookId)
+            assertFalse(draft.isNextUp)
+            assertNull(viewModel.state.value.libraryPicker)
+            assertEquals(1, fixture.changes)
+
+            viewModel.openLibraryPicker()
+            runCurrent()
+            assertNotNull(viewModel.state.value.libraryPicker)
+            viewModel.closeLibraryPicker()
+            runCurrent()
+            assertNull(viewModel.state.value.libraryPicker)
+        }
+
+    @Test
+    fun addFromLibraryIgnoresListedBooksAndBusyTaps(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val suggestedBook = SampleData.summaries[2]
+            fixture.entries.value =
+                fixture.entries.value.map { entry ->
+                    if (entry.id == "c") {
+                        entry.copy(
+                            suggestedBooks =
+                                listOf(
+                                    ReadingListSuggestedBook(
+                                        id = suggestedBook.id,
+                                        title = suggestedBook.title,
+                                        author = suggestedBook.author,
+                                    ),
+                                ),
+                        )
+                    } else {
+                        entry
+                    }
+                }
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openLibraryPicker()
+            runCurrent()
+            viewModel.addFromLibrary(SampleData.summaries.first())
+            viewModel.addFromLibrary(suggestedBook)
+            runCurrent()
+            assertTrue(fixture.savedDrafts.isEmpty())
+            assertNotNull(viewModel.state.value.libraryPicker)
+            assertFalse(
+                viewModel.state.value.libraryPicker
+                    ?.busy == true,
+            )
+            assertFalse(
+                viewModel.state.value.libraryPicker
+                    ?.failed == true,
+            )
+
+            val gate = CompletableDeferred<Unit>()
+            fixture.saveGate = gate
+            val available = SampleData.summaries[1]
+            viewModel.addFromLibrary(available)
+            runCurrent()
+            assertTrue(
+                viewModel.state.value.libraryPicker
+                    ?.busy == true,
+            )
+            assertEquals(1, fixture.savedDrafts.size)
+            viewModel.addFromLibrary(available)
+            runCurrent()
+            assertEquals(1, fixture.savedDrafts.size)
+            gate.complete(Unit)
+            runCurrent()
+            assertNull(viewModel.state.value.libraryPicker)
+            assertEquals(1, fixture.changes)
+        }
+
+    @Test
+    fun addFromLibraryFailureKeepsPickerOpenWithNotice(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            fixture.saveResult = Result.failure(IllegalStateException("disk"))
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openLibraryPicker()
+            viewModel.addFromLibrary(SampleData.summaries[1])
+            runCurrent()
+            val picker = viewModel.state.value.libraryPicker
+            assertNotNull(picker)
+            assertTrue(picker!!.failed)
+            assertFalse(picker.busy)
+            assertEquals(0, fixture.changes)
+            assertEquals(1, fixture.savedDrafts.size)
+            viewModel.closeLibraryPicker()
+            runCurrent()
+            assertNull(viewModel.state.value.libraryPicker)
+        }
+
+    @Test
+    fun selectEditBookFillsBlankTitleAndAuthorWithoutOverwritingTypedValues(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            viewModel.openAdd()
+            viewModel.selectEditBook(SampleData.summaries.first())
+            runCurrent()
+            val filled = viewModel.state.value.editing
+            assertEquals("Middlemarch", filled?.title)
+            assertEquals("George Eliot", filled?.author)
+            assertEquals(SampleData.MIDDLEMARCH_ID, filled?.bookId)
+            assertEquals("Middlemarch", filled?.bookTitle)
+
+            viewModel.openAdd()
+            viewModel.updateEditTitle("My Title")
+            viewModel.updateEditAuthor("My Author")
+            viewModel.selectEditBook(SampleData.summaries[1])
+            runCurrent()
+            val kept = viewModel.state.value.editing
+            assertEquals("My Title", kept?.title)
+            assertEquals("My Author", kept?.author)
+            assertEquals(SampleData.MOBY_ID, kept?.bookId)
+
+            viewModel.openAdd()
+            viewModel.updateEditAuthor("Typed Author")
+            viewModel.selectEditBook(SampleData.summaries.first())
+            runCurrent()
+            val partial = viewModel.state.value.editing
+            assertEquals("Middlemarch", partial?.title)
+            assertEquals("Typed Author", partial?.author)
         }
 
     @Test

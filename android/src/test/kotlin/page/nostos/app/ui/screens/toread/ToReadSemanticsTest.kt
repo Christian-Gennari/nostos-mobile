@@ -9,14 +9,18 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -30,6 +34,7 @@ import page.nostos.app.R
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.LibraryWriteKind
@@ -160,6 +165,9 @@ class ToReadSemanticsTest {
         onAcquireBook: (String) -> Unit = {},
         onAddBookForAcquire: (ToReadAcquireState) -> Unit = {},
         onOpenScanner: () -> Unit = {},
+        onOpenLibraryPicker: () -> Unit = {},
+        onCloseLibraryPicker: () -> Unit = {},
+        onPickLibraryBook: (BookSummary) -> Unit = {},
     ) {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.Light) {
@@ -191,6 +199,9 @@ class ToReadSemanticsTest {
                     onAcquireBook = onAcquireBook,
                     onAddBookForAcquire = onAddBookForAcquire,
                     onOpenScanner = onOpenScanner,
+                    onOpenLibraryPicker = onOpenLibraryPicker,
+                    onCloseLibraryPicker = onCloseLibraryPicker,
+                    onPickLibraryBook = onPickLibraryBook,
                 )
             }
         }
@@ -423,6 +434,87 @@ class ToReadSemanticsTest {
             .assert(buttonMatcher())
             .performClick()
         assertEquals("linked", dismissed)
+    }
+
+    @Test
+    fun fromYourLibraryShowsPickerMarksListedBookAndPicksAvailableBook() {
+        var state by
+            mutableStateOf(
+                ToReadUiState(
+                    loaded = true,
+                    someday =
+                        listOf(
+                            ToReadEntry(
+                                entry =
+                                    ReadingListEntry(
+                                        id = "linked",
+                                        title = "Linked Wish",
+                                        bookId = SampleData.MIDDLEMARCH_ID,
+                                    ),
+                                book = SampleData.summaries.first(),
+                            ),
+                        ),
+                    books = SampleData.summaries,
+                ),
+            )
+        var openCalls = 0
+        var closeCalls = 0
+        var picked: BookSummary? = null
+        setPlainScreen(
+            state = { state },
+            onOpenLibraryPicker = {
+                openCalls += 1
+                state = state.copy(libraryPicker = ToReadLibraryPickerState())
+            },
+            onCloseLibraryPicker = {
+                closeCalls += 1
+                state = state.copy(libraryPicker = null)
+            },
+            onPickLibraryBook = { picked = it },
+        )
+        composeRule.onNodeWithTag("toread-add-from-library").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, openCalls)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_acquire_from_library))
+            .assertIsDisplayed()
+        val onList = strings.getString(R.string.toread_library_on_list)
+        composeRule
+            .onNode(hasText("Middlemarch") and hasText(onList))
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithText(onList).assertIsDisplayed()
+        composeRule.onNodeWithText("Moby-Dick").assertIsDisplayed().performClick()
+        assertEquals(SampleData.MOBY_ID, picked?.id)
+        val cancel = strings.getString(R.string.action_cancel)
+        composeRule
+            .onNodeWithTag("toread-library-picker-list")
+            .performScrollToNode(hasText(cancel))
+        composeRule
+            .onNodeWithText(cancel)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, closeCalls)
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_library_on_list))
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun emptyStateOffersFromYourLibrary() {
+        var opened = 0
+        setPlainScreen(
+            state = { ToReadUiState(loaded = true, books = SampleData.summaries) },
+            onOpenLibraryPicker = { opened += 1 },
+        )
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_add))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithTag("toread-empty-from-library")
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(1, opened)
     }
 
     @Test
