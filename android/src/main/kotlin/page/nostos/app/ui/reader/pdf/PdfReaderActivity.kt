@@ -146,6 +146,9 @@ class PdfReaderActivity :
                             onStop = readAlongSession::stop,
                             onDismissNotice = readAlongSession::dismissNotice,
                             onRetryLoad = readAlongSession::retryLoad,
+                            onToggleFollowText = readAlongSession::setFollowTextEnabled,
+                            onJumpToAheadAudio = readAlongSession::jumpToAheadAudio,
+                            onReadAloud = session::chooseReadAloud,
                         )
                     }
                 val colors = NostosTheme.colors
@@ -425,6 +428,9 @@ class PdfReaderActivity :
             )
         readAlongReader = syncReader
         container.readAlongSession.attach(syncReader)
+        container.consumePendingReadAlongAudio()?.let { audioId ->
+            container.readAlongSession.attachToPlaying(audioId)
+        }
     }
 
     private fun openReadAlongInPlayer() {

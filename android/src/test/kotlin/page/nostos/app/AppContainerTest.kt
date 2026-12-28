@@ -7,6 +7,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -43,10 +44,12 @@ import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
 import page.nostos.app.data.DeviceNameProvider
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.readalong.ReadAlongReader
 import page.nostos.app.testing.TestTokenKeyProvider
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.auth.SessionStore
+import page.nostos.shared.protocol.SyncMapCueDto
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.sync.SyncResult
@@ -77,6 +80,24 @@ class AppContainerTest {
         @Volatile
         var fileGate: CompletableDeferred<Unit>? = null
 
+        /** JSON feature list returned by capabilities. */
+        @Volatile
+        var capabilitiesFeatures: String =
+            """["pairing","topics","annotations","progress","files","library","collections"]"""
+
+        /** JSON body answered by locate-audio. */
+        @Volatile
+        var locateAudioJson: String =
+            """{"located":true,"positionSeconds":222.0,"probes":1,"score":0.9,"anchorStored":true}"""
+
+        /** JSON body answered by locate-text. */
+        @Volatile
+        var locateTextJson: String =
+            """{"located":true,"score":0.9,"pdf":{"pageIndex":4,"pageNumber":5,"normalizedOffset":0}}"""
+
+        val locatePaths: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        val locateBodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
         /** Optional hook to block or inspect the mock transport before it answers. */
         var beforeAnswer: (suspend (path: String) -> Unit)? = null
 
@@ -104,7 +125,27 @@ class AppContainerTest {
                 when {
                     path == "/mobile/v1/capabilities" -> {
                         respond(
-                            """{"protocol":"1","server_version":"1.4.2","features":["pairing","topics","annotations","progress","files","library","collections"]}""",
+                            """{"protocol":"1","server_version":"1.4.2","features":$capabilitiesFeatures}""",
+                            HttpStatusCode.OK,
+                            headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    }
+
+                    path.endsWith("/alignment/locate-audio") -> {
+                        locatePaths += path
+                        locateBodies += request.body.toByteArray().decodeToString()
+                        respond(
+                            locateAudioJson,
+                            HttpStatusCode.OK,
+                            headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
+                    }
+
+                    path.endsWith("/alignment/locate-text") -> {
+                        locatePaths += path
+                        locateBodies += request.body.toByteArray().decodeToString()
+                        respond(
+                            locateTextJson,
                             HttpStatusCode.OK,
                             headersOf(HttpHeaders.ContentType, "application/json"),
                         )
@@ -842,6 +883,90 @@ class AppContainerTest {
                         .first { it == 0 }
                 }
             } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun continueInEditionUsesOnDemandLocateLookupsBeforePercentageMath(): Unit =
+        runBlocking {
+            val textId = "019b6f3e-4444-7000-8000-000000000201"
+            val audioId = "019b6f3e-4444-7000-8000-000000000202"
+            val server =
+                FakeServer().apply {
+                    capabilitiesFeatures =
+                        """["pairing","topics","annotations","progress","files","library","collections","read_along"]"""
+                    libraryBooksJson =
+                        """[{"id":"$textId","work_id":"work-1","type":"ebook","title":"Dune","format":"epub","has_file":true},""" +
+                        """{"id":"$audioId","work_id":"work-1","type":"audiobook","title":"Dune","duration_seconds":600.0,"has_file":true}]"""
+                    locateAudioJson =
+                        """{"located":true,"positionSeconds":222.0,"probes":2,"score":0.9,"anchorStored":true}"""
+                    locateTextJson =
+                        """{"located":true,"score":0.9,"pdf":{"pageIndex":4,"pageNumber":5,"normalizedOffset":0}}"""
+                }
+            val kit = createKit(session = pairedSession(), token = "tok-1", server = server)
+            val reader =
+                object : ReadAlongReader {
+                    override fun textBookId(): String = textId
+
+                    override fun canSyncText(): Boolean = true
+
+                    override fun setActive(active: Boolean) = Unit
+
+                    override fun end() = Unit
+
+                    override suspend fun presentCue(
+                        cue: SyncMapCueDto?,
+                        followPage: Boolean,
+                        force: Boolean,
+                    ) = Unit
+
+                    override suspend fun cueAtVisiblePage(cues: List<SyncMapCueDto>): SyncMapCueDto? = null
+
+                    override suspend fun visibleExcerpt(): String? = "Call me Ishmael. Some years ago."
+                }
+            try {
+                kit.container.initialize()
+                kit.container.requestSync()
+                awaitSyncSuccess(kit)
+                kit.container.readAlongSession.attach(reader)
+                kit.container.progressRepository.save(textId, "epubcfi(/6/2!/4/2,/1:0)", 25.0)
+
+                val toAudio = kit.container.continueInEdition(textId, audioId)
+                assertNotNull(toAudio)
+                assertEquals(222.0, toAudio?.positionSeconds ?: 0.0, 0.001)
+                assertEquals(
+                    222.0,
+                    kit.container.progressRepository
+                        .get(audioId)
+                        ?.positionSeconds ?: 0.0,
+                    0.001,
+                )
+                assertTrue(server.locatePaths.last().endsWith("/books/$textId/alignment/locate-audio"))
+                assertTrue(server.locateBodies.last().contains("\"target_book_id\":\"$audioId\""))
+                assertTrue(server.locateBodies.last().contains("Call me Ishmael."))
+
+                kit.container.progressRepository.saveAudio(audioId, 300.0, 600.0)
+                val toEbook = kit.container.openPairedEbookFromPlayer(audioId, textId)
+                assertNotNull(toEbook)
+                assertTrue(server.locatePaths.last().endsWith("/books/$audioId/alignment/locate-text"))
+                assertTrue(server.locateBodies.last().contains("\"target_book_id\":\"$textId\""))
+                assertTrue(server.locateBodies.last().contains("\"position_seconds\":300.0"))
+                assertEquals(
+                    50.0,
+                    kit.container.progressRepository
+                        .get(textId)
+                        ?.percent ?: 0.0,
+                    0.001,
+                )
+                val locator =
+                    kit.container.progressRepository
+                        .get(textId)
+                        ?.locator
+                        .orEmpty()
+                assertTrue(locator, locator.contains("\"pageNumber\":5"))
+            } finally {
+                kit.container.readAlongSession.detach(reader)
                 kit.scope.cancel()
             }
         }

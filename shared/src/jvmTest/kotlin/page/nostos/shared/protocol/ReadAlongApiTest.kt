@@ -307,6 +307,141 @@ class ReadAlongApiTest {
     }
 
     @Test
+    fun locateAudioSendsTheSnakeCaseBodyAndReadsTheCamelCaseAnswer() =
+        runBlocking {
+            val server = FakeNostosServer(MutableClock())
+            server.readAlongLocateAudio =
+                LocateAudioResponse(
+                    located = true,
+                    reason = null,
+                    positionSeconds = 42.5,
+                    approximatePositionSeconds = 40.0,
+                    probes = 3,
+                    score = 0.91,
+                    anchorStored = true,
+                )
+            val api = api(server)
+
+            val answer = api.locateAudio(textId, audioId, "Call me Ishmael.")
+
+            assertTrue(answer.located)
+            assertEquals(42.5, answer.positionSeconds, 0.001)
+            assertEquals(40.0, answer.approximatePositionSeconds ?: 0.0, 0.001)
+            assertEquals(3, answer.probes)
+            assertEquals(0.91, answer.score, 0.001)
+            assertTrue(answer.anchorStored)
+            val request = server.requestLog.single()
+            assertEquals("POST", request.method)
+            assertEquals("/mobile/v1/books/$textId/alignment/locate-audio", request.path)
+            val rawBody = request.body.decodeToString()
+            assertTrue(rawBody.contains("\"target_book_id\":\"$audioId\""), rawBody)
+            assertTrue(rawBody.contains("\"excerpt\":\"Call me Ishmael.\""), rawBody)
+            assertFalse(rawBody.contains("targetBookId"))
+            val sent = server.readAlongLocateAudioRequests.single()
+            assertEquals(textId, sent.textBookId)
+            assertEquals(audioId, sent.request.targetBookId)
+            assertEquals("Call me Ishmael.", sent.request.excerpt)
+        }
+
+    @Test
+    fun locateTextSendsPositionInSecondsAndReadsEpubAndPdfLocators() =
+        runBlocking {
+            val server = FakeNostosServer(MutableClock())
+            server.readAlongLocateText =
+                LocateTextResponse(
+                    located = true,
+                    reason = null,
+                    score = 0.92,
+                    excerpt = "Call me Ishmael.",
+                    locator =
+                        AlignmentLocatorDto(
+                            spineIndex = 2,
+                            resourceHref = "ch3.xhtml",
+                            cfi = "epubcfi(/6/6!/4/2,/1:0,/1:16)",
+                            textOffset = 12,
+                        ),
+                    sourceText = "Call me Ishmael.",
+                    anchorStored = true,
+                )
+            val api = api(server)
+
+            val answer = api.locateText(audioId, textId, 12.5)
+
+            assertTrue(answer.located)
+            assertEquals(2, answer.locator?.spineIndex)
+            assertEquals("epubcfi(/6/6!/4/2,/1:0,/1:16)", answer.locator?.cfi)
+            assertEquals(12, answer.locator?.textOffset)
+            assertEquals("Call me Ishmael.", answer.sourceText)
+            assertTrue(answer.anchorStored)
+            val request = server.requestLog.single()
+            assertEquals("POST", request.method)
+            assertEquals("/mobile/v1/books/$audioId/alignment/locate-text", request.path)
+            val rawBody = request.body.decodeToString()
+            assertTrue(rawBody.contains("\"target_book_id\":\"$textId\""), rawBody)
+            assertTrue(rawBody.contains("\"position_seconds\":12.5"), rawBody)
+            assertFalse(rawBody.contains("positionSeconds"))
+            val sent = server.readAlongLocateTextRequests.single()
+            assertEquals(audioId, sent.audioBookId)
+            assertEquals(textId, sent.request.targetBookId)
+            assertEquals(12.5, sent.request.positionSeconds, 0.001)
+
+            server.readAlongLocateText =
+                LocateTextResponse(
+                    located = true,
+                    pdf =
+                        AlignmentPdfLocatorDto(
+                            pageIndex = 4,
+                            pageNumber = 5,
+                            pageLabel = "iv",
+                            normalizedOffset = 18,
+                        ),
+                )
+            val pdf = api.locateText(audioId, textId, 20.0)
+            assertEquals(4, pdf.pdf?.pageIndex)
+            assertEquals(5, pdf.pdf?.pageNumber)
+            assertEquals("iv", pdf.pdf?.pageLabel)
+            assertEquals(18, pdf.pdf?.normalizedOffset)
+        }
+
+    @Test
+    fun locateRoutesReport404And503AndRequireAToken() {
+        runBlocking {
+            val server = FakeNostosServer(MutableClock())
+            val api = api(server)
+            server.readAlongLocateAudioFailure = {
+                FakeResponse(
+                    status = 404,
+                    headers = mapOf("Content-Type" to "application/json"),
+                    body = """{"error":"Alignment is not available."}""".toByteArray(),
+                )
+            }
+            server.readAlongLocateTextFailure = {
+                FakeResponse(
+                    status = 503,
+                    headers = mapOf("Content-Type" to "application/json"),
+                    body = """{"error":"Speech-to-text is not configured."}""".toByteArray(),
+                )
+            }
+            val audioFailure =
+                assertFailsWith<NostosError.ServerError> {
+                    api.locateAudio(textId, audioId, "Excerpt")
+                }
+            val textFailure =
+                assertFailsWith<NostosError.ServerError> {
+                    api.locateText(audioId, textId, 1.0)
+                }
+            assertEquals(404, audioFailure.status)
+            assertEquals(503, textFailure.status)
+
+            val token = server.issueToken()
+            server.revokeToken(token)
+            val unauthorized = api(server, token)
+            assertFailsWith<NostosError.Unauthorised> { unauthorized.locateAudio(textId, audioId, "Excerpt") }
+            assertFailsWith<NostosError.Unauthorised> { unauthorized.locateText(audioId, textId, 1.0) }
+        }
+    }
+
+    @Test
     fun theReadAlongFeatureNameIsAdvertisedByTheServer() =
         runBlocking {
             val server = FakeNostosServer(MutableClock())

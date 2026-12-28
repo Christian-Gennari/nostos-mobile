@@ -1078,6 +1078,24 @@ private fun AppNavHost(
                                         navController.navigate(BookRoute(targetId))
                                     }
                                 }
+
+                                suspend fun openPairedEbookFromPlayer(targetId: String) {
+                                    val audioBookId = state.player.bookId ?: return
+                                    container.openPairedEbookFromPlayer(audioBookId, targetId) ?: return
+                                    val target = container.libraryRepository.book(targetId) ?: return
+                                    val local = container.libraryRepository.localFile(targetId)
+                                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
+                                        ReaderLauncher.isSupportedFormat(target.format)
+                                    ) {
+                                        container.requestReadAlongAttach(audioBookId)
+                                        if (!ReaderLauncher.open(context, targetId, format = target.format)) {
+                                            container.consumePendingReadAlongAudio()
+                                            navController.navigate(BookRoute(targetId))
+                                        }
+                                    } else {
+                                        navController.navigate(BookRoute(targetId))
+                                    }
+                                }
                                 AudioPlayerScreen(
                                     state = state,
                                     onBack = { navController.popBackStack() },
@@ -1155,6 +1173,14 @@ private fun AppNavHost(
                                     onConfirmTimeEdit = viewModel::confirmTimeEdit,
                                     onCancelTimeEdit = viewModel::cancelTimeEdit,
                                     onRepin = viewModel::repinAtCurrentTime,
+                                    onOpenPairedEbook = {
+                                        val targetId =
+                                            (state.ebookEdition ?: state.editions.firstOrNull { it.type == BookType.Ebook })
+                                                ?.id
+                                        if (targetId != null) {
+                                            scope.launch { openPairedEbookFromPlayer(targetId) }
+                                        }
+                                    },
                                 )
                             }
 

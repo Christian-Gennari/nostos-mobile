@@ -222,6 +222,45 @@ class PdfReadAlongSyncTest {
         }
 
     @Test
+    fun visibleExcerptUsesTheCurrentPageAndCutsCleanlyWithin800Chars() =
+        runTest {
+            val longLine = "word ".repeat(300).trimEnd()
+            val host =
+                FakePdfReadAlongSyncHost(
+                    listOf(pdfPage(listOf("Call me Ishmael.")), pdfPage(listOf(longLine))),
+                    startPage = 1,
+                )
+            val sync = PdfReadAlongSync(host, "pdf-1")
+            assertTrue(sync.visibleExcerpt()?.startsWith("Call") == true)
+            host.page = 2
+            val excerpt = sync.visibleExcerpt()
+            assertTrue(excerpt != null)
+            assertTrue(excerpt!!.length <= 800)
+            assertTrue(excerpt.startsWith("word"))
+            assertFalse(excerpt.endsWith("wor"))
+
+            val missing = FakePdfReadAlongSyncHost(listOf(pdfPage(listOf("Call me Ishmael."))), startPage = 1)
+            missing.available = false
+            assertNull(PdfReadAlongSync(missing, "pdf-1").visibleExcerpt())
+        }
+
+    @Test
+    fun progressPercentReflectsTheCurrentPageOverThePageCount() =
+        runTest {
+            val host =
+                FakePdfReadAlongSyncHost(
+                    listOf(pdfPage(listOf("One.")), pdfPage(listOf("Two.")), pdfPage(listOf("Three."))),
+                    startPage = 2,
+                )
+            val sync = PdfReadAlongSync(host, "pdf-1")
+            assertEquals(66.666, sync.progressPercent() ?: 0.0, 0.05)
+            host.page = 3
+            assertEquals(100.0, sync.progressPercent() ?: 0.0, 0.001)
+            val empty = FakePdfReadAlongSyncHost(emptyList(), startPage = 1)
+            assertNull(PdfReadAlongSync(empty, "pdf-1").progressPercent())
+        }
+
+    @Test
     fun readableTextReflectsTheCurrentPageContent() =
         runTest {
             val host = FakePdfReadAlongSyncHost(listOf(pdfPage(listOf("Call me Ishmael."))), startPage = 1)

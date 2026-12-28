@@ -46,6 +46,12 @@ sealed interface ReadAlongNotice {
         val withHours: Boolean,
     ) : ReadAlongNotice
 
+    /** "Audiobook is ahead at 12:30." Offers a quiet jump to where audio left off. */
+    data class AudioAhead(
+        val seconds: Double,
+        val withHours: Boolean,
+    ) : ReadAlongNotice
+
     /** "Could not find this page in the audiobook." */
     data object PageNotFound : ReadAlongNotice
 
@@ -87,6 +93,8 @@ data class ReadAlongUiState(
     val syncPreparing: Boolean = false,
     /** True when the person moved away while sync cues are active. */
     val detached: Boolean = false,
+    /** False when the person browses freely with the audio playing in the background. */
+    val followTextEnabled: Boolean = true,
 ) {
     val buffering: Boolean
         get() = loading
@@ -121,7 +129,10 @@ data class ReadAlongUiState(
 interface ReadAlongAudio {
     val state: StateFlow<PlayerUiState>
 
-    fun playBook(bookId: String)
+    fun playBook(
+        bookId: String,
+        startSeconds: Double? = null,
+    )
 
     fun togglePlayPause()
 
@@ -141,7 +152,10 @@ class ControllerReadAlongAudio(
     override val state: StateFlow<PlayerUiState>
         get() = controller.state
 
-    override fun playBook(bookId: String) = controller.playBook(bookId, null)
+    override fun playBook(
+        bookId: String,
+        startSeconds: Double?,
+    ) = controller.playBook(bookId, startSeconds)
 
     override fun togglePlayPause() = controller.togglePlayPause()
 
@@ -183,4 +197,13 @@ interface ReadAlongReader {
 
     /** Whether there is readable text on the visible page. */
     suspend fun hasReadableText(): Boolean = true
+
+    /**
+     * Current visible prose, trimmed and cut cleanly to at most 800 characters,
+     * for the on-demand alignment lookup. Never logged.
+     */
+    suspend fun visibleExcerpt(): String? = null
+
+    /** Whole-book reading progress percent (0..100) when the reader knows it. */
+    fun progressPercent(): Double? = null
 }

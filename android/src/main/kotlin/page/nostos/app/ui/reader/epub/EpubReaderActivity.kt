@@ -312,6 +312,9 @@ class EpubReaderActivity : FragmentActivity() {
                 onStop = readAlongSession::stop,
                 onDismissNotice = readAlongSession::dismissNotice,
                 onRetryLoad = readAlongSession::retryLoad,
+                onToggleFollowText = readAlongSession::setFollowTextEnabled,
+                onJumpToAheadAudio = readAlongSession::jumpToAheadAudio,
+                onReadAloud = readAloudSession::chooseReadAloud,
             )
         overlay.setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
@@ -669,6 +672,9 @@ class EpubReaderActivity : FragmentActivity() {
                 )
             readAlongReader = syncReader
             container.readAlongSession.attach(syncReader)
+            container.consumePendingReadAlongAudio()?.let { audioId ->
+                container.readAlongSession.attachToPlaying(audioId)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
@@ -1291,6 +1297,13 @@ class EpubReaderActivity : FragmentActivity() {
                 val json = parseJsonObject(nav.evaluateJavascript(READ_ALONG_VISIBLE_OFFSET_SCRIPT)) ?: return null
                 return if (json.optBoolean("found")) json.optInt("offset") else null
             }
+
+            override suspend fun currentProse(): String? = readAloudHost.currentProse()
+
+            override fun progressPercent(): Double? =
+                viewModel.state.value.percent
+                    .takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 100.0)
         }
 
     private fun createReadAloudHost(pub: Publication): EpubReadAloudHost =
