@@ -980,6 +980,9 @@ private fun AppNavHost(
                                     onOpenScanner = viewModel::openEditScanner,
                                     onCloseScanner = viewModel::closeEditScanner,
                                     onBarcodeScanned = viewModel::onEditBarcodeScanned,
+                                    onOpenLibraryPicker = viewModel::openLibraryPicker,
+                                    onCloseLibraryPicker = viewModel::closeLibraryPicker,
+                                    onPickLibraryBook = viewModel::addFromLibrary,
                                     discoverSupported = discoverSupported,
                                     onOpenDiscover = {
                                         navController.navigate(DiscoverRoute) { launchSingleTop = true }

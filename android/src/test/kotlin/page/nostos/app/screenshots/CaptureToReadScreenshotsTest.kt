@@ -21,6 +21,7 @@ import page.nostos.app.ui.capture.CaptureSavedNotice
 import page.nostos.app.ui.capture.CaptureScreen
 import page.nostos.app.ui.capture.CaptureUiState
 import page.nostos.app.ui.screens.toread.ToReadEntry
+import page.nostos.app.ui.screens.toread.ToReadLibraryPickerState
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadUiState
 import page.nostos.app.ui.theme.ThemeMode
@@ -41,6 +42,8 @@ class CaptureToReadScreenshotsTest {
 
     private enum class Preview {
         ToRead,
+        ToReadEmpty,
+        ToReadLibraryPicker,
         ToReadEdit,
         CaptureNote,
         CapturePhoto,
@@ -174,70 +177,75 @@ class CaptureToReadScreenshotsTest {
     }
 
     @Composable
+    private fun ToReadPreview(state: ToReadUiState) {
+        ToReadScreen(
+            state = state,
+            onBack = {},
+            onRetry = {},
+            onAdd = {},
+            onEdit = {},
+            onSaveEdit = {},
+            onCancelEdit = {},
+            onTitleChange = {},
+            onAuthorChange = {},
+            onNotesChange = {},
+            onRecommendedByChange = {},
+            onIsbnChange = {},
+            onNextUpChange = {},
+            onSelectBook = {},
+            onToggleNextUp = { _, _ -> },
+            onMoveUp = {},
+            onMoveDown = {},
+            onOpenEntry = {},
+            onDelete = {},
+            onUndoDelete = {},
+        )
+    }
+
+    @Composable
     private fun Content() {
         TestScreenshotSurface(themeMode = theme) {
             when (preview) {
                 Preview.ToRead -> {
-                    ToReadScreen(
-                        state = toReadState,
-                        onBack = {},
-                        onRetry = {},
-                        onAdd = {},
-                        onEdit = {},
-                        onSaveEdit = {},
-                        onCancelEdit = {},
-                        onTitleChange = {},
-                        onAuthorChange = {},
-                        onNotesChange = {},
-                        onRecommendedByChange = {},
-                        onIsbnChange = {},
-                        onNextUpChange = {},
-                        onSelectBook = {},
-                        onToggleNextUp = { _, _ -> },
-                        onMoveUp = {},
-                        onMoveDown = {},
-                        onOpenEntry = {},
-                        onDelete = {},
-                        onUndoDelete = {},
+                    ToReadPreview(toReadState)
+                }
+
+                Preview.ToReadEmpty -> {
+                    ToReadPreview(
+                        ToReadUiState(
+                            loaded = true,
+                            books = SampleData.summaries,
+                        ),
+                    )
+                }
+
+                Preview.ToReadLibraryPicker -> {
+                    ToReadPreview(
+                        toReadState.copy(
+                            libraryPicker = ToReadLibraryPickerState(),
+                            books =
+                                listOf(linkedBook) +
+                                    SampleData.summaries.filterNot { it.id == linkedBook.id },
+                        ),
                     )
                 }
 
                 Preview.ToReadEdit -> {
-                    ToReadScreen(
-                        state =
-                            toReadState.copy(
-                                editing =
-                                    page.nostos.app.ui.screens.toread.ToReadEditState(
-                                        id = "1",
-                                        title = "The Remains of the Day",
-                                        author = "Kazuo Ishiguro",
-                                        notes = "For the quiet ending.",
-                                        recommendedBy = "Marta",
-                                        isbn = "9780571258246",
-                                        nextUp = true,
-                                        bookId = linkedBook.id,
-                                        bookTitle = linkedBook.title,
-                                    ),
-                            ),
-                        onBack = {},
-                        onRetry = {},
-                        onAdd = {},
-                        onEdit = {},
-                        onSaveEdit = {},
-                        onCancelEdit = {},
-                        onTitleChange = {},
-                        onAuthorChange = {},
-                        onNotesChange = {},
-                        onRecommendedByChange = {},
-                        onIsbnChange = {},
-                        onNextUpChange = {},
-                        onSelectBook = {},
-                        onToggleNextUp = { _, _ -> },
-                        onMoveUp = {},
-                        onMoveDown = {},
-                        onOpenEntry = {},
-                        onDelete = {},
-                        onUndoDelete = {},
+                    ToReadPreview(
+                        toReadState.copy(
+                            editing =
+                                page.nostos.app.ui.screens.toread.ToReadEditState(
+                                    id = "1",
+                                    title = "The Remains of the Day",
+                                    author = "Kazuo Ishiguro",
+                                    notes = "For the quiet ending.",
+                                    recommendedBy = "Marta",
+                                    isbn = "9780571258246",
+                                    nextUp = true,
+                                    bookId = linkedBook.id,
+                                    bookTitle = linkedBook.title,
+                                ),
+                        ),
                     )
                 }
 
@@ -356,6 +364,10 @@ class CaptureToReadScreenshotsTest {
         composeRule.setContent { Content() }
         capture("toread-light.png", Preview.ToRead, ThemeMode.Light)
         capture("toread-dark.png", Preview.ToRead, ThemeMode.Dark)
+        capture("toread-empty-light.png", Preview.ToReadEmpty, ThemeMode.Light)
+        capture("toread-empty-dark.png", Preview.ToReadEmpty, ThemeMode.Dark)
+        capture("toread-library-picker-light.png", Preview.ToReadLibraryPicker, ThemeMode.Light)
+        capture("toread-library-picker-dark.png", Preview.ToReadLibraryPicker, ThemeMode.Dark)
         capture("capture-note-light.png", Preview.CaptureNote, ThemeMode.Light)
         capture("capture-note-dark.png", Preview.CaptureNote, ThemeMode.Dark)
         capture("capture-photo-light.png", Preview.CapturePhoto, ThemeMode.Light)
