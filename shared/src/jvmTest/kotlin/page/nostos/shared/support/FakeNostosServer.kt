@@ -42,6 +42,10 @@ import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
 import page.nostos.shared.protocol.LibraryRevisionResponse
 import page.nostos.shared.protocol.LinkWorkRequest
+import page.nostos.shared.protocol.LocateAudioRequest
+import page.nostos.shared.protocol.LocateAudioResponse
+import page.nostos.shared.protocol.LocateTextRequest
+import page.nostos.shared.protocol.LocateTextResponse
 import page.nostos.shared.protocol.PairPollResponse
 import page.nostos.shared.protocol.PairStartResponse
 import page.nostos.shared.protocol.ProgressEntryDto
@@ -240,6 +244,16 @@ data class FakeReadAlongPrepare(
     val textBookId: String,
     val audioBookId: String,
     val request: page.nostos.shared.protocol.PrepareBookSyncRequest,
+)
+
+data class FakeReadAlongLocateAudio(
+    val textBookId: String,
+    val request: LocateAudioRequest,
+)
+
+data class FakeReadAlongLocateText(
+    val audioBookId: String,
+    val request: LocateTextRequest,
 )
 
 data class FakeReadingListEntry(
@@ -441,6 +455,24 @@ class FakeNostosServer(
     /** The prepare bodies received, in order. */
     val readAlongPrepareRequests: MutableList<FakeReadAlongPrepare> = mutableListOf()
 
+    /** The answer `POST .../alignment/locate-audio` returns. */
+    var readAlongLocateAudio: LocateAudioResponse = LocateAudioResponse(located = true)
+
+    /** The answer `POST .../alignment/locate-text` returns. */
+    var readAlongLocateText: LocateTextResponse = LocateTextResponse(located = false)
+
+    /** When set, answers locate-audio requests with this failure instead. */
+    var readAlongLocateAudioFailure: ((LocateAudioRequest) -> FakeResponse?)? = null
+
+    /** When set, answers locate-text requests with this failure instead. */
+    var readAlongLocateTextFailure: ((LocateTextRequest) -> FakeResponse?)? = null
+
+    /** The locate-audio bodies received, in order. */
+    val readAlongLocateAudioRequests: MutableList<FakeReadAlongLocateAudio> = mutableListOf()
+
+    /** The locate-text bodies received, in order. */
+    val readAlongLocateTextRequests: MutableList<FakeReadAlongLocateText> = mutableListOf()
+
     /** When true, the ISBN lookup route answers 503 as when the upstream services fail. */
     var isbnLookupUnavailable: Boolean = false
 
@@ -520,9 +552,13 @@ class FakeNostosServer(
         responseLog.clear()
         readAloudSpeechRequests.clear()
         readAlongPrepareRequests.clear()
+        readAlongLocateAudioRequests.clear()
+        readAlongLocateTextRequests.clear()
         readAlongStatusFailure = null
         readAlongPrepareFailure = null
         readAlongMapFailure = null
+        readAlongLocateAudioFailure = null
+        readAlongLocateTextFailure = null
     }
 
     fun resetRequestLog() {
@@ -938,6 +974,14 @@ class FakeNostosServer(
                 readAlongMapRoute(request, path)
             }
 
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/alignment/locate-audio")) -> {
+                readAlongLocateAudioRoute(request, path)
+            }
+
+            method == "POST" && path.matches(Regex("/mobile/v1/books/[^/]+/alignment/locate-text")) -> {
+                readAlongLocateTextRoute(request, path)
+            }
+
             method == "GET" && path == "/mobile/v1/discover" -> {
                 discoverGet(request)
             }
@@ -1318,6 +1362,8 @@ class FakeNostosServer(
                             path == "/mobile/v1/progress/sync" ||
                             path == "/mobile/v1/read-aloud/speech" ||
                             path.matches(Regex("/mobile/v1/books/[^/]+/sync/[^/]+/prepare")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/alignment/locate-audio")) ||
+                            path.matches(Regex("/mobile/v1/books/[^/]+/alignment/locate-text")) ||
                             path == "/mobile/v1/reading-list" ||
                             path == "/mobile/v1/discover/dismiss" ||
                             path == "/mobile/v1/discover/reset" ||
@@ -2819,6 +2865,32 @@ class FakeNostosServer(
             page.nostos.shared.protocol.BookSyncStatusDto
                 .serializer(),
         )
+    }
+
+    private fun readAlongLocateAudioRoute(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val textId = path.removePrefix("/mobile/v1/books/").substringBefore("/alignment/locate-audio")
+        val body =
+            decode(request, LocateAudioRequest.serializer())
+                ?: return errorJson(400, "invalid body")
+        readAlongLocateAudioRequests += FakeReadAlongLocateAudio(textId, body)
+        readAlongLocateAudioFailure?.invoke(body)?.let { return it }
+        return json(200, readAlongLocateAudio, LocateAudioResponse.serializer())
+    }
+
+    private fun readAlongLocateTextRoute(
+        request: FakeRequest,
+        path: String,
+    ): FakeResponse {
+        val audioId = path.removePrefix("/mobile/v1/books/").substringBefore("/alignment/locate-text")
+        val body =
+            decode(request, LocateTextRequest.serializer())
+                ?: return errorJson(400, "invalid body")
+        readAlongLocateTextRequests += FakeReadAlongLocateText(audioId, body)
+        readAlongLocateTextFailure?.invoke(body)?.let { return it }
+        return json(200, readAlongLocateText, LocateTextResponse.serializer())
     }
 
     private fun readAlongMapRoute(

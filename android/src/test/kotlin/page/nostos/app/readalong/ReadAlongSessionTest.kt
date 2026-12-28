@@ -8,12 +8,15 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import page.nostos.app.player.PlayerUiState
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
+import page.nostos.shared.protocol.LocateAudioResponse
+import page.nostos.shared.protocol.LocateTextResponse
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.PrepareBookSyncRequest
 import page.nostos.shared.protocol.SyncMapCueDto
@@ -24,14 +27,19 @@ import page.nostos.shared.repository.AudioChapter
 private class FakeReadAlongAudio : ReadAlongAudio {
     override val state = MutableStateFlow(PlayerUiState())
     val played = mutableListOf<String>()
+    val playStarts = mutableListOf<Double?>()
     val seeks = mutableListOf<Double>()
     val speeds = mutableListOf<Float>()
     var pauses = 0
     var stops = 0
     var toggles = 0
 
-    override fun playBook(bookId: String) {
+    override fun playBook(
+        bookId: String,
+        startSeconds: Double?,
+    ) {
         played += bookId
+        playStarts += startSeconds
         state.value =
             state.value.copy(
                 loading = true,
@@ -101,6 +109,8 @@ private class FakeReadAlongReader(
     var visibleCue: SyncMapCueDto? = null,
     var readable: Boolean = true,
     var spine: Int = 0,
+    var excerpt: String? = null,
+    var percent: Double? = null,
 ) : ReadAlongReader {
     val presented = mutableListOf<PresentedCue>()
     var syncActive = false
@@ -134,6 +144,10 @@ private class FakeReadAlongReader(
     override suspend fun cueAtVisiblePage(cues: List<SyncMapCueDto>): SyncMapCueDto? = visibleCue
 
     override suspend fun hasReadableText(): Boolean = readable
+
+    override suspend fun visibleExcerpt(): String? = excerpt
+
+    override fun progressPercent(): Double? = percent
 }
 
 private fun cue(
@@ -200,12 +214,14 @@ class ReadAlongSessionTest {
         val prepareCalls: MutableList<Triple<String, String, PrepareBookSyncRequest>>,
         val mapCalls: MutableList<Triple<String, String, String?>>,
         val stopReadAloudCounter: IntArray,
+        val locateAudioCalls: MutableList<Triple<String, String, String>>,
+        val locateTextCalls: MutableList<Triple<String, String, Double>>,
     )
 
     private fun TestScope.harness(
         featureOn: Boolean = true,
         readStatus: (String, String) -> BookSyncStatusDto = { _, _ ->
-            syncStatus(BookSyncStatus.NOT_STARTED)
+            syncStatus(BookSyncStatus.NOT_STARTED, sttAvailable = false)
         },
         prepare: suspend (String, String, PrepareBookSyncRequest) -> BookSyncStatusDto = { _, _, _ ->
             syncStatus(BookSyncStatus.QUEUED, totalChunks = 4)
@@ -213,6 +229,14 @@ class ReadAlongSessionTest {
         fetchMap: suspend (String, String, String?) -> SyncMapFetchResult = { _, _, _ ->
             SyncMapFetchResult.NotModified
         },
+        locateAudio: suspend (String, String, String) -> LocateAudioResponse = { _, _, _ ->
+            LocateAudioResponse(located = false)
+        },
+        locateText: suspend (String, String, Double) -> LocateTextResponse = { _, _, _ ->
+            LocateTextResponse(located = false)
+        },
+        savedAudioPosition: suspend (String) -> Double? = { null },
+        audioDuration: suspend (String) -> Double? = { null },
         pollIntervalMillis: Long = READ_ALONG_SYNC_POLL_MS,
     ): Harness {
         val audio = FakeReadAlongAudio()
@@ -220,6 +244,8 @@ class ReadAlongSessionTest {
         val statusCalls = mutableListOf<Pair<String, String>>()
         val prepareCalls = mutableListOf<Triple<String, String, PrepareBookSyncRequest>>()
         val mapCalls = mutableListOf<Triple<String, String, String?>>()
+        val locateAudioCalls = mutableListOf<Triple<String, String, String>>()
+        val locateTextCalls = mutableListOf<Triple<String, String, Double>>()
         val stopReadAloud = intArrayOf(0)
         val session =
             ReadAlongSession(
@@ -238,10 +264,30 @@ class ReadAlongSessionTest {
                     mapCalls += Triple(textId, audioId, etag)
                     fetchMap(textId, audioId, etag)
                 },
+                locateAudio = { textId, audioId, excerpt ->
+                    locateAudioCalls += Triple(textId, audioId, excerpt)
+                    locateAudio(textId, audioId, excerpt)
+                },
+                locateText = { audioId, textId, position ->
+                    locateTextCalls += Triple(audioId, textId, position)
+                    locateText(audioId, textId, position)
+                },
+                savedAudioPosition = savedAudioPosition,
+                audioDuration = audioDuration,
                 stopReadAloud = { stopReadAloud[0]++ },
                 pollIntervalMillis = pollIntervalMillis,
             )
-        return Harness(session, audio, reader, statusCalls, prepareCalls, mapCalls, stopReadAloud)
+        return Harness(
+            session,
+            audio,
+            reader,
+            statusCalls,
+            prepareCalls,
+            mapCalls,
+            stopReadAloud,
+            locateAudioCalls,
+            locateTextCalls,
+        )
     }
 
     private suspend fun TestScope.settle() {
@@ -427,7 +473,7 @@ class ReadAlongSessionTest {
             var statusIndex = 0
             val statuses =
                 listOf(
-                    syncStatus(BookSyncStatus.NOT_STARTED),
+                    syncStatus(BookSyncStatus.NOT_STARTED, sttAvailable = false),
                     syncStatus(BookSyncStatus.PARTIAL, completedChunks = 2, totalChunks = 4, cueCount = 1, etag = "etag-p1"),
                     syncStatus(
                         BookSyncStatus.READY,
@@ -570,7 +616,8 @@ class ReadAlongSessionTest {
             assertFalse(quiet.session.state.value.hasSyncCues)
             quiet.session.onReaderMoved()
             settle()
-            assertFalse(quiet.session.state.value.detached)
+            assertEquals(ReadAlongFollowState.Detached, quiet.session.state.value.followState)
+            assertTrue(quiet.session.state.value.detached)
         }
 
     @Test
@@ -667,7 +714,7 @@ class ReadAlongSessionTest {
         }
 
     @Test
-    fun handoffToPlayerPausesAndEndsTheCompanion() =
+    fun handoffToPlayerKeepsAudioPlayingAndEndsTheCompanion() =
         runTest {
             val h = harness()
             h.session.attach(h.reader)
@@ -677,8 +724,399 @@ class ReadAlongSessionTest {
             settle()
             assertEquals("audio-1", h.session.handoffToPlayer())
             settle()
-            assertEquals(1, h.audio.pauses)
+            assertEquals(0, h.audio.pauses)
             assertEquals(0, h.audio.stops)
+            assertTrue(h.audio.state.value.isPlaying)
             assertFalse(h.session.state.value.active)
+        }
+
+    @Test
+    fun detachFollowWorksBeforeSyncCuesExistAndChunkOneDoesNotYankThePage() =
+        runTest {
+            val partialMap = readyMap(listOf(cue(118_000, 124_000))).copy(isPartial = true, coverageRatio = 0.3)
+            var statusCalls = 0
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        statusCalls += 1
+                        if (statusCalls == 1) {
+                            syncStatus(BookSyncStatus.QUEUED, sttAvailable = true, totalChunks = 4)
+                        } else {
+                            syncStatus(
+                                BookSyncStatus.PARTIAL,
+                                completedChunks = 1,
+                                totalChunks = 4,
+                                cueCount = 1,
+                                etag = "e1",
+                            )
+                        }
+                    },
+                    prepare = { _, _, _ -> syncStatus(BookSyncStatus.QUEUED, totalChunks = 4) },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(partialMap, "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            assertEquals(ReadAlongFollowState.Following, h.session.state.value.followState)
+            h.session.onReaderMoved()
+            settle()
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+            assertTrue(h.session.state.value.detached)
+
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS)
+            settle()
+            assertTrue(h.session.state.value.hasSyncCues)
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+            assertTrue(h.session.state.value.detached)
+            // Chunk 1 arriving must not turn the page or switch to following.
+            val presented = h.reader.presented.lastOrNull()
+            assertTrue(presented != null)
+            assertFalse(presented!!.followPage)
+        }
+
+    @Test
+    fun playFromHereLocatesByExcerptSeeksAndNudgesInProgressSync() =
+        runTest {
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.PARTIAL, completedChunks = 1, totalChunks = 4, cueCount = 1, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.NotModified },
+                    locateAudio = { _, _, _ ->
+                        LocateAudioResponse(located = true, positionSeconds = 222.0, probes = 2, score = 0.9)
+                    },
+                    prepare = { _, _, _ -> syncStatus(BookSyncStatus.QUEUED, totalChunks = 4) },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+
+            h.reader.excerpt = "Call me Ishmael. Some years ago."
+            h.session.playFromHere()
+            settle()
+
+            val call = h.locateAudioCalls.single()
+            assertEquals("epub-1", call.first)
+            assertEquals("audio-1", call.second)
+            assertEquals("Call me Ishmael. Some years ago.", call.third)
+            assertEquals(222.0, h.audio.seeks.last(), 0.001)
+            assertEquals(ReadAlongFollowState.Following, h.session.state.value.followState)
+            assertFalse(h.session.state.value.detached)
+            assertNull(h.session.state.value.notice)
+            val nudge = h.prepareCalls.last()
+            assertEquals(222.0, nudge.third.priorityAudioSeconds ?: 0.0, 0.001)
+            assertFalse(nudge.third.force)
+            assertTrue(
+                h.session.state.value.matching
+                    .not(),
+            )
+        }
+
+    @Test
+    fun playFromHereUsesApproximatePositionWithAQuietNotice() =
+        runTest {
+            val h =
+                harness(
+                    locateAudio = { _, _, _ ->
+                        LocateAudioResponse(located = false, approximatePositionSeconds = 310.0)
+                    },
+                )
+            h.reader.excerpt = "Visible page prose"
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+            h.session.playFromHere()
+            settle()
+            assertEquals(310.0, h.audio.seeks.last(), 0.001)
+            assertEquals(ReadAlongNotice.MovedAudio(310.0, withHours = false), h.session.state.value.notice)
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+        }
+
+    @Test
+    fun playFromHereFallsBackToProportionalSeekAndNeverReturnsToAudioOnFailure() =
+        runTest {
+            val h =
+                harness(
+                    locateAudio = { _, _, _ -> throw NostosError.Offline() },
+                )
+            h.reader.excerpt = "Visible page prose"
+            h.reader.percent = 25.0
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0, duration = 600.0)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+            h.session.playFromHere()
+            settle()
+            assertEquals(150.0, h.audio.seeks.last(), 0.001)
+            assertEquals(ReadAlongNotice.MovedAudio(150.0, withHours = false), h.session.state.value.notice)
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+            assertTrue(h.session.state.value.detached)
+            assertTrue(h.audio.pauses == 0)
+            assertTrue(h.audio.stops == 0)
+        }
+
+    @Test
+    fun playFromHereStaysOnThePageWithoutProgressOrDuration() =
+        runTest {
+            val h =
+                harness(
+                    locateAudio = { _, _, _ -> throw NostosError.ServerError(503, "Unavailable") },
+                )
+            h.reader.excerpt = "Visible page prose"
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0, duration = 0.0)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+            val seeksBefore = h.audio.seeks.size
+            h.session.playFromHere()
+            settle()
+            assertEquals(seeksBefore, h.audio.seeks.size)
+            assertEquals(ReadAlongNotice.PageNotFound, h.session.state.value.notice)
+            assertEquals(ReadAlongFollowState.Detached, h.session.state.value.followState)
+        }
+
+    @Test
+    fun startFromCurrentPageUsesTheVisibleSyncCue() =
+        runTest {
+            val cues = listOf(cue(180_000, 188_000), cue(200_000, 208_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.95, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.reader.visibleCue = cues[1]
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            assertEquals(200.0, h.audio.seeks.last(), 0.001)
+        }
+
+    @Test
+    fun startFromCurrentPageLocatesByExcerptAndProportionalWhenNeverStarted() =
+        runTest {
+            val h =
+                harness(
+                    locateAudio = { _, _, _ ->
+                        LocateAudioResponse(located = true, positionSeconds = 95.0)
+                    },
+                )
+            h.reader.excerpt = "Current page excerpt"
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 12.0)
+            settle()
+            assertEquals(95.0, h.audio.seeks.last(), 0.001)
+
+            val proportional =
+                harness(
+                    locateAudio = { _, _, _ -> throw NostosError.Offline() },
+                    audioDuration = { 1000.0 },
+                )
+            proportional.reader.excerpt = "Current page excerpt"
+            proportional.reader.percent = 30.0
+            proportional.session.attach(proportional.reader)
+            proportional.session.start("audio-1")
+            settle()
+            proportional.audio.finishLoad("audio-1", position = 12.0)
+            settle()
+            assertEquals(300.0, proportional.audio.seeks.last(), 0.001)
+        }
+
+    @Test
+    fun startKeepsTheCurrentPageWhenSavedAudioIsMeaningfullyAheadAndOffersJump() =
+        runTest {
+            val h =
+                harness(
+                    locateAudio = { _, _, _ ->
+                        LocateAudioResponse(located = true, positionSeconds = 100.0)
+                    },
+                    savedAudioPosition = { 500.0 },
+                    audioDuration = { 1000.0 },
+                )
+            h.reader.excerpt = "Current page excerpt"
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 500.0, duration = 1000.0)
+            settle()
+            assertEquals(100.0, h.audio.seeks.last(), 0.001)
+            val notice = h.session.state.value.notice
+            assertTrue(notice is ReadAlongNotice.AudioAhead)
+            assertEquals(500.0, (notice as ReadAlongNotice.AudioAhead).seconds, 0.001)
+
+            h.session.jumpToAheadAudio()
+            settle()
+            assertEquals(500.0, h.audio.seeks.last(), 0.001)
+            assertNull(h.session.state.value.notice)
+        }
+
+    @Test
+    fun startOfflineFallsBackToProportionalAndKeepsPageWhenSavedAudioIsAhead() =
+        runTest {
+            val h =
+                harness(
+                    locateAudio = { _, _, _ -> throw NostosError.Offline() },
+                    savedAudioPosition = { 500.0 },
+                    audioDuration = { 1000.0 },
+                )
+            h.reader.excerpt = "Current page excerpt"
+            h.reader.percent = 30.0
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 500.0, duration = 1000.0)
+            settle()
+            assertEquals(300.0, h.audio.seeks.last(), 0.001)
+            val notice = h.session.state.value.notice
+            assertTrue(notice is ReadAlongNotice.AudioAhead)
+            assertEquals(500.0, (notice as ReadAlongNotice.AudioAhead).seconds, 0.001)
+        }
+
+    @Test
+    fun refreshStatusAutoStartsSilentBackgroundPrepareWhenSttIsAvailable() =
+        runTest {
+            var first = true
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        if (first) {
+                            first = false
+                            syncStatus(BookSyncStatus.NOT_STARTED, sttAvailable = true)
+                        } else {
+                            syncStatus(BookSyncStatus.READY, sttAvailable = true, cueCount = 1, coverageRatio = 0.9)
+                        }
+                    },
+                    prepare = { _, _, _ -> syncStatus(BookSyncStatus.QUEUED, sttAvailable = true, totalChunks = 4) },
+                    locateAudio = { _, _, _ -> LocateAudioResponse(located = true, positionSeconds = 77.0) },
+                )
+            h.reader.excerpt = "Page excerpt"
+            h.reader.spine = 2
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            val prepare = h.prepareCalls.single()
+            assertEquals("epub-1", prepare.first)
+            assertEquals("audio-1", prepare.second)
+            assertEquals(2, prepare.third.prioritySpineIndex)
+            assertFalse(prepare.third.force)
+            assertNull(h.session.state.value.notice)
+            assertTrue(h.session.state.value.syncInProgress)
+        }
+
+    @Test
+    fun refreshStatusDoesNotAutoPrepareWithoutStt() =
+        runTest {
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.NOT_STARTED, sttAvailable = false)
+                    },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            assertTrue(h.prepareCalls.isEmpty())
+        }
+
+    @Test
+    fun followTextToggleStopsHighlightsAndRestoresFollowing() =
+        runTest {
+            val cues = listOf(cue(118_000, 124_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 1, coverageRatio = 0.9, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            val presentedBefore = h.reader.presented.size
+            assertTrue(h.session.state.value.followTextEnabled)
+
+            h.session.setFollowTextEnabled(false)
+            settle()
+            assertFalse(h.session.state.value.followTextEnabled)
+            assertEquals(presentedBefore, h.reader.presented.size)
+            assertTrue(h.session.state.value.playing)
+
+            h.session.setFollowTextEnabled(true)
+            settle()
+            assertTrue(h.session.state.value.followTextEnabled)
+            val restored = h.reader.presented.last()
+            assertTrue(restored.followPage)
+            assertTrue(restored.force)
+        }
+
+    @Test
+    fun attachToPlayingReattachesWithoutPlayPauseAndCachesMapForHandoff() =
+        runTest {
+            val cues = listOf(cue(118_000, 124_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 1, coverageRatio = 0.9, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            assertEquals("audio-1", h.session.handoffToPlayer())
+            settle()
+            val pausedBefore = h.audio.pauses
+            val playedBefore = h.audio.played.size
+            assertNotNull(h.session.cachedCueFor("audio-1", "epub-1", 120.0))
+
+            h.session.attachToPlaying("audio-1")
+            settle()
+            assertTrue(h.session.state.value.active)
+            assertEquals(pausedBefore, h.audio.pauses)
+            assertEquals(playedBefore, h.audio.played.size)
+            assertTrue(h.audio.state.value.isPlaying)
+            assertTrue(h.reader.presented.isNotEmpty())
+        }
+
+    @Test
+    fun attachToPlayingStartsTheBookWhenItIsNotLoadedYet() =
+        runTest {
+            val h = harness()
+            h.session.attach(h.reader)
+            h.session.attachToPlaying("audio-1")
+            settle()
+            assertEquals(listOf("audio-1"), h.audio.played)
+            assertTrue(h.session.state.value.active)
         }
 }

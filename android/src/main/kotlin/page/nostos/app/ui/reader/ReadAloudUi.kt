@@ -136,6 +136,8 @@ fun ReadAloudBar(
     actions: ReadAloudActions,
     modifier: Modifier = Modifier,
     resting: Boolean = false,
+    audiobooks: List<BookSummary> = emptyList(),
+    onSelectAudiobook: (String) -> Unit = {},
 ) {
     val notice = state.notice
     if ((!state.active || resting) && notice == null) return
@@ -148,7 +150,12 @@ fun ReadAloudBar(
             ReadAloudNoticeLine(notice = notice, onDismiss = actions.onDismissNotice)
         }
         if (state.active && !resting) {
-            ReadAloudTransport(state = state, actions = actions)
+            ReadAloudTransport(
+                state = state,
+                actions = actions,
+                audiobooks = audiobooks,
+                onSelectAudiobook = onSelectAudiobook,
+            )
         }
     }
 }
@@ -197,6 +204,8 @@ private fun ReadAloudNoticeLine(
 private fun ReadAloudTransport(
     state: ReadAloudUiState,
     actions: ReadAloudActions,
+    audiobooks: List<BookSummary>,
+    onSelectAudiobook: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val barLabel = stringResource(R.string.read_aloud_bar_label)
@@ -223,12 +232,61 @@ private fun ReadAloudTransport(
             TransportControls(state = state, actions = actions)
             TransportDivider(modifier = Modifier.align(Alignment.CenterVertically))
             SpeedControl(state = state, actions = actions)
+            if (audiobooks.isNotEmpty()) {
+                ReadAloudAudiobookControl(
+                    audiobooks = audiobooks,
+                    onSelectAudiobook = onSelectAudiobook,
+                )
+            }
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_close),
                 contentDescription = stringResource(R.string.read_aloud_stop),
                 onClick = actions.onStop,
                 tint = colors.muted,
             )
+        }
+    }
+}
+
+@Composable
+private fun ReadAloudAudiobookControl(
+    audiobooks: List<BookSummary>,
+    onSelectAudiobook: (String) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        NostosIconButton(
+            painter = painterResource(R.drawable.ic_headphones),
+            contentDescription = stringResource(R.string.read_aloud_switch_audiobook),
+            onClick = {
+                if (audiobooks.size == 1) {
+                    onSelectAudiobook(audiobooks.first().id)
+                } else {
+                    expanded = true
+                }
+            },
+            tint = colors.text,
+            modifier = Modifier.testTag("read-aloud-switch-audiobook"),
+        )
+        if (audiobooks.size > 1) {
+            NostosMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.testTag("read-aloud-audiobook-menu"),
+            ) {
+                NostosMenuLabel(text = stringResource(R.string.read_along_edition_heading))
+                audiobooks.forEach { edition ->
+                    NostosMenuItem(
+                        text = editionLabel(edition),
+                        onClick = {
+                            expanded = false
+                            onSelectAudiobook(edition.id)
+                        },
+                        modifier = Modifier.testTag("read-aloud-edition-${edition.id}"),
+                    )
+                }
+            }
         }
     }
 }

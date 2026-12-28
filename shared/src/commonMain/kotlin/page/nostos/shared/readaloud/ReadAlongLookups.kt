@@ -76,6 +76,29 @@ fun lookupSyncCueAtMs(
 /** Stable identity of one cue, for deduplicating highlights. */
 fun syncCueKey(cue: SyncMapCueDto): String = "${cue.spineIndex}:${cue.startOffset}:${cue.endOffset}:${cue.startMs}"
 
+/** Longest excerpt sent to the server's on-demand alignment lookup. */
+const val READ_ALONG_EXCERPT_MAX_CHARS = 800
+
+/**
+ * The visible prose excerpt starting at [offset], trimmed and cut cleanly at a
+ * word boundary to at most [maxChars] characters. Never logged by callers.
+ */
+fun excerptFromVisibleProse(
+    prose: String,
+    offset: Int,
+    maxChars: Int = READ_ALONG_EXCERPT_MAX_CHARS,
+): String? {
+    if (prose.isEmpty() || maxChars <= 0) return null
+    val start = offset.coerceIn(0, prose.length)
+    val visible = prose.substring(start).trimStart()
+    if (visible.isEmpty()) return null
+    if (visible.length <= maxChars) return visible
+    val candidate = visible.substring(0, maxChars)
+    val lastBreak = candidate.indexOfLast { it == ' ' || it == '\n' || it == '\t' || it == '\r' }
+    val cut = if (lastBreak >= maxChars / 2) lastBreak else maxChars
+    return visible.substring(0, cut).trimEnd().takeIf { it.isNotEmpty() }
+}
+
 /**
  * The alignment service's audio-time to cue lookup: holds the previous cue
  * across pauses up to [gapToleranceMs] and lights the next one slightly early.

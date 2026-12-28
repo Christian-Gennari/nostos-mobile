@@ -32,8 +32,13 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
+import page.nostos.app.readalong.ReadAlongUiState
+import page.nostos.app.readaloud.ReadAloudStatus
+import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.testing.SampleData
 import page.nostos.app.ui.reader.PassageMark
+import page.nostos.app.ui.reader.ReadAlongActions
+import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.RepinUiState
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
@@ -691,5 +696,36 @@ class PdfReaderScreenTest {
         composeRule.onNodeWithText(string(R.string.pdf_remote_dismiss)).performClick()
         assertEquals(1, dismissNotice)
         composeRule.onNodeWithText(string(R.string.pdf_cross_page_notice)).assertDoesNotExist()
+    }
+
+    @Test
+    fun topBarHeadphonesStartsListeningDirectlyOrStopsWhenActive() {
+        var readAloud = 0
+        var stopped = 0
+        val state = mutableStateOf(ReadAloudUiState(available = true))
+        var readAlong = ReadAlongUiState()
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = readyState(),
+                    webViewSupported = true,
+                    readAloudState = state.value,
+                    readAloudActions = ReadAloudActions(onReadAloud = { readAloud++ }, onStop = { stopped++ }),
+                    readAlongState = readAlong,
+                    readAlongActions = ReadAlongActions(onStop = { stopped++ }),
+                )
+            }
+        }
+        composeRule
+            .onNodeWithContentDescription(string(R.string.reader_topbar_listen))
+            .performClick()
+        assertEquals(1, readAloud)
+
+        state.value = ReadAloudUiState(available = true, status = ReadAloudStatus.Playing)
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithContentDescription(string(R.string.reader_topbar_stop_listening))
+            .performClick()
+        assertEquals(1, stopped)
     }
 }

@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import page.nostos.app.player.PlayerUiState
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
+import page.nostos.shared.protocol.LocateAudioResponse
+import page.nostos.shared.protocol.LocateTextResponse
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.PrepareBookSyncRequest
 import page.nostos.shared.protocol.SyncMapCueDto
@@ -24,6 +26,12 @@ import page.nostos.shared.readaloud.lookupByAudioMs
 import page.nostos.shared.readaloud.lookupSyncCueAtMs
 import kotlin.math.roundToLong
 
+/** Seconds the saved audiobook spot must be ahead before start keeps the page. */
+private const val START_AHEAD_MIN_SECONDS = 60.0
+
+/** Fraction of the audiobook duration the saved spot must be ahead. */
+private const val START_AHEAD_MIN_FRACTION = 0.02
+
 /**
  * Drives the paired companion audiobook inside an EPUB or PDF reader.
  *
@@ -31,8 +39,8 @@ import kotlin.math.roundToLong
  * the one process-wide audiobook player is the sound source, so downloaded
  * audio plays from the phone and other books stream as before; starting stops
  * read aloud and the other way round. Sync status is checked without cost on
- * start, a map is loaded when ready and a user-started prepare is polled every
- * 2.5 s until it finishes or the reader closes.
+ * start, a map is loaded when ready and a silent background prepare starts
+ * around the current place when the server has speech-to-text.
  */
 class ReadAlongSession(
     private val scope: CoroutineScope,
@@ -41,6 +49,18 @@ class ReadAlongSession(
     private val readStatus: suspend (textBookId: String, audioBookId: String) -> BookSyncStatusDto,
     private val prepareSync: suspend (textBookId: String, audioBookId: String, request: PrepareBookSyncRequest) -> BookSyncStatusDto,
     private val fetchMap: suspend (textBookId: String, audioBookId: String, ifNoneMatch: String?) -> SyncMapFetchResult,
+    private val locateAudio: suspend (textBookId: String, targetBookId: String, excerpt: String) -> LocateAudioResponse = { _, _, _ ->
+        throw NostosError.Offline()
+    },
+    private val locateText: suspend (
+        audioBookId: String,
+        targetBookId: String,
+        positionSeconds: Double,
+    ) -> LocateTextResponse = { _, _, _ ->
+        throw NostosError.Offline()
+    },
+    private val savedAudioPosition: suspend (audioBookId: String) -> Double? = { null },
+    private val audioDuration: suspend (audioBookId: String) -> Double? = { null },
     private val stopReadAloud: () -> Unit = {},
     private val pollIntervalMillis: Long = READ_ALONG_SYNC_POLL_MS,
 ) {
@@ -51,6 +71,7 @@ class ReadAlongSession(
 
     private val activeBookId = MutableStateFlow<String?>(null)
     private val followState = MutableStateFlow(ReadAlongFollowState.Following)
+    private val followTextEnabled = MutableStateFlow(true)
     private val returnTrigger = MutableStateFlow(0)
     private val attachment = MutableStateFlow(0)
     private val attached = MutableStateFlow(false)
@@ -63,10 +84,25 @@ class ReadAlongSession(
 
     private var syncEtag: String? = null
     private var syncGeneration = 0
+    private var startGeneration = 0
     private var pollJob: Job? = null
     private var syncUserInitiated = false
+    private var autoPrepareRequested = false
     private var waitingForLoad = false
     private var lastPresentedTrigger = 0
+    private var pendingStartSeekSeconds: Double? = null
+    private var pendingProportionalPercent: Double? = null
+    private var aheadAudioSeconds: Double? = null
+
+    /** The last loaded map, kept for a seamless audio-to-text handoff. */
+    private var cachedMap: SyncMapDocumentDto? = null
+    private var cachedMapTextBookId: String? = null
+    private var cachedMapAudioBookId: String? = null
+
+    private data class FollowSettings(
+        val follow: ReadAlongFollowState,
+        val enabled: Boolean,
+    )
 
     private data class LocalState(
         val player: PlayerUiState,
@@ -74,11 +110,24 @@ class ReadAlongSession(
         val follow: ReadAlongFollowState,
         val matching: Boolean,
         val preparing: Boolean,
+        val followEnabled: Boolean,
     )
 
+    private val followSettings =
+        combine(followState, followTextEnabled) { follow, enabled ->
+            FollowSettings(follow, enabled)
+        }
+
     private val localState =
-        combine(audio.state, activeBookId, followState, matching, syncPreparing) { player, bookId, follow, isMatching, preparing ->
-            LocalState(player, bookId, follow, isMatching, preparing)
+        combine(audio.state, activeBookId, followSettings, matching, syncPreparing) { player, bookId, settings, isMatching, preparing ->
+            LocalState(
+                player = player,
+                bookId = bookId,
+                follow = settings.follow,
+                matching = isMatching,
+                preparing = preparing,
+                followEnabled = settings.enabled,
+            )
         }
 
     /** What the companion bar draws. */
@@ -117,7 +166,8 @@ class ReadAlongSession(
                 syncStatus = status,
                 hasSyncCues = hasCues,
                 syncPreparing = local.preparing,
-                detached = active && hasCues && local.follow == ReadAlongFollowState.Detached,
+                detached = active && local.followEnabled && local.follow == ReadAlongFollowState.Detached,
+                followTextEnabled = local.followEnabled,
             )
         }.stateIn(sessionScope, SharingStarted.Eagerly, ReadAlongUiState())
 
@@ -142,9 +192,21 @@ class ReadAlongSession(
         sessionScope.launch {
             audio.state.collect { player ->
                 val bookId = activeBookId.value ?: return@collect
-                if (waitingForLoad) {
-                    if (player.bookId == bookId) waitingForLoad = false
+                if (waitingForLoad && player.bookId == bookId) {
+                    waitingForLoad = false
                     return@collect
+                }
+                if (player.bookId == bookId && player.loaded && !player.error) {
+                    val pendingSeek = pendingStartSeekSeconds
+                    if (pendingSeek != null) {
+                        pendingStartSeekSeconds = null
+                        audio.seekTo(pendingSeek)
+                    }
+                    val proportional = pendingProportionalPercent
+                    if (proportional != null && player.durationSeconds > 0.0) {
+                        pendingProportionalPercent = null
+                        audio.seekTo((proportional.coerceIn(0.0, 100.0) / 100.0) * player.durationSeconds)
+                    }
                 }
                 if (player.loaded && player.bookId != null && player.bookId != bookId) {
                     stopInternal(stopAudio = false)
@@ -157,12 +219,13 @@ class ReadAlongSession(
                 audio.state,
                 activeBookId,
                 syncMap,
-                followState,
+                followSettings,
                 returnTrigger,
-            ) { player, bookId, map, follow, trigger ->
+            ) { player, bookId, map, settings, trigger ->
                 val cues = map?.cues.orEmpty()
                 val running =
-                    bookId != null &&
+                    settings.enabled &&
+                        bookId != null &&
                         player.bookId == bookId &&
                         player.loaded &&
                         !player.error &&
@@ -171,7 +234,7 @@ class ReadAlongSession(
                 ActivePresentation(
                     run = running,
                     cue = cue,
-                    followPage = follow == ReadAlongFollowState.Following,
+                    followPage = settings.enabled && settings.follow == ReadAlongFollowState.Following,
                     trigger = trigger,
                 )
             }
@@ -212,7 +275,12 @@ class ReadAlongSession(
         attached.value = source != null
         attachment.value += 1
         resetSyncState()
+        startGeneration++
         followState.value = ReadAlongFollowState.Following
+        followTextEnabled.value = true
+        pendingStartSeekSeconds = null
+        pendingProportionalPercent = null
+        aheadAudioSeconds = null
         notice.value = null
         matching.value = false
         if (activeBookId.value != null && source != null && source.canSyncText()) {
@@ -248,14 +316,57 @@ class ReadAlongSession(
         stopReadAloud()
         reader.end()
         resetSyncState()
+        val generation = ++startGeneration
         followState.value = ReadAlongFollowState.Following
+        followTextEnabled.value = true
         returnTrigger.value = 0
         lastPresentedTrigger = 0
         notice.value = null
         matching.value = false
+        pendingStartSeekSeconds = null
+        pendingProportionalPercent = null
+        aheadAudioSeconds = null
         activeBookId.value = audioBookId
         waitingForLoad = true
         audio.playBook(audioBookId)
+        if (reader.canSyncText()) refreshSyncStatus()
+        startFromCurrentPage(audioBookId, reader, generation)
+    }
+
+    /**
+     * Re-attaches the companion to an audiobook that is already playing, used
+     * when the player opens its paired ebook without pausing playback.
+     */
+    fun attachToPlaying(audioBookId: String) {
+        if (audioBookId.isBlank()) return
+        val reader = attachedReader ?: return
+        val player = audio.state.value
+        if (player.bookId != audioBookId || (!player.loaded && !player.loading)) {
+            start(audioBookId)
+            return
+        }
+        if (activeBookId.value == audioBookId) {
+            followState.value = ReadAlongFollowState.Following
+            followTextEnabled.value = true
+            returnTrigger.value += 1
+            if (reader.canSyncText() && syncStatus.value == null) refreshSyncStatus()
+            return
+        }
+        stopReadAloud()
+        reader.end()
+        resetSyncState()
+        startGeneration++
+        followState.value = ReadAlongFollowState.Following
+        followTextEnabled.value = true
+        returnTrigger.value += 1
+        lastPresentedTrigger = 0
+        notice.value = null
+        matching.value = false
+        pendingStartSeekSeconds = null
+        pendingProportionalPercent = null
+        aheadAudioSeconds = null
+        activeBookId.value = audioBookId
+        waitingForLoad = false
         if (reader.canSyncText()) refreshSyncStatus()
     }
 
@@ -272,6 +383,7 @@ class ReadAlongSession(
     private fun stopInternal(stopAudio: Boolean) {
         val bookId = activeBookId.value
         syncGeneration++
+        startGeneration++
         clearSyncPoll()
         attachedReader?.end()
         if (stopAudio && bookId != null && audio.state.value.bookId == bookId) {
@@ -279,16 +391,21 @@ class ReadAlongSession(
         }
         activeBookId.value = null
         followState.value = ReadAlongFollowState.Following
+        followTextEnabled.value = true
         returnTrigger.value = 0
         lastPresentedTrigger = 0
+        pendingStartSeekSeconds = null
+        pendingProportionalPercent = null
+        aheadAudioSeconds = null
+        waitingForLoad = false
         syncStatus.value = null
         syncMap.value = null
         syncEtag = null
         syncPreparing.value = false
         syncUserInitiated = false
+        autoPrepareRequested = false
         notice.value = null
         matching.value = false
-        waitingForLoad = false
     }
 
     fun togglePlay() {
@@ -332,15 +449,28 @@ class ReadAlongSession(
 
     fun dismissNotice() {
         notice.value = null
+        aheadAudioSeconds = null
+    }
+
+    /** Jump to the saved audiobook place offered when start kept the current page. */
+    fun jumpToAheadAudio() {
+        val seconds = aheadAudioSeconds ?: return
+        if (activeBookId.value == null) return
+        aheadAudioSeconds = null
+        notice.value = null
+        seekTo(seconds)
+        followState.value = ReadAlongFollowState.Following
+        followTextEnabled.value = true
+        returnTrigger.value += 1
     }
 
     /**
-     * From the bar's options menu: saves this place, ends the companion and
-     * returns the audiobook id for the host to open in the full player.
+     * From the bar's options menu: ends the companion and returns the audiobook
+     * id for the host to open in the full player. Playback continues without a
+     * pause for a seamless handoff.
      */
     fun handoffToPlayer(): String? {
         val audioBookId = activeBookId.value ?: return null
-        audio.pause()
         stopInternal(stopAudio = false)
         return audioBookId
     }
@@ -352,7 +482,8 @@ class ReadAlongSession(
     }
 
     fun detachFollow() {
-        if (activeBookId.value == null || !hasSyncCues()) return
+        if (activeBookId.value == null) return
+        if (!followTextEnabled.value) return
         followState.value = ReadAlongFollowState.Detached
     }
 
@@ -363,14 +494,29 @@ class ReadAlongSession(
 
     fun returnToAudio() {
         if (activeBookId.value == null) return
+        followTextEnabled.value = true
         followState.value = ReadAlongFollowState.Following
         returnTrigger.value += 1
+    }
+
+    /** Turns live sentence highlighting and page turns on or off for this session. */
+    fun setFollowTextEnabled(enabled: Boolean) {
+        if (activeBookId.value == null) return
+        if (followTextEnabled.value == enabled) return
+        followTextEnabled.value = enabled
+        followState.value = ReadAlongFollowState.Following
+        if (enabled) returnTrigger.value += 1
+    }
+
+    fun toggleFollowText() {
+        setFollowTextEnabled(!followTextEnabled.value)
     }
 
     /** Seeks the audiobook to a synced cue and re-attaches auto-following. */
     fun seekToSyncedCue(cue: SyncMapCueDto) {
         if (activeBookId.value == null) return
         seekTo(cue.startMs / 1000.0)
+        followTextEnabled.value = true
         followState.value = ReadAlongFollowState.Following
         returnTrigger.value += 1
     }
@@ -411,20 +557,69 @@ class ReadAlongSession(
         sessionScope.launch { matchAudioToPageNow() }
     }
 
-    /** From the detached pill: jump the audio to the visible page, or match it. */
+    /**
+     * From the detached pill: jump the audio to the visible page. Uses the
+     * prepared map, then the server's on-demand locate-audio lookup, then a
+     * proportional estimate. Never yanks the person back to the old audio spot.
+     */
     fun playFromHere() {
-        if (activeBookId.value == null) return
-        val audioId = activeBookId.value
+        val audioId = activeBookId.value ?: return
+        if (matching.value) return
         sessionScope.launch {
             val reader = attachedReader ?: return@launch
-            val cue = reader.cueAtVisiblePage(syncMap.value?.cues.orEmpty())
+            val cue = safely { reader.cueAtVisiblePage(syncMap.value?.cues.orEmpty()) }
             if (activeBookId.value != audioId) return@launch
             if (cue != null) {
                 seekToSyncedCue(cue)
                 return@launch
             }
-            if (!matching.value) matchAudioToPageNow()
-            if (activeBookId.value == audioId) returnToAudio()
+            matching.value = true
+            try {
+                val textId = reader.textBookId().takeIf { it.isNotBlank() }
+                val excerpt = if (textId != null && reader.canSyncText()) safely { reader.visibleExcerpt() } else null
+                var handled = false
+                if (textId != null && !excerpt.isNullOrBlank()) {
+                    val response = callLocateAudio(textId, audioId, excerpt)
+                    if (activeBookId.value != audioId) return@launch
+                    val exact =
+                        response
+                            ?.takeIf { it.located }
+                            ?.positionSeconds
+                            ?.takeIf { it.isFinite() && it >= 0.0 }
+                    if (exact != null) {
+                        seekTo(exact)
+                        followTextEnabled.value = true
+                        followState.value = ReadAlongFollowState.Following
+                        returnTrigger.value += 1
+                        nudgeSync(exact)
+                        handled = true
+                    } else {
+                        val approximate =
+                            response
+                                ?.approximatePositionSeconds
+                                ?.takeIf { it.isFinite() && it >= 0.0 }
+                        if (approximate != null) {
+                            seekTo(approximate)
+                            notice.value = ReadAlongNotice.MovedAudio(approximate, withHours())
+                            handled = true
+                        }
+                    }
+                }
+                if (!handled && activeBookId.value == audioId) {
+                    val percent = safely { reader.progressPercent() }
+                    val player = audio.state.value
+                    val duration = if (player.bookId == audioId) player.durationSeconds else 0.0
+                    if (percent != null && duration > 0.0) {
+                        val target = (percent.coerceIn(0.0, 100.0) / 100.0) * duration
+                        seekTo(target)
+                        notice.value = ReadAlongNotice.MovedAudio(target, withHours())
+                    } else {
+                        notice.value = ReadAlongNotice.PageNotFound
+                    }
+                }
+            } finally {
+                matching.value = false
+            }
         }
     }
 
@@ -454,25 +649,40 @@ class ReadAlongSession(
     }
 
     /**
-     * Opt-in action from the options menu: generates or regenerates the sync
-     * map, starting around the current audio position.
+     * Opt-in action: generates or regenerates the sync map, starting around
+     * the current audio position. Silent background calls keep their refusals
+     * quiet; a nudge updates the priority of an in-progress job.
      */
-    fun prepareSync(prioritySpineIndex: Int? = null) {
+    fun prepareSync(
+        prioritySpineIndex: Int? = null,
+        priorityAudioSeconds: Double? = null,
+        silent: Boolean = false,
+        nudge: Boolean = false,
+    ) {
         val reader = attachedReader ?: return
         val audioId = activeBookId.value ?: return
-        if (!reader.canSyncText() || syncPreparing.value) return
+        if (!reader.canSyncText()) return
+        if (syncPreparing.value && !nudge) return
         val textId = reader.textBookId().takeIf { it.isNotBlank() } ?: return
         val current = syncStatus.value
+        if (nudge && current != null && !current.stale && current.status == BookSyncStatus.READY) return
+        if (nudge && current != null && !current.sttAvailable && current.status == BookSyncStatus.NOT_STARTED) return
         val force =
-            current?.stale == true ||
-                current?.status == BookSyncStatus.FAILED ||
-                current?.status == BookSyncStatus.READY
-        val position = currentPositionSeconds()
+            when {
+                current?.stale == true -> true
+                current?.status == BookSyncStatus.FAILED -> true
+                nudge -> false
+                current?.status == BookSyncStatus.READY -> true
+                else -> false
+            }
+        val position =
+            priorityAudioSeconds?.takeIf { it.isFinite() && it >= 0.0 }
+                ?: currentPositionSeconds()
         val generation = ++syncGeneration
         clearSyncPoll()
         syncPreparing.value = true
-        syncUserInitiated = true
-        notice.value = null
+        syncUserInitiated = !silent
+        if (!silent) notice.value = null
         val spine = prioritySpineIndex ?: reader.currentSpineIndex()
         sessionScope.launch {
             try {
@@ -493,12 +703,116 @@ class ReadAlongSession(
             } catch (error: Throwable) {
                 if (generation != syncGeneration || activeBookId.value != audioId) return@launch
                 syncUserInitiated = false
-                notice.value = syncErrorNotice(error)
+                if (!silent) notice.value = syncErrorNotice(error)
             } finally {
                 if (generation == syncGeneration) syncPreparing.value = false
             }
         }
     }
+
+    private fun nudgeSync(priorityAudioSeconds: Double) {
+        val current = syncStatus.value
+        val shouldNudge =
+            current == null ||
+                current.inProgress ||
+                current.stale ||
+                current.status == BookSyncStatus.NOT_STARTED ||
+                current.status == BookSyncStatus.FAILED
+        if (!shouldNudge) return
+        prepareSync(priorityAudioSeconds = priorityAudioSeconds, silent = true, nudge = true)
+    }
+
+    /** Visible prose excerpt of the attached reader for [textBookId], for edition handoff. */
+    suspend fun visibleExcerptFor(textBookId: String): String? {
+        val reader = attachedReader ?: return null
+        if (reader.textBookId() != textBookId) return null
+        return safely { reader.visibleExcerpt() }
+    }
+
+    /** A cue from the last loaded map for the audio-to-text handoff, if it covers the moment. */
+    fun cachedCueFor(
+        audioBookId: String,
+        textBookId: String,
+        positionSeconds: Double,
+    ): SyncMapCueDto? {
+        val map = cachedMap ?: return null
+        if (cachedMapAudioBookId != audioBookId || cachedMapTextBookId != textBookId) return null
+        if (!positionSeconds.isFinite() || positionSeconds < 0.0) return null
+        return lookupByAudioMs(map.cues, (positionSeconds * 1000.0).roundToLong())
+    }
+
+    private fun startFromCurrentPage(
+        audioId: String,
+        reader: ReadAlongReader,
+        generation: Int,
+    ) {
+        sessionScope.launch {
+            val saved = safely { savedAudioPosition(audioId) }?.takeIf { it.isFinite() && it >= 0.0 }
+            val duration = safely { audioDuration(audioId) }?.takeIf { it.isFinite() && it > 0.0 }
+            val percent = safely { reader.progressPercent() }?.takeIf { it.isFinite() }?.coerceIn(0.0, 100.0)
+            val cachedCues =
+                cachedMap
+                    ?.takeIf { cachedMapAudioBookId == audioId && cachedMapTextBookId == reader.textBookId() }
+                    ?.cues
+            val visibleCue = safely { reader.cueAtVisiblePage(syncMap.value?.cues ?: cachedCues.orEmpty()) }
+            if (!startIsCurrent(generation, audioId)) return@launch
+            var target = visibleCue?.startMs?.let { it / 1000.0 }?.takeIf { it.isFinite() && it >= 0.0 }
+            if (target == null) {
+                val textId = reader.textBookId().takeIf { it.isNotBlank() }
+                val excerpt = if (textId != null && reader.canSyncText()) safely { reader.visibleExcerpt() } else null
+                if (textId != null && !excerpt.isNullOrBlank()) {
+                    val response = callLocateAudio(textId, audioId, excerpt)
+                    if (!startIsCurrent(generation, audioId)) return@launch
+                    val exact =
+                        response
+                            ?.takeIf { it.located }
+                            ?.positionSeconds
+                            ?.takeIf { it.isFinite() && it >= 0.0 }
+                    if (exact != null) {
+                        target = exact
+                    } else {
+                        target =
+                            response
+                                ?.approximatePositionSeconds
+                                ?.takeIf { it.isFinite() && it >= 0.0 }
+                    }
+                }
+            }
+            if (target == null && percent != null) {
+                val knownDuration =
+                    duration
+                        ?: audio.state.value
+                            .takeIf { it.bookId == audioId && it.loaded && it.durationSeconds > 0.0 }
+                            ?.durationSeconds
+                if (knownDuration != null) {
+                    target = (percent / 100.0) * knownDuration
+                } else if (saved == null && startIsCurrent(generation, audioId)) {
+                    pendingProportionalPercent = percent
+                }
+            }
+            if (!startIsCurrent(generation, audioId)) return@launch
+            val chosen = target ?: return@launch
+            if (saved != null && duration != null) {
+                val aheadBy = saved - chosen
+                if (aheadBy > START_AHEAD_MIN_SECONDS && aheadBy > duration * START_AHEAD_MIN_FRACTION) {
+                    aheadAudioSeconds = saved
+                    notice.value = ReadAlongNotice.AudioAhead(saved, withHours(duration))
+                }
+            }
+            val player = audio.state.value
+            if (player.bookId == audioId && player.loaded && !player.error) {
+                pendingStartSeekSeconds = null
+                seekTo(chosen)
+            } else {
+                pendingStartSeekSeconds = chosen
+            }
+        }
+    }
+
+    private fun startIsCurrent(
+        generation: Int,
+        audioId: String,
+    ): Boolean = generation == startGeneration && activeBookId.value == audioId
 
     private suspend fun featureOn(): Boolean =
         try {
@@ -549,6 +863,17 @@ class ReadAlongSession(
             syncMap.value = null
             syncEtag = null
         }
+        val needsAutoSync =
+            status.sttAvailable &&
+                (status.status == BookSyncStatus.NOT_STARTED || status.stale)
+        if (needsAutoSync && !autoPrepareRequested && attachedReader?.canSyncText() == true) {
+            autoPrepareRequested = true
+            prepareSync(
+                priorityAudioSeconds = pendingStartSeekSeconds ?: currentPositionSeconds(),
+                silent = true,
+            )
+            return
+        }
         if (status.inProgress) {
             scheduleSyncPoll(textId, audioId, generation)
             return
@@ -586,6 +911,9 @@ class ReadAlongSession(
             if (result !is SyncMapFetchResult.Modified) return@launch
             syncMap.value = result.map
             syncEtag = result.etag ?: syncStatus.value?.etag
+            cachedMap = result.map
+            cachedMapTextBookId = textId
+            cachedMapAudioBookId = audioId
         }
     }
 
@@ -629,18 +957,44 @@ class ReadAlongSession(
         syncEtag = null
         syncPreparing.value = false
         syncUserInitiated = false
+        autoPrepareRequested = false
     }
 
-    private fun hasSyncCues(): Boolean = syncMap.value?.cues?.isNotEmpty() == true
+    private suspend fun callLocateAudio(
+        textId: String,
+        audioId: String,
+        excerpt: String,
+    ): LocateAudioResponse? =
+        try {
+            locateAudio(textId, audioId, excerpt)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            null
+        }
+
+    private suspend fun <T> safely(work: suspend () -> T): T? =
+        try {
+            work()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            null
+        }
 
     private fun currentPositionSeconds(): Double {
         val player = audio.state.value
         return if (player.bookId == activeBookId.value && player.loaded) player.positionSeconds else 0.0
     }
 
-    private fun withHours(): Boolean {
-        val player = audio.state.value
-        return player.bookId == activeBookId.value && player.durationSeconds >= 3600.0
+    private fun withHours(durationOverride: Double? = null): Boolean {
+        val duration =
+            durationOverride
+                ?: audio.state.value
+                    .takeIf { it.bookId == activeBookId.value && it.loaded }
+                    ?.durationSeconds
+                ?: 0.0
+        return duration >= 3600.0
     }
 
     private fun syncErrorNotice(error: Throwable): ReadAlongNotice =

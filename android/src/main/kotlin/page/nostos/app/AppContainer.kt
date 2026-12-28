@@ -81,15 +81,19 @@ import page.nostos.app.readaloud.ReadAloudStatus
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
+import page.nostos.app.ui.reader.epub.EpubCfiBridge
+import page.nostos.app.ui.reader.pdf.PdfHighlightCodec
 import page.nostos.app.widget.ContinueWidgetState
 import page.nostos.app.widget.WidgetUpdater
 import page.nostos.app.widget.continueWidgetStateFrom
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.auth.Session
 import page.nostos.shared.auth.SessionStore
+import page.nostos.shared.protocol.LocateAudioResponse
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.protocol.androidHttpEngine
+import page.nostos.shared.readaloud.pdfCuePageNumber
 import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.AssistantRepository
@@ -110,6 +114,7 @@ import page.nostos.shared.repository.SearchRepository
 import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.TopicRepository
 import page.nostos.shared.repository.WritingRepository
+import page.nostos.shared.repository.formatAudioSeconds
 import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.NostosDatabase
@@ -359,6 +364,8 @@ class AppContainer(
     private val mutablePendingPlayer = MutableStateFlow<String?>(null)
     val pendingPlayer: StateFlow<String?> = mutablePendingPlayer.asStateFlow()
 
+    private val mutablePendingReadAlongAudio = MutableStateFlow<String?>(null)
+
     init {
         bindRepositories()
         runCatching { voiceRecorder.clearCache() }
@@ -383,6 +390,18 @@ class AppContainer(
     /** Marks the pending player screen as handled after navigation. */
     fun consumePendingPlayer() {
         mutablePendingPlayer.value = null
+    }
+
+    /** Asks the next attached reader to resume the companion for [audioBookId] without pausing. */
+    fun requestReadAlongAttach(audioBookId: String) {
+        mutablePendingReadAlongAudio.value = audioBookId
+    }
+
+    /** Returns and clears the audiobook id waiting to re-attach to a newly opened reader. */
+    fun consumePendingReadAlongAudio(): String? {
+        val pending = mutablePendingReadAlongAudio.value
+        mutablePendingReadAlongAudio.value = null
+        return pending
     }
 
     /** Called from [NostosApplication] on process start. */
@@ -639,6 +658,19 @@ class AppContainer(
                     val client = api ?: throw NostosError.Offline()
                     client.readAlongMap(textBookId, audioBookId, ifNoneMatch)
                 },
+                locateAudio = { textBookId, audioBookId, excerpt ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.locateAudio(textBookId, audioBookId, excerpt)
+                },
+                locateText = { audioBookId, textBookId, positionSeconds ->
+                    val client = api ?: throw NostosError.Offline()
+                    client.locateText(audioBookId, textBookId, positionSeconds)
+                },
+                savedAudioPosition = { audioBookId ->
+                    val progress = progressRepository.get(audioBookId)
+                    progress?.positionSeconds ?: parseAudioSeconds(progress?.locator)
+                },
+                audioDuration = { audioBookId -> libraryRepository.book(audioBookId)?.let(::audioDurationOf) },
                 stopReadAloud = { readAloudSession.stop() },
             )
         readAloudPlaybackJob =
@@ -1104,7 +1136,43 @@ class AppContainer(
             BookType.Audiobook -> {
                 val percent = sourceProgress?.percent ?: source.progressPercent
                 val duration = audioDurationOf(target)
-                val handoff = EditionHandoff.toAudiobook(target.id, percent, duration)
+                val excerpt =
+                    if (serverFeatures.supports(ServerFeatures.READ_ALONG)) {
+                        readAlongSession.visibleExcerptFor(sourceBookId)
+                    } else {
+                        null
+                    }
+                val located = locateAudioQuietly(sourceBookId, target.id, excerpt)
+                val locatedSeconds =
+                    if (located != null) {
+                        if (located.located && located.positionSeconds.isFinite()) {
+                            located.positionSeconds.coerceAtLeast(0.0)
+                        } else {
+                            located.approximatePositionSeconds
+                                ?.takeIf { it.isFinite() }
+                                ?.coerceAtLeast(0.0)
+                        }
+                    } else {
+                        null
+                    }
+                val handoff =
+                    if (locatedSeconds != null) {
+                        val mappedPercent =
+                            if (duration != null && duration > 0.0) {
+                                (locatedSeconds / duration * 100.0).coerceIn(0.0, 100.0)
+                            } else {
+                                percent
+                            }
+                        EditionHandoffTarget(
+                            targetBookId = target.id,
+                            targetType = BookType.Audiobook,
+                            percent = mappedPercent,
+                            positionSeconds = locatedSeconds,
+                            locator = "audio:${formatAudioSeconds(locatedSeconds)}",
+                        )
+                    } else {
+                        EditionHandoff.toAudiobook(target.id, percent, duration)
+                    }
                 progressRepository.saveAudio(
                     bookId = target.id,
                     positionSeconds = handoff.positionSeconds ?: 0.0,
@@ -1120,13 +1188,33 @@ class AppContainer(
                     sourceProgress?.positionSeconds
                         ?: parseAudioSeconds(sourceProgress?.locator)
                         ?: parseAudioSeconds(source.location)
-                val handoff =
-                    EditionHandoff.toEbook(
-                        targetBookId = target.id,
-                        audioSeconds = position,
-                        audioDurationSeconds = audioDurationOf(source),
-                        fallbackPercent = sourceProgress?.percent ?: source.progressPercent,
+                val duration = audioDurationOf(source)
+                val fallbackPercent = sourceProgress?.percent ?: source.progressPercent
+                val placement =
+                    locateEbookPlacement(
+                        audioBookId = sourceBookId,
+                        textBookId = target.id,
+                        positionSeconds = position,
+                        audioDurationSeconds = duration,
+                        fallbackPercent = fallbackPercent,
                     )
+                val handoff =
+                    if (placement != null) {
+                        EditionHandoffTarget(
+                            targetBookId = target.id,
+                            targetType = BookType.Ebook,
+                            percent = placement.percent,
+                            positionSeconds = null,
+                            locator = placement.locator,
+                        )
+                    } else {
+                        EditionHandoff.toEbook(
+                            targetBookId = target.id,
+                            audioSeconds = position,
+                            audioDurationSeconds = duration,
+                            fallbackPercent = fallbackPercent,
+                        )
+                    }
                 progressRepository.save(
                     bookId = target.id,
                     locator = handoff.locator,
@@ -1141,6 +1229,96 @@ class AppContainer(
                 null
             }
         }
+    }
+
+    /**
+     * Opens the paired ebook at the moment the audiobook is playing without
+     * pausing playback. Uses the cached sync map, then the server's
+     * locate-text lookup, then the proportional fallback in [continueInEdition].
+     */
+    suspend fun openPairedEbookFromPlayer(
+        audioBookId: String,
+        targetBookId: String,
+    ): EditionHandoffTarget? = continueInEdition(audioBookId, targetBookId)
+
+    private data class LocatedEbookPlacement(
+        val locator: String,
+        val percent: Double,
+    )
+
+    private suspend fun locateAudioQuietly(
+        textBookId: String,
+        audioBookId: String,
+        excerpt: String?,
+    ): LocateAudioResponse? {
+        if (excerpt.isNullOrBlank() || !serverFeatures.supports(ServerFeatures.READ_ALONG)) return null
+        val client = api ?: return null
+        return try {
+            client.locateAudio(textBookId, audioBookId, excerpt)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private suspend fun locateEbookPlacement(
+        audioBookId: String,
+        textBookId: String,
+        positionSeconds: Double?,
+        audioDurationSeconds: Double?,
+        fallbackPercent: Double,
+    ): LocatedEbookPlacement? {
+        if (positionSeconds == null || !positionSeconds.isFinite() || positionSeconds < 0.0) return null
+        val mappedPercent =
+            EditionHandoff.audioSecondsToEbookPercent(positionSeconds, audioDurationSeconds)
+                ?: fallbackPercent
+        val cue = readAlongSession.cachedCueFor(audioBookId, textBookId, positionSeconds)
+        if (cue != null) {
+            val locator =
+                if (cue.pageIndex != null) {
+                    PdfHighlightCodec.positionRangeJson(pdfCuePageNumber(cue), 0.0)
+                } else if (cue.spineIndex >= 0) {
+                    "epubcfi(${EpubCfiBridge.spineBase(cue.spineIndex)})"
+                } else {
+                    ""
+                }
+            if (locator.isNotEmpty()) return LocatedEbookPlacement(locator, mappedPercent)
+        }
+        if (!serverFeatures.supports(ServerFeatures.READ_ALONG)) return null
+        val client = api ?: return null
+        val response =
+            try {
+                client.locateText(audioBookId, textBookId, positionSeconds)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            } ?: return null
+        if (!response.located) return null
+        val pdf = response.pdf
+        val epubLocator = response.locator
+        val epubCfi = epubLocator?.cfi.orEmpty()
+        val locator =
+            when {
+                pdf != null -> {
+                    PdfHighlightCodec.positionRangeJson(pdf.pageNumber.coerceAtLeast(1), 0.0)
+                }
+
+                epubCfi.isNotBlank() -> {
+                    epubCfi
+                }
+
+                epubLocator != null && epubLocator.spineIndex >= 0 -> {
+                    "epubcfi(${EpubCfiBridge.spineBase(epubLocator.spineIndex)})"
+                }
+
+                else -> {
+                    ""
+                }
+            }
+        if (locator.isEmpty()) return null
+        return LocatedEbookPlacement(locator, mappedPercent)
     }
 
     private fun audioDurationOf(book: page.nostos.shared.repository.Book): Double? =

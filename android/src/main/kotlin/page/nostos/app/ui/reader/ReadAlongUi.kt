@@ -1,6 +1,5 @@
 package page.nostos.app.ui.reader
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -36,8 +35,8 @@ import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
 import page.nostos.app.readalong.READ_ALONG_RATES
 import page.nostos.app.readalong.ReadAlongNotice
-import page.nostos.app.readalong.ReadAlongSyncProgress
 import page.nostos.app.readalong.ReadAlongUiState
+import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosIconButton
@@ -45,6 +44,7 @@ import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosMenuSeparator
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -56,6 +56,44 @@ import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/**
+ * One-tap headphones button in the reader top bar: starts listening from the
+ * current page (paired audiobook first, else read aloud), or stops when active.
+ */
+@Composable
+internal fun ReaderListenButton(
+    readAlongState: ReadAlongUiState,
+    readAlongActions: ReadAlongActions,
+    readAloudState: ReadAloudUiState,
+    readAloudActions: ReadAloudActions,
+    canListenAlong: Boolean,
+    audiobooks: List<BookSummary>,
+    onListenAlong: (String) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val active = readAlongState.active || readAloudState.active
+    if (!active && !canListenAlong && !readAloudState.available) return
+    val label =
+        stringResource(
+            if (active) R.string.reader_topbar_stop_listening else R.string.reader_topbar_listen,
+        )
+    NostosTopBarIconButton(
+        painter = painterResource(R.drawable.ic_headphones),
+        contentDescription = label,
+        onClick = {
+            when {
+                readAlongState.active -> readAlongActions.onStop()
+                readAloudState.active -> readAloudActions.onStop()
+                canListenAlong && audiobooks.isNotEmpty() -> onListenAlong(audiobooks.first().id)
+                else -> readAloudActions.onReadAloud()
+            }
+        },
+        tint = if (active) colors.accent else colors.text,
+        inset = NostosSpacing.medium,
+        modifier = Modifier.testTag("reader-listen"),
+    )
+}
 
 /**
  * The playable audiobook editions of the open work, as the Listen while
@@ -85,6 +123,9 @@ data class ReadAlongActions(
     val onStop: () -> Unit = {},
     val onDismissNotice: () -> Unit = {},
     val onRetryLoad: () -> Unit = {},
+    val onToggleFollowText: (Boolean) -> Unit = {},
+    val onReadAloud: () -> Unit = {},
+    val onJumpToAheadAudio: () -> Unit = {},
 )
 
 /**
@@ -102,6 +143,7 @@ fun ReadAlongBar(
     editions: List<BookSummary> = emptyList(),
     canSyncText: Boolean = true,
     canMatchPlace: Boolean = true,
+    canReadAloud: Boolean = true,
     resting: Boolean = false,
 ) {
     if (!state.active) return
@@ -114,7 +156,11 @@ fun ReadAlongBar(
             ReadAlongErrorLine(onRetry = actions.onRetryLoad, onClose = actions.onStop)
         } else {
             state.notice?.let { notice ->
-                ReadAlongNoticeLine(notice = notice, onDismiss = actions.onDismissNotice)
+                ReadAlongNoticeLine(
+                    notice = notice,
+                    onDismiss = actions.onDismissNotice,
+                    onJumpAhead = actions.onJumpToAheadAudio,
+                )
             }
         }
         if (state.detached) {
@@ -124,16 +170,8 @@ fun ReadAlongBar(
                 onPlayFromHere = actions.onPlayFromHere,
             )
         }
-        val progress = state.syncProgress
-        val statusText =
-            when {
-                state.matching -> stringResource(R.string.read_along_matching)
-                state.syncPreparing && progress == null -> stringResource(R.string.read_along_syncing)
-                progress != null -> syncProgressText(progress)
-                else -> null
-            }
-        if (statusText != null && !resting) {
-            ReadAlongStatusPill(statusText)
+        if (state.matching && !resting) {
+            ReadAlongStatusPill(stringResource(R.string.read_along_matching))
         }
         if (!resting) {
             ReadAlongTransport(
@@ -142,22 +180,11 @@ fun ReadAlongBar(
                 editions = editions,
                 canSyncText = canSyncText,
                 canMatchPlace = canMatchPlace,
+                canReadAloud = canReadAloud,
             )
         }
     }
 }
-
-@Composable
-private fun syncProgressText(progress: ReadAlongSyncProgress): String =
-    when (progress) {
-        ReadAlongSyncProgress.Syncing -> {
-            stringResource(R.string.read_along_syncing)
-        }
-
-        is ReadAlongSyncProgress.Chunks -> {
-            stringResource(R.string.read_along_syncing_chunks, progress.completed, progress.total)
-        }
-    }
 
 @Composable
 private fun ReadAlongStatusPill(text: String) {
@@ -184,6 +211,7 @@ private fun ReadAlongStatusPill(text: String) {
 private fun ReadAlongNoticeLine(
     notice: ReadAlongNotice,
     onDismiss: () -> Unit,
+    onJumpAhead: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val danger = notice is ReadAlongNotice.SyncRefused
@@ -211,6 +239,15 @@ private fun ReadAlongNoticeLine(
             style = NostosType.detailMuted,
             color = if (danger) colors.error else colors.text,
         )
+        if (notice is ReadAlongNotice.AudioAhead) {
+            NostosCompactButton(
+                text = stringResource(R.string.read_along_jump_to_audio),
+                onClick = onJumpAhead,
+                style = NostosButtonStyle.Outline,
+                shape = CircleShape,
+                modifier = Modifier.testTag("read-along-jump-audio"),
+            )
+        }
         NostosIconButton(
             painter = painterResource(R.drawable.ic_close),
             contentDescription = stringResource(R.string.read_aloud_notice_dismiss),
@@ -234,6 +271,13 @@ private fun noticeText(notice: ReadAlongNotice): String =
         is ReadAlongNotice.MovedAudio -> {
             stringResource(
                 R.string.read_along_notice_moved,
+                formatCompanionTime(notice.seconds, notice.withHours),
+            )
+        }
+
+        is ReadAlongNotice.AudioAhead -> {
+            stringResource(
+                R.string.read_along_notice_audio_ahead,
                 formatCompanionTime(notice.seconds, notice.withHours),
             )
         }
@@ -356,6 +400,7 @@ private fun ReadAlongTransport(
     editions: List<BookSummary>,
     canSyncText: Boolean,
     canMatchPlace: Boolean,
+    canReadAloud: Boolean,
 ) {
     val colors = NostosTheme.colors
     val barLabel = stringResource(R.string.read_along_bar_label)
@@ -409,12 +454,19 @@ private fun ReadAlongTransport(
                 rate = state.rate,
                 onRate = actions.onRate,
             )
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_arrow_square_out),
+                contentDescription = stringResource(R.string.read_along_open_full),
+                onClick = actions.onOpenInPlayer,
+                tint = colors.text,
+                modifier = Modifier.testTag("read-along-full-player"),
+            )
             ReadAlongOptionsButton(
                 state = state,
                 actions = actions,
                 editions = editions,
                 canSyncText = canSyncText,
-                canMatchPlace = canMatchPlace,
+                canReadAloud = canReadAloud,
             )
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_close),
@@ -466,7 +518,7 @@ private fun ReadAlongOptionsButton(
     actions: ReadAlongActions,
     editions: List<BookSummary>,
     canSyncText: Boolean,
-    canMatchPlace: Boolean,
+    canReadAloud: Boolean,
 ) {
     val colors = NostosTheme.colors
     var expanded by remember { mutableStateOf(false) }
@@ -484,44 +536,42 @@ private fun ReadAlongOptionsButton(
             modifier = Modifier.testTag("read-along-menu"),
         ) {
             if (canSyncText) {
-                NostosMenuItem(
-                    text = syncMenuLabel(state),
-                    hint = syncMenuHint(state),
-                    painter = painterResource(R.drawable.ic_waveform),
-                    enabled = syncMenuEnabled(state),
-                    onClick = {
-                        expanded = false
-                        actions.onPrepareSync()
-                    },
-                    modifier = Modifier.testTag("read-along-sync-text"),
-                )
-                NostosMenuSeparator()
+                val status = state.syncStatus
+                val showSyncAction =
+                    status != null &&
+                        (status.status == BookSyncStatus.FAILED || status.stale)
+                if (showSyncAction) {
+                    val label =
+                        if (status?.status == BookSyncStatus.FAILED) {
+                            stringResource(R.string.read_along_retry_sync)
+                        } else {
+                            stringResource(R.string.read_along_resync_text)
+                        }
+                    NostosMenuItem(
+                        text = label,
+                        hint = syncMenuHint(state),
+                        painter = painterResource(R.drawable.ic_waveform),
+                        enabled = syncMenuEnabled(state),
+                        onClick = {
+                            expanded = false
+                            actions.onPrepareSync()
+                        },
+                        modifier = Modifier.testTag("read-along-sync-text"),
+                    )
+                    NostosMenuSeparator()
+                }
             }
-            if (canMatchPlace) {
-                // The phone matches places with the synced text, so it needs a map first.
-                val matchEnabled = !state.loading && !state.matching && state.hasSyncCues
-                NostosMenuItem(
-                    text = stringResource(R.string.read_along_match_page),
-                    hint = matchHint(state, R.string.read_along_match_page_hint),
-                    painter = painterResource(R.drawable.ic_crosshair),
-                    enabled = matchEnabled,
-                    onClick = {
-                        expanded = false
-                        actions.onMatchPageToAudio()
-                    },
-                    modifier = Modifier.testTag("read-along-match-page"),
-                )
-                NostosMenuItem(
-                    text = stringResource(R.string.read_along_match_audio),
-                    hint = matchHint(state, R.string.read_along_match_audio_hint),
-                    painter = painterResource(R.drawable.ic_headphones),
-                    enabled = matchEnabled,
-                    onClick = {
-                        expanded = false
-                        actions.onMatchAudioToPage()
-                    },
-                    modifier = Modifier.testTag("read-along-match-audio"),
-                )
+            NostosMenuItem(
+                text = stringResource(R.string.read_along_follow_text),
+                painter = painterResource(R.drawable.ic_crosshair),
+                selected = state.followTextEnabled,
+                onClick = {
+                    expanded = false
+                    actions.onToggleFollowText(!state.followTextEnabled)
+                },
+                modifier = Modifier.testTag("read-along-follow-text"),
+            )
+            if (editions.size > 1 || canReadAloud) {
                 NostosMenuSeparator()
             }
             if (editions.size > 1) {
@@ -537,30 +587,25 @@ private fun ReadAlongOptionsButton(
                         modifier = Modifier.testTag("read-along-edition-${edition.id}"),
                     )
                 }
-                NostosMenuSeparator()
             }
-            NostosMenuItem(
-                text = stringResource(R.string.read_along_open_full),
-                hint = stringResource(R.string.read_along_open_full_hint),
-                painter = painterResource(R.drawable.ic_arrow_square_out),
-                onClick = {
-                    expanded = false
-                    actions.onOpenInPlayer()
-                },
-                modifier = Modifier.testTag("read-along-open-full"),
-            )
+            if (canReadAloud) {
+                NostosMenuItem(
+                    text = stringResource(R.string.read_along_switch_read_aloud),
+                    hint = stringResource(R.string.read_along_switch_read_aloud_hint),
+                    painter = painterResource(R.drawable.ic_waveform),
+                    onClick = {
+                        expanded = false
+                        actions.onReadAloud()
+                    },
+                    modifier = Modifier.testTag("read-along-read-aloud"),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun matchHint(
-    state: ReadAlongUiState,
-    @StringRes ready: Int,
-): String = stringResource(if (state.hasSyncCues) ready else R.string.read_along_match_needs_sync)
-
-@Composable
-private fun editionLabel(edition: BookSummary): String {
+internal fun editionLabel(edition: BookSummary): String {
     val separator = stringResource(R.string.book_list_separator)
     val parts =
         listOf(edition.narrator, edition.edition, edition.duration)
@@ -571,47 +616,6 @@ private fun editionLabel(edition: BookSummary): String {
         stringResource(R.string.read_along_edition_label_parts, parts.joinToString(separator))
     }
 }
-
-@Composable
-private fun syncMenuLabel(state: ReadAlongUiState): String =
-    when (val progress = state.syncProgress) {
-        ReadAlongSyncProgress.Syncing -> {
-            stringResource(R.string.read_along_syncing)
-        }
-
-        is ReadAlongSyncProgress.Chunks -> {
-            stringResource(R.string.read_along_syncing_chunks, progress.completed, progress.total)
-        }
-
-        null -> {
-            val status = state.syncStatus
-            when {
-                status == null -> {
-                    stringResource(R.string.read_along_sync_text)
-                }
-
-                !status.sttAvailable && status.status == BookSyncStatus.NOT_STARTED -> {
-                    stringResource(R.string.read_along_sync_unavailable)
-                }
-
-                status.stale -> {
-                    stringResource(R.string.read_along_resync_text)
-                }
-
-                status.status == BookSyncStatus.READY -> {
-                    stringResource(R.string.read_along_resync_text)
-                }
-
-                status.status == BookSyncStatus.FAILED -> {
-                    stringResource(R.string.read_along_retry_sync)
-                }
-
-                else -> {
-                    stringResource(R.string.read_along_sync_text)
-                }
-            }
-        }
-    }
 
 @Composable
 private fun syncMenuHint(state: ReadAlongUiState): String {

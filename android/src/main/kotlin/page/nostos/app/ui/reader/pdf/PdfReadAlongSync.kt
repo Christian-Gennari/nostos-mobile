@@ -3,6 +3,7 @@ package page.nostos.app.ui.reader.pdf
 import kotlinx.coroutines.CancellationException
 import page.nostos.app.readalong.ReadAlongReader
 import page.nostos.shared.protocol.SyncMapCueDto
+import page.nostos.shared.readaloud.excerptFromVisibleProse
 import page.nostos.shared.readaloud.pdfCuePageNumber
 import page.nostos.shared.readaloud.pdfSyncCueKey
 import page.nostos.shared.readaloud.resolvePdfCueSpan
@@ -109,6 +110,18 @@ class PdfReadAlongSync(
     override suspend fun hasReadableText(): Boolean {
         val pageText = loadPageText(host.currentPage()) ?: return false
         return pageText.text.isNotBlank()
+    }
+
+    override suspend fun visibleExcerpt(): String? {
+        val pageText = loadPageText(host.currentPage()) ?: return null
+        return excerptFromVisibleProse(pageText.text, 0)
+    }
+
+    override fun progressPercent(): Double? {
+        val count = host.pageCount()
+        if (count <= 0) return null
+        val page = host.currentPage().coerceAtLeast(1)
+        return (page.toDouble() / count.toDouble() * 100.0).coerceIn(0.0, 100.0)
     }
 
     private suspend fun applyCue(

@@ -92,6 +92,7 @@ import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAlongBar
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReadAloudBar
+import page.nostos.app.ui.reader.ReaderListenButton
 import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.ReaderStepper
 import page.nostos.app.ui.reader.RepinPill
@@ -104,6 +105,7 @@ import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
+import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.PlacedState
 
 /** Callbacks of the PDF reader chrome; grouped so screens and tests stay readable. */
@@ -393,6 +395,8 @@ private fun PdfReaderChrome(
                 readAlongActions = readAlongActions,
                 onOpenListen = { showListenSheet = true },
                 canListenAlong = canListenAlong,
+                audiobooks = audiobooks,
+                onListenAlong = actions.listenAlong,
                 hasOtherEditions = hasOtherEditions,
                 onOpenSwitchEdition = { showSwitchEdition = true },
             )
@@ -495,6 +499,7 @@ private fun PdfReaderChrome(
                     editions = audiobooks,
                     canSyncText = readAlongEnabled,
                     canMatchPlace = true,
+                    canReadAloud = readAloudState.available || readAloudState.active,
                     modifier = barModifier,
                 )
             } else {
@@ -502,6 +507,8 @@ private fun PdfReaderChrome(
                     state = readAloudState,
                     actions = readAloudActions,
                     modifier = barModifier,
+                    audiobooks = if (canListenAlong) audiobooks else emptyList(),
+                    onSelectAudiobook = actions.listenAlong,
                 )
             }
         }
@@ -588,6 +595,8 @@ private fun PdfReaderTopBar(
     readAlongActions: ReadAlongActions = ReadAlongActions(),
     onOpenListen: () -> Unit = {},
     canListenAlong: Boolean = false,
+    audiobooks: List<BookSummary> = emptyList(),
+    onListenAlong: (String) -> Unit = {},
     hasOtherEditions: Boolean = false,
     onOpenSwitchEdition: () -> Unit = {},
 ) {
@@ -649,6 +658,15 @@ private fun PdfReaderTopBar(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            ReaderListenButton(
+                readAlongState = readAlongState,
+                readAlongActions = readAlongActions,
+                readAloudState = readAloudState,
+                readAloudActions = readAloudActions,
+                canListenAlong = canListenAlong,
+                audiobooks = audiobooks,
+                onListenAlong = onListenAlong,
+            )
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_text_aa),
                 contentDescription = stringResource(R.string.pdf_view_settings_action),
