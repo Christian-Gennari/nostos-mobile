@@ -1392,4 +1392,68 @@ class EpubReaderViewModelTest {
             assertTrue(fake.savedProgress.isEmpty())
         }
     }
+
+    @Test
+    fun transientPercentOnlyLookupDoesNotFallbackToSavedCfi() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel =
+                fake.viewModel(
+                    initialOpenIntent = LookupIntent.Lookup,
+                    initialLookupLocator = "",
+                    initialLookupPercent = 45.0,
+                )
+            runCurrent()
+            val start = viewModel.state.value.startPosition as EpubStartPosition.Ready
+            assertNull(start.locator)
+            assertEquals(45.0, start.percent, 0.0001)
+            val active = viewModel.state.value.lookup.active
+            assertEquals("epubcfi(/6/2!/4/2,/1:0)", active?.savedPlace?.locator)
+            assertEquals(8.0, active?.savedPlace?.percent ?: 0.0, 0.0001)
+        }
+    }
+
+    @Test
+    fun undoAfterReadAgainRestoresFreshReadingStatusAndReopenPending() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val detail = fake.detail.value!!
+            fake.detail.value =
+                detail.copy(
+                    book =
+                        detail.book.copy(
+                            readingStatus = ReadingStatus.Finished,
+                            finishedAtMillis = SampleData.NOW_MILLIS - 10_000L,
+                        ),
+                )
+            fake.progress.value =
+                fake.progress.value!!.copy(
+                    readingStatus = ReadingStatus.Finished,
+                    locator = "epubcfi(/6/2!/4/2,/1:0)",
+                    percent = 100.0,
+                )
+            val viewModel = fake.viewModel()
+            runCurrent()
+            assertTrue(viewModel.state.value.lookup.isActive)
+
+            viewModel.requestReadAgainLookup()
+            viewModel.confirmReadAgainLookup()
+            runCurrent()
+            assertFalse(viewModel.state.value.lookup.isActive)
+
+            // Mid-session lookup jump -> Read from here -> Undo must restore Reading + reopenPending=true.
+            viewModel.onInternalLinkFollowed()
+            viewModel.onLocationChanged("epubcfi(/6/12!/4/2,/1:0)", 50.0, "ch3.xhtml")
+            runCurrent()
+            viewModel.readFromHereLookup()
+            runCurrent()
+            viewModel.undoLookupMove()
+            runCurrent()
+
+            val restored = fake.restoredProgress.last()
+            assertEquals(ReadingStatus.Reading, restored.readingStatus)
+            assertNull(restored.finishedAtMillis)
+            assertTrue(restored.reopenPending)
+        }
+    }
 }

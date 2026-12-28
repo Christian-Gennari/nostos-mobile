@@ -414,7 +414,7 @@ class EpubReaderViewModel(
             val locator =
                 when {
                     annotationCfi != null -> annotationCfi
-                    lookupTransient -> transientLocator ?: progress?.locator?.takeIf { it.isNotBlank() }
+                    lookupTransient -> transientLocator
                     else -> progress?.locator?.takeIf { it.isNotBlank() }
                 }
             val percent =
@@ -572,6 +572,9 @@ class EpubReaderViewModel(
         lastSavedPercent = clamped
         hasDirtyPosition = true
         savedPlace = LookupPlace(cfi, clamped)
+        if (savedReadingStatus == ReadingStatus.Unread) {
+            savedReadingStatus = ReadingStatus.Reading
+        }
         viewModelScope.launch {
             persistPosition(cfi, clamped)
         }
@@ -639,6 +642,9 @@ class EpubReaderViewModel(
                 val flushPercent = pendingPercent
                 lastSavedLocator = flushLocator
                 lastSavedPercent = flushPercent
+                if (savedReadingStatus == ReadingStatus.Unread) {
+                    savedReadingStatus = ReadingStatus.Reading
+                }
                 viewModelScope.launch {
                     persistPosition(flushLocator, flushPercent, bypassLookupGate = true)
                 }
@@ -693,6 +699,9 @@ class EpubReaderViewModel(
             lastSavedLocator = place.locator
             lastSavedPercent = place.percent
             savedPlace = place
+            if (savedReadingStatus == ReadingStatus.Unread) {
+                savedReadingStatus = ReadingStatus.Reading
+            }
             hasDirtyPosition = true
             publishLookup()
             viewModelScope.launch { persistPosition(place.locator, place.percent) }
@@ -719,6 +728,9 @@ class EpubReaderViewModel(
                 lastKnownPercent = 0.0
             }
             savedPlace = place
+            savedReadingStatus = status
+            savedFinishedAtMillis = effect.finishedAtMillis
+            savedReopenPending = effect.reopenPending
             hasDirtyPosition = false
             suppressNextLookupRestoreSave = true
             viewModelScope.launch {
@@ -773,6 +785,9 @@ class EpubReaderViewModel(
             lastSavedLocator = place.locator
             lastSavedPercent = place.percent
             savedPlace = place
+            savedReadingStatus = ReadingStatus.Reading
+            savedFinishedAtMillis = null
+            savedReopenPending = true
             hasDirtyPosition = false
             publishLookup()
             viewModelScope.launch {

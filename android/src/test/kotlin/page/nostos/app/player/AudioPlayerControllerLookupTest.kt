@@ -441,6 +441,26 @@ class AudioPlayerControllerLookupTest {
             assertFalse(h.controller.state.value.lookup.isActive)
         }
 
+    @Test
+    fun refreshLookupAfterStopDuringLookupAllowsSubsequentSeekSave() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = createHarness(backgroundScope)
+            h.controller.openBook(BOOK_ID, 420.0, LookupIntent.Lookup)
+            awaitLoaded(h.controller)
+            assertTrue(h.controller.state.value.lookup.isActive)
+
+            h.controller.stop()
+            runCurrent()
+            assertEquals(120.0, h.progress.get(BOOK_ID)?.positionSeconds ?: 0.0, 0.001)
+
+            // Normal Continue open refreshes lookup and clears stoppingFromLookup so saves resume.
+            h.controller.refreshLookup()
+            awaitUntil { !h.controller.state.value.lookup.isActive }
+            h.controller.seekTo(240.0)
+            awaitUntil { (h.progress.get(BOOK_ID)?.positionSeconds ?: 0.0) == 240.0 }
+            assertEquals(240.0, h.progress.get(BOOK_ID)?.positionSeconds ?: 0.0, 0.001)
+        }
+
     companion object {
         private const val BOOK_ID = "019b6f3e-4444-7000-8000-000000000771"
     }

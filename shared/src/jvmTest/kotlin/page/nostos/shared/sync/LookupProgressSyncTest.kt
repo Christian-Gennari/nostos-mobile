@@ -276,4 +276,44 @@ class LookupProgressSyncTest {
             assertEquals(30, server.progressOf(bookId)?.percent)
             device.close()
         }
+
+    @Test
+    fun restoreProgressRestoresAudioPositionSeconds(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val audioBookId = "019b6f3e-4444-7000-8000-000000000501"
+            server.addBook(FakeBook(id = audioBookId, title = "Meditations Audio"))
+            val device = createTestDevice(server, clock)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+
+            device.progress.saveAudio(audioBookId, positionSeconds = 120.0, durationSeconds = 1000.0)
+            clock.advance(10_000)
+            device.progress.saveAudio(audioBookId, positionSeconds = 600.0, durationSeconds = 1000.0)
+            assertEquals(600.0, device.progress.get(audioBookId)!!.positionSeconds!!, 0.001)
+
+            // Restoring without explicit seconds still parses audio:120 instead of keeping 600.
+            clock.advance(10_000)
+            device.progress.restoreProgress(
+                bookId = audioBookId,
+                locator = "audio:120",
+                percent = 12.0,
+                readingStatus = ReadingStatus.Reading,
+            )
+            assertEquals(120.0, device.progress.get(audioBookId)!!.positionSeconds!!, 0.001)
+
+            // Explicit positionSeconds also overrides a newer committed playhead.
+            clock.advance(10_000)
+            device.progress.saveAudio(audioBookId, positionSeconds = 750.0, durationSeconds = 1000.0)
+            clock.advance(10_000)
+            device.progress.restoreProgress(
+                bookId = audioBookId,
+                locator = "audio:125",
+                percent = 12.5,
+                readingStatus = ReadingStatus.Reading,
+                positionSeconds = 125.5,
+            )
+            assertEquals(125.5, device.progress.get(audioBookId)!!.positionSeconds!!, 0.001)
+            device.close()
+        }
 }

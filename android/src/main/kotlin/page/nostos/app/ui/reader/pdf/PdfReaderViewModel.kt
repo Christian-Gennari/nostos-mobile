@@ -681,6 +681,9 @@ class PdfReaderViewModel(
                 pendingPosition = null
                 lastSavedPosition = flushPosition
                 savedPlace = LookupPlace(flushPosition.locator(), flushPercent)
+                if (savedReadingStatus == ReadingStatus.Unread) {
+                    savedReadingStatus = ReadingStatus.Reading
+                }
                 viewModelScope.launch { persistPendingPositionDirect(flushPosition, flushPercent) }
             }
             lookupSession.onJump(jump, LookupMedia.Pdf, savedPlace = place)
@@ -763,6 +766,9 @@ class PdfReaderViewModel(
             )
         if (effect is LookupEffect.CommitPlace) {
             lookupJumpInFlight = false
+            if (savedReadingStatus == ReadingStatus.Unread) {
+                savedReadingStatus = ReadingStatus.Reading
+            }
             publishLookup()
             writeCommittedPlace(place)
         }
@@ -779,6 +785,9 @@ class PdfReaderViewModel(
                 effect.readingStatus
                     ?: if (place == null) ReadingStatus.Unread else ReadingStatus.Reading
             savedPlace = place
+            savedReadingStatus = status
+            savedFinishedAtMillis = effect.finishedAtMillis
+            savedReopenPending = effect.reopenPending
             lastSavedPosition =
                 place?.let {
                     PdfHighlightCodec.parsePosition(it.locator)?.let { parsed -> PdfPosition(parsed.pageNumber, parsed.yPercent) }
@@ -839,6 +848,9 @@ class PdfReaderViewModel(
         if (effect is LookupEffect.CommitPlace && effect.reopen) {
             lookupJumpInFlight = false
             savedPlace = place
+            savedReadingStatus = ReadingStatus.Reading
+            savedFinishedAtMillis = null
+            savedReopenPending = true
             lastSavedPosition =
                 PdfHighlightCodec.parsePosition(place.locator)?.let {
                     PdfPosition(it.pageNumber, it.yPercent)
@@ -986,6 +998,9 @@ class PdfReaderViewModel(
         pendingPosition = position
         pendingPercent = percent
         savedPlace = LookupPlace(position.locator(), percent)
+        if (savedReadingStatus == ReadingStatus.Unread) {
+            savedReadingStatus = ReadingStatus.Reading
+        }
         positionJob?.cancel()
         positionJob =
             viewModelScope.launch {

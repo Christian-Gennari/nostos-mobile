@@ -217,6 +217,7 @@ class ProgressRepository(
         readingStatus: ReadingStatus,
         finishedAtMillis: Long? = null,
         reopenPending: Boolean = false,
+        positionSeconds: Double? = null,
     ) {
         db.writeTransaction {
             val now = db.effectiveNowMillis(clock)
@@ -229,7 +230,7 @@ class ProgressRepository(
                 if (unread) {
                     null
                 } else {
-                    existing?.positionSeconds ?: parseAudioSeconds(storedLocator)
+                    positionSeconds ?: parseAudioSeconds(storedLocator) ?: existing?.positionSeconds
                 }
             val keepRemote = existing?.remoteUpdatedAtMillis != null
             val entity =

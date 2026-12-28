@@ -210,6 +210,7 @@ class AudioPlayerController(
 
     override fun refreshLookup() {
         val book = currentBook ?: return
+        stoppingFromLookup = false
         scope.launch {
             val progressState = progress.get(book.id)
             val fresh = library.book(book.id) ?: book
@@ -616,6 +617,9 @@ class AudioPlayerController(
         progressState: page.nostos.shared.repository.ProgressState?,
         intent: LookupIntent,
     ) {
+        if (intent == LookupIntent.Continue) {
+            stoppingFromLookup = false
+        }
         savedReadingStatus = progressState?.readingStatus ?: book.readingStatus
         savedFinishedAtMillis = book.finishedAtMillis
         savedReopenPending = progressState?.reopenPending ?: false
@@ -725,6 +729,9 @@ class AudioPlayerController(
                 previousReopenPending = savedReopenPending,
             )
         if (effect is LookupEffect.CommitPlace) {
+            if (savedReadingStatus == ReadingStatus.Unread) {
+                savedReadingStatus = ReadingStatus.Reading
+            }
             publishLookup()
             writeAudioPlace(place)
             lastSavedAtMillis = nowMillis()
@@ -750,6 +757,9 @@ class AudioPlayerController(
                 ?: if (place == null) ReadingStatus.Unread else ReadingStatus.Reading
         val finishedAt = effect.finishedAtMillis
         val reopen = effect.reopenPending
+        savedReadingStatus = status
+        savedFinishedAtMillis = finishedAt
+        savedReopenPending = reopen
         if (place == null) {
             mutableState.update { it.copy(positionSeconds = 0.0) }
             lastSavedAtMillis = nowMillis()
@@ -768,6 +778,7 @@ class AudioPlayerController(
                     readingStatus = status,
                     finishedAtMillis = finishedAt,
                     reopenPending = reopen,
+                    positionSeconds = seconds,
                 )
                 onSyncNeeded()
             }
@@ -795,6 +806,9 @@ class AudioPlayerController(
         val place = audioPlace(currentPositionSeconds(), stateNow.durationSeconds)
         val effect = lookupSession.confirmReadAgain(place)
         if (effect is LookupEffect.CommitPlace && effect.reopen) {
+            savedReadingStatus = ReadingStatus.Reading
+            savedFinishedAtMillis = null
+            savedReopenPending = true
             publishLookup()
             lastSavedAtMillis = nowMillis()
             val seconds = secondsOf(place) ?: return
@@ -969,6 +983,9 @@ class AudioPlayerController(
             readingStatus
                 ?: if (duration != null && position >= duration - 0.5) ReadingStatus.Finished else ReadingStatus.Reading
         val rate = mutableState.value.playbackRate.toDouble()
+        if (savedReadingStatus == ReadingStatus.Unread || status == ReadingStatus.Finished) {
+            savedReadingStatus = status
+        }
         mutableState.update { it.copy(positionSeconds = position) }
         scope.launch {
             runCatching {
