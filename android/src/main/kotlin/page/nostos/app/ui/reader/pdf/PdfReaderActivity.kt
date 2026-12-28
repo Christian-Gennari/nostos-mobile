@@ -145,7 +145,9 @@ class PdfReaderActivity :
                             onPrepareSync = { readAlongSession.prepareSync() },
                             onMatchPageToAudio = readAlongSession::matchPageToAudio,
                             onMatchAudioToPage = readAlongSession::matchAudioToPage,
-                            onSelectEdition = readAlongSession::start,
+                            onSelectEdition = { audioBookId ->
+                                readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
+                            },
                             onOpenInPlayer = { openReadAlongInPlayer() },
                             onReturnToAudio = readAlongSession::returnToAudio,
                             onPlayFromHere = {
@@ -260,7 +262,9 @@ class PdfReaderActivity :
                                     )
                                 }
                             },
-                            listenAlong = { audioBookId -> container.readAlongSession.start(audioBookId) },
+                            listenAlong = { audioBookId ->
+                                container.readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
+                            },
                             lookupActions =
                                 ReaderLookupActions(
                                     onGoBack = viewModel::goBackLookup,
@@ -458,7 +462,7 @@ class PdfReaderActivity :
         readAlongReader = syncReader
         container.readAlongSession.attach(syncReader)
         container.consumePendingReadAlongAudio()?.let { audioId ->
-            container.readAlongSession.attachToPlaying(audioId)
+            container.readAlongSession.attachToPlaying(audioId, currentLookupIntent().toLookupIntent())
         }
         lifecycleScope.launch {
             container.readAlongSession.state
@@ -480,6 +484,9 @@ class PdfReaderActivity :
         } else {
             ReaderOpenIntent.CONTINUE
         }
+
+    private fun ReaderOpenIntent.toLookupIntent(): LookupIntent =
+        if (this == ReaderOpenIntent.LOOKUP) LookupIntent.Lookup else LookupIntent.Continue
 
     private fun openReadAlongInPlayer() {
         val audioBookId = container.readAlongSession.handoffToPlayer() ?: return
@@ -671,9 +678,23 @@ class PdfReaderActivity :
                 } else {
                     LookupIntent.Continue
                 },
+            initialLookupLocator = ReaderLauncher.readLookupLocator(intent),
+            initialLookupPercent = ReaderLauncher.readLookupPercent(intent),
             reopenProgress = { book, locator, percent ->
                 container.runInAppScope {
                     container.progressRepository.reopen(book, locator, percent)
+                }
+            },
+            restoreProgress = { book, locator, percent, readingStatus, finishedAtMillis, reopenPending ->
+                container.runInAppScope {
+                    container.progressRepository.restoreProgress(
+                        bookId = book,
+                        locator = locator,
+                        percent = percent,
+                        readingStatus = readingStatus,
+                        finishedAtMillis = finishedAtMillis,
+                        reopenPending = reopenPending,
+                    )
                 }
             },
             resumeOfferStore = SharedPrefsLookupResumeOfferStore(applicationContext),
@@ -751,12 +772,16 @@ class PdfReaderActivity :
                 } else {
                     page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE
                 },
+            lookupLocator: String? = null,
+            lookupPercent: Double? = null,
         ): Intent =
             Intent(context, PdfReaderActivity::class.java).apply {
                 putExtra(EXTRA_BOOK_ID, bookId)
                 if (initialPage != null) putExtra(EXTRA_INITIAL_PAGE, initialPage)
                 if (!initialNoteId.isNullOrBlank()) putExtra(EXTRA_INITIAL_NOTE_ID, initialNoteId)
                 putExtra(ReaderLauncher.EXTRA_OPEN_INTENT, openIntent.wire)
+                lookupLocator?.takeIf { it.isNotBlank() }?.let { putExtra(ReaderLauncher.EXTRA_LOOKUP_LOCATOR, it) }
+                lookupPercent?.let { putExtra(ReaderLauncher.EXTRA_LOOKUP_PERCENT, it) }
             }
     }
 }

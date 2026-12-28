@@ -812,6 +812,7 @@ internal fun ProgressEntity.toState(): ProgressState {
         remotePosition = remote,
         positionSeconds = positionSeconds ?: parseAudioSeconds(locator),
         playbackRate = playbackRate,
+        reopenPending = reopenPending,
     )
 }
 

@@ -474,8 +474,10 @@ private fun PdfReaderChrome(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
             ) {
-                state.remoteOffer?.let { offer ->
-                    PdfRemoteOfferBanner(offer = offer, actions = actions)
+                if (!state.lookup.isActive) {
+                    state.remoteOffer?.let { offer ->
+                        PdfRemoteOfferBanner(offer = offer, actions = actions)
+                    }
                 }
                 state.notice?.let { notice ->
                     PdfNoticeBanner(notice = notice, onDismiss = actions.dismissNotice)

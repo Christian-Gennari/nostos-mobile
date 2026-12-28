@@ -702,6 +702,40 @@ class PdfReaderScreenTest {
     }
 
     @Test
+    fun remoteOfferBannerIsHiddenWhileLookupIsActive() {
+        var jumps = 0
+        val lookup =
+            page.nostos.shared.lookup.LookupState(
+                active =
+                    page.nostos.shared.lookup.ActiveLookup(
+                        status = page.nostos.shared.lookup.LookupEntryStatus.Started,
+                        media = page.nostos.shared.lookup.LookupMedia.Pdf,
+                        savedPlace =
+                            page.nostos.shared.lookup.LookupPlace(
+                                PdfHighlightCodec.positionRangeJson(1, 0.0),
+                                10.0,
+                            ),
+                    ),
+            )
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state =
+                        readyState().copy(
+                            remoteOffer = PdfRemoteOffer(pageNumber = 88, yPercent = 0.1, percent = 25.0),
+                            lookup = lookup,
+                        ),
+                    webViewSupported = true,
+                    actions = PdfReaderActions(jumpRemote = { jumps += 1 }),
+                )
+            }
+        }
+        composeRule.onNodeWithText(string(R.string.pdf_remote_banner, 88)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.pdf_remote_jump, 88)).assertDoesNotExist()
+        assertEquals(0, jumps)
+    }
+
+    @Test
     fun topBarHeadphonesStartsListeningDirectlyOrStopsWhenActive() {
         var readAloud = 0
         var stopped = 0

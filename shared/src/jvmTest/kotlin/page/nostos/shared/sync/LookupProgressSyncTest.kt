@@ -109,6 +109,112 @@ class LookupProgressSyncTest {
         }
 
     @Test
+    fun restoreProgressRestoresStatusFinishedDateAndReopenFlagExplicitly(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            server.addBook(FakeBook(id = bookId, title = "Restore Book"))
+            val device = createTestDevice(server, clock)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            device.progress.save(bookId, "phone:99", 99.0, ReadingStatus.Finished)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            val finishedAt = assertNotNull(device.library.book(bookId)!!.finishedAtMillis)
+
+            // Undo restores Reading without saveLocked forcing Finished back on.
+            device.progress.restoreProgress(
+                bookId = bookId,
+                locator = "phone:40",
+                percent = 40.0,
+                readingStatus = ReadingStatus.Reading,
+                finishedAtMillis = null,
+                reopenPending = true,
+            )
+            val restored = assertNotNull(device.progress.get(bookId))
+            assertEquals(ReadingStatus.Reading, restored.readingStatus)
+            assertEquals("phone:40", restored.locator)
+            assertEquals(40.0, restored.percent)
+            assertTrue(restored.reopenPending)
+            val book = device.library.book(bookId)!!
+            assertEquals(ReadingStatus.Reading, book.readingStatus)
+            assertNull(book.finishedAtMillis)
+            assertNotNull(device.database.outboxDao().get(OutboxKinds.PROGRESS, bookId))
+
+            // An explicit finished date is restored verbatim too.
+            device.progress.restoreProgress(
+                bookId = bookId,
+                locator = "phone:99",
+                percent = 100.0,
+                readingStatus = ReadingStatus.Finished,
+                finishedAtMillis = finishedAt,
+                reopenPending = false,
+            )
+            assertEquals(finishedAt, device.library.book(bookId)!!.finishedAtMillis)
+            assertEquals(ReadingStatus.Finished, device.library.book(bookId)!!.readingStatus)
+
+            // NotStarted undo clears the place and returns to Unread.
+            device.progress.restoreProgress(
+                bookId = bookId,
+                locator = "",
+                percent = 0.0,
+                readingStatus = ReadingStatus.Unread,
+                finishedAtMillis = null,
+                reopenPending = false,
+            )
+            val unread = assertNotNull(device.progress.get(bookId))
+            assertEquals(ReadingStatus.Unread, unread.readingStatus)
+            assertEquals("", unread.locator)
+            assertEquals(0.0, unread.percent)
+            assertFalse(unread.reopenPending)
+            assertEquals(ReadingStatus.Unread, device.library.book(bookId)!!.readingStatus)
+            device.close()
+        }
+
+    @Test
+    fun readAgainClearsFinishedSiblingEditionsOfTheWork(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val server = FakeNostosServer(clock)
+            val siblingId = "019b6f3e-4444-7000-8000-000000000842"
+            server.addBook(FakeBook(id = bookId, workId = "work-1", title = "Ebook"))
+            server.addBook(FakeBook(id = siblingId, workId = "work-1", type = "audiobook", title = "Audiobook"))
+            val device = createTestDevice(server, clock)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            device.progress.save(bookId, "phone:99", 99.0, ReadingStatus.Finished)
+            device.progress.saveAudio(siblingId, positionSeconds = 100.0, durationSeconds = 100.0, readingStatus = ReadingStatus.Finished)
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            val siblingFinishedAt = assertNotNull(device.library.book(siblingId)!!.finishedAtMillis)
+
+            device.progress.reopen(
+                bookId = bookId,
+                locator = "phone:1",
+                percent = 1.0,
+            )
+            val reopened = assertNotNull(device.progress.get(bookId))
+            assertEquals(ReadingStatus.Reading, reopened.readingStatus)
+            assertTrue(reopened.reopenPending)
+            assertNull(device.library.book(bookId)!!.finishedAtMillis)
+
+            val siblingProgress = assertNotNull(device.progress.get(siblingId))
+            assertEquals(ReadingStatus.Reading, siblingProgress.readingStatus)
+            assertTrue(siblingProgress.reopenPending, "the sibling reopen is queued for sync")
+            val sibling = device.library.book(siblingId)!!
+            assertEquals(ReadingStatus.Reading, sibling.readingStatus)
+            assertNull(sibling.finishedAtMillis)
+            assertNotNull(siblingFinishedAt)
+            assertTrue(
+                device.library.editions(bookId).none { it.readingStatus == ReadingStatus.Finished },
+                "a reopened work has no finished sibling for the next lookup open",
+            )
+            assertNotNull(device.database.outboxDao().get(OutboxKinds.PROGRESS, siblingId))
+
+            // The next sync clears both reopen flags after the server confirms.
+            assertIs<SyncResult.Success>(device.engine.syncNow())
+            assertFalse(assertNotNull(device.progress.get(bookId)).reopenPending)
+            assertFalse(assertNotNull(device.progress.get(siblingId)).reopenPending)
+            device.close()
+        }
+
+    @Test
     fun offlineLookupCreatesNoProgressOutboxEntriesAndPushesNoProgressEntries(): Unit =
         runBlocking {
             val clock = MutableClock()

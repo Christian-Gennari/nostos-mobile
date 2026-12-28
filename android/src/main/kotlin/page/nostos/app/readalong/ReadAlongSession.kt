@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.player.PlayerUiState
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.protocol.LocateAudioResponse
@@ -93,6 +94,7 @@ class ReadAlongSession(
     private var pendingStartSeekSeconds: Double? = null
     private var pendingProportionalPercent: Double? = null
     private var aheadAudioSeconds: Double? = null
+    private var lookupIntent: LookupIntent = LookupIntent.Continue
 
     /** The last loaded map, kept for a seamless audio-to-text handoff. */
     private var cachedMap: SyncMapDocumentDto? = null
@@ -200,12 +202,12 @@ class ReadAlongSession(
                     val pendingSeek = pendingStartSeekSeconds
                     if (pendingSeek != null) {
                         pendingStartSeekSeconds = null
-                        audio.seekTo(pendingSeek)
+                        seekPlayback(pendingSeek)
                     }
                     val proportional = pendingProportionalPercent
                     if (proportional != null && player.durationSeconds > 0.0) {
                         pendingProportionalPercent = null
-                        audio.seekTo((proportional.coerceIn(0.0, 100.0) / 100.0) * player.durationSeconds)
+                        seekPlayback((proportional.coerceIn(0.0, 100.0) / 100.0) * player.durationSeconds)
                     }
                 }
                 if (player.loaded && player.bookId != null && player.bookId != bookId) {
@@ -302,13 +304,17 @@ class ReadAlongSession(
     }
 
     /** From the Listen while reading sheet, inside the tap so the audio can start. */
-    fun start(audioBookId: String) {
+    fun start(
+        audioBookId: String,
+        lookupIntent: LookupIntent = LookupIntent.Continue,
+    ) {
         if (audioBookId.isBlank()) return
         val reader = attachedReader ?: return
+        this.lookupIntent = lookupIntent
         if (activeBookId.value == audioBookId) {
             stopReadAloud()
             waitingForLoad = true
-            audio.playBook(audioBookId)
+            audio.playBook(audioBookId, lookupIntent = lookupIntent)
             return
         }
         // Save the previous companion at once before loading another edition.
@@ -328,7 +334,7 @@ class ReadAlongSession(
         aheadAudioSeconds = null
         activeBookId.value = audioBookId
         waitingForLoad = true
-        audio.playBook(audioBookId)
+        audio.playBook(audioBookId, lookupIntent = lookupIntent)
         if (reader.canSyncText()) refreshSyncStatus()
         startFromCurrentPage(audioBookId, reader, generation)
     }
@@ -337,12 +343,16 @@ class ReadAlongSession(
      * Re-attaches the companion to an audiobook that is already playing, used
      * when the player opens its paired ebook without pausing playback.
      */
-    fun attachToPlaying(audioBookId: String) {
+    fun attachToPlaying(
+        audioBookId: String,
+        lookupIntent: LookupIntent = LookupIntent.Continue,
+    ) {
         if (audioBookId.isBlank()) return
         val reader = attachedReader ?: return
+        this.lookupIntent = lookupIntent
         val player = audio.state.value
         if (player.bookId != audioBookId || (!player.loaded && !player.loading)) {
-            start(audioBookId)
+            start(audioBookId, lookupIntent)
             return
         }
         if (activeBookId.value == audioBookId) {
@@ -397,6 +407,7 @@ class ReadAlongSession(
         pendingStartSeekSeconds = null
         pendingProportionalPercent = null
         aheadAudioSeconds = null
+        lookupIntent = LookupIntent.Continue
         waitingForLoad = false
         syncStatus.value = null
         syncMap.value = null
@@ -432,7 +443,11 @@ class ReadAlongSession(
                 duration > 0.0 -> seconds.coerceIn(0.0, duration)
                 else -> seconds.coerceAtLeast(0.0)
             }
-        audio.seekTo(target)
+        seekPlayback(target)
+    }
+
+    private fun seekPlayback(seconds: Double) {
+        audio.seekTo(seconds, persist = lookupIntent != LookupIntent.Lookup)
     }
 
     fun setRate(rate: Double) {
@@ -444,7 +459,7 @@ class ReadAlongSession(
         val bookId = activeBookId.value ?: return
         notice.value = null
         waitingForLoad = true
-        audio.playBook(bookId)
+        audio.playBook(bookId, lookupIntent = lookupIntent)
     }
 
     fun dismissNotice() {

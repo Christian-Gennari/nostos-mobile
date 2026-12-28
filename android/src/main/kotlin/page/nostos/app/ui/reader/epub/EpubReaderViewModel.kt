@@ -230,7 +230,19 @@ class EpubReaderViewModel(
     private val closeBook: (String) -> Unit = {},
     private val scheduleSync: () -> Unit = {},
     private val initialOpenIntent: LookupIntent = LookupIntent.Continue,
+    private val initialLookupLocator: String? = null,
+    private val initialLookupPercent: Double? = null,
     private val reopenProgress: suspend (bookId: String, locator: String, percent: Double) -> Unit = { id, locator, percent ->
+        saveProgress(id, locator, percent)
+    },
+    private val restoreProgress: suspend (
+        bookId: String,
+        locator: String,
+        percent: Double,
+        readingStatus: ReadingStatus,
+        finishedAtMillis: Long?,
+        reopenPending: Boolean,
+    ) -> Unit = { id, locator, percent, _, _, _ ->
         saveProgress(id, locator, percent)
     },
     private val resumeOfferStore: LookupResumeOfferStore = LookupResumeOfferStore.None,
@@ -269,8 +281,12 @@ class EpubReaderViewModel(
     private var lastKnownPercent: Double = 0.0
     private val lookupSession = LookupSession()
     private var savedPlace: LookupPlace? = null
+    private var savedReadingStatus: ReadingStatus = ReadingStatus.Unread
+    private var savedFinishedAtMillis: Long? = null
+    private var savedReopenPending: Boolean = false
     private var lookupJumpInFlight = false
     private var suppressNextLookupRestoreSave = false
+    private var hasDirtyPosition = false
 
     init {
         openBook(bookId)
@@ -382,8 +398,31 @@ class EpubReaderViewModel(
             val progress = runCatching { getProgress(bookId) }.getOrNull()
             val target = initialAnnotationId?.let { id -> annotations.firstOrNull { it.id == id } }
             val annotationCfi = target?.cfiRange?.takeIf { it.isNotBlank() }
-            val locator = annotationCfi ?: progress?.locator?.takeIf { it.isNotBlank() }
-            val percent = progress?.percent ?: 0.0
+            val intent =
+                if (initialAnnotationId != null) {
+                    LookupIntent.Lookup
+                } else {
+                    initialOpenIntent
+                }
+            val transientLocator = initialLookupLocator?.takeIf { it.isNotBlank() }
+            val transientPercent =
+                initialLookupPercent
+                    ?.takeIf { it.isFinite() }
+                    ?.coerceIn(0.0, 100.0)
+            val lookupTransient =
+                intent == LookupIntent.Lookup && (transientLocator != null || transientPercent != null)
+            val locator =
+                when {
+                    annotationCfi != null -> annotationCfi
+                    lookupTransient -> transientLocator ?: progress?.locator?.takeIf { it.isNotBlank() }
+                    else -> progress?.locator?.takeIf { it.isNotBlank() }
+                }
+            val percent =
+                when {
+                    annotationCfi != null -> progress?.percent ?: 0.0
+                    lookupTransient -> transientPercent ?: (progress?.percent ?: 0.0)
+                    else -> progress?.percent ?: 0.0
+                }
             val storedPlace =
                 progress
                     ?.takeIf {
@@ -391,6 +430,10 @@ class EpubReaderViewModel(
                             (it.locator.isNotBlank() || it.percent > 0.0)
                     }?.let { LookupPlace(locator = it.locator, percent = it.percent) }
             savedPlace = storedPlace
+            savedReadingStatus = progress?.readingStatus ?: detail?.book?.readingStatus ?: ReadingStatus.Unread
+            savedFinishedAtMillis = detail?.book?.finishedAtMillis
+            savedReopenPending = progress?.reopenPending ?: false
+            hasDirtyPosition = false
             if (lastKnownLocator == null && locator != null) {
                 lastKnownLocator = locator
                 lastKnownPercent = percent
@@ -400,12 +443,6 @@ class EpubReaderViewModel(
                     progress?.readingStatus == ReadingStatus.Finished
             val workFinished =
                 detail?.editions.orEmpty().any { it.readingStatus == ReadingStatus.Finished }
-            val intent =
-                if (initialAnnotationId != null) {
-                    LookupIntent.Lookup
-                } else {
-                    initialOpenIntent
-                }
             lookupSession.open(
                 LookupOpenRequest(
                     media = LookupMedia.Epub,
@@ -505,6 +542,7 @@ class EpubReaderViewModel(
                         ?: cfi
                 lastSavedPercent = clamped
                 savedPlace = savedPlace ?: place
+                hasDirtyPosition = false
             }
             publishLookup()
             if (!stillActive) {
@@ -526,11 +564,13 @@ class EpubReaderViewModel(
             suppressNextLookupRestoreSave = false
             lastSavedLocator = cfi
             lastSavedPercent = clamped
+            hasDirtyPosition = false
             return
         }
         if (cfi == lastSavedLocator && clamped == lastSavedPercent) return
         lastSavedLocator = cfi
         lastSavedPercent = clamped
+        hasDirtyPosition = true
         savedPlace = LookupPlace(cfi, clamped)
         viewModelScope.launch {
             persistPosition(cfi, clamped)
@@ -540,6 +580,7 @@ class EpubReaderViewModel(
     /** Saves the last position even when it did not change, for pause and stop. */
     fun flushPosition() {
         if (!lookupSession.canSaveProgress()) return
+        if (!hasDirtyPosition) return
         val cfi = lastKnownLocator ?: return
         val percent = lastKnownPercent
         lastSavedLocator = cfi
@@ -566,6 +607,9 @@ class EpubReaderViewModel(
             }
         if (saved) {
             savedPlace = LookupPlace(locator = locator, percent = percent)
+            if (lastKnownLocator == locator && lastKnownPercent == percent) {
+                hasDirtyPosition = false
+            }
             scheduleSync()
         }
     }
@@ -617,6 +661,7 @@ class EpubReaderViewModel(
         if (effect is LookupEffect.Closed) {
             if (effect.recordResumeOffer) resumeOfferStore.markOffer(bookId)
             lookupJumpInFlight = false
+            hasDirtyPosition = false
             publishLookup()
             val place = effect.restore ?: return
             lastSavedLocator = place.locator
@@ -636,12 +681,19 @@ class EpubReaderViewModel(
 
     fun readFromHereLookup() {
         val place = currentLookupPlace() ?: return
-        val effect = lookupSession.readFromHere(place)
+        val effect =
+            lookupSession.readFromHere(
+                currentPlace = place,
+                previousReadingStatus = savedReadingStatus,
+                previousFinishedAtMillis = savedFinishedAtMillis,
+                previousReopenPending = savedReopenPending,
+            )
         if (effect is LookupEffect.CommitPlace) {
             lookupJumpInFlight = false
             lastSavedLocator = place.locator
             lastSavedPercent = place.percent
             savedPlace = place
+            hasDirtyPosition = true
             publishLookup()
             viewModelScope.launch { persistPosition(place.locator, place.percent) }
         }
@@ -651,18 +703,48 @@ class EpubReaderViewModel(
         val effect = lookupSession.undoMove()
         if (effect is LookupEffect.RestorePlace) {
             publishLookup()
-            val place = effect.place ?: return
-            lastSavedLocator = place.locator
-            lastSavedPercent = place.percent
-            lastKnownLocator = place.locator
-            lastKnownPercent = place.percent
+            val place = effect.place
+            val locator = place?.locator.orEmpty()
+            val percent = place?.percent ?: 0.0
+            val status =
+                effect.readingStatus
+                    ?: if (place == null) ReadingStatus.Unread else ReadingStatus.Reading
+            lastSavedLocator = locator
+            lastSavedPercent = percent
+            if (place != null) {
+                lastKnownLocator = place.locator
+                lastKnownPercent = place.percent
+            } else {
+                lastKnownLocator = null
+                lastKnownPercent = 0.0
+            }
             savedPlace = place
-            viewModelScope.launch { persistPosition(place.locator, place.percent) }
+            hasDirtyPosition = false
+            suppressNextLookupRestoreSave = true
+            viewModelScope.launch {
+                val restored =
+                    try {
+                        restoreProgress(
+                            bookId,
+                            locator,
+                            percent,
+                            status,
+                            effect.finishedAtMillis,
+                            effect.reopenPending,
+                        )
+                        true
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        false
+                    }
+                if (restored) scheduleSync()
+            }
             requestNavigation { id ->
                 ReaderNavigationRequest(
                     id = id,
-                    locatorString = place.locator.takeIf { it.isNotBlank() },
-                    percent = place.percent,
+                    locatorString = place?.locator?.takeIf { it.isNotBlank() },
+                    percent = percent,
                 )
             }
         }
@@ -691,6 +773,7 @@ class EpubReaderViewModel(
             lastSavedLocator = place.locator
             lastSavedPercent = place.percent
             savedPlace = place
+            hasDirtyPosition = false
             publishLookup()
             viewModelScope.launch {
                 val reopened =
@@ -730,6 +813,7 @@ class EpubReaderViewModel(
     }
 
     fun jumpToRemoteOffer() {
+        if (lookupSession.state.isActive) return
         val remoteLocator = state.value.remoteLocator
         val percent = state.value.remotePercent ?: return
         viewModelScope.launch {

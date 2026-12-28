@@ -1,5 +1,7 @@
 package page.nostos.shared.lookup
 
+import page.nostos.shared.repository.ReadingStatus
+
 /**
  * Pure-Kotlin state machine for lookup mode: "looking something up must never
  * move my place in a book". While a lookup is active, readers gate every
@@ -95,6 +97,9 @@ data class ActiveLookup(
 /** The temporary "Place moved / Undo" state after committing a lookup place. */
 data class PlaceMovedUndo(
     val previousPlace: LookupPlace?,
+    val readingStatus: ReadingStatus? = null,
+    val finishedAtMillis: Long? = null,
+    val reopenPending: Boolean = false,
 )
 
 data class LookupState(
@@ -114,9 +119,12 @@ data class LookupState(
 sealed interface LookupEffect {
     data object None : LookupEffect
 
-    /** Return to [place] without writing progress. */
+    /** Return to [place] and restore the prior reading metadata. */
     data class RestorePlace(
         val place: LookupPlace?,
+        val readingStatus: ReadingStatus? = null,
+        val finishedAtMillis: Long? = null,
+        val reopenPending: Boolean = false,
     ) : LookupEffect
 
     /** Commit [place] as the new reading position; [reopen] also clears finished. */
@@ -304,26 +312,42 @@ class LookupSession {
     }
 
     /** "Read from here": commit the current place and offer a temporary Undo. */
-    fun readFromHere(currentPlace: LookupPlace): LookupEffect {
+    fun readFromHere(
+        currentPlace: LookupPlace,
+        previousReadingStatus: ReadingStatus? = null,
+        previousFinishedAtMillis: Long? = null,
+        previousReopenPending: Boolean = false,
+    ): LookupEffect {
         val active = state.active ?: return LookupEffect.None
         if (active.status == LookupEntryStatus.Finished) return LookupEffect.None
         savedPlace = currentPlace
         state =
             state.copy(
                 active = null,
-                moveUndo = PlaceMovedUndo(previousPlace = active.savedPlace),
+                moveUndo =
+                    PlaceMovedUndo(
+                        previousPlace = active.savedPlace,
+                        readingStatus = previousReadingStatus,
+                        finishedAtMillis = previousFinishedAtMillis,
+                        reopenPending = previousReopenPending,
+                    ),
                 readAgainConfirmPending = false,
                 resumeOfferVisible = false,
             )
         return LookupEffect.CommitPlace(currentPlace, reopen = false)
     }
 
-    /** "Undo" in the Place moved bar: restore the place from before the commit. */
+    /** "Undo" in the Place moved bar: restore the place and reading status from before the commit. */
     fun undoMove(): LookupEffect {
         val undo = state.moveUndo ?: return LookupEffect.None
         savedPlace = undo.previousPlace
         state = state.copy(moveUndo = null)
-        return LookupEffect.RestorePlace(undo.previousPlace)
+        return LookupEffect.RestorePlace(
+            place = undo.previousPlace,
+            readingStatus = undo.readingStatus,
+            finishedAtMillis = undo.finishedAtMillis,
+            reopenPending = undo.reopenPending,
+        )
     }
 
     fun dismissMoveUndo(): LookupState {

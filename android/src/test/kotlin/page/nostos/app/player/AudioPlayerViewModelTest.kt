@@ -658,6 +658,21 @@ class AudioPlayerViewModelTest {
         }
 
     @Test
+    fun openingTheSameBookNormallyRefreshesLookupAndClearsIt() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = Harness()
+            collect(harness)
+            runCurrent()
+            harness.viewModel.open(SampleData.MEDITATIONS_ID, null, LookupIntent.Lookup)
+            runCurrent()
+            assertTrue(harness.viewModel.state.value.player.lookup.isActive)
+
+            harness.viewModel.open(SampleData.MEDITATIONS_ID, null, LookupIntent.Continue)
+            runCurrent()
+            assertFalse(harness.viewModel.state.value.player.lookup.isActive)
+        }
+
+    @Test
     fun sustainedAudiobookLookupShowsEmphasisAndResumeOfferActionsDelegate() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = Harness()

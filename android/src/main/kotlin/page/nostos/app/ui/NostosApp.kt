@@ -274,7 +274,11 @@ private fun AppNavHost(
         val pending = pendingPlayer ?: return@LaunchedEffect
         if (launchState !is LaunchState.Home) return@LaunchedEffect
         navController.navigate(
-            PlayerRoute(bookId = pending.bookId, openIntent = pending.openIntent.wire),
+            PlayerRoute(
+                bookId = pending.bookId,
+                startSeconds = pending.startSeconds,
+                openIntent = pending.openIntent.wire,
+            ),
         ) { launchSingleTop = true }
         container.consumePendingPlayer()
     }
@@ -1083,12 +1087,17 @@ private fun AppNavHost(
                                     )
                                 }
 
-                                suspend fun openEbookEdition(targetId: String) {
+                                suspend fun openEbookEdition(
+                                    targetId: String,
+                                    lookupLocator: String? = null,
+                                    lookupPercent: Double? = null,
+                                ) {
                                     container.playerController.pause()
                                     val target = container.libraryRepository.book(targetId)
                                     val local = container.libraryRepository.localFile(targetId)
+                                    val lookup = state.player.lookup.isActive
                                     val openIntent =
-                                        if (state.player.lookup.isActive) {
+                                        if (lookup) {
                                             ReaderOpenIntent.LOOKUP
                                         } else {
                                             ReaderOpenIntent.CONTINUE
@@ -1102,6 +1111,8 @@ private fun AppNavHost(
                                             targetId,
                                             format = target.format,
                                             openIntent = openIntent,
+                                            lookupLocator = if (lookup) lookupLocator else null,
+                                            lookupPercent = if (lookup) lookupPercent else null,
                                         )
                                     } else {
                                         navController.navigate(BookRoute(targetId))
@@ -1110,11 +1121,14 @@ private fun AppNavHost(
 
                                 suspend fun openPairedEbookFromPlayer(targetId: String) {
                                     val audioBookId = state.player.bookId ?: return
-                                    container.openPairedEbookFromPlayer(audioBookId, targetId) ?: return
+                                    val lookup = state.player.lookup.isActive
+                                    val handoff =
+                                        container.openPairedEbookFromPlayer(audioBookId, targetId, lookupMode = lookup)
+                                            ?: return
                                     val target = container.libraryRepository.book(targetId) ?: return
                                     val local = container.libraryRepository.localFile(targetId)
                                     val openIntent =
-                                        if (state.player.lookup.isActive) {
+                                        if (lookup) {
                                             ReaderOpenIntent.LOOKUP
                                         } else {
                                             ReaderOpenIntent.CONTINUE
@@ -1128,12 +1142,15 @@ private fun AppNavHost(
                                                 targetId,
                                                 format = target.format,
                                                 openIntent = openIntent,
+                                                lookupLocator = if (lookup) handoff.locator else null,
+                                                lookupPercent = if (lookup) handoff.percent else null,
                                             )
                                         ) {
                                             container.consumePendingReadAlongAudio()
                                             navController.navigate(BookRoute(targetId))
                                         }
                                     } else {
+                                        container.consumePendingReadAlongAudio()
                                         navController.navigate(BookRoute(targetId))
                                     }
                                 }
@@ -1164,8 +1181,15 @@ private fun AppNavHost(
                                         val sourceId = state.player.bookId
                                         if (sourceId != null) {
                                             scope.launch {
-                                                if (container.continueInEdition(sourceId, targetId) != null) {
-                                                    openEbookEdition(targetId)
+                                                val lookup = state.player.lookup.isActive
+                                                val handoff =
+                                                    container.continueInEdition(sourceId, targetId, lookupMode = lookup)
+                                                if (handoff != null) {
+                                                    openEbookEdition(
+                                                        targetId,
+                                                        lookupLocator = if (lookup) handoff.locator else null,
+                                                        lookupPercent = if (lookup) handoff.percent else null,
+                                                    )
                                                 }
                                             }
                                         }
@@ -1174,8 +1198,9 @@ private fun AppNavHost(
                                         val sourceId =
                                             state.player.bookId
                                                 ?: return@chooseEdition SwitchEditionOutcome.Failed
+                                        val lookup = state.player.lookup.isActive
                                         val handoff =
-                                            container.continueInEdition(sourceId, targetId)
+                                            container.continueInEdition(sourceId, targetId, lookupMode = lookup)
                                                 ?: return@chooseEdition SwitchEditionOutcome.PlaceNotFound
                                         if (handoff.targetType == BookType.Audiobook) {
                                             navController.navigate(
@@ -1183,7 +1208,7 @@ private fun AppNavHost(
                                                     bookId = handoff.targetBookId,
                                                     startSeconds = handoff.positionSeconds,
                                                     openIntent =
-                                                        if (state.player.lookup.isActive) {
+                                                        if (lookup) {
                                                             ReaderOpenIntent.LOOKUP.wire
                                                         } else {
                                                             ReaderOpenIntent.CONTINUE.wire
@@ -1191,7 +1216,11 @@ private fun AppNavHost(
                                                 ),
                                             ) { launchSingleTop = true }
                                         } else {
-                                            openEbookEdition(targetId)
+                                            openEbookEdition(
+                                                targetId,
+                                                lookupLocator = if (lookup) handoff.locator else null,
+                                                lookupPercent = if (lookup) handoff.percent else null,
+                                            )
                                         }
                                         SwitchEditionOutcome.Opened
                                     },

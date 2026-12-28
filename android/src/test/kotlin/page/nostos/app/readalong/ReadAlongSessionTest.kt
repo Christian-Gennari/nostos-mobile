@@ -13,6 +13,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import page.nostos.app.player.PlayerUiState
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.protocol.LocateAudioResponse
@@ -28,7 +29,9 @@ private class FakeReadAlongAudio : ReadAlongAudio {
     override val state = MutableStateFlow(PlayerUiState())
     val played = mutableListOf<String>()
     val playStarts = mutableListOf<Double?>()
+    val playLookupIntents = mutableListOf<LookupIntent>()
     val seeks = mutableListOf<Double>()
+    val seekPersistFlags = mutableListOf<Boolean>()
     val speeds = mutableListOf<Float>()
     var pauses = 0
     var stops = 0
@@ -37,9 +40,11 @@ private class FakeReadAlongAudio : ReadAlongAudio {
     override fun playBook(
         bookId: String,
         startSeconds: Double?,
+        lookupIntent: LookupIntent,
     ) {
         played += bookId
         playStarts += startSeconds
+        playLookupIntents += lookupIntent
         state.value =
             state.value.copy(
                 loading = true,
@@ -58,8 +63,12 @@ private class FakeReadAlongAudio : ReadAlongAudio {
         if (state.value.loaded) state.value = state.value.copy(isPlaying = false)
     }
 
-    override fun seekTo(seconds: Double) {
+    override fun seekTo(
+        seconds: Double,
+        persist: Boolean,
+    ) {
         seeks += seconds
+        seekPersistFlags += persist
         state.value = state.value.copy(positionSeconds = seconds)
     }
 
@@ -293,6 +302,27 @@ class ReadAlongSessionTest {
     private suspend fun TestScope.settle() {
         repeat(6) { runCurrent() }
     }
+
+    @Test
+    fun startingReadAlongFromLookupPassesLookupIntentAndSeeksWithoutPersist() =
+        runTest {
+            val h = harness()
+            h.reader.percent = 50.0
+            h.session.attach(h.reader)
+            h.session.start("audio-1", LookupIntent.Lookup)
+            settle()
+            assertEquals(listOf(LookupIntent.Lookup), h.audio.playLookupIntents)
+
+            h.audio.finishLoad("audio-1", position = 0.0, duration = 600.0)
+            settle()
+            assertTrue(h.audio.seeks.isNotEmpty())
+            assertTrue("matching the page in lookup never persists", h.audio.seekPersistFlags.all { !it })
+
+            h.session.seekTo(100.0)
+            settle()
+            assertEquals(100.0, h.audio.seeks.last(), 0.001)
+            assertFalse(h.audio.seekPersistFlags.last())
+        }
 
     @Test
     fun startStopsReadAloudStartsAudioAndLoadsAReadyMapWithoutPrepare() =

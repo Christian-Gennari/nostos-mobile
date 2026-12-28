@@ -106,6 +106,10 @@ class AudioPlayerController(
     private var sleepDeadlineMillis: Long? = null
     private var sleepChapterEndSeconds: Double? = null
     private var lastTickAtMillis: Long = 0L
+    private var stoppingFromLookup = false
+    private var savedReadingStatus: ReadingStatus = ReadingStatus.Unread
+    private var savedFinishedAtMillis: Long? = null
+    private var savedReopenPending: Boolean = false
     private val lookupSession = LookupSession()
 
     private val listener =
@@ -117,7 +121,7 @@ class AudioPlayerController(
                     val previous = mutableState.value
                     if (previous.isPlaying) {
                         pausedAtMillis = nowMillis()
-                        persistPositionAsync()
+                        if (!stoppingFromLookup) persistPositionAsync()
                         lastSavedAtMillis = nowMillis()
                     }
                 }
@@ -206,10 +210,10 @@ class AudioPlayerController(
 
     override fun refreshLookup() {
         val book = currentBook ?: return
-        if (lookupSession.state.isActive) return
         scope.launch {
             val progressState = progress.get(book.id)
-            openLookupForBook(book, progressState, LookupIntent.Continue)
+            val fresh = library.book(book.id) ?: book
+            openLookupForBook(fresh, progressState, LookupIntent.Continue)
             publishLookup()
         }
     }
@@ -222,14 +226,29 @@ class AudioPlayerController(
         val current = mutableState.value
         val active = player
         if (current.bookId == bookId && current.loaded && active != null && active.mediaItemCount > 0) {
-            if (startSeconds != null) seekTo(startSeconds)
-            if (lookupIntent == LookupIntent.Lookup && !lookupSession.state.isActive) {
+            if (lookupIntent == LookupIntent.Lookup) {
                 scope.launch {
                     val book = library.book(bookId)
                     val progressState = progress.get(bookId)
                     if (book != null) openLookupForBook(book, progressState, LookupIntent.Lookup)
                     publishLookup()
+                    if (startSeconds != null) seekToInternal(startSeconds, persist = false)
+                    mutableState.update { it.copy(error = false) }
+                    resumePlayback()
                 }
+                return
+            }
+            if (lookupSession.state.isActive || startSeconds != null) {
+                scope.launch {
+                    val book = library.book(bookId)
+                    val progressState = progress.get(bookId)
+                    if (book != null) openLookupForBook(book, progressState, LookupIntent.Continue)
+                    publishLookup()
+                    if (startSeconds != null) seekToInternal(startSeconds, persist = true)
+                    mutableState.update { it.copy(error = false) }
+                    resumePlayback()
+                }
+                return
             }
             mutableState.update { it.copy(error = false) }
             resumePlayback()
@@ -253,6 +272,7 @@ class AudioPlayerController(
         startSeconds: Double?,
         lookupIntent: LookupIntent,
     ) {
+        stoppingFromLookup = false
         mutableState.value =
             PlayerUiState(
                 loading = true,
@@ -336,6 +356,7 @@ class AudioPlayerController(
     private fun resumePlayback() {
         val exo = ensurePlayer()
         if (currentBook == null) return
+        stoppingFromLookup = false
         exo.playWhenReady = true
         exo.play()
         ensureServiceStarted()
@@ -359,6 +380,14 @@ class AudioPlayerController(
     /** Seeks to whole-book [seconds] and saves the position at once. */
     override fun seekTo(seconds: Double) {
         seekToInternal(seconds, persist = true)
+    }
+
+    /** Seeks to whole-book [seconds]; [persist] false never writes progress. */
+    fun seekTo(
+        seconds: Double,
+        persist: Boolean,
+    ) {
+        seekToInternal(seconds, persist)
     }
 
     private fun seekToInternal(
@@ -389,7 +418,7 @@ class AudioPlayerController(
                 currentTrackIndex = location.listIndex,
             )
         }
-        if (persist) {
+        if (persist && !lookupSession.state.isActive && !stoppingFromLookup) {
             lastSavedAtMillis = nowMillis()
             persistPositionAsync()
         }
@@ -536,15 +565,24 @@ class AudioPlayerController(
     fun stop() {
         loadJob?.cancel()
         loadJob = null
-        if (lookupSession.closeWithoutActing()) {
+        val wasLookup = lookupSession.state.isActive
+        if (wasLookup) {
+            stoppingFromLookup = true
+        } else if (lookupSession.closeWithoutActing()) {
             currentBook?.let { resumeOfferStore.markOffer(it.id) }
         }
-        publishLookup()
+        if (!wasLookup) publishLookup()
         val exo = player
         if (exo != null) {
             exo.pause()
             clearSleepTimer()
-            persistPositionAsync()
+            if (!wasLookup) persistPositionAsync()
+        }
+        if (wasLookup) {
+            if (lookupSession.closeWithoutActing()) {
+                currentBook?.let { resumeOfferStore.markOffer(it.id) }
+            }
+            publishLookup()
         }
         // A cancelled load never reaches its own end state.
         if (mutableState.value.loading) mutableState.value = PlayerUiState()
@@ -564,6 +602,7 @@ class AudioPlayerController(
         player = null
         currentBook = null
         currentTracks = emptyList()
+        stoppingFromLookup = false
         runCatching { appContext.stopService(Intent(appContext, NostosAudioService::class.java)) }
         mutableState.value = PlayerUiState()
     }
@@ -577,6 +616,9 @@ class AudioPlayerController(
         progressState: page.nostos.shared.repository.ProgressState?,
         intent: LookupIntent,
     ) {
+        savedReadingStatus = progressState?.readingStatus ?: book.readingStatus
+        savedFinishedAtMillis = book.finishedAtMillis
+        savedReopenPending = progressState?.reopenPending ?: false
         val savedSeconds =
             progressState?.positionSeconds
                 ?: parseAudioSeconds(progressState?.locator)
@@ -675,7 +717,13 @@ class AudioPlayerController(
         if (currentBook == null) return
         val stateNow = mutableState.value
         val place = audioPlace(currentPositionSeconds(), stateNow.durationSeconds)
-        val effect = lookupSession.readFromHere(place)
+        val effect =
+            lookupSession.readFromHere(
+                currentPlace = place,
+                previousReadingStatus = savedReadingStatus,
+                previousFinishedAtMillis = savedFinishedAtMillis,
+                previousReopenPending = savedReopenPending,
+            )
         if (effect is LookupEffect.CommitPlace) {
             publishLookup()
             writeAudioPlace(place)
@@ -687,11 +735,41 @@ class AudioPlayerController(
         val effect = lookupSession.undoMove()
         if (effect is LookupEffect.RestorePlace) {
             publishLookup()
-            val place = effect.place ?: return
-            writeAudioPlace(place)
-            secondsOf(place)?.let { seconds ->
-                lastSavedAtMillis = nowMillis()
-                seekToInternal(seconds, persist = false)
+            restoreAudioPlace(effect)
+        }
+    }
+
+    private fun restoreAudioPlace(effect: LookupEffect.RestorePlace) {
+        val book = currentBook ?: return
+        val place = effect.place
+        val seconds = place?.let(::secondsOf)
+        val locator = place?.locator.orEmpty()
+        val percent = place?.percent ?: 0.0
+        val status =
+            effect.readingStatus
+                ?: if (place == null) ReadingStatus.Unread else ReadingStatus.Reading
+        val finishedAt = effect.finishedAtMillis
+        val reopen = effect.reopenPending
+        if (place == null) {
+            mutableState.update { it.copy(positionSeconds = 0.0) }
+            lastSavedAtMillis = nowMillis()
+            seekToInternal(0.0, persist = false)
+        } else if (seconds != null) {
+            mutableState.update { it.copy(positionSeconds = seconds) }
+            lastSavedAtMillis = nowMillis()
+            seekToInternal(seconds, persist = false)
+        }
+        scope.launch {
+            runCatching {
+                progress.restoreProgress(
+                    bookId = book.id,
+                    locator = locator,
+                    percent = percent,
+                    readingStatus = status,
+                    finishedAtMillis = finishedAt,
+                    reopenPending = reopen,
+                )
+                onSyncNeeded()
             }
         }
     }
@@ -883,7 +961,7 @@ class AudioPlayerController(
     }
 
     private fun persistPositionAsync(readingStatus: ReadingStatus? = null) {
-        if (!lookupSession.canSaveProgress()) return
+        if (stoppingFromLookup || !lookupSession.canSaveProgress()) return
         val book = currentBook ?: return
         val position = currentPositionSeconds()
         val duration = mutableState.value.durationSeconds.takeIf { it > 0.0 }
@@ -911,6 +989,7 @@ class AudioPlayerController(
         adoptJob?.cancel()
         adoptJob =
             scope.launch {
+                stoppingFromLookup = false
                 val book = library.book(bookId) ?: return@launch
                 val progressState = progress.get(bookId)
                 openLookupForBook(book, progressState, LookupIntent.Continue)

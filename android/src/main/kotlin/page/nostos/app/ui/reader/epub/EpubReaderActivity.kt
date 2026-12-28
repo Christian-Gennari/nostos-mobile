@@ -187,9 +187,23 @@ class EpubReaderActivity : FragmentActivity() {
                             } else {
                                 LookupIntent.Continue
                             },
+                        initialLookupLocator = ReaderLauncher.readLookupLocator(intent),
+                        initialLookupPercent = ReaderLauncher.readLookupPercent(intent),
                         reopenProgress = { id, locator, percent ->
                             container.runInAppScope {
                                 container.progressRepository.reopen(id, locator, percent)
+                            }
+                        },
+                        restoreProgress = { id, locator, percent, readingStatus, finishedAtMillis, reopenPending ->
+                            container.runInAppScope {
+                                container.progressRepository.restoreProgress(
+                                    bookId = id,
+                                    locator = locator,
+                                    percent = percent,
+                                    readingStatus = readingStatus,
+                                    finishedAtMillis = finishedAtMillis,
+                                    reopenPending = reopenPending,
+                                )
                             }
                         },
                         resumeOfferStore = SharedPrefsLookupResumeOfferStore(applicationContext),
@@ -321,7 +335,9 @@ class EpubReaderActivity : FragmentActivity() {
                 onPrepareSync = { readAlongSession.prepareSync() },
                 onMatchPageToAudio = readAlongSession::matchPageToAudio,
                 onMatchAudioToPage = readAlongSession::matchAudioToPage,
-                onSelectEdition = readAlongSession::start,
+                onSelectEdition = { audioBookId ->
+                    readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
+                },
                 onOpenInPlayer = { openReadAlongInPlayer() },
                 onReturnToAudio = readAlongSession::returnToAudio,
                 onPlayFromHere = {
@@ -479,7 +495,7 @@ class EpubReaderActivity : FragmentActivity() {
                 }
             },
             onListenAlong = { audioBookId ->
-                (application as NostosApplication).container.readAlongSession.start(audioBookId)
+                (application as NostosApplication).container.readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
             },
             lookupActions =
                 ReaderLookupActions(
@@ -502,6 +518,9 @@ class EpubReaderActivity : FragmentActivity() {
             ReaderOpenIntent.CONTINUE
         }
 
+    private fun ReaderOpenIntent.toLookupIntent(): LookupIntent =
+        if (this == ReaderOpenIntent.LOOKUP) LookupIntent.Lookup else LookupIntent.Continue
+
     private fun openReadAlongInPlayer() {
         val container = (application as NostosApplication).container
         val audioBookId = container.readAlongSession.handoffToPlayer() ?: return
@@ -516,9 +535,15 @@ class EpubReaderActivity : FragmentActivity() {
     private fun switchToAudio(audioEditionId: String) {
         val container = (application as NostosApplication).container
         val sourceBookId = intent.getStringExtra(ReaderLauncher.EXTRA_BOOK_ID).orEmpty()
+        val openIntent = currentLookupIntent()
+        val lookup = openIntent == ReaderOpenIntent.LOOKUP
         lifecycleScope.launch {
-            container.continueInEdition(sourceBookId, audioEditionId)
-            container.requestPlayer(audioEditionId, currentLookupIntent())
+            val handoff = container.continueInEdition(sourceBookId, audioEditionId, lookupMode = lookup)
+            container.requestPlayer(
+                audioEditionId,
+                openIntent,
+                startSeconds = if (lookup) handoff?.positionSeconds else null,
+            )
             startActivity(
                 Intent(this@EpubReaderActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -714,7 +739,7 @@ class EpubReaderActivity : FragmentActivity() {
             readAlongReader = syncReader
             container.readAlongSession.attach(syncReader)
             container.consumePendingReadAlongAudio()?.let { audioId ->
-                container.readAlongSession.attachToPlaying(audioId)
+                container.readAlongSession.attachToPlaying(audioId, currentLookupIntent().toLookupIntent())
             }
             lifecycleScope.launch {
                 container.readAlongSession.state

@@ -18,6 +18,7 @@ import page.nostos.app.testing.SampleData
 import page.nostos.app.ui.reader.PassageMark
 import page.nostos.app.ui.reader.PassageMarkStore
 import page.nostos.shared.lookup.LookupEntryStatus
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -141,6 +142,15 @@ class PdfReaderViewModelTest {
         val passageTitle: String?,
     )
 
+    private data class RestoredProgress(
+        val bookId: String,
+        val locator: String,
+        val percent: Double,
+        val readingStatus: ReadingStatus,
+        val finishedAtMillis: Long?,
+        val reopenPending: Boolean,
+    )
+
     private class FakePassageMarkStore : PassageMarkStore {
         val marks = mutableMapOf<String, PassageMark>()
 
@@ -177,6 +187,9 @@ class PdfReaderViewModelTest {
         topics: List<Topic> = SampleData.topics,
         initialPage: Int? = null,
         initialNoteId: String? = null,
+        initialOpenIntent: LookupIntent = LookupIntent.Continue,
+        initialLookupLocator: String? = null,
+        initialLookupPercent: Double? = null,
         private val saveFails: Boolean = false,
         private val repinResult: Boolean = true,
         viewStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
@@ -195,6 +208,7 @@ class PdfReaderViewModelTest {
         val repinCalls = mutableListOf<RepinCall>()
         val savedPositions = mutableListOf<Triple<String, String, Double>>()
         val reopenedPositions = mutableListOf<Triple<String, String, Double>>()
+        val restoredProgress = mutableListOf<RestoredProgress>()
         var acceptRemoteCalls = 0
         var dismissRemoteCalls = 0
         var syncCalls = 0
@@ -257,8 +271,23 @@ class PdfReaderViewModelTest {
                 openBook = {},
                 closeBook = {},
                 scheduleSync = { syncCalls += 1 },
+                initialOpenIntent = initialOpenIntent,
+                initialLookupLocator = initialLookupLocator,
+                initialLookupPercent = initialLookupPercent,
                 reopenProgress = { id, locator, percent ->
                     reopenedPositions += Triple(id, locator, percent)
+                },
+                restoreProgress = { id, locator, percent, readingStatus, finishedAtMillis, reopenPending ->
+                    restoredProgress +=
+                        RestoredProgress(
+                            bookId = id,
+                            locator = locator,
+                            percent = percent,
+                            readingStatus = readingStatus,
+                            finishedAtMillis = finishedAtMillis,
+                            reopenPending = reopenPending,
+                        )
+                    savedPositions += Triple(id, locator, percent)
                 },
                 resumeOfferStore = resumeOfferStore,
                 pdfViewPreferencesStore = viewStore,
@@ -1453,5 +1482,157 @@ class PdfReaderViewModelTest {
             )
             h.viewModel.onReadAlongReturnedToAudio()
             assertFalse(h.viewModel.state.value.lookup.isActive)
+        }
+
+    @Test
+    fun goBackRestoresAPercentOnlySavedPlaceUsingTheDocumentPageCount() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness(stored = progressState(locator = "", percent = 50.0))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertEquals(5, h.viewModel.state.value.currentPage)
+            val savesBeforeLookup = h.savedPositions.size
+
+            h.viewModel.goToPage(8)
+            runCurrent()
+            assertTrue(h.viewModel.state.value.lookup.isActive)
+            assertEquals(8, h.viewModel.state.value.currentPage)
+
+            h.viewModel.goBackLookup()
+            runCurrent()
+            assertFalse(h.viewModel.state.value.lookup.isActive)
+            assertEquals(5, h.viewModel.state.value.currentPage)
+            assertEquals(
+                5,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+            assertEquals("Go back writes zero progress", savesBeforeLookup, h.savedPositions.size)
+        }
+
+    @Test
+    fun lookupUndoRestoresFinishedDateAndReopenFlag() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note = annotation("n1", cfiRange = """{"pageNumber":6,"yPercent":0.25,"rects":[]}""", content = "A note")
+            val detail = pdfDetail()
+            val h =
+                Harness(
+                    detail = detail.copy(book = detail.book.copy(finishedAtMillis = 987_654L)),
+                    stored = progressState(posJson(1)).copy(reopenPending = true),
+                    initialAnnotations = listOf(note),
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            h.viewModel.openNotesEntry("n1")
+            runCurrent()
+            h.viewModel.readFromHereLookup()
+            runCurrent()
+            h.viewModel.undoLookupMove()
+            runCurrent()
+            val restored = h.restoredProgress.single()
+            assertEquals(posJson(1), restored.locator)
+            assertEquals(10.0, restored.percent, 0.0001)
+            assertEquals(ReadingStatus.Reading, restored.readingStatus)
+            assertEquals(987_654L, restored.finishedAtMillis)
+            assertTrue(restored.reopenPending)
+            assertEquals(
+                1,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+        }
+
+    @Test
+    fun lookupUndoOnANotStartedPdfRestoresTheStartAndUnreadStatus() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note = annotation("n1", cfiRange = """{"pageNumber":6,"yPercent":0.25,"rects":[]}""", content = "A note")
+            val detail = pdfDetail()
+            val h =
+                Harness(
+                    detail =
+                        detail.copy(
+                            book =
+                                detail.book.copy(
+                                    readingStatus = ReadingStatus.Unread,
+                                    finishedAtMillis = null,
+                                ),
+                        ),
+                    stored = null,
+                    initialAnnotations = listOf(note),
+                    initialNoteId = "n1",
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertEquals(
+                LookupEntryStatus.NotStarted,
+                h.viewModel.state.value.lookup.active
+                    ?.status,
+            )
+            h.viewModel.readFromHereLookup()
+            runCurrent()
+            assertEquals(6, PdfHighlightCodec.parsePosition(h.savedPositions.last().second)?.pageNumber)
+
+            h.viewModel.undoLookupMove()
+            runCurrent()
+            val restored = h.restoredProgress.single()
+            assertEquals("", restored.locator)
+            assertEquals(0.0, restored.percent, 0.0001)
+            assertEquals(ReadingStatus.Unread, restored.readingStatus)
+            assertNull(restored.finishedAtMillis)
+            assertFalse(restored.reopenPending)
+            assertEquals(
+                1,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+        }
+
+    @Test
+    fun transientLookupTargetOpensThereWithoutWritingProgress() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val target = posJson(7, 0.5)
+            val h =
+                Harness(
+                    stored = progressState(posJson(1)),
+                    initialOpenIntent = LookupIntent.Lookup,
+                    initialLookupLocator = target,
+                    initialLookupPercent = 70.0,
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertEquals(7, h.viewModel.state.value.initialPage)
+            assertEquals(0.5, h.viewModel.state.value.initialYPercent, 0.0001)
+            assertEquals(
+                posJson(1),
+                h.viewModel.state.value.lookup.active
+                    ?.savedPlace
+                    ?.locator,
+            )
+            assertTrue(h.savedPositions.isEmpty())
+        }
+
+    @Test
+    fun remoteOfferCannotBeAcceptedWhileLookupIsActive() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note = annotation("n1", cfiRange = """{"pageNumber":6,"yPercent":0.25,"rects":[]}""", content = "A note")
+            val h =
+                Harness(
+                    stored = progressState(posJson(1), remoteLocator = posJson(4)),
+                    initialAnnotations = listOf(note),
+                    initialNoteId = "n1",
+                )
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertTrue(h.viewModel.state.value.lookup.isActive)
+            assertNotNull(h.viewModel.state.value.remoteOffer)
+            h.viewModel.jumpToRemote()
+            runCurrent()
+            assertEquals(0, h.acceptRemoteCalls)
+            assertTrue(h.savedPositions.isEmpty())
+            assertNotNull(h.viewModel.state.value.remoteOffer)
         }
 }

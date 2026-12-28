@@ -168,7 +168,8 @@ fun EpubReaderOverlay(
 
             else -> {
                 val showChrome = state.chromeVisible
-                if (showChrome || state.remotePercent != null) {
+                val remotePercent = state.remotePercent?.takeIf { !state.lookup.isActive }
+                if (showChrome || remotePercent != null) {
                     Column(
                         modifier =
                             Modifier
@@ -193,9 +194,9 @@ fun EpubReaderOverlay(
                                 onOpenSwitchEdition = { switchEditionOpen = true },
                             )
                         }
-                        if (state.remotePercent != null) {
+                        if (remotePercent != null) {
                             RemoteOfferBanner(
-                                percent = state.remotePercent,
+                                percent = remotePercent,
                                 applyStatusBarPadding = !showChrome,
                                 onJump = actions.onRemoteJump,
                                 onDismiss = actions.onRemoteDismiss,

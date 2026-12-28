@@ -1,5 +1,6 @@
 package page.nostos.shared.lookup
 
+import page.nostos.shared.repository.ReadingStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -181,6 +182,47 @@ class LookupSessionTest {
         val undo = assertIs<LookupEffect.RestorePlace>(session.undoMove())
         assertEquals(saved, undo.place)
         assertNull(session.state.moveUndo)
+    }
+
+    @Test
+    fun undoRestoresPriorReadingStatusFinishedDateAndReopenFlag() {
+        val session = LookupSession()
+        session.open(LookupOpenRequest(media = LookupMedia.Epub, intent = LookupIntent.Lookup, savedPlace = saved))
+        session.onJumpLanded(other)
+        session.readFromHere(
+            currentPlace = other,
+            previousReadingStatus = ReadingStatus.Reading,
+            previousFinishedAtMillis = 1_234L,
+            previousReopenPending = true,
+        )
+        val undo = assertNotNull(session.state.moveUndo)
+        assertEquals(ReadingStatus.Reading, undo.readingStatus)
+        assertEquals(1_234L, undo.finishedAtMillis)
+        assertTrue(undo.reopenPending)
+
+        val restored = assertIs<LookupEffect.RestorePlace>(session.undoMove())
+        assertEquals(saved, restored.place)
+        assertEquals(ReadingStatus.Reading, restored.readingStatus)
+        assertEquals(1_234L, restored.finishedAtMillis)
+        assertTrue(restored.reopenPending)
+    }
+
+    @Test
+    fun undoOnANotStartedBookRestoresNoPlaceAndNotStartedStatus() {
+        val session = LookupSession()
+        session.open(LookupOpenRequest(media = LookupMedia.Epub, intent = LookupIntent.Lookup, savedPlace = null))
+        assertEquals(LookupEntryStatus.NotStarted, session.state.active?.status)
+        session.readFromHere(
+            currentPlace = other,
+            previousReadingStatus = ReadingStatus.Unread,
+            previousFinishedAtMillis = null,
+            previousReopenPending = false,
+        )
+        val restored = assertIs<LookupEffect.RestorePlace>(session.undoMove())
+        assertNull(restored.place)
+        assertEquals(ReadingStatus.Unread, restored.readingStatus)
+        assertNull(restored.finishedAtMillis)
+        assertFalse(restored.reopenPending)
     }
 
     @Test

@@ -159,7 +159,19 @@ class PdfReaderViewModel(
     private val closeBook: () -> Unit = {},
     private val scheduleSync: () -> Unit = {},
     private val initialOpenIntent: LookupIntent = LookupIntent.Continue,
+    private val initialLookupLocator: String? = null,
+    private val initialLookupPercent: Double? = null,
     private val reopenProgress: suspend (String, String, Double) -> Unit = { id, locator, percent ->
+        saveProgress(id, locator, percent)
+    },
+    private val restoreProgress: suspend (
+        bookId: String,
+        locator: String,
+        percent: Double,
+        readingStatus: ReadingStatus,
+        finishedAtMillis: Long?,
+        reopenPending: Boolean,
+    ) -> Unit = { id, locator, percent, _, _, _ ->
         saveProgress(id, locator, percent)
     },
     private val resumeOfferStore: LookupResumeOfferStore = LookupResumeOfferStore.None,
@@ -216,6 +228,9 @@ class PdfReaderViewModel(
     private var jumpCounter = 0L
     private val lookupSession = LookupSession()
     private var savedPlace: LookupPlace? = null
+    private var savedReadingStatus: ReadingStatus = ReadingStatus.Unread
+    private var savedFinishedAtMillis: Long? = null
+    private var savedReopenPending: Boolean = false
     private var lookupJumpInFlight = false
     private var suppressNextLookupRestoreSave = false
 
@@ -361,6 +376,12 @@ class PdfReaderViewModel(
         if (!storedProgressLoaded) return
         if (initialNoteId != null && !annotationsLoaded) return
 
+        val intent =
+            if (initialNoteId != null) {
+                LookupIntent.Lookup
+            } else {
+                initialOpenIntent
+            }
         var page = 1
         var y = 0.0
         val noteModel =
@@ -368,6 +389,11 @@ class PdfReaderViewModel(
                 ?.let { id -> annotations.firstOrNull { it.id == id } }
                 ?.let(PdfHighlightCodec::fromAnnotation)
         val notePage = noteModel?.pageNumber
+        val transientLocator = initialLookupLocator?.takeIf { it.isNotBlank() }
+        val transientPercent =
+            initialLookupPercent
+                ?.takeIf { it.isFinite() }
+                ?.coerceIn(0.0, 100.0)
         if (notePage != null && notePage > 0) {
             page = notePage
             y =
@@ -379,6 +405,14 @@ class PdfReaderViewModel(
         } else if (initialPage != null && initialPage > 0) {
             page = initialPage
             y = 0.0
+        } else if (intent == LookupIntent.Lookup && (transientLocator != null || transientPercent != null)) {
+            val parsed = transientLocator?.let(PdfHighlightCodec::parsePosition)
+            if (parsed != null) {
+                page = parsed.pageNumber
+                y = parsed.yPercent
+            } else if (transientPercent != null && transientPercent > 0.0) {
+                pendingStartPercent = transientPercent
+            }
         } else {
             val stored = storedProgress?.let { PdfHighlightCodec.parsePosition(it.locator) }
             if (stored != null) {
@@ -396,17 +430,14 @@ class PdfReaderViewModel(
                         (it.locator.isNotBlank() || it.percent > 0.0)
                 }?.let { LookupPlace(locator = it.locator, percent = it.percent) }
         savedPlace = storedPlace
+        savedReadingStatus = storedProgress?.readingStatus ?: currentDetail.book.readingStatus
+        savedFinishedAtMillis = currentDetail.book.finishedAtMillis
+        savedReopenPending = storedProgress?.reopenPending ?: false
         val editionFinished =
             currentDetail.book.readingStatus == ReadingStatus.Finished ||
                 storedProgress?.readingStatus == ReadingStatus.Finished
         val workFinished =
             currentDetail.editions.any { it.readingStatus == ReadingStatus.Finished }
-        val intent =
-            if (initialNoteId != null) {
-                LookupIntent.Lookup
-            } else {
-                initialOpenIntent
-            }
         lookupSession.open(
             LookupOpenRequest(
                 media = LookupMedia.Pdf,
@@ -468,11 +499,21 @@ class PdfReaderViewModel(
         }
         val percent = pendingStartPercent ?: return
         pendingStartPercent = null
-        val target = ((percent / 100.0) * numPages).roundToInt().coerceIn(1, numPages)
+        val target = pageForPercent(percent, numPages)
         if (target > 1) {
             goToPosition(target, 0.0)
         }
     }
+
+    private fun pageForPercent(
+        percent: Double,
+        numPages: Int,
+    ): Int =
+        if (numPages > 0) {
+            ((percent.coerceIn(0.0, 100.0) / 100.0) * numPages).roundToInt().coerceIn(1, numPages)
+        } else {
+            1
+        }
 
     fun onOutline(json: String) {
         val outline = PdfHighlightCodec.parseOutline(json)
@@ -694,17 +735,32 @@ class PdfReaderViewModel(
             lookupJumpInFlight = false
             publishLookup()
             val place = effect.restore ?: return
-            val parsed = PdfHighlightCodec.parsePosition(place.locator) ?: return
-            lastSavedPosition = parsed
+            val pages = _state.value.numPages
+            val parsed = PdfHighlightCodec.parsePosition(place.locator)
+            val page =
+                when {
+                    parsed != null -> parsed.pageNumber
+                    pages > 0 -> pageForPercent(place.percent, pages)
+                    else -> return
+                }
+            val y = parsed?.yPercent ?: 0.0
+            val target = PdfPosition(page.coerceIn(1, if (pages > 0) pages else Int.MAX_VALUE), y)
+            lastSavedPosition = target
             savedPlace = place
             suppressNextLookupRestoreSave = true
-            goToPosition(parsed.pageNumber, parsed.yPercent, persist = false)
+            goToPosition(target.pageNumber, target.yPercent, persist = false)
         }
     }
 
     fun readFromHereLookup() {
         val place = currentLookupPlace() ?: return
-        val effect = lookupSession.readFromHere(place)
+        val effect =
+            lookupSession.readFromHere(
+                currentPlace = place,
+                previousReadingStatus = savedReadingStatus,
+                previousFinishedAtMillis = savedFinishedAtMillis,
+                previousReopenPending = savedReopenPending,
+            )
         if (effect is LookupEffect.CommitPlace) {
             lookupJumpInFlight = false
             publishLookup()
@@ -716,10 +772,49 @@ class PdfReaderViewModel(
         val effect = lookupSession.undoMove()
         if (effect is LookupEffect.RestorePlace) {
             publishLookup()
-            val place = effect.place ?: return
-            writeCommittedPlace(place)
-            val parsed = PdfHighlightCodec.parsePosition(place.locator) ?: return
-            goToPosition(parsed.pageNumber, parsed.yPercent, persist = false)
+            val place = effect.place
+            val locator = place?.locator.orEmpty()
+            val percent = place?.percent ?: 0.0
+            val status =
+                effect.readingStatus
+                    ?: if (place == null) ReadingStatus.Unread else ReadingStatus.Reading
+            savedPlace = place
+            lastSavedPosition =
+                place?.let {
+                    PdfHighlightCodec.parsePosition(it.locator)?.let { parsed -> PdfPosition(parsed.pageNumber, parsed.yPercent) }
+                        ?: PdfPosition(pageForPercent(it.percent, _state.value.numPages), 0.0)
+                }
+                    ?: PdfPosition(1, 0.0)
+            suppressNextLookupRestoreSave = true
+            viewModelScope.launch {
+                val restored =
+                    try {
+                        restoreProgress(
+                            bookId,
+                            locator,
+                            percent,
+                            status,
+                            effect.finishedAtMillis,
+                            effect.reopenPending,
+                        )
+                        true
+                    } catch (cancellation: CancellationException) {
+                        throw cancellation
+                    } catch (_: Throwable) {
+                        false
+                    }
+                if (restored) scheduleSync()
+            }
+            val pages = _state.value.numPages
+            val parsed = place?.let { PdfHighlightCodec.parsePosition(it.locator) }
+            val page =
+                when {
+                    parsed != null -> parsed.pageNumber
+                    pages > 0 && place != null -> pageForPercent(place.percent, pages)
+                    else -> 1
+                }
+            val y = parsed?.yPercent ?: 0.0
+            goToPosition(page, y, persist = false)
         }
     }
 
@@ -1246,6 +1341,7 @@ class PdfReaderViewModel(
     // --- Remote position ---
 
     fun jumpToRemote() {
+        if (lookupSession.state.isActive) return
         val offer = _state.value.remoteOffer ?: return
         viewModelScope.launch {
             val accepted =
