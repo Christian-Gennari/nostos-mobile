@@ -406,6 +406,7 @@ private fun ReadAlongTransport(
     val barLabel = stringResource(R.string.read_along_bar_label)
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
     BoxWithConstraints(contentAlignment = Alignment.Center) {
+        val showInlineFullPlayer = !largeText && maxWidth >= ReaderSizes.readAlongInlineFullPlayerWidth
         val wraps = largeText || maxWidth < ReaderSizes.readAloudBarWrapWidth
         val shape = if (wraps) RoundedCornerShape(NostosSizes.sheetCorner) else RoundedCornerShape(percent = 50)
         FlowRow(
@@ -454,19 +455,22 @@ private fun ReadAlongTransport(
                 rate = state.rate,
                 onRate = actions.onRate,
             )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_arrow_square_out),
-                contentDescription = stringResource(R.string.read_along_open_full),
-                onClick = actions.onOpenInPlayer,
-                tint = colors.text,
-                modifier = Modifier.testTag("read-along-full-player"),
-            )
+            if (showInlineFullPlayer) {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_arrow_square_out),
+                    contentDescription = stringResource(R.string.read_along_open_full),
+                    onClick = actions.onOpenInPlayer,
+                    tint = colors.text,
+                    modifier = Modifier.testTag("read-along-full-player"),
+                )
+            }
             ReadAlongOptionsButton(
                 state = state,
                 actions = actions,
                 editions = editions,
                 canSyncText = canSyncText,
                 canReadAloud = canReadAloud,
+                includeFullPlayer = !showInlineFullPlayer,
             )
             NostosIconButton(
                 painter = painterResource(R.drawable.ic_close),
@@ -519,6 +523,7 @@ private fun ReadAlongOptionsButton(
     editions: List<BookSummary>,
     canSyncText: Boolean,
     canReadAloud: Boolean,
+    includeFullPlayer: Boolean = false,
 ) {
     val colors = NostosTheme.colors
     var expanded by remember { mutableStateOf(false) }
@@ -598,6 +603,18 @@ private fun ReadAlongOptionsButton(
                         actions.onReadAloud()
                     },
                     modifier = Modifier.testTag("read-along-read-aloud"),
+                )
+            }
+            if (includeFullPlayer) {
+                NostosMenuSeparator()
+                NostosMenuItem(
+                    text = stringResource(R.string.read_along_open_full),
+                    painter = painterResource(R.drawable.ic_arrow_square_out),
+                    onClick = {
+                        expanded = false
+                        actions.onOpenInPlayer()
+                    },
+                    modifier = Modifier.testTag("read-along-open-full"),
                 )
             }
         }

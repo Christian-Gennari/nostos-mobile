@@ -52,4 +52,5 @@ object ReaderSizes {
 
     // Listen while reading paired audiobook row trail and read-along bar.
     val readAlongRowTrail = NostosSizes.choiceIconSize
+    val readAlongInlineFullPlayerWidth = 368.dp
 }
