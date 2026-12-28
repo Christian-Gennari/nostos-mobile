@@ -209,14 +209,16 @@ class ReadAlongUiTest {
             editions = editions,
         )
 
-        composeRule.onNodeWithTag("read-along-full-player").performClick()
-        assertEquals(1, full)
+        composeRule.onAllNodesWithTag("read-along-full-player").assertCountEquals(0)
 
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onAllNodesWithTag("read-along-sync-text").assertCountEquals(0)
         composeRule.onAllNodesWithTag("read-along-match-page").assertCountEquals(0)
         composeRule.onAllNodesWithTag("read-along-match-audio").assertCountEquals(0)
-        composeRule.onAllNodesWithTag("read-along-open-full").assertCountEquals(0)
+        composeRule.onNodeWithTag("read-along-open-full").performClick()
+        assertEquals(1, full)
+
+        composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onNodeWithTag("read-along-follow-text").assertIsDisplayed()
         composeRule.onNodeWithTag("read-along-follow-text").performClick()
         assertEquals(false, followed)
@@ -228,6 +230,22 @@ class ReadAlongUiTest {
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onNodeWithTag("read-along-read-aloud").performClick()
         assertEquals(1, readAloud)
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w412dp-h915dp-mdpi", application = Application::class)
+    fun widePhoneShowsInlineFullPlayerButtonOnSingleRowBar() {
+        var full = 0
+        renderBar(
+            { active(synced = true) },
+            ReadAlongActions(onOpenInPlayer = { full++ }),
+        )
+
+        composeRule.onNodeWithTag("read-along-full-player").performClick()
+        assertEquals(1, full)
+
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onAllNodesWithTag("read-along-open-full").assertCountEquals(0)
     }
 
     @Test
