@@ -2,17 +2,14 @@ package page.nostos.app.player
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionError
-import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -30,8 +27,7 @@ import page.nostos.shared.repository.parseAudioSeconds
 
 /**
  * Foreground audiobook service: attaches a MediaLibrarySession to the app's
- * single player for lock-screen, headset, Bluetooth and Android Auto control,
- * and exposes a custom lock-screen command to save a 30-second clip.
+ * single player for lock-screen, headset, Bluetooth and Android Auto control.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 class NostosAudioService : MediaLibraryService() {
@@ -60,7 +56,6 @@ class NostosAudioService : MediaLibraryService() {
             MediaLibrarySession
                 .Builder(this, player, libraryCallback)
                 .setSessionActivity(sessionActivity)
-                .setCustomLayout(listOf(saveClipButton()))
                 .build()
         session = mediaSession
         setMediaNotificationProvider(
@@ -85,34 +80,12 @@ class NostosAudioService : MediaLibraryService() {
         super.onDestroy()
     }
 
-    private fun saveClipButton(): CommandButton =
-        CommandButton
-            .Builder()
-            .setSessionCommand(AudioCommands.saveClipCommand)
-            .setDisplayName(getString(R.string.player_save_clip))
-            .setIconResId(R.drawable.ic_clip)
-            .build()
-
     private val libraryCallback =
         object : MediaLibrarySession.Callback {
             override fun onConnectAsync(
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo,
-            ): ListenableFuture<MediaSession.ConnectionResult> =
-                Futures.immediateFuture(acceptController(session, controller, saveClipButton()))
-
-            override fun onCustomCommand(
-                session: MediaSession,
-                controller: MediaSession.ControllerInfo,
-                customCommand: androidx.media3.session.SessionCommand,
-                args: Bundle,
-            ): ListenableFuture<SessionResult> {
-                if (customCommand.customAction == AudioCommands.SAVE_CLIP_30S) {
-                    scope.launch { playerController.saveClip30s() }
-                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
-                }
-                return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
-            }
+            ): ListenableFuture<MediaSession.ConnectionResult> = Futures.immediateFuture(acceptController(session, controller))
 
             override fun onGetLibraryRoot(
                 session: MediaLibrarySession,
@@ -485,26 +458,12 @@ class NostosAudioService : MediaLibraryService() {
 }
 
 /**
- * What a controller of the audiobook session may do: Media3's defaults for it,
- * and saving a clip when the system trusts it. Do not build this from
- * `super.onConnect`: that result is a marker without any command, and then the
- * notification sees an empty playlist and never stays.
+ * What a controller of the audiobook session may do: Media3's defaults for it.
+ * Do not build this from `super.onConnect`: that result is a marker without any
+ * command, and then the notification sees an empty playlist and never stays.
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun acceptController(
     session: MediaSession,
     controller: MediaSession.ControllerInfo,
-    saveClip: CommandButton,
-): MediaSession.ConnectionResult {
-    val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-    if (controller.isTrusted) {
-        result
-            .setAvailableSessionCommands(
-                MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-                    .buildUpon()
-                    .add(AudioCommands.saveClipCommand)
-                    .build(),
-            ).setCustomLayout(listOf(saveClip))
-    }
-    return result.build()
-}
+): MediaSession.ConnectionResult = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller).build()

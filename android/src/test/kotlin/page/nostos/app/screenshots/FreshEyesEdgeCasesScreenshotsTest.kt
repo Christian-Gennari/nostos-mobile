@@ -298,7 +298,6 @@ class FreshEyesEdgeCasesScreenshotsTest {
                             onSkipForwardSecondsSelect = {},
                             onSleepTimerSelect = {},
                             onSleepAtChapterEnd = {},
-                            onSaveClip = {},
                             onPlayClip = {},
                             onEditClip = { _, _, _, _, _ -> },
                             onContinueReading = {},

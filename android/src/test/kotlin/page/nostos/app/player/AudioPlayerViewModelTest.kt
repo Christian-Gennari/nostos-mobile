@@ -1,7 +1,6 @@
 package page.nostos.app.player
 
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -72,8 +71,6 @@ class AudioPlayerViewModelTest {
         override fun setSleepAtChapterEnd() = Unit
 
         override fun cancelSleepTimer() = Unit
-
-        override fun saveClip30s(): Job? = null
     }
 
     private fun playerState(

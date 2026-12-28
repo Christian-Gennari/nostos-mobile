@@ -660,6 +660,8 @@
     <string name="pdf_light_reading_action">Ljus läsning</string>
     <string name="pdf_single_page_action">En sida i taget</string>
     <string name="pdf_view_settings_action">Visa inställningar</string>
+    <string name="pdf_chrome_view">Visning</string>
+    <string name="pdf_more_page_section">Denna sida</string>
     <string name="pdf_view_settings_title">Visa inställningar</string>
     <string name="pdf_settings_reading_mode">Läsläge</string>
     <string name="pdf_scroll_mode_scroll">Rulla</string>
@@ -733,13 +735,9 @@
     <string name="shortcut_disabled_message">Genvägen är inte tillgänglig</string>
     <!-- Lyssna: ljudboksspelare, klipp och utgåvebyte -->
     <string name="player_notification_channel">Uppspelning av ljudbok</string>
-    <string name="player_save_clip">Spara 30 s-klipp</string>
-    <string name="player_save_clip_30s">Spara klipp (30 s)</string>
-    <string name="player_action_keep_clip">Spara klipp</string>
     <string name="player_action_add_note">Anteckna</string>
     <string name="player_add_note_at">Lägg till anteckning vid %1$s</string>
     <string name="player_action_sleep">Sovtimer</string>
-    <string name="player_action_clips">Klipp</string>
     <string name="player_note_new_title">Lägg till anteckning vid %1$s</string>
     <string name="player_note_label">Anteckning</string>
     <string name="player_note_placeholder">Vad vill du komma ihåg?</string>
@@ -750,7 +748,6 @@
     <string name="player_time_edit_error">Ange en tid som 1:30 eller 90.</string>
     <string name="player_time_jump">Aktuell speltid, %1$s. Tryck för att hoppa till en tid.</string>
     <string name="player_time_go">Gå</string>
-    <string name="player_clip_saved">Klippet sparades</string>
     <string name="player_continue_listening">Fortsätt lyssna</string>
     <string name="player_downloaded_audiobooks">Nedladdade ljudböcker</string>
     <string name="player_play_book">Spela boken</string>
@@ -796,8 +793,8 @@
     <string name="player_sleep_at_chapter_end">Stannar i slutet av kapitlet</string>
     <string name="player_chapters">Kapitel</string>
     <string name="player_playing_chapter">Kapitel</string>
-    <string name="player_clips_title">Klipp och anteckningar</string>
-    <string name="player_clips_empty">Spara ett klipp eller lägg till en anteckning medan du lyssnar. Det visas här, även utan anslutning.</string>
+    <string name="player_clips_title">Anteckningar</string>
+    <string name="player_clips_empty">Lägg till en anteckning medan du lyssnar. Den visas här, även utan anslutning.</string>
     <string name="player_clip_range">%1$s – %2$s</string>
     <string name="player_clip_play">Spela klipp</string>
     <string name="player_clip_stop">Stoppa klipp</string>

@@ -34,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
@@ -205,6 +206,8 @@ fun ReaderIconAction(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     accent: Boolean = false,
+    showBadge: Boolean = false,
+    contentDescription: String? = null,
 ) {
     val colors = NostosTheme.colors
     val tint =
@@ -213,25 +216,45 @@ fun ReaderIconAction(
             selected -> colors.text
             else -> colors.muted
         }
+    val actionLabel = contentDescription ?: label
     Column(
         modifier =
             modifier
                 .heightIn(min = ReaderSizes.footerActionHeight)
+                .clip(RoundedCornerShape(NostosSizes.iconButtonCorner))
                 .clickable(
                     role = Role.Button,
-                    onClickLabel = label,
+                    onClickLabel = actionLabel,
                     onClick = onClick,
-                ).semantics(mergeDescendants = true) { role = Role.Button }
-                .padding(vertical = NostosSpacing.xSmall),
+                ).semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    if (contentDescription != null) {
+                        this.contentDescription = contentDescription
+                    }
+                }.padding(vertical = NostosSpacing.xSmall),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            painter = painter,
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconMedium),
-            tint = tint,
-        )
+        Box(
+            modifier = Modifier.size(NostosSizes.badgeContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painter,
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconMedium),
+                tint = tint,
+            )
+            if (showBadge) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .size(NostosSizes.badgeSize)
+                            .background(colors.accent, CircleShape),
+                )
+            }
+        }
         Text(
             text = label,
             modifier = Modifier.padding(top = NostosSpacing.xSmall),

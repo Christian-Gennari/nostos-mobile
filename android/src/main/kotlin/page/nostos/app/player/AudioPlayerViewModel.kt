@@ -3,7 +3,6 @@ package page.nostos.app.player
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -63,8 +62,6 @@ interface AudioPlayer {
     fun setSleepAtChapterEnd()
 
     fun cancelSleepTimer()
-
-    fun saveClip30s(): Job?
 }
 
 /** A plain note being written at one playback moment. */
@@ -252,10 +249,6 @@ class AudioPlayerViewModel(
     fun setSleepAtChapterEnd() = player.setSleepAtChapterEnd()
 
     fun cancelSleepTimer() = player.cancelSleepTimer()
-
-    fun saveClip() {
-        player.saveClip30s()
-    }
 
     fun clearClipEditFailed() {
         clipEditFailed.value = false

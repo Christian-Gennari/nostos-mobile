@@ -24,10 +24,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import page.nostos.app.data.PlaybackPreferencesStore
-import page.nostos.shared.repository.AnnotationDraft
-import page.nostos.shared.repository.AnnotationKind
-import page.nostos.shared.repository.AnnotationRepository
-import page.nostos.shared.repository.AudioAnchorKind
 import page.nostos.shared.repository.AudioChapter
 import page.nostos.shared.repository.AudioPlaybackMath
 import page.nostos.shared.repository.AudioRepository
@@ -61,12 +57,11 @@ data class PlayerUiState(
     val sleepTimerMinutes: Int? = null,
     val sleepAtChapterEnd: Boolean = false,
     val sleepRemainingMillis: Long? = null,
-    val clipSavedCount: Int = 0,
 )
 
 /**
  * The process-wide audiobook player: one ExoPlayer playlist, smart rewind,
- * sleep timer, periodic position saving, clip capture and speed persistence.
+ * sleep timer, periodic position saving and speed persistence.
  * The foreground [NostosAudioService] attaches its MediaLibrarySession to the
  * same player, so lock-screen, headset and car controls drive it too.
  */
@@ -77,7 +72,6 @@ class AudioPlayerController(
     private val library: LibraryRepository,
     private val audio: AudioRepository,
     private val progress: ProgressRepository,
-    private val annotations: AnnotationRepository,
     private val preferences: PlaybackPreferencesStore,
     private val tokenProvider: suspend () -> String?,
     private val originProvider: () -> String?,
@@ -490,30 +484,6 @@ class AudioPlayerController(
                 sleepAtChapterEnd = false,
                 sleepRemainingMillis = null,
             )
-        }
-    }
-
-    /** One-tap capture of the last 30 seconds as a durable annotation clip. */
-    override fun saveClip30s(): Job? {
-        val book = currentBook ?: return null
-        val position = currentPositionSeconds()
-        val bounds = AudioPlaybackMath.clipBounds(position)
-        return scope.launch {
-            runCatching {
-                annotations.save(
-                    AnnotationDraft(
-                        bookId = book.id,
-                        kind = AnnotationKind.Passage,
-                        content = "",
-                        sourceAnchorKind = AudioAnchorKind.CLIP,
-                        clipStartSeconds = bounds.first,
-                        clipEndSeconds = bounds.second,
-                    ),
-                )
-            }.onSuccess {
-                onSyncNeeded()
-                mutableState.update { it.copy(clipSavedCount = it.clipSavedCount + 1) }
-            }
         }
     }
 
