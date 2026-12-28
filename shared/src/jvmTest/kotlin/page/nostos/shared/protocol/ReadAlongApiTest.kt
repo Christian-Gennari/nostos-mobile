@@ -393,14 +393,14 @@ class ReadAlongApiTest {
                             pageIndex = 4,
                             pageNumber = 5,
                             pageLabel = "iv",
-                            normalizedOffset = 18,
+                            textOffset = 18,
                         ),
                 )
             val pdf = api.locateText(audioId, textId, 20.0)
             assertEquals(4, pdf.pdf?.pageIndex)
             assertEquals(5, pdf.pdf?.pageNumber)
             assertEquals("iv", pdf.pdf?.pageLabel)
-            assertEquals(18, pdf.pdf?.normalizedOffset)
+            assertEquals(18, pdf.pdf?.textOffset)
         }
 
     @Test

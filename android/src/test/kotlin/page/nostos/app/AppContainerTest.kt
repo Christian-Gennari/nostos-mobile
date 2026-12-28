@@ -93,7 +93,7 @@ class AppContainerTest {
         /** JSON body answered by locate-text. */
         @Volatile
         var locateTextJson: String =
-            """{"located":true,"score":0.9,"pdf":{"pageIndex":4,"pageNumber":5,"normalizedOffset":0}}"""
+            """{"located":true,"score":0.9,"pdf":{"pageIndex":4,"pageNumber":5,"textOffset":0}}"""
 
         val locatePaths: MutableList<String> = Collections.synchronizedList(mutableListOf())
         val locateBodies: MutableList<String> = Collections.synchronizedList(mutableListOf())
@@ -902,7 +902,7 @@ class AppContainerTest {
                     locateAudioJson =
                         """{"located":true,"positionSeconds":222.0,"probes":2,"score":0.9,"anchorStored":true}"""
                     locateTextJson =
-                        """{"located":true,"score":0.9,"pdf":{"pageIndex":4,"pageNumber":5,"normalizedOffset":0}}"""
+                        """{"located":true,"score":0.9,"pdf":{"pageIndex":4,"pageNumber":5,"textOffset":0}}"""
                 }
             val kit = createKit(session = pairedSession(), token = "tok-1", server = server)
             val reader =

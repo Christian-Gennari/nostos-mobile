@@ -869,7 +869,7 @@ class ReadAlongSession(
         if (needsAutoSync && !autoPrepareRequested && attachedReader?.canSyncText() == true) {
             autoPrepareRequested = true
             prepareSync(
-                priorityAudioSeconds = currentPositionSeconds(),
+                priorityAudioSeconds = pendingStartSeekSeconds ?: currentPositionSeconds(),
                 silent = true,
             )
             return

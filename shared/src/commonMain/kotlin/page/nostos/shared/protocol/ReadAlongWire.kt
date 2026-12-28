@@ -147,7 +147,7 @@ data class AlignmentPdfLocatorDto(
     val pageIndex: Int = 0,
     val pageNumber: Int = 1,
     val pageLabel: String? = null,
-    val normalizedOffset: Int = 0,
+    val textOffset: Int = 0,
 )
 
 /** The answer to `locate-text`: the ebook place for an audio moment. */
