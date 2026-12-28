@@ -126,6 +126,22 @@ asks for it.
    web drops its local copy. Every opened document and its kept notes stay
    readable offline. Without the `writings` feature the app hides Studio
    and queues nothing.
+12. **Looking something up never moves a saved place.** Notes, highlights,
+    citations, search results, contents jumps, page jumps, in-book searches
+    and read-along detached browsing enter lookup mode on a started EPUB or
+    PDF, keeping the original saved place across repeated jumps. While lookup
+    mode is active, readers and the audiobook player write no progress, so
+    offline lookup creates no PROGRESS outbox rows and pushes no progress
+    entries. `Go back` restores the saved place with no write; `Read from here`
+    commits the new place with a temporary Undo that restores the previous
+    one. A finished book opens in finished lookup, and `Read again` needs
+    explicit confirmation: it clears the finished date locally, sets
+    `reopenPending`, and sends `reopen: true` on the next progress push until
+    the server confirms it. Five consecutive page turns one way or two minutes
+    of active listening emphasize `Read from here`; closing without acting
+    records a once-only local resume offer (never synced, never in the
+    outbox) shown the next time the book opens at its saved place. Audiobook
+    scrubbing, skips and chapter jumps remain ordinary listening.
 
 ## Highlight anchors
 

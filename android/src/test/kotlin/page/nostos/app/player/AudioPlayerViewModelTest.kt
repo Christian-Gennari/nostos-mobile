@@ -16,6 +16,12 @@ import org.junit.Rule
 import org.junit.Test
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
+import page.nostos.shared.lookup.LookupEntryStatus
+import page.nostos.shared.lookup.LookupIntent
+import page.nostos.shared.lookup.LookupMedia
+import page.nostos.shared.lookup.LookupOpenRequest
+import page.nostos.shared.lookup.LookupPlace
+import page.nostos.shared.lookup.LookupSession
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -35,12 +41,120 @@ class AudioPlayerViewModelTest {
         val seeks = mutableListOf<Double>()
         var pauses = 0
         var plays = 0
+        var finishedOnOpen = false
+        val opened = mutableListOf<Triple<String, Double?, LookupIntent>>()
+        val lookupCalls = mutableListOf<String>()
+        val reopened = mutableListOf<LookupPlace>()
+        private val session = LookupSession()
 
         override fun playBook(
             bookId: String,
             startSeconds: Double?,
         ) {
             plays += 1
+        }
+
+        override fun openBook(
+            bookId: String,
+            startSeconds: Double?,
+            lookupIntent: LookupIntent,
+        ) {
+            plays += 1
+            opened += Triple(bookId, startSeconds, lookupIntent)
+            val current = state.value
+            val place =
+                LookupPlace(
+                    locator = "audio:${current.positionSeconds}",
+                    percent = 11.0,
+                    positionSeconds = current.positionSeconds,
+                )
+            session.open(
+                LookupOpenRequest(
+                    media = LookupMedia.Audiobook,
+                    intent = lookupIntent,
+                    savedPlace = place,
+                    editionFinished = finishedOnOpen,
+                ),
+            )
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun refreshLookup() {
+            val bookId = state.value.bookId ?: return
+            openBook(bookId, null, LookupIntent.Continue)
+        }
+
+        private fun currentPlace(): LookupPlace {
+            val current = state.value
+            val position = current.positionSeconds
+            return LookupPlace(
+                locator = "audio:$position",
+                percent =
+                    if (current.durationSeconds > 0.0) {
+                        (position / current.durationSeconds * 100.0).coerceIn(0.0, 100.0)
+                    } else {
+                        0.0
+                    },
+                positionSeconds = position,
+            )
+        }
+
+        override fun lookupGoBack() {
+            lookupCalls += "goBack"
+            session.goBack()
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupReadFromHere() {
+            lookupCalls += "readFromHere"
+            session.readFromHere(currentPlace())
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupUndo() {
+            lookupCalls += "undo"
+            session.undoMove()
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupDismissUndo() {
+            lookupCalls += "dismissUndo"
+            session.dismissMoveUndo()
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupRequestReadAgain() {
+            lookupCalls += "requestReadAgain"
+            session.requestReadAgain()
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupCancelReadAgain() {
+            lookupCalls += "cancelReadAgain"
+            session.cancelReadAgain()
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupConfirmReadAgain() {
+            lookupCalls += "confirmReadAgain"
+            val place = currentPlace()
+            val effect = session.confirmReadAgain(place)
+            if (effect is page.nostos.shared.lookup.LookupEffect.CommitPlace && effect.reopen) {
+                reopened += place
+            }
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupContinueResumeOffer() {
+            lookupCalls += "continueResume"
+            session.chooseContinue()
+            state.value = state.value.copy(lookup = session.state)
+        }
+
+        override fun lookupDismissResumeOffer() {
+            lookupCalls += "dismissResume"
+            session.dismissResumeOffer()
+            state.value = state.value.copy(lookup = session.state)
         }
 
         override fun togglePlayPause() = Unit
@@ -470,5 +584,104 @@ class AudioPlayerViewModelTest {
             runCurrent()
             assertNull(harness.viewModel.state.value.timeEdit)
             assertNull(harness.viewModel.state.value.noteDraft)
+        }
+
+    @Test
+    fun openingFromANoteUsesLookupIntentAndScrubSkipAndChaptersStayNormalListening() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = Harness()
+            collect(harness)
+            runCurrent()
+            harness.viewModel.open(SampleData.MEDITATIONS_ID, null, LookupIntent.Lookup)
+            runCurrent()
+            assertEquals(
+                Triple(SampleData.MEDITATIONS_ID, null, LookupIntent.Lookup),
+                harness.player.opened.single(),
+            )
+            val lookup = harness.viewModel.state.value.player.lookup
+            assertTrue(lookup.isActive)
+            assertEquals(LookupEntryStatus.Started, lookup.active?.status)
+
+            // Scrubbing, skips and the chapter list remain ordinary listening.
+            harness.viewModel.seekTo(500.0)
+            harness.viewModel.skipForward()
+            harness.viewModel.skipBackward()
+            harness.viewModel.selectChapter(0)
+            runCurrent()
+            assertTrue(harness.viewModel.state.value.player.lookup.isActive)
+
+            harness.viewModel.lookupReadFromHere()
+            runCurrent()
+            assertEquals(listOf("readFromHere"), harness.player.lookupCalls)
+            assertFalse(harness.viewModel.state.value.player.lookup.isActive)
+            assertNotNull(harness.viewModel.state.value.player.lookup.moveUndo)
+
+            harness.viewModel.lookupUndo()
+            harness.viewModel.lookupDismissUndo()
+            harness.viewModel.lookupGoBack()
+            runCurrent()
+            assertEquals(
+                listOf("readFromHere", "undo", "dismissUndo", "goBack"),
+                harness.player.lookupCalls,
+            )
+        }
+
+    @Test
+    fun finishedAudiobookLooksUpAndReadAgainNeedsConfirmationThenReopens() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = Harness()
+            harness.player.finishedOnOpen = true
+            collect(harness)
+            runCurrent()
+            harness.viewModel.open(SampleData.MEDITATIONS_ID, null, LookupIntent.Continue)
+            runCurrent()
+            assertEquals(
+                LookupEntryStatus.Finished,
+                harness.viewModel.state.value.player.lookup.active
+                    ?.status,
+            )
+
+            harness.viewModel.lookupReadFromHere()
+            runCurrent()
+            assertTrue(harness.player.reopened.isEmpty())
+            harness.viewModel.lookupRequestReadAgain()
+            runCurrent()
+            assertTrue(harness.viewModel.state.value.player.lookup.readAgainConfirmPending)
+            harness.viewModel.lookupCancelReadAgain()
+            runCurrent()
+            assertFalse(harness.viewModel.state.value.player.lookup.readAgainConfirmPending)
+            harness.viewModel.lookupRequestReadAgain()
+            harness.viewModel.lookupConfirmReadAgain()
+            runCurrent()
+            assertEquals(1, harness.player.reopened.size)
+            assertFalse(harness.viewModel.state.value.player.lookup.isActive)
+        }
+
+    @Test
+    fun sustainedAudiobookLookupShowsEmphasisAndResumeOfferActionsDelegate() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = Harness()
+            collect(harness)
+            runCurrent()
+            harness.viewModel.open(SampleData.MEDITATIONS_ID, null, LookupIntent.Lookup)
+            runCurrent()
+            val active = harness.viewModel.state.value.player.lookup.active!!
+            harness.player.state.value =
+                harness.player.state.value.copy(
+                    lookup =
+                        harness.player.state.value.lookup.copy(
+                            active = active.copy(emphasized = true, activePlaybackMillis = 120_000L),
+                            resumeOfferVisible = false,
+                        ),
+                )
+            runCurrent()
+            assertTrue(harness.viewModel.state.value.player.lookup.emphasizesReadFromHere)
+            harness.viewModel.lookupContinueResumeOffer()
+            harness.viewModel.lookupDismissResumeOffer()
+            runCurrent()
+            assertEquals(
+                listOf("continueResume", "dismissResume"),
+                harness.player.lookupCalls,
+            )
         }
 }

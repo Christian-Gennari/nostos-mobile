@@ -1735,6 +1735,13 @@ class SyncEngine(
                 librarySync.applyProgressEntry(entry, serverTime, hasUnsentProgress = false)
             }
             for (entry in sent) {
+                val pending = db.outboxDao().get(OutboxKinds.PROGRESS, entry.entityId)
+                if (pending != null && pending.generation == entry.generation) {
+                    val progress = db.progressDao().get(entry.entityId)
+                    if (progress != null && progress.reopenPending) {
+                        db.progressDao().upsert(progress.copy(reopenPending = false))
+                    }
+                }
                 db.outboxDao().deleteIfGeneration(OutboxKinds.PROGRESS, entry.entityId, entry.generation)
             }
             saveCursorAndClock(

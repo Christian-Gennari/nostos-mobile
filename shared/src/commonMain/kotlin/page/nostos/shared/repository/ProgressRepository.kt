@@ -72,10 +72,23 @@ class ProgressRepository(
         readingStatus: ReadingStatus,
         positionSeconds: Double?,
         playbackRate: Double?,
+        explicitStatus: Boolean = false,
+        reopenPending: Boolean? = null,
     ) {
         val now = db.effectiveNowMillis(clock)
         val existing = db.progressDao().get(bookId)
-        val unread = readingStatus == ReadingStatus.Unread
+        val book = db.bookDao().get(bookId)
+        val existingFinished =
+            existing?.readingStatus == ReadingStatus.Finished.wire ||
+                book?.readingStatus == ReadingStatus.Finished.wire
+        // Ordinary position writes never revert a finished book to reading.
+        val effectiveStatus =
+            if (!explicitStatus && existingFinished && readingStatus != ReadingStatus.Finished) {
+                ReadingStatus.Finished
+            } else {
+                readingStatus
+            }
+        val unread = effectiveStatus == ReadingStatus.Unread
         val clampedPercent = if (unread) 0.0 else percent.coerceIn(0.0, 100.0)
         val storedLocator = if (unread) "" else locator
         val storedSeconds =
@@ -90,6 +103,12 @@ class ProgressRepository(
             } else {
                 (playbackRate ?: existing?.playbackRate)?.let(::clampPlaybackRate)
             }
+        val storedReopenPending =
+            when {
+                reopenPending != null -> reopenPending
+                explicitStatus -> false
+                else -> existing?.reopenPending ?: false
+            }
         // Keep an offer until it is accepted, dismissed, or the server
         // confirms our newer position; a page turn alone must not drop it.
         val keepRemote = existing?.remoteUpdatedAtMillis != null
@@ -98,7 +117,7 @@ class ProgressRepository(
                 bookId = bookId,
                 locator = storedLocator,
                 percent = clampedPercent,
-                readingStatus = if (unread) ReadingStatus.Unread.wire else readingStatus.wire,
+                readingStatus = effectiveStatus.wire,
                 updatedAtMillis = now,
                 serverUpdatedAtMillis = existing?.serverUpdatedAtMillis,
                 remoteLocator = if (keepRemote) existing.remoteLocator else null,
@@ -107,10 +126,10 @@ class ProgressRepository(
                 remoteUpdatedAtMillis = if (keepRemote) existing.remoteUpdatedAtMillis else null,
                 positionSeconds = storedSeconds,
                 playbackRate = storedRate,
+                reopenPending = storedReopenPending,
             )
         db.progressDao().upsert(entity)
         db.outboxDao().enqueue(OutboxKinds.PROGRESS, bookId, now)
-        val book = db.bookDao().get(bookId)
         if (book != null) {
             if (unread) {
                 db
@@ -118,7 +137,7 @@ class ProgressRepository(
                     .updateProgressSummary(bookId, ReadingStatus.Unread.wire, 0.0, null, null, null)
             } else {
                 val finishedAt =
-                    if (readingStatus == ReadingStatus.Finished) {
+                    if (effectiveStatus == ReadingStatus.Finished) {
                         book.finishedAtMillis ?: now
                     } else {
                         null
@@ -127,13 +146,38 @@ class ProgressRepository(
                     .bookDao()
                     .updateProgressSummary(
                         bookId = bookId,
-                        readingStatus = readingStatus.wire,
+                        readingStatus = effectiveStatus.wire,
                         percent = clampedPercent,
                         location = storedLocator.ifEmpty { null },
                         lastReadAtMillis = now,
                         finishedAtMillis = finishedAt,
                     )
             }
+        }
+    }
+
+    /**
+     * Explicit "Read again": leaves finished status at once, stores the new
+     * place and queues the PROGRESS write with `reopen` set for sync.
+     */
+    suspend fun reopen(
+        bookId: String,
+        locator: String,
+        percent: Double,
+        positionSeconds: Double? = null,
+        playbackRate: Double? = null,
+    ) {
+        db.writeTransaction {
+            saveLocked(
+                bookId = bookId,
+                locator = locator,
+                percent = percent,
+                readingStatus = ReadingStatus.Reading,
+                positionSeconds = positionSeconds,
+                playbackRate = playbackRate,
+                explicitStatus = true,
+                reopenPending = true,
+            )
         }
     }
 
@@ -171,6 +215,7 @@ class ProgressRepository(
                             readingStatus = ReadingStatus.Unread,
                             positionSeconds = null,
                             playbackRate = null,
+                            explicitStatus = true,
                         )
                     }
 
@@ -182,6 +227,7 @@ class ProgressRepository(
                             readingStatus = ReadingStatus.Reading,
                             positionSeconds = existing?.positionSeconds,
                             playbackRate = existing?.playbackRate,
+                            explicitStatus = true,
                         )
                     }
 
@@ -193,6 +239,7 @@ class ProgressRepository(
                             readingStatus = ReadingStatus.Finished,
                             positionSeconds = existing?.positionSeconds,
                             playbackRate = existing?.playbackRate,
+                            explicitStatus = true,
                         )
                     }
                 }
@@ -238,12 +285,17 @@ class ProgressRepository(
         val clampedPage = clampPaperPage(page, count)
         val percent = paperPagePercent(clampedPage, count)
         val finished = count != null && clampedPage >= count
-        save(
-            bookId = bookId,
-            locator = writePaperPage(clampedPage),
-            percent = percent,
-            readingStatus = if (finished) ReadingStatus.Finished else ReadingStatus.Reading,
-        )
+        db.writeTransaction {
+            saveLocked(
+                bookId = bookId,
+                locator = writePaperPage(clampedPage),
+                percent = percent,
+                readingStatus = if (finished) ReadingStatus.Finished else ReadingStatus.Reading,
+                positionSeconds = null,
+                playbackRate = null,
+                explicitStatus = true,
+            )
+        }
     }
 
     /**

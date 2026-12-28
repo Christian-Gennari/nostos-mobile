@@ -28,6 +28,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -36,6 +38,7 @@ import page.nostos.app.AppContainer
 import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
+import page.nostos.app.data.SharedPrefsLookupResumeOfferStore
 import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.SharedPrefsPdfViewPreferencesStore
 import page.nostos.app.data.wrapWithAppLanguage
@@ -47,8 +50,11 @@ import page.nostos.app.ui.reader.EditionSwitchLauncher
 import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.reader.ReaderLookupActions
+import page.nostos.app.ui.reader.ReaderOpenIntent
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.isDark
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.readaloud.languageTagFromCatalogue
 import page.nostos.shared.repository.ServerFeatures
 import java.io.File
@@ -142,7 +148,10 @@ class PdfReaderActivity :
                             onSelectEdition = readAlongSession::start,
                             onOpenInPlayer = { openReadAlongInPlayer() },
                             onReturnToAudio = readAlongSession::returnToAudio,
-                            onPlayFromHere = readAlongSession::playFromHere,
+                            onPlayFromHere = {
+                                viewModel.readFromHereLookup()
+                                readAlongSession.playFromHere()
+                            },
                             onStop = readAlongSession::stop,
                             onDismissNotice = readAlongSession::dismissNotice,
                             onRetryLoad = readAlongSession::retryLoad,
@@ -238,6 +247,7 @@ class PdfReaderActivity :
                                     container = container,
                                     sourceBookId = viewModel.state.value.bookId,
                                     targetId = targetId,
+                                    openIntent = currentLookupIntent(),
                                 )
                             },
                             openEditionWhereLeft = { targetId ->
@@ -246,10 +256,23 @@ class PdfReaderActivity :
                                         activity = this@PdfReaderActivity,
                                         container = container,
                                         targetId = targetId,
+                                        openIntent = currentLookupIntent(),
                                     )
                                 }
                             },
                             listenAlong = { audioBookId -> container.readAlongSession.start(audioBookId) },
+                            lookupActions =
+                                ReaderLookupActions(
+                                    onGoBack = viewModel::goBackLookup,
+                                    onReadFromHere = viewModel::readFromHereLookup,
+                                    onUndo = viewModel::undoLookupMove,
+                                    onDismissUndo = viewModel::dismissLookupMoveUndo,
+                                    onRequestReadAgain = viewModel::requestReadAgainLookup,
+                                    onCancelReadAgain = viewModel::cancelReadAgainLookup,
+                                    onConfirmReadAgain = viewModel::confirmReadAgainLookup,
+                                    onContinueResumeOffer = viewModel::continueResumeOffer,
+                                    onDismissResumeOffer = viewModel::dismissResumeOffer,
+                                ),
                         )
                     }
                 val controller =
@@ -311,6 +334,7 @@ class PdfReaderActivity :
                                         context = this@PdfReaderActivity,
                                         bookId = source.bookId,
                                         format = source.format,
+                                        openIntent = ReaderOpenIntent.LOOKUP,
                                     )
                                 }
                             },
@@ -369,7 +393,12 @@ class PdfReaderActivity :
         yPercent: Double,
         numPages: Int,
     ) {
-        viewModel.onPositionChanged(pageNumber, yPercent, numPages)
+        viewModel.onPositionChanged(
+            pageNumber,
+            yPercent,
+            numPages,
+            fromReadAloud = readAloudMoves.get() > 0,
+        )
         if (readAloudMoves.get() == 0) {
             readAloud?.notifyUserMoved()
             container.readAlongSession.onReaderMoved()
@@ -431,11 +460,30 @@ class PdfReaderActivity :
         container.consumePendingReadAlongAudio()?.let { audioId ->
             container.readAlongSession.attachToPlaying(audioId)
         }
+        lifecycleScope.launch {
+            container.readAlongSession.state
+                .map { it.detached && it.hasSyncCues }
+                .distinctUntilChanged()
+                .collect { detached ->
+                    if (detached) {
+                        viewModel.onReadAlongDetached()
+                    } else {
+                        viewModel.onReadAlongReturnedToAudio()
+                    }
+                }
+        }
     }
+
+    private fun currentLookupIntent(): ReaderOpenIntent =
+        if (viewModel.state.value.lookup.isActive) {
+            ReaderOpenIntent.LOOKUP
+        } else {
+            ReaderOpenIntent.CONTINUE
+        }
 
     private fun openReadAlongInPlayer() {
         val audioBookId = container.readAlongSession.handoffToPlayer() ?: return
-        container.requestPlayer(audioBookId)
+        container.requestPlayer(audioBookId, currentLookupIntent())
         startActivity(
             Intent(this@PdfReaderActivity, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -617,6 +665,18 @@ class PdfReaderActivity :
             openBook = { container.progressRepository.openBook(id) },
             closeBook = { container.progressRepository.closeBook(id) },
             scheduleSync = { container.scheduleSync() },
+            initialOpenIntent =
+                if (ReaderLauncher.readOpenIntent(intent) == ReaderOpenIntent.LOOKUP) {
+                    LookupIntent.Lookup
+                } else {
+                    LookupIntent.Continue
+                },
+            reopenProgress = { book, locator, percent ->
+                container.runInAppScope {
+                    container.progressRepository.reopen(book, locator, percent)
+                }
+            },
+            resumeOfferStore = SharedPrefsLookupResumeOfferStore(applicationContext),
             pdfViewPreferencesStore = SharedPrefsPdfViewPreferencesStore(applicationContext),
             passageMarkStore = SharedPrefsPassageMarkStore(applicationContext),
             passageTitleForPages = { first, last ->
@@ -685,11 +745,18 @@ class PdfReaderActivity :
             bookId: String,
             initialPage: Int? = null,
             initialNoteId: String? = null,
+            openIntent: page.nostos.app.ui.reader.ReaderOpenIntent =
+                if (initialNoteId != null) {
+                    page.nostos.app.ui.reader.ReaderOpenIntent.LOOKUP
+                } else {
+                    page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE
+                },
         ): Intent =
             Intent(context, PdfReaderActivity::class.java).apply {
                 putExtra(EXTRA_BOOK_ID, bookId)
                 if (initialPage != null) putExtra(EXTRA_INITIAL_PAGE, initialPage)
                 if (!initialNoteId.isNullOrBlank()) putExtra(EXTRA_INITIAL_NOTE_ID, initialNoteId)
+                putExtra(ReaderLauncher.EXTRA_OPEN_INTENT, openIntent.wire)
             }
     }
 }

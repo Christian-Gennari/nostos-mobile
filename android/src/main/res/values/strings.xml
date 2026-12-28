@@ -1720,4 +1720,19 @@
     </plurals>
     <string name="discover_tune_live">Changes apply live</string>
     <string name="discover_save_failed">Could not save that book. Try again.</string>
+
+    <!-- Lookup mode -->
+    <string name="reader_lookup_looking_up">Looking up</string>
+    <string name="reader_lookup_finished">Finished</string>
+    <string name="reader_lookup_not_started">Not started</string>
+    <string name="reader_lookup_go_back">Go back</string>
+    <string name="reader_lookup_read_from_here">Read from here</string>
+    <string name="reader_lookup_read_again">Read again</string>
+    <string name="reader_lookup_place_moved">Place moved</string>
+    <string name="reader_lookup_undo">Undo</string>
+    <string name="reader_lookup_resume_offer">You read ahead while looking something up. Continue from your saved place?</string>
+    <string name="reader_lookup_continue">Continue</string>
+    <string name="reader_lookup_dismiss">Dismiss</string>
+    <string name="reader_lookup_read_again_title">Read again?</string>
+    <string name="reader_lookup_read_again_body">Clear the finished date and start this book again from here?</string>
 </resources>

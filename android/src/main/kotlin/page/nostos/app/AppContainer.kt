@@ -58,6 +58,7 @@ import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsDownloadPreferences
 import page.nostos.app.data.SharedPrefsLibraryChoicesStore
+import page.nostos.app.data.SharedPrefsLookupResumeOfferStore
 import page.nostos.app.data.SharedPrefsPlaybackPreferencesStore
 import page.nostos.app.data.SharedPrefsReadAloudPreferencesStore
 import page.nostos.app.data.SharedPrefsReaderPreferencesStore
@@ -149,6 +150,12 @@ sealed interface LaunchState {
         val reconnect: ReconnectReason? = null,
     ) : LaunchState
 }
+
+/** A pending request to open the full audiobook player with a lookup or continue intent. */
+data class PendingPlayer(
+    val bookId: String,
+    val openIntent: page.nostos.app.ui.reader.ReaderOpenIntent = page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
+)
 
 /**
  * The single hand-wired object graph for the app: one application-wide
@@ -361,8 +368,8 @@ class AppContainer(
     private val mutableLaunchTarget = MutableStateFlow<AppLaunchTarget>(AppLaunchTarget.None)
     val launchTarget: StateFlow<AppLaunchTarget> = mutableLaunchTarget.asStateFlow()
 
-    private val mutablePendingPlayer = MutableStateFlow<String?>(null)
-    val pendingPlayer: StateFlow<String?> = mutablePendingPlayer.asStateFlow()
+    private val mutablePendingPlayer = MutableStateFlow<PendingPlayer?>(null)
+    val pendingPlayer: StateFlow<PendingPlayer?> = mutablePendingPlayer.asStateFlow()
 
     private val mutablePendingReadAlongAudio = MutableStateFlow<String?>(null)
 
@@ -383,8 +390,12 @@ class AppContainer(
     }
 
     /** Asks the app shell to open the audiobook player for [bookId]. */
-    fun requestPlayer(bookId: String) {
-        mutablePendingPlayer.value = bookId
+    fun requestPlayer(
+        bookId: String,
+        openIntent: page.nostos.app.ui.reader.ReaderOpenIntent =
+            page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
+    ) {
+        mutablePendingPlayer.value = PendingPlayer(bookId, openIntent)
     }
 
     /** Marks the pending player screen as handled after navigation. */
@@ -522,6 +533,7 @@ class AppContainer(
                 originProvider = { sessionStore.state.value?.origin },
                 okHttpClient = okHttpClient,
                 onSyncNeeded = { scheduleSync() },
+                resumeOfferStore = SharedPrefsLookupResumeOfferStore(appContext),
             )
         clipPlayerController =
             ClipPlayerController(

@@ -24,11 +24,12 @@ object EditionSwitchLauncher {
         container: AppContainer,
         sourceBookId: String,
         targetId: String,
+        openIntent: ReaderOpenIntent = ReaderOpenIntent.CONTINUE,
     ): SwitchEditionOutcome {
         val handoff =
             container.continueInEdition(sourceBookId, targetId)
                 ?: return SwitchEditionOutcome.PlaceNotFound
-        return if (openTarget(activity, container, handoff.targetBookId, handoff.targetType)) {
+        return if (openTarget(activity, container, handoff.targetBookId, handoff.targetType, openIntent)) {
             SwitchEditionOutcome.Opened
         } else {
             SwitchEditionOutcome.OpenFailed
@@ -40,9 +41,10 @@ object EditionSwitchLauncher {
         activity: Activity,
         container: AppContainer,
         targetId: String,
+        openIntent: ReaderOpenIntent = ReaderOpenIntent.CONTINUE,
     ) {
         val target = container.libraryRepository.book(targetId) ?: return
-        openTarget(activity, container, targetId, target.type)
+        openTarget(activity, container, targetId, target.type, openIntent)
     }
 
     private suspend fun openTarget(
@@ -50,11 +52,12 @@ object EditionSwitchLauncher {
         container: AppContainer,
         targetId: String,
         targetType: BookType?,
+        openIntent: ReaderOpenIntent,
     ): Boolean {
         val target = container.libraryRepository.book(targetId)
         val type = targetType ?: target?.type
         if (type == BookType.Audiobook) {
-            container.requestPlayer(targetId)
+            container.requestPlayer(targetId, openIntent)
             activity.startActivity(
                 Intent(activity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -65,7 +68,7 @@ object EditionSwitchLauncher {
         val format = target?.format
         val local = container.libraryRepository.localFile(targetId)
         if (target != null && local?.state == LocalFileState.Done && ReaderLauncher.isSupportedFormat(format)) {
-            val opened = ReaderLauncher.open(activity, targetId, format = format)
+            val opened = ReaderLauncher.open(activity, targetId, format = format, openIntent = openIntent)
             if (opened) {
                 activity.finish()
                 return true
@@ -77,6 +80,7 @@ object EditionSwitchLauncher {
                 bookId = targetId,
                 format = format,
                 downloaded = false,
+                openIntent = openIntent,
             ),
         )
         activity.finish()

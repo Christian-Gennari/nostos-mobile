@@ -1720,4 +1720,19 @@
     </plurals>
     <string name="discover_tune_live">Ändringar sparas direkt</string>
     <string name="discover_save_failed">Det gick inte att spara boken. Försök igen.</string>
+
+    <!-- Lookup mode -->
+    <string name="reader_lookup_looking_up">Slår upp</string>
+    <string name="reader_lookup_finished">Läst</string>
+    <string name="reader_lookup_not_started">Inte påbörjad</string>
+    <string name="reader_lookup_go_back">Gå tillbaka</string>
+    <string name="reader_lookup_read_from_here">Läs härifrån</string>
+    <string name="reader_lookup_read_again">Läs igen</string>
+    <string name="reader_lookup_place_moved">Platsen flyttad</string>
+    <string name="reader_lookup_undo">Ångra</string>
+    <string name="reader_lookup_resume_offer">Du läste vidare medan du slog upp något. Fortsätt från din sparade plats?</string>
+    <string name="reader_lookup_continue">Fortsätt</string>
+    <string name="reader_lookup_dismiss">Stäng</string>
+    <string name="reader_lookup_read_again_title">Läsa igen?</string>
+    <string name="reader_lookup_read_again_body">Rensa datumet då boken lästes klart och börja om härifrån?</string>
 </resources>

@@ -43,7 +43,7 @@ import page.nostos.shared.store.AccountStates as States
         WritingEntity::class,
         WritingNoteEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @ConstructedBy(NostosDatabaseConstructor::class)
@@ -94,7 +94,7 @@ abstract class NostosDatabase : RoomDatabase() {
 
     companion object {
         /** Local schema version written into the exported schema JSON. */
-        const val VERSION: Int = 6
+        const val VERSION: Int = 7
 
         /** Adds the local added-at order for the library. */
         val MIGRATION_1_2: Migration =
@@ -229,9 +229,26 @@ abstract class NostosDatabase : RoomDatabase() {
                 }
             }
 
+        /** Adds the pending "Read again" flag that syncs with the next progress push. */
+        val MIGRATION_6_7: Migration =
+            object : Migration(6, 7) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    connection
+                        .prepare("ALTER TABLE `progress` ADD COLUMN `reopenPending` INTEGER NOT NULL DEFAULT 0")
+                        .use { statement -> statement.step() }
+                }
+            }
+
         /** Migrations applied when opening an older database. */
         val MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            arrayOf(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+            )
     }
 }
 

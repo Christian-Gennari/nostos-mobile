@@ -213,6 +213,9 @@ internal data class ProgressEntity(
     val positionSeconds: Double? = null,
     /** Per-book playback speed, 0.5x to 3.0x. */
     val playbackRate: Double? = null,
+    /** True while an explicit "Read again" waits for the server to confirm it. */
+    @ColumnInfo(defaultValue = "0")
+    val reopenPending: Boolean = false,
 )
 
 @Entity(tableName = "local_files", indices = [Index("state")])

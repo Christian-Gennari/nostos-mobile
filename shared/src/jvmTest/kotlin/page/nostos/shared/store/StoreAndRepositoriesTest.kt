@@ -73,11 +73,13 @@ class StoreAndRepositoriesTest {
             assertTrue(schemaText.contains("annotations_fts"))
             assertTrue(schemaText.contains("books_fts"))
             assertTrue(schemaText.contains("topics_fts"))
-            val currentSchema = MigrationTestSupport.exportedSchema(6)
-            assertTrue(currentSchema.isFile, "6.json must be exported and committed")
-            assertEquals(6, MigrationTestSupport.exportedSchemaVersion(currentSchema))
+            val currentSchema = MigrationTestSupport.exportedSchema(7)
+            assertTrue(currentSchema.isFile, "7.json must be exported and committed")
+            assertEquals(7, MigrationTestSupport.exportedSchemaVersion(currentSchema))
             assertEquals(NostosDatabase.VERSION, MigrationTestSupport.exportedSchemaVersion(currentSchema))
             val currentSchemaText = currentSchema.readText()
+            assertTrue(currentSchemaText.contains("reopenPending"))
+            assertTrue(MigrationTestSupport.exportedSchema(6).isFile, "6.json stays exported")
             assertTrue(currentSchemaText.contains("addedAtMillis"))
             assertTrue(currentSchemaText.contains("fileEtag"))
             assertTrue(currentSchemaText.contains("partialPath"))
@@ -94,8 +96,8 @@ class StoreAndRepositoriesTest {
             assertTrue(currentSchemaText.contains("writing_notes"))
             assertTrue(MigrationTestSupport.exportedSchema(5).isFile, "5.json stays exported")
             assertTrue(MigrationTestSupport.exportedSchema(4).isFile, "4.json stays exported")
-            assertEquals(6, NostosDatabase.VERSION)
-            assertEquals(5, NostosDatabase.MIGRATIONS.size)
+            assertEquals(7, NostosDatabase.VERSION)
+            assertEquals(6, NostosDatabase.MIGRATIONS.size)
 
             // The migration harness opens the current version with an explicit migration list.
             val harnessPath =

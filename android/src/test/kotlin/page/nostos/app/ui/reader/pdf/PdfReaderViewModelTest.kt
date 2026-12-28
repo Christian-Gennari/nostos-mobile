@@ -12,10 +12,12 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import page.nostos.app.data.LookupResumeOfferStore
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.app.ui.reader.PassageMark
 import page.nostos.app.ui.reader.PassageMarkStore
+import page.nostos.shared.lookup.LookupEntryStatus
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -152,6 +154,22 @@ class PdfReaderViewModelTest {
         }
     }
 
+    private class FakeResumeOfferStore : LookupResumeOfferStore {
+        val offers = mutableSetOf<String>()
+        val consumed = mutableSetOf<String>()
+
+        override fun hasOffer(bookId: String): Boolean = bookId in offers
+
+        override fun markOffer(bookId: String) {
+            if (bookId !in consumed) offers += bookId
+        }
+
+        override fun clearOffer(bookId: String) {
+            offers -= bookId
+            consumed += bookId
+        }
+    }
+
     private inner class Harness(
         detail: BookDetail? = pdfDetail(),
         stored: ProgressState? = progressState(posJson(1)),
@@ -163,6 +181,7 @@ class PdfReaderViewModelTest {
         private val repinResult: Boolean = true,
         viewStore: PdfViewPreferencesStore = PdfViewPreferencesStore.None,
         passageStore: PassageMarkStore = PassageMarkStore.None,
+        resumeOfferStore: LookupResumeOfferStore = LookupResumeOfferStore.None,
         passageTitleForPages: (Int, Int) -> String = { first, last ->
             if (first == last) "Page $first" else "Pages $first–$last"
         },
@@ -175,6 +194,7 @@ class PdfReaderViewModelTest {
         val deletedIds = mutableListOf<String>()
         val repinCalls = mutableListOf<RepinCall>()
         val savedPositions = mutableListOf<Triple<String, String, Double>>()
+        val reopenedPositions = mutableListOf<Triple<String, String, Double>>()
         var acceptRemoteCalls = 0
         var dismissRemoteCalls = 0
         var syncCalls = 0
@@ -237,6 +257,10 @@ class PdfReaderViewModelTest {
                 openBook = {},
                 closeBook = {},
                 scheduleSync = { syncCalls += 1 },
+                reopenProgress = { id, locator, percent ->
+                    reopenedPositions += Triple(id, locator, percent)
+                },
+                resumeOfferStore = resumeOfferStore,
                 pdfViewPreferencesStore = viewStore,
                 passageMarkStore = passageStore,
                 passageTitleForPages = passageTitleForPages,
@@ -610,7 +634,12 @@ class PdfReaderViewModelTest {
             val jump = state.jumpRequest
             assertEquals(5, jump?.pageNumber)
             assertEquals(5, state.currentPage)
+            assertTrue("a page jump on a started PDF enters lookup", state.lookup.isActive)
+            assertTrue("the jump must not save progress", h.savedPositions.isEmpty())
+            h.viewModel.readFromHereLookup()
+            runCurrent()
             assertEquals(Triple(bookId, posJson(5), 50.0), h.savedPositions.last())
+            assertFalse(h.viewModel.state.value.lookup.isActive)
             h.viewModel.consumeJump(jump!!.id)
             assertNull(h.viewModel.state.value.jumpRequest)
 
@@ -1192,7 +1221,8 @@ class PdfReaderViewModelTest {
             assertNull(h.viewModel.state.value.passageMark)
             assertNull(store.marks[bookId])
             assertEquals(1, h.syncCalls)
-            assertEquals(7, h.savedPositions.lastOrNull()?.let { PdfHighlightCodec.parsePosition(it.second)?.pageNumber })
+            assertTrue(h.viewModel.state.value.lookup.isActive)
+            assertTrue(h.savedPositions.isEmpty())
         }
 
     @Test
@@ -1286,5 +1316,142 @@ class PdfReaderViewModelTest {
             assertTrue(h.savedDrafts.isEmpty())
             assertTrue(h.deletedIds.isEmpty())
             assertEquals(0, h.syncCalls)
+        }
+
+    @Test
+    fun pageJumpOnAStartedPdfEntersLookupAndGoBackWritesZeroProgress() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness(stored = progressState(posJson(1)))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertTrue(h.viewModel.goToPage(5))
+            runCurrent()
+            val lookup = h.viewModel.state.value.lookup
+            assertTrue(lookup.isActive)
+            assertEquals(LookupEntryStatus.Started, lookup.active?.status)
+            assertTrue(h.savedPositions.isEmpty())
+
+            h.viewModel.goBackLookup()
+            runCurrent()
+            assertFalse(h.viewModel.state.value.lookup.isActive)
+            assertEquals(
+                1,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+            assertTrue("Go back writes no progress", h.savedPositions.isEmpty())
+        }
+
+    @Test
+    fun finishedPdfShowsFinishedLookupAndReadAgainCallsReopenAfterConfirmation() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val detail =
+                pdfDetail().let { d ->
+                    d.copy(book = d.book.copy(readingStatus = ReadingStatus.Finished))
+                }
+            val h = Harness(detail = detail, stored = progressState(posJson(10), percent = 100.0))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertEquals(
+                LookupEntryStatus.Finished,
+                h.viewModel.state.value.lookup.active
+                    ?.status,
+            )
+
+            h.viewModel.confirmReadAgainLookup()
+            runCurrent()
+            assertTrue(h.reopenedPositions.isEmpty())
+            h.viewModel.requestReadAgainLookup()
+            assertTrue(h.viewModel.state.value.lookup.readAgainConfirmPending)
+            h.viewModel.confirmReadAgainLookup()
+            runCurrent()
+            assertEquals(1, h.reopenedPositions.size)
+            assertEquals(bookId, h.reopenedPositions.single().first)
+            assertFalse(h.viewModel.state.value.lookup.isActive)
+            assertEquals(1, h.syncCalls)
+        }
+
+    @Test
+    fun notesJumpEntersLookupAndReadFromHereCommitUndoRestoresTheSavedPage() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val note =
+                annotation(
+                    "n1",
+                    cfiRange = """{"pageNumber":6,"yPercent":0.25,"rects":[]}""",
+                    content = "A note",
+                )
+            val h = Harness(stored = progressState(posJson(1)), initialAnnotations = listOf(note))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.openNotesEntry("n1")
+            assertTrue(h.viewModel.state.value.lookup.isActive)
+            assertTrue(h.savedPositions.isEmpty())
+
+            h.viewModel.readFromHereLookup()
+            runCurrent()
+            assertEquals(posJson(6, 0.25), h.savedPositions.last().second)
+            assertEquals(
+                posJson(1),
+                h.viewModel.state.value.lookup.moveUndo
+                    ?.previousPlace
+                    ?.locator,
+            )
+
+            h.viewModel.undoLookupMove()
+            runCurrent()
+            assertEquals(posJson(1), h.savedPositions.last().second)
+            assertEquals(
+                1,
+                h.viewModel.state.value.jumpRequest
+                    ?.pageNumber,
+            )
+        }
+
+    @Test
+    fun sustainedPageTurnsInPdfLookupRecordAOnceOnlyResumeOffer() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeResumeOfferStore()
+            val h = Harness(stored = progressState(posJson(1)), resumeOfferStore = store)
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertTrue(h.viewModel.goToPage(5))
+            h.viewModel.onPositionChanged(5, 0.0, 10)
+            for (page in 6..10) {
+                h.viewModel.onPositionChanged(page, 0.0, 10)
+            }
+            assertTrue(h.viewModel.state.value.lookup.emphasizesReadFromHere)
+            h.viewModel.goBackLookup()
+            runCurrent()
+            assertTrue(store.hasOffer(bookId))
+
+            val next = Harness(stored = progressState(posJson(1)), resumeOfferStore = store)
+            runCurrent()
+            next.viewModel.onDocumentReady(10)
+            runCurrent()
+            assertTrue(next.viewModel.state.value.lookup.resumeOfferVisible)
+            next.viewModel.dismissResumeOffer()
+            assertFalse(next.viewModel.state.value.lookup.resumeOfferVisible)
+            assertFalse(store.hasOffer(bookId))
+        }
+
+    @Test
+    fun readAlongDetachedEntersPdfLookupAndReturnToAudioEndsIt() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness(stored = progressState(posJson(1)))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onReadAlongDetached()
+            assertTrue(h.viewModel.state.value.lookup.isActive)
+            assertTrue(
+                h.viewModel.state.value.lookup.active
+                    ?.fromReadAlongDetached == true,
+            )
+            h.viewModel.onReadAlongReturnedToAudio()
+            assertFalse(h.viewModel.state.value.lookup.isActive)
         }
 }

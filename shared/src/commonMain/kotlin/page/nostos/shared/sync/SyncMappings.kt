@@ -83,4 +83,5 @@ internal fun ProgressEntity.toWire(): ProgressEntryDto =
         positionSeconds = positionSeconds ?: parseAudioSeconds(locator),
         audioSeconds = positionSeconds ?: parseAudioSeconds(locator),
         playbackRate = playbackRate,
+        reopen = if (reopenPending) true else null,
     )
