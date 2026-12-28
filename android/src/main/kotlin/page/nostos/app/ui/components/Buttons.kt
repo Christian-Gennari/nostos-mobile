@@ -293,32 +293,19 @@ fun NostosActionRow(
     }
 }
 
+/** A leading top-bar back button whose glyph starts at the content margin while its ripple stays centred. */
 @Composable
 fun BackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    inset: Dp = NostosSizes.topBarIconInset,
 ) {
-    val colors = NostosTheme.colors
-    val label = stringResource(R.string.action_back)
-    // The 48 dp target starts at the screen margin so the icon lines up with
-    // the title below, as in docs/design.
-    Box(
-        modifier =
-            modifier
-                .size(NostosSizes.touchTarget)
-                .clickable(
-                    onClickLabel = label,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics { contentDescription = label },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_arrow_left),
-            contentDescription = null,
-            tint = colors.text,
-        )
-    }
+    NostosIconButton(
+        painter = painterResource(R.drawable.ic_arrow_left),
+        contentDescription = stringResource(R.string.action_back),
+        onClick = onClick,
+        modifier = modifier.offset(x = -inset),
+    )
 }
 
 /** A text-only ghost action with a 48 dp touch target and a button role. */

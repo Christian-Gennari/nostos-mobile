@@ -272,7 +272,6 @@ class ReaderParityScreenshotTest {
                 onSkipForwardSecondsSelect = {},
                 onSleepTimerSelect = {},
                 onSleepAtChapterEnd = {},
-                onSaveClip = {},
                 onPlayClip = {},
                 onEditClip = { _, _, _, _, _ -> },
                 onContinueReading = {},
@@ -300,7 +299,6 @@ class ReaderParityScreenshotTest {
                 onSkipForwardSecondsSelect = {},
                 onSleepTimerSelect = {},
                 onSleepAtChapterEnd = {},
-                onSaveClip = {},
                 onPlayClip = {},
                 onEditClip = { _, _, _, _, _ -> },
                 onContinueReading = {},
@@ -348,7 +346,6 @@ class ReaderParityScreenshotTest {
             interact = {
                 composeRule
                     .onNodeWithContentDescription(app.getString(R.string.player_clips_title))
-                    .performScrollTo()
                     .performClick()
             },
         ) {
@@ -368,7 +365,6 @@ class ReaderParityScreenshotTest {
                 onSkipForwardSecondsSelect = {},
                 onSleepTimerSelect = {},
                 onSleepAtChapterEnd = {},
-                onSaveClip = {},
                 onPlayClip = {},
                 onEditClip = { _, _, _, _, _ -> },
                 onContinueReading = {},

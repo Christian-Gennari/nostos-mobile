@@ -1112,7 +1112,6 @@ private fun AppNavHost(
                                     onSkipForwardSecondsSelect = viewModel::setSkipForwardSeconds,
                                     onSleepTimerSelect = viewModel::setSleepTimer,
                                     onSleepAtChapterEnd = viewModel::setSleepAtChapterEnd,
-                                    onSaveClip = viewModel::saveClip,
                                     onPlayClip = { annotation ->
                                         container.playerController.pause()
                                         container.clipPlayerController.play(annotation.bookId, annotation)

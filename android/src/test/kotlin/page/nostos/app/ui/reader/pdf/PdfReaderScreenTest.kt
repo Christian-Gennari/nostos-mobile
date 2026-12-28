@@ -167,19 +167,19 @@ class PdfReaderScreenTest {
         var back = 0
         var contents = 0
         var notes = 0
+        var ask = 0
+        var viewSettings = 0
         var goToPage = 0
         var pageNote = 0
-        var dark = 0
-        var single = 0
         val actions =
             PdfReaderActions(
                 back = { back += 1 },
                 openContents = { contents += 1 },
                 openNotes = { notes += 1 },
+                askNostos = { ask += 1 },
+                openViewSettings = { viewSettings += 1 },
                 openGoToPage = { goToPage += 1 },
                 openPageNoteEditor = { pageNote += 1 },
-                toggleDarkReading = { dark += 1 },
-                toggleSinglePage = { single += 1 },
             )
         setScreen(
             state = readyState(),
@@ -201,6 +201,10 @@ class PdfReaderScreenTest {
         assertEquals(1, contents)
         composeRule.onNodeWithContentDescription(string(R.string.pdf_notes_action)).performClick()
         assertEquals(1, notes)
+        composeRule.onNodeWithText(string(R.string.reader_chrome_ask)).performClick()
+        assertEquals(1, ask)
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_view_settings_action)).performClick()
+        assertEquals(1, viewSettings)
 
         composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
         composeRule.onNodeWithText(string(R.string.pdf_go_to_page_action)).assertIsDisplayed().performClick()
@@ -209,14 +213,6 @@ class PdfReaderScreenTest {
         composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
         composeRule.onNodeWithText(string(R.string.pdf_page_note_action)).performClick()
         assertEquals(1, pageNote)
-
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
-        composeRule.onNodeWithText(string(R.string.pdf_dark_reading_action)).performClick()
-        assertEquals(1, dark)
-
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
-        composeRule.onNodeWithText(string(R.string.pdf_single_page_action)).performClick()
-        assertEquals(1, single)
 
         composeRule.onNodeWithContentDescription(string(R.string.action_back)).performClick()
         assertEquals(1, back)
@@ -321,7 +317,10 @@ class PdfReaderScreenTest {
             state = readyState().copy(showContents = true, outline = outline),
             actions = PdfReaderActions(goToPage = { jumpTo = it }),
         )
-        composeRule.onNodeWithText(string(R.string.pdf_contents_title)).assertIsDisplayed()
+        composeRule
+            .onAllNodesWithText(string(R.string.pdf_contents_title))
+            .onLast()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Chapter 1").assertIsDisplayed()
         composeRule.onNodeWithText("Section 1.1").assertIsDisplayed().performClick()
         assertEquals(4, jumpTo)
@@ -439,12 +438,14 @@ class PdfReaderScreenTest {
         var close = 0
         var zoomIn = 0
         var zoomOut = 0
+        var darkToggles = 0
         var selectedZoom: PdfZoom? = null
         var selectedMode: PdfScrollMode? = null
         var inverted: Boolean? = null
         val actions =
             PdfReaderActions(
                 closeViewSettings = { close += 1 },
+                toggleDarkReading = { darkToggles += 1 },
                 rotateLeft = { left += 1 },
                 rotateRight = { right += 1 },
                 resetRotation = { reset += 1 },
@@ -466,6 +467,8 @@ class PdfReaderScreenTest {
             actions = actions,
         )
         composeRule.onNodeWithText(string(R.string.pdf_view_settings_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_theme_light)).performClick()
+        assertEquals(1, darkToggles)
         composeRule.onNodeWithText(string(R.string.pdf_zoom_percent, 125)).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.pdf_settings_rotation_degrees, 90)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.pdf_rotate_left_description)).performClick()

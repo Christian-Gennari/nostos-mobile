@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +41,6 @@ import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
-import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
 import page.nostos.app.ui.reader.epub.ReaderSheet
@@ -175,6 +175,7 @@ fun EpubReaderOverlay(
                         if (showChrome) {
                             ReaderTopBar(
                                 title = state.bookTitle,
+                                author = state.bookAuthor,
                                 onBack = actions.onBack,
                                 onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
                                 readAloudState = readAloudState,
@@ -338,12 +339,17 @@ private fun ReaderErrorOverlay(onBack: () -> Unit) {
         modifier = Modifier.fillMaxSize().background(colors.background).statusBarsPadding(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = NostosSpacing.medium)) {
-            BackButton(onClick = onBack)
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = NostosSpacing.screen)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.topBarHeight),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BackButton(onClick = onBack)
+            }
             HelpNotice(
                 title = stringResource(R.string.reader_open_failed_title),
                 body = stringResource(R.string.reader_open_failed_body),
-                modifier = Modifier.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.screen),
+                modifier = Modifier.padding(top = NostosSpacing.large),
                 danger = true,
             )
         }
@@ -353,6 +359,7 @@ private fun ReaderErrorOverlay(onBack: () -> Unit) {
 @Composable
 private fun ReaderTopBar(
     title: String,
+    author: String?,
     onBack: () -> Unit,
     onSearch: () -> Unit,
     readAloudState: ReadAloudUiState,
@@ -369,6 +376,12 @@ private fun ReaderTopBar(
 ) {
     val colors = NostosTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
+    val hasMoreMenu =
+        readAloudState.available ||
+            readAloudState.active ||
+            readAlongState.active ||
+            canListenAlong ||
+            hasOtherEditions
     Column(
         modifier =
             modifier
@@ -381,113 +394,128 @@ private fun ReaderTopBar(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = ReaderSizes.topBarHeight)
-                    .padding(horizontal = NostosSpacing.medium),
+                    .padding(horizontal = NostosSpacing.screen),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackButton(onClick = onBack)
-            Text(
-                text = title,
+            Column(
                 modifier =
                     Modifier
                         .weight(1f)
-                        .padding(horizontal = NostosSpacing.small)
-                        .semantics { heading() },
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            NostosTopBarIconButton(
-                painter = painterResource(R.drawable.ic_search),
-                contentDescription = stringResource(R.string.reader_search),
-                onClick = onSearch,
-                tint = colors.text,
-                inset = NostosSpacing.medium,
-            )
-            ReaderListenButton(
-                readAlongState = readAlongState,
-                readAlongActions = readAlongActions,
-                readAloudState = readAloudState,
-                readAloudActions = readAloudActions,
-                canListenAlong = canListenAlong,
-                audiobooks = audiobooks,
-                onListenAlong = onListenAlong,
-            )
-            if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong || hasOtherEditions) {
-                Box {
-                    NostosTopBarIconButton(
-                        painter = painterResource(R.drawable.ic_more_vertical),
-                        contentDescription = stringResource(R.string.reader_more_actions),
-                        onClick = { menuExpanded = true },
-                        tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
-                        inset = NostosSpacing.medium,
+                        .padding(end = NostosSpacing.small),
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.semantics { heading() },
+                    style = NostosType.cardTitle,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!author.isNullOrBlank()) {
+                    Text(
+                        text = author,
+                        style = NostosType.detailMuted,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    NostosMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
-                            NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
-                            if (readAlongState.active) {
-                                NostosMenuItem(
-                                    text = stringResource(R.string.reader_more_stop_listening_along),
-                                    painter = painterResource(R.drawable.ic_stop),
-                                    onClick = {
-                                        menuExpanded = false
-                                        readAlongActions.onStop()
-                                    },
-                                )
-                            } else if (readAloudState.active) {
-                                NostosMenuItem(
-                                    text = stringResource(R.string.reader_more_stop_read_aloud),
-                                    painter = painterResource(R.drawable.ic_stop),
-                                    onClick = {
-                                        menuExpanded = false
-                                        readAloudActions.onStop()
-                                    },
-                                )
-                            } else {
-                                val listenHint =
-                                    when {
-                                        canListenAlong && readAloudState.available -> {
-                                            stringResource(R.string.reader_more_listen_paired_hint)
-                                        }
+                }
+            }
+            Row(
+                modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NostosIconButton(
+                    painter = painterResource(R.drawable.ic_search),
+                    contentDescription = stringResource(R.string.reader_search),
+                    onClick = onSearch,
+                    tint = colors.text,
+                )
+                ReaderListenButton(
+                    readAlongState = readAlongState,
+                    readAlongActions = readAlongActions,
+                    readAloudState = readAloudState,
+                    readAloudActions = readAloudActions,
+                    canListenAlong = canListenAlong,
+                    audiobooks = audiobooks,
+                    onListenAlong = onListenAlong,
+                )
+                if (hasMoreMenu) {
+                    Box {
+                        NostosIconButton(
+                            painter = painterResource(R.drawable.ic_more_vertical),
+                            contentDescription = stringResource(R.string.reader_more_actions),
+                            onClick = { menuExpanded = true },
+                            tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
+                        )
+                        NostosMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
+                                NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
+                                if (readAlongState.active) {
+                                    NostosMenuItem(
+                                        text = stringResource(R.string.reader_more_stop_listening_along),
+                                        painter = painterResource(R.drawable.ic_stop),
+                                        onClick = {
+                                            menuExpanded = false
+                                            readAlongActions.onStop()
+                                        },
+                                    )
+                                } else if (readAloudState.active) {
+                                    NostosMenuItem(
+                                        text = stringResource(R.string.reader_more_stop_read_aloud),
+                                        painter = painterResource(R.drawable.ic_stop),
+                                        onClick = {
+                                            menuExpanded = false
+                                            readAloudActions.onStop()
+                                        },
+                                    )
+                                } else {
+                                    val listenHint =
+                                        when {
+                                            canListenAlong && readAloudState.available -> {
+                                                stringResource(R.string.reader_more_listen_paired_hint)
+                                            }
 
-                                        canListenAlong -> {
-                                            stringResource(R.string.reader_more_listen_paired_only_hint)
-                                        }
+                                            canListenAlong -> {
+                                                stringResource(R.string.reader_more_listen_paired_only_hint)
+                                            }
 
-                                        else -> {
-                                            stringResource(R.string.reader_more_listen_hint)
+                                            else -> {
+                                                stringResource(R.string.reader_more_listen_hint)
+                                            }
                                         }
-                                    }
+                                    NostosMenuItem(
+                                        text = stringResource(R.string.reader_more_listen),
+                                        hint = listenHint,
+                                        painter = painterResource(R.drawable.ic_headphones),
+                                        onClick = {
+                                            menuExpanded = false
+                                            onOpenListen()
+                                        },
+                                    )
+                                }
+                            }
+                            if (hasOtherEditions) {
+                                if (readAloudState.available || readAloudState.active || readAlongState.active ||
+                                    canListenAlong
+                                ) {
+                                    NostosMenuSeparator()
+                                }
+                                NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
                                 NostosMenuItem(
-                                    text = stringResource(R.string.reader_more_listen),
-                                    hint = listenHint,
-                                    painter = painterResource(R.drawable.ic_headphones),
+                                    text = stringResource(R.string.switch_edition_title),
+                                    hint = stringResource(R.string.reader_more_switch_ebook_hint),
+                                    painter = painterResource(R.drawable.ic_arrow_square_out),
                                     onClick = {
                                         menuExpanded = false
-                                        onOpenListen()
+                                        onOpenSwitchEdition()
                                     },
                                 )
                             }
-                        }
-                        if (hasOtherEditions) {
-                            if (readAloudState.available || readAloudState.active || readAlongState.active ||
-                                canListenAlong
-                            ) {
-                                NostosMenuSeparator()
-                            }
-                            NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
-                            NostosMenuItem(
-                                text = stringResource(R.string.switch_edition_title),
-                                hint = stringResource(R.string.reader_more_switch_ebook_hint),
-                                painter = painterResource(R.drawable.ic_arrow_square_out),
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenSwitchEdition()
-                                },
-                            )
                         }
                     }
                 }
@@ -594,7 +622,7 @@ private fun ReaderFooter(
                 }
                 Text(
                     text = stringResource(R.string.reader_percent, percent.roundToInt().coerceIn(0, 100)),
-                    style = NostosType.detailMuted,
+                    style = NostosType.tabularDetail,
                     color = colors.lightText,
                 )
             }
@@ -612,6 +640,7 @@ private fun ReaderFooter(
                     painter = painterResource(R.drawable.ic_notebook),
                     label = stringResource(R.string.reader_chrome_notes),
                     onClick = { actions.onOpenSheet(ReaderSheet.Notes) },
+                    showBadge = state.annotations.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                 )
                 ReaderIconAction(

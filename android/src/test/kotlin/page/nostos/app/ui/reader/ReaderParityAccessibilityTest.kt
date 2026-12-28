@@ -282,7 +282,6 @@ class ReaderParityAccessibilityTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -344,7 +343,6 @@ class ReaderParityAccessibilityTest {
         composeRule.waitForIdle()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.player_clips_title))
-            .performScrollTo()
             .assertIsDisplayed()
     }
 }

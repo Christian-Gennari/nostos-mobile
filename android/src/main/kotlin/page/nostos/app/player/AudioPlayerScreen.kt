@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,7 +66,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import kotlinx.coroutines.delay
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
@@ -78,12 +78,12 @@ import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
+import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosMultilineField
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTextField
 import page.nostos.app.ui.components.NostosTopBarIconButton
-import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.TopicLabel
@@ -142,7 +142,6 @@ fun AudioPlayerScreen(
     onSkipForwardSecondsSelect: (Int) -> Unit,
     onSleepTimerSelect: (Int?) -> Unit,
     onSleepAtChapterEnd: () -> Unit,
-    onSaveClip: () -> Unit,
     onPlayClip: (Annotation) -> Unit,
     onEditClip: (Annotation, Double, Double, String, List<String>) -> Unit,
     onContinueReading: (String) -> Unit,
@@ -178,14 +177,6 @@ fun AudioPlayerScreen(
         remember(player.bookId, state.editions, state.ebookEdition) {
             state.ebookEdition ?: state.editions.firstOrNull { it.type == BookType.Ebook }
         }
-    var showSavedNotice by remember { mutableStateOf(false) }
-    LaunchedEffect(player.clipSavedCount) {
-        if (player.clipSavedCount > 0) {
-            showSavedNotice = true
-            delay(CLIP_NOTICE_MILLIS)
-            showSavedNotice = false
-        }
-    }
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
         contentAlignment = Alignment.TopCenter,
@@ -229,53 +220,87 @@ fun AudioPlayerScreen(
                         modifier =
                             Modifier
                                 .heightIn(min = NostosSizes.touchTarget)
+                                .clip(RoundedCornerShape(NostosSizes.iconButtonCorner))
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = stringResource(R.string.player_sleep_timer_title),
                                     onClick = { showSleepSheet = true },
-                                ).padding(horizontal = NostosSpacing.xSmall),
+                                ).padding(horizontal = NostosSpacing.small),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = sleepBadge,
-                            style = NostosType.detailMuted,
-                            color = colors.muted,
+                            style = NostosType.tabularDetail,
+                            color = colors.accent,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                if (pairedEbook != null) {
-                    NostosTopBarIconButton(
-                        painter = painterResource(R.drawable.ic_book),
-                        contentDescription = stringResource(R.string.player_open_paired_ebook),
-                        onClick = onOpenPairedEbook,
-                        tint = colors.text,
-                        inset = NostosSpacing.small,
-                    )
-                }
-                if (hasOtherEditions) {
-                    Box {
-                        NostosTopBarIconButton(
-                            painter = painterResource(R.drawable.ic_more_vertical),
-                            contentDescription = stringResource(R.string.player_more_actions),
-                            onClick = { playerMenuOpen = true },
-                            tint = colors.text,
-                            inset = NostosSizes.topBarOverflowInset,
-                        )
-                        NostosMenu(
-                            expanded = playerMenuOpen,
-                            onDismissRequest = { playerMenuOpen = false },
-                        ) {
-                            NostosMenuItem(
-                                text = stringResource(R.string.switch_edition_title),
-                                hint = stringResource(R.string.reader_more_switch_audio_hint),
-                                painter = painterResource(R.drawable.ic_arrow_square_out),
-                                onClick = {
-                                    playerMenuOpen = false
-                                    showSwitchEdition = true
-                                },
+                val hasSwitchAction = hasOtherEditions || state.ebookEdition != null
+                if (pairedEbook != null || player.loaded || hasSwitchAction) {
+                    Row(
+                        modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (pairedEbook != null) {
+                            NostosIconButton(
+                                painter = painterResource(R.drawable.ic_book),
+                                contentDescription = stringResource(R.string.player_open_paired_ebook),
+                                onClick = onOpenPairedEbook,
+                                tint = colors.text,
                             )
+                        }
+                        if (player.loaded) {
+                            NostosIconButton(
+                                painter = painterResource(R.drawable.ic_notebook),
+                                contentDescription = stringResource(R.string.player_clips_title),
+                                onClick = {
+                                    onClearClipError()
+                                    showClipsSheet = true
+                                },
+                                tint = colors.text,
+                                showBadge = state.annotations.isNotEmpty(),
+                            )
+                        }
+                        if (hasSwitchAction) {
+                            Box {
+                                NostosIconButton(
+                                    painter = painterResource(R.drawable.ic_more_vertical),
+                                    contentDescription = stringResource(R.string.player_more_actions),
+                                    onClick = { playerMenuOpen = true },
+                                    tint = colors.text,
+                                )
+                                NostosMenu(
+                                    expanded = playerMenuOpen,
+                                    onDismissRequest = { playerMenuOpen = false },
+                                ) {
+                                    NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
+                                    if (hasOtherEditions) {
+                                        NostosMenuItem(
+                                            text = stringResource(R.string.switch_edition_title),
+                                            hint = stringResource(R.string.reader_more_switch_audio_hint),
+                                            painter = painterResource(R.drawable.ic_arrow_square_out),
+                                            onClick = {
+                                                playerMenuOpen = false
+                                                showSwitchEdition = true
+                                            },
+                                        )
+                                    } else {
+                                        state.ebookEdition?.let { ebook ->
+                                            NostosMenuItem(
+                                                text = stringResource(R.string.book_action_continue_reading),
+                                                hint = stringResource(R.string.reader_more_switch_audio_hint),
+                                                painter = painterResource(R.drawable.ic_book),
+                                                onClick = {
+                                                    playerMenuOpen = false
+                                                    onContinueReading(ebook.id)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -362,21 +387,10 @@ fun AudioPlayerScreen(
                         item(key = "player-actions") {
                             PlayerActions(
                                 player = player,
-                                ebookEdition = state.ebookEdition,
                                 onOpenSpeed = { showSpeedSheet = true },
                                 onOpenSleep = { showSleepSheet = true },
-                                onOpenClips = {
-                                    onClearClipError()
-                                    showClipsSheet = true
-                                },
-                                onSaveClip = onSaveClip,
                                 onOpenNote = onOpenNote,
-                                onContinueReading = onContinueReading,
                             )
-                            if (showSavedNotice) {
-                                Spacer(Modifier.height(NostosSpacing.small))
-                                QuietNotice(text = stringResource(R.string.player_clip_saved))
-                            }
                         }
                         if (player.chapters.isNotEmpty()) {
                             item(key = "player-chapters-divider") {
@@ -499,15 +513,10 @@ private fun PlayerBookHeader(player: PlayerUiState) {
                     val chapter = player.chapters.getOrNull(player.currentChapterIndex)
                     if (chapter != null && chapter.title.isNotBlank()) {
                         Text(
-                            text =
-                                stringResource(
-                                    R.string.book_meta_join,
-                                    stringResource(R.string.player_playing_chapter),
-                                    chapter.title,
-                                ),
+                            text = chapter.title,
                             modifier = Modifier.padding(top = NostosSpacing.small),
-                            style = NostosType.chipLabel,
-                            color = colors.text,
+                            style = NostosType.detailMuted,
+                            color = colors.lightText,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -531,7 +540,7 @@ private fun PlayerBookHeader(player: PlayerUiState) {
                 }
             }
         }
-        Spacer(Modifier.height(NostosSpacing.large))
+        Spacer(Modifier.height(NostosSpacing.medium))
     }
 }
 
@@ -664,8 +673,11 @@ private fun PlayerProgress(
             }
         } else {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .offset(y = -NostosSpacing.medium),
+                verticalAlignment = Alignment.Top,
             ) {
                 val timeLabel = AudioPlaybackMath.formatTime(position.toDouble())
                 val jumpDescription =
@@ -675,7 +687,7 @@ private fun PlayerProgress(
                         Modifier
                             .heightIn(min = NostosSizes.touchTarget)
                             .widthIn(min = NostosSizes.touchTarget)
-                            .clip(RoundedCornerShape(NostosSizes.corner))
+                            .clip(RoundedCornerShape(NostosSizes.iconButtonCorner))
                             .clickable(
                                 enabled = duration > 0.0,
                                 role = Role.Button,
@@ -684,20 +696,20 @@ private fun PlayerProgress(
                             ).semantics {
                                 role = Role.Button
                                 contentDescription = jumpDescription
-                            }.padding(horizontal = NostosSpacing.xSmall),
-                    contentAlignment = Alignment.CenterStart,
+                            }.padding(end = NostosSpacing.small),
+                    contentAlignment = Alignment.TopStart,
                 ) {
                     Text(
                         text = timeLabel,
-                        style = NostosType.detailMuted,
+                        style = NostosType.tabularDetail,
                         color = colors.muted,
                     )
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = AudioPlaybackMath.formatTime(duration),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
+                    style = NostosType.tabularDetail,
+                    color = colors.lightText,
                 )
             }
         }
@@ -716,7 +728,10 @@ private fun PlayerControls(
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.medium),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = NostosSpacing.large),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -729,8 +744,9 @@ private fun PlayerControls(
             )
             Spacer(Modifier.width(NostosSpacing.small))
         }
-        PlaybackCircleButton(
+        SkipCircleButton(
             painterRes = R.drawable.ic_rewind_seconds,
+            seconds = player.skipBackwardSeconds,
             contentDescription =
                 pluralStringResource(
                     R.plurals.player_skip_backward,
@@ -756,9 +772,15 @@ private fun PlayerControls(
             size = NostosSizes.playerPlayButton,
         )
         Spacer(Modifier.width(NostosSpacing.medium))
-        PlaybackCircleButton(
+        SkipCircleButton(
             painterRes = R.drawable.ic_forward_seconds,
-            contentDescription = pluralStringResource(R.plurals.player_skip_forward, player.skipForwardSeconds, player.skipForwardSeconds),
+            seconds = player.skipForwardSeconds,
+            contentDescription =
+                pluralStringResource(
+                    R.plurals.player_skip_forward,
+                    player.skipForwardSeconds,
+                    player.skipForwardSeconds,
+                ),
             onClick = onSkipForward,
             background = colors.surfaceAlt,
             tint = colors.text,
@@ -773,6 +795,48 @@ private fun PlayerControls(
                 tint = colors.muted,
             )
         }
+    }
+}
+
+@Composable
+private fun SkipCircleButton(
+    painterRes: Int,
+    seconds: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    background: androidx.compose.ui.graphics.Color,
+    tint: androidx.compose.ui.graphics.Color,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(background)
+                .clickable(
+                    onClickLabel = contentDescription,
+                    role = Role.Button,
+                    onClick = onClick,
+                ).semantics {
+                    role = Role.Button
+                    this.contentDescription = contentDescription
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(painterRes),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.playerSkipIconSize),
+            tint = tint,
+        )
+        Text(
+            text = seconds.toString(),
+            modifier = Modifier.offset(y = NostosSizes.playerSkipBadgeOffset),
+            style = NostosType.playerSkipBadge,
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
 
@@ -812,32 +876,20 @@ private fun PlaybackCircleButton(
     }
 }
 
-private data class PlayerActionItem(
-    val iconRes: Int,
-    val label: String,
-    val contentDescription: String,
-    val onClick: () -> Unit,
-)
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PlayerActions(
     player: PlayerUiState,
-    ebookEdition: BookSummary?,
     onOpenSpeed: () -> Unit,
     onOpenSleep: () -> Unit,
-    onOpenClips: () -> Unit,
-    onSaveClip: () -> Unit,
     onOpenNote: () -> Unit,
-    onContinueReading: (String) -> Unit,
 ) {
-    val haptics = rememberNostosHaptics()
-    val largeText = LocalDensity.current.fontScale >= NostosSizes.playerSliderStepScale
     val speedLabel =
         stringResource(
             R.string.player_speed_option,
             localizedSpeed(player.playbackRate),
         )
+    val sleepActive = player.sleepTimerMinutes != null || player.sleepAtChapterEnd
     val sleepLabel =
         when {
             player.sleepTimerMinutes != null -> {
@@ -852,126 +904,105 @@ private fun PlayerActions(
                 stringResource(R.string.player_action_sleep)
             }
         }
-    val actions =
-        buildList {
-            add(
-                PlayerActionItem(
-                    iconRes = R.drawable.ic_gauge,
-                    label = speedLabel,
-                    contentDescription = stringResource(R.string.player_speed_title),
-                    onClick = onOpenSpeed,
-                ),
-            )
-            add(
-                PlayerActionItem(
-                    iconRes = R.drawable.ic_timer,
-                    label = sleepLabel,
-                    contentDescription = stringResource(R.string.player_sleep_timer_title),
-                    onClick = onOpenSleep,
-                ),
-            )
-            add(
-                PlayerActionItem(
-                    iconRes = R.drawable.ic_notes,
-                    label = stringResource(R.string.player_action_add_note),
-                    contentDescription =
-                        stringResource(
-                            R.string.player_add_note_at,
-                            AudioPlaybackMath.formatTime(player.positionSeconds),
-                        ),
-                    onClick = onOpenNote,
-                ),
-            )
-            add(
-                PlayerActionItem(
-                    iconRes = R.drawable.ic_clip,
-                    label = stringResource(R.string.player_action_keep_clip),
-                    contentDescription = stringResource(R.string.player_save_clip_30s),
-                    onClick = {
-                        haptics.confirmAction()
-                        onSaveClip()
-                    },
-                ),
-            )
-            add(
-                PlayerActionItem(
-                    iconRes = R.drawable.ic_notebook,
-                    label = stringResource(R.string.player_action_clips),
-                    contentDescription = stringResource(R.string.player_clips_title),
-                    onClick = onOpenClips,
-                ),
-            )
-            if (ebookEdition != null) {
-                val targetId = ebookEdition.id
-                add(
-                    PlayerActionItem(
-                        iconRes = R.drawable.ic_book,
-                        label = stringResource(R.string.book_action_read),
-                        contentDescription = stringResource(R.string.book_action_continue_reading),
-                        onClick = { onContinueReading(targetId) },
-                    ),
-                )
-            }
-        }
-    if (largeText) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-        ) {
-            actions.forEach { action ->
-                PlayerActionButton(action = action)
-            }
-        }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
-            actions.forEach { action ->
-                PlayerActionButton(action = action, modifier = Modifier.weight(1f))
-            }
-        }
+    val noteDescription =
+        stringResource(
+            R.string.player_add_note_at,
+            AudioPlaybackMath.formatTime(player.positionSeconds),
+        )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+    ) {
+        PlayerUtilityPill(
+            iconRes = R.drawable.ic_gauge,
+            label = speedLabel,
+            contentDescription = stringResource(R.string.player_speed_title),
+            active = player.playbackRate != 1.0f,
+            onClick = onOpenSpeed,
+        )
+        PlayerUtilityPill(
+            iconRes = R.drawable.ic_timer,
+            label = sleepLabel,
+            contentDescription = stringResource(R.string.player_sleep_timer_title),
+            active = sleepActive,
+            onClick = onOpenSleep,
+        )
+        PlayerUtilityPill(
+            iconRes = R.drawable.ic_clip,
+            label = stringResource(R.string.player_action_add_note),
+            contentDescription = noteDescription,
+            active = false,
+            onClick = onOpenNote,
+        )
     }
 }
 
 @Composable
-private fun PlayerActionButton(
-    action: PlayerActionItem,
+private fun PlayerUtilityPill(
+    iconRes: Int,
+    label: String,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
-    Column(
+    val shape = RoundedCornerShape(percent = 50)
+    val background =
+        if (active) {
+            colors.accent.copy(alpha = NostosSizes.CHIP_SELECTED_FILL_ALPHA)
+        } else {
+            colors.surfaceAlt
+        }
+    val border =
+        if (active) {
+            colors.accent.copy(alpha = NostosSizes.CHIP_SELECTED_BORDER_ALPHA)
+        } else {
+            colors.border
+        }
+    val contentColor = if (active) colors.accent else colors.text
+    Box(
         modifier =
             modifier
-                .widthIn(min = NostosSizes.touchTarget)
                 .heightIn(min = NostosSizes.touchTarget)
+                .widthIn(min = NostosSizes.touchTarget)
+                .clip(shape)
                 .clickable(
-                    onClickLabel = action.contentDescription,
+                    onClickLabel = contentDescription,
                     role = Role.Button,
-                    onClick = action.onClick,
+                    onClick = onClick,
                 ).semantics {
                     role = Role.Button
-                    contentDescription = action.contentDescription
-                }.padding(vertical = NostosSpacing.small),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+                    this.contentDescription = contentDescription
+                },
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(action.iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconMedium),
-            tint = colors.muted,
-        )
-        Spacer(Modifier.height(NostosSpacing.xSmall))
-        Text(
-            text = action.label,
-            style = NostosType.detailMuted,
-            color = colors.muted,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier =
+                Modifier
+                    .heightIn(min = NostosSizes.playerPillHeight)
+                    .clip(shape)
+                    .background(background)
+                    .border(NostosSpacing.hairline, border, shape)
+                    .padding(horizontal = NostosSizes.playerPillPaddingHorizontal),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.iconSmall),
+                tint = if (active) colors.accent else colors.muted,
+            )
+            Text(
+                text = label,
+                style = NostosType.chipLabel,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -989,6 +1020,7 @@ private fun ChapterRow(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = NostosSizes.touchTarget)
+                .clip(RoundedCornerShape(NostosSizes.iconButtonCorner))
                 .clickable(
                     onClickLabel = title,
                     role = Role.Button,
@@ -1017,7 +1049,7 @@ private fun ChapterRow(
         Spacer(Modifier.width(NostosSpacing.small))
         Text(
             text = label,
-            style = NostosType.detailMuted,
+            style = NostosType.tabularDetail,
             color = colors.lightText,
         )
     }
@@ -1708,5 +1740,3 @@ private fun AudioNoteSheet(
         }
     }
 }
-
-private const val CLIP_NOTICE_MILLIS = 2_400L

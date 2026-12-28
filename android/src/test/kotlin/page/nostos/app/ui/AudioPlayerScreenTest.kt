@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -120,9 +122,9 @@ class AudioPlayerScreenTest {
         )
 
     @Test
-    fun playerShowsBookChaptersControlsAndSavesClip() {
+    fun playerShowsBookChaptersControlsAndOpensNoteAndNotesSheet() {
         var toggles = 0
-        var saves = 0
+        var openedNotes = 0
         var handoffs = 0
         var playedClips = 0
         composeRule.setContent {
@@ -143,36 +145,42 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = { saves += 1 },
                     onPlayClip = { playedClips += 1 },
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = { handoffs += 1 },
+                    onOpenNote = { openedNotes += 1 },
                 )
             }
         }
         composeRule.onNodeWithText(strings.getString(R.string.player_title)).assertDoesNotExist()
         composeRule.onNodeWithText("Meditations").assertIsDisplayed()
-        composeRule.onNodeWithText("Book one").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Book one").onFirst().assertIsDisplayed()
+        composeRule
+            .onAllNodesWithText("Book one")
+            .onLast()
+            .performScrollTo()
+            .assertIsDisplayed()
         composeRule.onNodeWithText("Book two").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription(strings.getString(R.string.player_pause)).performClick()
         assertEquals(1, toggles)
 
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.player_save_clip_30s))
+            .onNodeWithContentDescription(strings.getString(R.string.player_add_note_at, "6:40"))
             .performScrollTo()
             .performClick()
-        assertEquals(1, saves)
+        assertEquals(1, openedNotes)
 
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
-            .performScrollTo()
+            .onNodeWithContentDescription(strings.getString(R.string.player_more_actions))
+            .performClick()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.book_action_continue_reading))
             .performClick()
         assertEquals(1, handoffs)
 
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.player_clips_title))
-            .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.player_clip_play)).performClick()
@@ -200,7 +208,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -237,7 +244,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -292,7 +298,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = { sleepEndChapter += 1 },
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, start, end, _, _ ->
                         editedStart = start
@@ -364,7 +369,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -423,7 +427,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -474,7 +477,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -543,7 +545,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},
@@ -553,7 +554,6 @@ class AudioPlayerScreenTest {
         }
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.player_clips_title))
-            .performScrollTo()
             .performClick()
         composeRule.waitForIdle()
         composeRule
@@ -585,7 +585,6 @@ class AudioPlayerScreenTest {
                     onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
-                    onSaveClip = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
                     onContinueReading = {},

@@ -219,7 +219,11 @@ object NostosSizes {
     // Audiobook player controls.
     val playerPlayButton = 64.dp
     val playerControlButton = 52.dp
-    val playerCoverWidth = 112.dp
+    val playerSkipIconSize = 30.dp
+    val playerSkipBadgeOffset = 1.dp
+    val playerCoverWidth = 104.dp
+    val playerPillHeight = 36.dp
+    val playerPillPaddingHorizontal = 14.dp
     val playerSheetListMaxHeight = 480.dp
     val playerSliderHeight = 48.dp
     val playerSliderTrackHeight = progressTrack

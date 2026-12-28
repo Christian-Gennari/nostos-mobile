@@ -3,7 +3,11 @@ package page.nostos.app.ui
 import android.app.Application
 import android.provider.Settings
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -50,9 +55,11 @@ import page.nostos.app.ui.capture.CaptureMode
 import page.nostos.app.ui.capture.CaptureScreen
 import page.nostos.app.ui.capture.CaptureUiState
 import page.nostos.app.ui.components.AdaptiveWidthClass
+import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.LocalReducedMotion
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosNavigationRail
+import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
@@ -84,6 +91,7 @@ import page.nostos.app.ui.screens.settings.SettingsUiState
 import page.nostos.app.ui.screens.toread.ToReadEntry
 import page.nostos.app.ui.screens.toread.ToReadScreen
 import page.nostos.app.ui.screens.toread.ToReadUiState
+import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.DayPart
@@ -715,7 +723,6 @@ class AccessibilityAndAdaptiveTest {
                             onSkipForwardSecondsSelect = {},
                             onSleepTimerSelect = {},
                             onSleepAtChapterEnd = {},
-                            onSaveClip = {},
                             onPlayClip = {},
                             onEditClip = { _, _, _, _, _ -> },
                             onContinueReading = {},
@@ -752,7 +759,7 @@ class AccessibilityAndAdaptiveTest {
                 ),
             )
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.player_save_clip_30s))
+            .onNodeWithContentDescription(strings.getString(R.string.player_add_note_at, "6:40"))
             .assert(buttonMatcher())
     }
 
@@ -1027,5 +1034,49 @@ class AccessibilityAndAdaptiveTest {
         composeRule.onNodeWithText(strings.getString(R.string.notes_edit_title)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.nav_notes)).assertIsDisplayed()
         composeRule.onNodeWithTag("two-pane-start").assertExists()
+    }
+
+    @Test
+    fun backButtonMatchesTopBarIconButtonGeometryAndSymmetry() {
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = NostosSpacing.screen),
+                ) {
+                    BackButton(onClick = {})
+                    Spacer(Modifier.weight(1f))
+                    NostosTopBarIconButton(
+                        painter = painterResource(R.drawable.ic_heart),
+                        contentDescription = strings.getString(R.string.book_favourite_add),
+                        onClick = {},
+                    )
+                }
+            }
+        }
+        val rootBounds = composeRule.onRoot().fetchSemanticsNode().boundsInRoot
+        val backNode =
+            composeRule
+                .onNodeWithContentDescription(strings.getString(R.string.action_back))
+                .assert(buttonMatcher())
+                .fetchSemanticsNode()
+        val heartNode =
+            composeRule
+                .onNodeWithContentDescription(strings.getString(R.string.book_favourite_add))
+                .assert(buttonMatcher())
+                .fetchSemanticsNode()
+        val backBounds = backNode.boundsInRoot
+        val heartBounds = heartNode.boundsInRoot
+        assertEquals("BackButton must be square like NostosTopBarIconButton", backBounds.height, backBounds.width, 0.5f)
+        assertEquals("BackButton width must match NostosTopBarIconButton", heartBounds.width, backBounds.width, 0.5f)
+        assertEquals("BackButton height must match NostosTopBarIconButton", heartBounds.height, backBounds.height, 0.5f)
+        assertEquals(
+            "BackButton left edge inset must mirror trailing NostosTopBarIconButton right edge inset",
+            rootBounds.right - heartBounds.right,
+            backBounds.left - rootBounds.left,
+            0.5f,
+        )
     }
 }

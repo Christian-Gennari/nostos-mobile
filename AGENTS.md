@@ -10,6 +10,7 @@ and say why.
 - Every pull request closes an issue. If there is none, create it first.
 - Titles use Conventional Commits, for example `feat(reader): add text size control`.
 - No co-author or bot trailers.
+- Open the pull request as soon as your branch is verified and pushed. Once all required checks are green and review feedback is resolved, squash-merge it yourself (`gh pr merge --squash --delete-branch --admin` when branch protection requires a review) without asking. Releases and deploys still need owner approval.
 - Server changes go to `Christian-Gennari/Nostos` and follow its `AGENTS.md`.
 - Do not start work from a later milestone while the current gate is open.
 

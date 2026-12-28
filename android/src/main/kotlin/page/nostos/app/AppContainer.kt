@@ -517,7 +517,6 @@ class AppContainer(
                 library = libraryRepository,
                 audio = audioRepository,
                 progress = progressRepository,
-                annotations = annotationRepository,
                 preferences = playbackPreferencesStore,
                 tokenProvider = { tokenStore.load() },
                 originProvider = { sessionStore.state.value?.origin },

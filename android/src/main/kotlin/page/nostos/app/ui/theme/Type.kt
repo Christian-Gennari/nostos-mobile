@@ -260,6 +260,23 @@ object NostosType {
             lineHeight = 23.sp,
             letterSpacing = (-0.005).em,
         )
+
+    /** Detail copy with tabular numerals for clocks, chapter timestamps and page counts. */
+    val tabularDetail: TextStyle =
+        detailMuted.copy(
+            fontFeatureSettings = "tnum",
+        )
+
+    /** Compact numeric interval inside the rewind and forward skip arrows. */
+    val playerSkipBadge: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 8.sp,
+            lineHeight = 9.sp,
+            letterSpacing = (-0.02).em,
+            fontFeatureSettings = "tnum",
+        )
 }
 
 internal val NostosTypography =

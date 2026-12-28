@@ -44,7 +44,6 @@ import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosMenuSeparator
-import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -78,7 +77,7 @@ internal fun ReaderListenButton(
         stringResource(
             if (active) R.string.reader_topbar_stop_listening else R.string.reader_topbar_listen,
         )
-    NostosTopBarIconButton(
+    NostosIconButton(
         painter = painterResource(R.drawable.ic_headphones),
         contentDescription = label,
         onClick = {
@@ -90,7 +89,6 @@ internal fun ReaderListenButton(
             }
         },
         tint = if (active) colors.accent else colors.text,
-        inset = NostosSpacing.medium,
         modifier = Modifier.testTag("reader-listen"),
     )
 }

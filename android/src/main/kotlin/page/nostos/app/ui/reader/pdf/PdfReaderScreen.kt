@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -78,6 +80,7 @@ import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMenuLabel
 import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosMultilineField
+import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSheet
 import page.nostos.app.ui.components.NostosTextAction
@@ -92,6 +95,7 @@ import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAlongBar
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReadAloudBar
+import page.nostos.app.ui.reader.ReaderIconAction
 import page.nostos.app.ui.reader.ReaderListenButton
 import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.ReaderStepper
@@ -381,6 +385,8 @@ private fun PdfReaderChrome(
             pairedAudiobooks(state.bookId, state.editions)
         }
     val canListenAlong = readAlongEnabled && audiobooks.isNotEmpty()
+    val selection = state.selection
+    val showSelectionBar = selection != null && state.editor == null
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
@@ -400,6 +406,14 @@ private fun PdfReaderChrome(
                 hasOtherEditions = hasOtherEditions,
                 onOpenSwitchEdition = { showSwitchEdition = true },
             )
+        },
+        bottomBar = {
+            if (!showSelectionBar) {
+                PdfReaderBottomBar(
+                    state = state,
+                    actions = actions,
+                )
+            }
         },
     ) { padding ->
         Box(
@@ -427,8 +441,6 @@ private fun PdfReaderChrome(
             if (state.webError) {
                 PdfWebErrorOverlay(onRetry = actions.retryWeb)
             }
-            val selection = state.selection
-            val showSelectionBar = selection != null && state.editor == null
             val topSelection = selection?.takeIf { showSelectionBar && it.preferTop }
             val bottomSelection = selection?.takeIf { showSelectionBar && !it.preferTop }
             Column(
@@ -614,7 +626,7 @@ private fun PdfReaderTopBar(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = NostosSizes.topBarHeight)
-                    .padding(start = NostosSpacing.screen, end = NostosSpacing.xSmall),
+                    .padding(horizontal = NostosSpacing.screen),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackButton(onClick = actions.back)
@@ -633,7 +645,7 @@ private fun PdfReaderTopBar(
                     Modifier
                         .weight(1f)
                         .heightIn(min = NostosSizes.touchTarget)
-                        .padding(start = NostosSpacing.xSmall)
+                        .padding(start = NostosSpacing.xSmall, end = NostosSpacing.small)
                         .clickable(
                             role = Role.Button,
                             onClickLabel = stringResource(R.string.pdf_go_to_page_action),
@@ -644,7 +656,7 @@ private fun PdfReaderTopBar(
                 Text(
                     text = state.title,
                     modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleMedium,
+                    style = NostosType.cardTitle,
                     color = colors.text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -652,162 +664,201 @@ private fun PdfReaderTopBar(
                 Text(
                     text = pageLabel,
                     modifier = Modifier.semantics { role = Role.Button },
-                    style = NostosType.detailMuted,
+                    style = NostosType.tabularDetail,
                     color = colors.muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            ReaderListenButton(
-                readAlongState = readAlongState,
-                readAlongActions = readAlongActions,
-                readAloudState = readAloudState,
-                readAloudActions = readAloudActions,
-                canListenAlong = canListenAlong,
-                audiobooks = audiobooks,
-                onListenAlong = onListenAlong,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_text_aa),
-                contentDescription = stringResource(R.string.pdf_view_settings_action),
-                onClick = actions.openViewSettings,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_list),
-                contentDescription = stringResource(R.string.pdf_contents_action),
-                onClick = actions.openContents,
-            )
-            NostosIconButton(
-                painter = painterResource(R.drawable.ic_notebook),
-                contentDescription = stringResource(R.string.pdf_notes_action),
-                onClick = actions.openNotes,
-            )
-            Box {
-                NostosIconButton(
-                    painter = painterResource(R.drawable.ic_more_vertical),
-                    contentDescription = stringResource(R.string.pdf_more_actions),
-                    onClick = { menuExpanded = true },
-                    tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
+            Row(
+                modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReaderListenButton(
+                    readAlongState = readAlongState,
+                    readAlongActions = readAlongActions,
+                    readAloudState = readAloudState,
+                    readAloudActions = readAloudActions,
+                    canListenAlong = canListenAlong,
+                    audiobooks = audiobooks,
+                    onListenAlong = onListenAlong,
                 )
-                NostosMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    NostosMenuItem(
-                        text = stringResource(R.string.pdf_go_to_page_action),
-                        onClick = {
-                            menuExpanded = false
-                            actions.openGoToPage()
-                        },
+                Box {
+                    NostosIconButton(
+                        painter = painterResource(R.drawable.ic_more_vertical),
+                        contentDescription = stringResource(R.string.pdf_more_actions),
+                        onClick = { menuExpanded = true },
+                        tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
                     )
-                    NostosMenuItem(
-                        text = stringResource(R.string.pdf_page_note_action),
-                        onClick = {
-                            menuExpanded = false
-                            actions.openPageNoteEditor()
-                        },
-                    )
-                    NostosMenuItem(
-                        text =
-                            stringResource(
-                                if (state.passageMark != null) {
-                                    R.string.reader_passage_here_complete
-                                } else {
-                                    R.string.reader_passage_here_mark
-                                },
-                            ),
-                        onClick = {
-                            menuExpanded = false
-                            actions.markPassageHere()
-                        },
-                    )
-                    NostosMenuItem(
-                        text =
-                            stringResource(
-                                if (state.darkReading) {
-                                    R.string.pdf_light_reading_action
-                                } else {
-                                    R.string.pdf_dark_reading_action
-                                },
-                            ),
-                        selected = state.darkReading,
-                        onClick = {
-                            menuExpanded = false
-                            actions.toggleDarkReading()
-                        },
-                    )
-                    NostosMenuItem(
-                        text = stringResource(R.string.pdf_single_page_action),
-                        selected = state.singlePage,
-                        onClick = {
-                            menuExpanded = false
-                            actions.toggleSinglePage()
-                        },
-                    )
-                    if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
-                        NostosMenuSeparator()
-                        NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
-                        if (readAlongState.active) {
-                            NostosMenuItem(
-                                text = stringResource(R.string.reader_more_stop_listening_along),
-                                painter = painterResource(R.drawable.ic_stop),
-                                onClick = {
-                                    menuExpanded = false
-                                    readAlongActions.onStop()
-                                },
-                            )
-                        } else if (readAloudState.active) {
-                            NostosMenuItem(
-                                text = stringResource(R.string.reader_more_stop_read_aloud),
-                                painter = painterResource(R.drawable.ic_stop),
-                                onClick = {
-                                    menuExpanded = false
-                                    readAloudActions.onStop()
-                                },
-                            )
-                        } else {
-                            val listenHint =
-                                when {
-                                    canListenAlong && readAloudState.available -> {
-                                        stringResource(R.string.reader_more_listen_paired_hint)
-                                    }
+                    NostosMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
+                        NostosMenuLabel(text = stringResource(R.string.pdf_more_page_section))
+                        NostosMenuItem(
+                            text = stringResource(R.string.pdf_go_to_page_action),
+                            painter = painterResource(R.drawable.ic_arrow_right),
+                            onClick = {
+                                menuExpanded = false
+                                actions.openGoToPage()
+                            },
+                        )
+                        NostosMenuItem(
+                            text = stringResource(R.string.pdf_page_note_action),
+                            painter = painterResource(R.drawable.ic_clip),
+                            onClick = {
+                                menuExpanded = false
+                                actions.openPageNoteEditor()
+                            },
+                        )
+                        NostosMenuItem(
+                            text =
+                                stringResource(
+                                    if (state.passageMark != null) {
+                                        R.string.reader_passage_here_complete
+                                    } else {
+                                        R.string.reader_passage_here_mark
+                                    },
+                                ),
+                            painter = painterResource(R.drawable.ic_passage),
+                            onClick = {
+                                menuExpanded = false
+                                actions.markPassageHere()
+                            },
+                        )
+                        if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
+                            NostosMenuSeparator()
+                            NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
+                            if (readAlongState.active) {
+                                NostosMenuItem(
+                                    text = stringResource(R.string.reader_more_stop_listening_along),
+                                    painter = painterResource(R.drawable.ic_stop),
+                                    onClick = {
+                                        menuExpanded = false
+                                        readAlongActions.onStop()
+                                    },
+                                )
+                            } else if (readAloudState.active) {
+                                NostosMenuItem(
+                                    text = stringResource(R.string.reader_more_stop_read_aloud),
+                                    painter = painterResource(R.drawable.ic_stop),
+                                    onClick = {
+                                        menuExpanded = false
+                                        readAloudActions.onStop()
+                                    },
+                                )
+                            } else {
+                                val listenHint =
+                                    when {
+                                        canListenAlong && readAloudState.available -> {
+                                            stringResource(R.string.reader_more_listen_paired_hint)
+                                        }
 
-                                    canListenAlong -> {
-                                        stringResource(R.string.reader_more_listen_paired_only_hint)
-                                    }
+                                        canListenAlong -> {
+                                            stringResource(R.string.reader_more_listen_paired_only_hint)
+                                        }
 
-                                    else -> {
-                                        stringResource(R.string.reader_more_listen_hint)
+                                        else -> {
+                                            stringResource(R.string.reader_more_listen_hint)
+                                        }
                                     }
-                                }
+                                NostosMenuItem(
+                                    text = stringResource(R.string.reader_more_listen),
+                                    hint = listenHint,
+                                    painter = painterResource(R.drawable.ic_headphones),
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenListen()
+                                    },
+                                )
+                            }
+                        }
+                        if (hasOtherEditions) {
+                            NostosMenuSeparator()
+                            NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
                             NostosMenuItem(
-                                text = stringResource(R.string.reader_more_listen),
-                                hint = listenHint,
-                                painter = painterResource(R.drawable.ic_headphones),
+                                text = stringResource(R.string.switch_edition_title),
+                                hint = stringResource(R.string.reader_more_switch_pdf_hint),
+                                painter = painterResource(R.drawable.ic_arrow_square_out),
                                 onClick = {
                                     menuExpanded = false
-                                    onOpenListen()
+                                    onOpenSwitchEdition()
                                 },
                             )
                         }
-                    }
-                    if (hasOtherEditions) {
-                        NostosMenuSeparator()
-                        NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
-                        NostosMenuItem(
-                            text = stringResource(R.string.switch_edition_title),
-                            hint = stringResource(R.string.reader_more_switch_pdf_hint),
-                            painter = painterResource(R.drawable.ic_arrow_square_out),
-                            onClick = {
-                                menuExpanded = false
-                                onOpenSwitchEdition()
-                            },
-                        )
                     }
                 }
             }
         }
         LineDivider()
+    }
+}
+
+@Composable
+private fun PdfReaderBottomBar(
+    state: PdfReaderUiState,
+    actions: PdfReaderActions,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    val progressDesc = stringResource(R.string.reader_progress_description)
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .background(colors.surface)
+                .navigationBarsPadding(),
+    ) {
+        LineDivider()
+        Column(modifier = Modifier.padding(horizontal = NostosSpacing.screen)) {
+            if (state.numPages > 0) {
+                val progress =
+                    (state.currentPage.coerceIn(1, state.numPages).toFloat() / state.numPages.toFloat())
+                        .coerceIn(0f, 1f)
+                NostosProgressBar(
+                    progress = progress,
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = NostosSpacing.small)
+                            .semantics { contentDescription = progressDesc },
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = NostosSpacing.xSmall),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_list),
+                    label = stringResource(R.string.reader_chrome_contents),
+                    contentDescription = stringResource(R.string.pdf_contents_action),
+                    onClick = actions.openContents,
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_notebook),
+                    label = stringResource(R.string.reader_chrome_notes),
+                    contentDescription = stringResource(R.string.pdf_notes_action),
+                    showBadge = state.highlights.isNotEmpty(),
+                    onClick = actions.openNotes,
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_sparkle_filled),
+                    label = stringResource(R.string.reader_chrome_ask),
+                    onClick = actions.askNostos,
+                    accent = true,
+                    modifier = Modifier.weight(1f),
+                )
+                ReaderIconAction(
+                    painter = painterResource(R.drawable.ic_text_aa),
+                    label = stringResource(R.string.pdf_chrome_view),
+                    contentDescription = stringResource(R.string.pdf_view_settings_action),
+                    onClick = actions.openViewSettings,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 
@@ -1234,11 +1285,9 @@ private fun PdfNotesSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xScreen),
         ) {
-            Text(
-                text = stringResource(R.string.pdf_notes_title),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
+            ReaderSheetHeader(
+                title = stringResource(R.string.pdf_notes_title),
+                onClose = actions.closeNotes,
             )
             if (highlights.isEmpty()) {
                 Text(
@@ -1379,11 +1428,9 @@ private fun PdfContentsSheet(
                     .padding(horizontal = NostosSpacing.screen)
                     .padding(bottom = NostosSpacing.xScreen),
         ) {
-            Text(
-                text = stringResource(R.string.pdf_contents_title),
-                modifier = Modifier.semantics { heading() },
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.text,
+            ReaderSheetHeader(
+                title = stringResource(R.string.pdf_contents_title),
+                onClose = actions.closeContents,
             )
             if (outline.isEmpty()) {
                 Text(
@@ -1535,6 +1582,16 @@ private fun PdfViewSettingsSheet(
             ReaderSheetHeader(
                 title = stringResource(R.string.pdf_view_settings_title),
                 onClose = actions.closeViewSettings,
+            )
+            PdfSettingsLabel(stringResource(R.string.reader_theme_title))
+            NostosSegmented(
+                options =
+                    listOf(
+                        false to stringResource(R.string.reader_theme_light),
+                        true to stringResource(R.string.reader_theme_dark),
+                    ),
+                selected = state.darkReading,
+                onSelect = { dark -> if (dark != state.darkReading) actions.toggleDarkReading() },
             )
             PdfSettingsLabel(stringResource(R.string.pdf_settings_reading_mode))
             NostosSegmented(
