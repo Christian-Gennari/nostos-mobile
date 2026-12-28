@@ -2,15 +2,20 @@ package page.nostos.app.ui.reader
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,15 +28,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.readalong.READ_ALONG_RATES
 import page.nostos.app.readalong.ReadAlongNotice
@@ -349,7 +360,6 @@ private fun ReadAlongErrorLine(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReadAlongDetachedPill(
     state: ReadAlongUiState,
@@ -360,32 +370,95 @@ private fun ReadAlongDetachedPill(
     val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
     val shape = if (largeText) RoundedCornerShape(NostosSizes.sheetCorner) else RoundedCornerShape(percent = 50)
     val label = stringResource(R.string.read_along_detached_label)
-    FlowRow(
+    val capsule =
+        Modifier
+            .shadow(ReaderSizes.readAlongCapsuleShadow, shape)
+            .background(colors.surface, shape)
+            .border(NostosSpacing.hairline, colors.border, shape)
+            .clip(shape)
+            .semantics { contentDescription = label }
+            .testTag("read-along-detached")
+    val returnLabel = stringResource(R.string.read_along_return_to_audio)
+    val playLabel = stringResource(R.string.read_along_play_from_here)
+    if (largeText) {
+        Column(modifier = capsule.width(IntrinsicSize.Max)) {
+            ReadAlongDetachedAction(
+                text = returnLabel,
+                icon = painterResource(R.drawable.ic_headphones),
+                primary = true,
+                enabled = true,
+                onClick = onReturnToAudio,
+                modifier = Modifier.fillMaxWidth().testTag("read-along-return-to-audio"),
+            )
+            ReadAlongDetachedAction(
+                text = playLabel,
+                icon = painterResource(R.drawable.ic_play),
+                primary = false,
+                enabled = !state.matching,
+                onClick = onPlayFromHere,
+                modifier = Modifier.fillMaxWidth().testTag("read-along-play-from-here"),
+            )
+        }
+    } else {
+        Row(modifier = capsule, verticalAlignment = Alignment.CenterVertically) {
+            ReadAlongDetachedAction(
+                text = returnLabel,
+                icon = painterResource(R.drawable.ic_headphones),
+                primary = true,
+                enabled = true,
+                onClick = onReturnToAudio,
+                modifier = Modifier.testTag("read-along-return-to-audio"),
+            )
+            ReadAlongDetachedAction(
+                text = playLabel,
+                icon = painterResource(R.drawable.ic_play),
+                primary = false,
+                enabled = !state.matching,
+                onClick = onPlayFromHere,
+                modifier = Modifier.testTag("read-along-play-from-here"),
+            )
+        }
+    }
+}
+
+/**
+ * One segment of the detached capsule: flat fill instead of a nested button,
+ * so the two actions share one hairline surface and stay slim over page text.
+ */
+@Composable
+private fun ReadAlongDetachedAction(
+    text: String,
+    icon: Painter,
+    primary: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = NostosTheme.colors
+    val contentColor = if (primary) colors.text else colors.muted
+    Row(
         modifier =
-            Modifier
-                .shadow(ReaderSizes.readAloudNoticeShadow, shape)
-                .background(colors.surface, shape)
-                .border(NostosSpacing.hairline, colors.border, shape)
-                .padding(ReaderSizes.readAloudBarPaddingVertical)
-                .semantics { contentDescription = label }
-                .testTag("read-along-detached"),
-        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-        verticalArrangement = Arrangement.Center,
+            modifier
+                .alpha(if (enabled) 1f else 0.5f)
+                .heightIn(min = ReaderSizes.readAlongCapsuleHeight)
+                .background(if (primary) colors.surfaceAlt else Color.Transparent)
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .padding(horizontal = ReaderSizes.readAlongCapsulePaddingHorizontal),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall, Alignment.CenterHorizontally),
     ) {
-        NostosCompactButton(
-            text = stringResource(R.string.read_along_return_to_audio),
-            onClick = onReturnToAudio,
-            style = NostosButtonStyle.Primary,
-            shape = CircleShape,
-            modifier = Modifier.testTag("read-along-return-to-audio"),
+        Icon(
+            painter = icon,
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.iconTiny),
+            tint = contentColor,
         )
-        NostosCompactButton(
-            text = stringResource(R.string.read_along_play_from_here),
-            onClick = onPlayFromHere,
-            style = NostosButtonStyle.Outline,
-            shape = CircleShape,
-            enabled = !state.matching,
-            modifier = Modifier.testTag("read-along-play-from-here"),
+        Text(
+            text = text,
+            style = NostosType.buttonCompact,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
