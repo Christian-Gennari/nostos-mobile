@@ -53,6 +53,9 @@ object ReaderSizes {
     // Listen while reading paired audiobook row trail and read-along bar.
     val readAlongRowTrail = NostosSizes.choiceIconSize
     val readAlongInlineFullPlayerWidth = 368.dp
+    val readAlongCapsuleHeight = 44.dp
+    val readAlongCapsulePaddingHorizontal = 14.dp
+    val readAlongCapsuleShadow = 2.dp
 
     // Persistent lookup bar and place-moved undo bar.
     val lookupBarMaxWidth = NostosSizes.dialogMaxWidth
