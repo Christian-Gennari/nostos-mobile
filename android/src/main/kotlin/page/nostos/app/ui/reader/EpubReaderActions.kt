@@ -58,4 +58,5 @@ class EpubReaderActions(
     val onChooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
     val onOpenEditionWhereLeft: (String) -> Unit = {},
     val onListenAlong: (String) -> Unit = {},
+    val lookupActions: ReaderLookupActions = ReaderLookupActions(),
 )

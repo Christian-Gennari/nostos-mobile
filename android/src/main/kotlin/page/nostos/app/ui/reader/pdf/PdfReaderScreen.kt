@@ -97,6 +97,9 @@ import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReadAloudBar
 import page.nostos.app.ui.reader.ReaderIconAction
 import page.nostos.app.ui.reader.ReaderListenButton
+import page.nostos.app.ui.reader.ReaderLookupActions
+import page.nostos.app.ui.reader.ReaderLookupBar
+import page.nostos.app.ui.reader.ReaderReadAgainDialog
 import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.ReaderStepper
 import page.nostos.app.ui.reader.RepinPill
@@ -172,6 +175,7 @@ data class PdfReaderActions(
     val chooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
     val openEditionWhereLeft: (String) -> Unit = {},
     val listenAlong: (String) -> Unit = {},
+    val lookupActions: ReaderLookupActions = ReaderLookupActions(),
 )
 
 /**
@@ -408,11 +412,29 @@ private fun PdfReaderChrome(
             )
         },
         bottomBar = {
-            if (!showSelectionBar) {
-                PdfReaderBottomBar(
-                    state = state,
-                    actions = actions,
-                )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                if (state.lookup.isActive ||
+                    state.lookup.moveUndo != null ||
+                    state.lookup.resumeOfferVisible
+                ) {
+                    ReaderLookupBar(
+                        lookup = state.lookup,
+                        actions = actions.lookupActions,
+                        modifier =
+                            Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(
+                                    horizontal = NostosSpacing.small,
+                                    vertical = NostosSpacing.xSmall,
+                                ),
+                    )
+                }
+                if (!showSelectionBar) {
+                    PdfReaderBottomBar(
+                        state = state,
+                        actions = actions,
+                    )
+                }
             }
         },
     ) { padding ->
@@ -452,8 +474,10 @@ private fun PdfReaderChrome(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
             ) {
-                state.remoteOffer?.let { offer ->
-                    PdfRemoteOfferBanner(offer = offer, actions = actions)
+                if (!state.lookup.isActive) {
+                    state.remoteOffer?.let { offer ->
+                        PdfRemoteOfferBanner(offer = offer, actions = actions)
+                    }
                 }
                 state.notice?.let { notice ->
                     PdfNoticeBanner(notice = notice, onDismiss = actions.dismissNotice)
@@ -595,6 +619,11 @@ private fun PdfReaderChrome(
             onDismiss = { showSwitchEdition = false },
         )
     }
+    ReaderReadAgainDialog(
+        visible = state.lookup.readAgainConfirmPending,
+        onConfirm = actions.lookupActions.onConfirmReadAgain,
+        onDismiss = actions.lookupActions.onCancelReadAgain,
+    )
 }
 
 @Composable

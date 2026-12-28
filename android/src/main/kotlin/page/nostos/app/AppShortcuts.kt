@@ -21,6 +21,8 @@ sealed interface AppLaunchTarget {
         val bookId: String,
         val format: String?,
         val openReader: Boolean,
+        val openIntent: page.nostos.app.ui.reader.ReaderOpenIntent =
+            page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
     ) : AppLaunchTarget
 }
 
@@ -57,6 +59,12 @@ object AppShortcuts {
         format: String? = null,
         downloaded: Boolean = false,
         annotationId: String? = null,
+        openIntent: page.nostos.app.ui.reader.ReaderOpenIntent =
+            if (annotationId != null) {
+                page.nostos.app.ui.reader.ReaderOpenIntent.LOOKUP
+            } else {
+                page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE
+            },
     ): Intent =
         Intent(context, MainActivity::class.java)
             .setAction(ACTION_CONTINUE_READING)
@@ -64,6 +72,7 @@ object AppShortcuts {
             .putExtra(EXTRA_FORMAT, format)
             .putExtra(EXTRA_OPEN_READER, downloaded && ReaderLauncher.isSupportedFormat(format))
             .putExtra(ReaderLauncher.EXTRA_ANNOTATION_ID, annotationId)
+            .putExtra(ReaderLauncher.EXTRA_OPEN_INTENT, openIntent.wire)
             .addFlags(launchFlags())
 
     /** The dynamic "Continue: <Title>" shortcut for the current book. */
@@ -128,6 +137,7 @@ fun parseAppLaunchTarget(intent: Intent?): AppLaunchTarget {
                 bookId = bookId,
                 format = intent.getStringExtra(AppShortcuts.EXTRA_FORMAT),
                 openReader = intent.getBooleanExtra(AppShortcuts.EXTRA_OPEN_READER, false),
+                openIntent = ReaderLauncher.readOpenIntent(intent),
             )
         }
 

@@ -24,11 +24,25 @@ object EditionSwitchLauncher {
         container: AppContainer,
         sourceBookId: String,
         targetId: String,
+        openIntent: ReaderOpenIntent = ReaderOpenIntent.CONTINUE,
     ): SwitchEditionOutcome {
+        val lookup = openIntent == ReaderOpenIntent.LOOKUP
         val handoff =
-            container.continueInEdition(sourceBookId, targetId)
+            container.continueInEdition(sourceBookId, targetId, lookupMode = lookup)
                 ?: return SwitchEditionOutcome.PlaceNotFound
-        return if (openTarget(activity, container, handoff.targetBookId, handoff.targetType)) {
+        return if (
+            openTarget(
+                activity = activity,
+                container = container,
+                targetId = handoff.targetBookId,
+                targetType = handoff.targetType,
+                openIntent = openIntent,
+                lookup = lookup,
+                lookupLocator = handoff.locator,
+                lookupPercent = handoff.percent,
+                lookupPositionSeconds = handoff.positionSeconds,
+            )
+        ) {
             SwitchEditionOutcome.Opened
         } else {
             SwitchEditionOutcome.OpenFailed
@@ -40,9 +54,17 @@ object EditionSwitchLauncher {
         activity: Activity,
         container: AppContainer,
         targetId: String,
+        openIntent: ReaderOpenIntent = ReaderOpenIntent.CONTINUE,
     ) {
         val target = container.libraryRepository.book(targetId) ?: return
-        openTarget(activity, container, targetId, target.type)
+        openTarget(
+            activity = activity,
+            container = container,
+            targetId = targetId,
+            targetType = target.type,
+            openIntent = openIntent,
+            lookup = openIntent == ReaderOpenIntent.LOOKUP,
+        )
     }
 
     private suspend fun openTarget(
@@ -50,11 +72,20 @@ object EditionSwitchLauncher {
         container: AppContainer,
         targetId: String,
         targetType: BookType?,
+        openIntent: ReaderOpenIntent,
+        lookup: Boolean = false,
+        lookupLocator: String? = null,
+        lookupPercent: Double? = null,
+        lookupPositionSeconds: Double? = null,
     ): Boolean {
         val target = container.libraryRepository.book(targetId)
         val type = targetType ?: target?.type
         if (type == BookType.Audiobook) {
-            container.requestPlayer(targetId)
+            container.requestPlayer(
+                targetId,
+                openIntent,
+                startSeconds = if (lookup) lookupPositionSeconds else null,
+            )
             activity.startActivity(
                 Intent(activity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -65,7 +96,15 @@ object EditionSwitchLauncher {
         val format = target?.format
         val local = container.libraryRepository.localFile(targetId)
         if (target != null && local?.state == LocalFileState.Done && ReaderLauncher.isSupportedFormat(format)) {
-            val opened = ReaderLauncher.open(activity, targetId, format = format)
+            val opened =
+                ReaderLauncher.open(
+                    context = activity,
+                    bookId = targetId,
+                    format = format,
+                    openIntent = openIntent,
+                    lookupLocator = if (lookup) lookupLocator else null,
+                    lookupPercent = if (lookup) lookupPercent else null,
+                )
             if (opened) {
                 activity.finish()
                 return true
@@ -77,6 +116,7 @@ object EditionSwitchLauncher {
                 bookId = targetId,
                 format = format,
                 downloaded = false,
+                openIntent = openIntent,
             ),
         )
         activity.finish()

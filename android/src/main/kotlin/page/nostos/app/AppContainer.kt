@@ -58,6 +58,7 @@ import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsDownloadPreferences
 import page.nostos.app.data.SharedPrefsLibraryChoicesStore
+import page.nostos.app.data.SharedPrefsLookupResumeOfferStore
 import page.nostos.app.data.SharedPrefsPlaybackPreferencesStore
 import page.nostos.app.data.SharedPrefsReadAloudPreferencesStore
 import page.nostos.app.data.SharedPrefsReaderPreferencesStore
@@ -149,6 +150,13 @@ sealed interface LaunchState {
         val reconnect: ReconnectReason? = null,
     ) : LaunchState
 }
+
+/** A pending request to open the full audiobook player with a lookup or continue intent. */
+data class PendingPlayer(
+    val bookId: String,
+    val openIntent: page.nostos.app.ui.reader.ReaderOpenIntent = page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
+    val startSeconds: Double? = null,
+)
 
 /**
  * The single hand-wired object graph for the app: one application-wide
@@ -361,8 +369,8 @@ class AppContainer(
     private val mutableLaunchTarget = MutableStateFlow<AppLaunchTarget>(AppLaunchTarget.None)
     val launchTarget: StateFlow<AppLaunchTarget> = mutableLaunchTarget.asStateFlow()
 
-    private val mutablePendingPlayer = MutableStateFlow<String?>(null)
-    val pendingPlayer: StateFlow<String?> = mutablePendingPlayer.asStateFlow()
+    private val mutablePendingPlayer = MutableStateFlow<PendingPlayer?>(null)
+    val pendingPlayer: StateFlow<PendingPlayer?> = mutablePendingPlayer.asStateFlow()
 
     private val mutablePendingReadAlongAudio = MutableStateFlow<String?>(null)
 
@@ -383,8 +391,13 @@ class AppContainer(
     }
 
     /** Asks the app shell to open the audiobook player for [bookId]. */
-    fun requestPlayer(bookId: String) {
-        mutablePendingPlayer.value = bookId
+    fun requestPlayer(
+        bookId: String,
+        openIntent: page.nostos.app.ui.reader.ReaderOpenIntent =
+            page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
+        startSeconds: Double? = null,
+    ) {
+        mutablePendingPlayer.value = PendingPlayer(bookId, openIntent, startSeconds)
     }
 
     /** Marks the pending player screen as handled after navigation. */
@@ -522,6 +535,7 @@ class AppContainer(
                 originProvider = { sessionStore.state.value?.origin },
                 okHttpClient = okHttpClient,
                 onSyncNeeded = { scheduleSync() },
+                resumeOfferStore = SharedPrefsLookupResumeOfferStore(appContext),
             )
         clipPlayerController =
             ClipPlayerController(
@@ -1123,10 +1137,13 @@ class AppContainer(
     /**
      * Moves progress from one edition of a work to its sibling ebook or
      * audiobook and saves the mapped target position, queued for sync.
+     * In [lookupMode] the handoff is computed as a transient target place but
+     * the database, outbox and sync are left untouched.
      */
     suspend fun continueInEdition(
         sourceBookId: String,
         targetBookId: String,
+        lookupMode: Boolean = false,
     ): EditionHandoffTarget? {
         val source = libraryRepository.book(sourceBookId) ?: return null
         val target = libraryRepository.book(targetBookId) ?: return null
@@ -1172,13 +1189,15 @@ class AppContainer(
                     } else {
                         EditionHandoff.toAudiobook(target.id, percent, duration)
                     }
-                progressRepository.saveAudio(
-                    bookId = target.id,
-                    positionSeconds = handoff.positionSeconds ?: 0.0,
-                    durationSeconds = duration,
-                    readingStatus = ReadingStatus.Reading,
-                )
-                scheduleSync()
+                if (!lookupMode) {
+                    progressRepository.saveAudio(
+                        bookId = target.id,
+                        positionSeconds = handoff.positionSeconds ?: 0.0,
+                        durationSeconds = duration,
+                        readingStatus = ReadingStatus.Reading,
+                    )
+                    scheduleSync()
+                }
                 handoff
             }
 
@@ -1214,13 +1233,15 @@ class AppContainer(
                             fallbackPercent = fallbackPercent,
                         )
                     }
-                progressRepository.save(
-                    bookId = target.id,
-                    locator = handoff.locator,
-                    percent = handoff.percent,
-                    readingStatus = ReadingStatus.Reading,
-                )
-                scheduleSync()
+                if (!lookupMode) {
+                    progressRepository.save(
+                        bookId = target.id,
+                        locator = handoff.locator,
+                        percent = handoff.percent,
+                        readingStatus = ReadingStatus.Reading,
+                    )
+                    scheduleSync()
+                }
                 handoff
             }
 
@@ -1238,7 +1259,8 @@ class AppContainer(
     suspend fun openPairedEbookFromPlayer(
         audioBookId: String,
         targetBookId: String,
-    ): EditionHandoffTarget? = continueInEdition(audioBookId, targetBookId)
+        lookupMode: Boolean = false,
+    ): EditionHandoffTarget? = continueInEdition(audioBookId, targetBookId, lookupMode)
 
     private data class LocatedEbookPlacement(
         val locator: String,

@@ -73,4 +73,5 @@ data class BookRoute(
 data class PlayerRoute(
     val bookId: String? = null,
     val startSeconds: Double? = null,
+    val openIntent: String? = null,
 )

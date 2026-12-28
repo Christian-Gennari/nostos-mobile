@@ -436,6 +436,8 @@ data class ProgressEntryDto(
     val audioSeconds: Double? = null,
     @SerialName("playback_rate")
     val playbackRate: Double? = null,
+    /** Explicit "Read again" on a finished book; null when absent. */
+    val reopen: Boolean? = null,
 )
 
 @Serializable

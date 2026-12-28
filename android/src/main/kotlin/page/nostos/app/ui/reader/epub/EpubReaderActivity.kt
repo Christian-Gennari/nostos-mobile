@@ -80,6 +80,7 @@ import page.nostos.app.MainActivity
 import page.nostos.app.NostosApplication
 import page.nostos.app.R
 import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.data.SharedPrefsLookupResumeOfferStore
 import page.nostos.app.data.SharedPrefsPassageMarkStore
 import page.nostos.app.data.wrapWithAppLanguage
 import page.nostos.app.readalong.READ_ALONG_SKIP_SECONDS
@@ -93,6 +94,8 @@ import page.nostos.app.ui.reader.PixelBounds
 import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.reader.ReaderLookupActions
+import page.nostos.app.ui.reader.ReaderOpenIntent
 import page.nostos.app.ui.reader.ReadingStartMath
 import page.nostos.app.ui.reader.nostosColors
 import page.nostos.app.ui.reader.pageTurnForVolumeKey
@@ -105,6 +108,7 @@ import page.nostos.app.ui.theme.RosePen
 import page.nostos.app.ui.theme.SagePen
 import page.nostos.app.ui.theme.isDark
 import page.nostos.app.ui.util.simpleHtmlToText
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.readaloud.languageTagFromCatalogue
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
@@ -177,6 +181,32 @@ class EpubReaderActivity : FragmentActivity() {
                                 container.progressRepository.save(id, locator, percent)
                             }
                         },
+                        initialOpenIntent =
+                            if (ReaderLauncher.readOpenIntent(intent) == ReaderOpenIntent.LOOKUP) {
+                                LookupIntent.Lookup
+                            } else {
+                                LookupIntent.Continue
+                            },
+                        initialLookupLocator = ReaderLauncher.readLookupLocator(intent),
+                        initialLookupPercent = ReaderLauncher.readLookupPercent(intent),
+                        reopenProgress = { id, locator, percent ->
+                            container.runInAppScope {
+                                container.progressRepository.reopen(id, locator, percent)
+                            }
+                        },
+                        restoreProgress = { id, locator, percent, readingStatus, finishedAtMillis, reopenPending ->
+                            container.runInAppScope {
+                                container.progressRepository.restoreProgress(
+                                    bookId = id,
+                                    locator = locator,
+                                    percent = percent,
+                                    readingStatus = readingStatus,
+                                    finishedAtMillis = finishedAtMillis,
+                                    reopenPending = reopenPending,
+                                )
+                            }
+                        },
+                        resumeOfferStore = SharedPrefsLookupResumeOfferStore(applicationContext),
                         acceptRemote = { id ->
                             container.runInAppScope { container.progressRepository.acceptRemote(id) }
                         },
@@ -305,10 +335,15 @@ class EpubReaderActivity : FragmentActivity() {
                 onPrepareSync = { readAlongSession.prepareSync() },
                 onMatchPageToAudio = readAlongSession::matchPageToAudio,
                 onMatchAudioToPage = readAlongSession::matchAudioToPage,
-                onSelectEdition = readAlongSession::start,
+                onSelectEdition = { audioBookId ->
+                    readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
+                },
                 onOpenInPlayer = { openReadAlongInPlayer() },
                 onReturnToAudio = readAlongSession::returnToAudio,
-                onPlayFromHere = readAlongSession::playFromHere,
+                onPlayFromHere = {
+                    viewModel.readFromHereLookup()
+                    readAlongSession.playFromHere()
+                },
                 onStop = readAlongSession::stop,
                 onDismissNotice = readAlongSession::dismissNotice,
                 onRetryLoad = readAlongSession::retryLoad,
@@ -371,6 +406,7 @@ class EpubReaderActivity : FragmentActivity() {
                                         context = this@EpubReaderActivity,
                                         bookId = source.bookId,
                                         format = source.format,
+                                        openIntent = ReaderOpenIntent.LOOKUP,
                                     )
                                 }
                             },
@@ -445,6 +481,7 @@ class EpubReaderActivity : FragmentActivity() {
                     container = (application as NostosApplication).container,
                     sourceBookId = viewModel.state.value.bookId,
                     targetId = targetId,
+                    openIntent = currentLookupIntent(),
                 )
             },
             onOpenEditionWhereLeft = { targetId ->
@@ -453,18 +490,41 @@ class EpubReaderActivity : FragmentActivity() {
                         activity = this@EpubReaderActivity,
                         container = (application as NostosApplication).container,
                         targetId = targetId,
+                        openIntent = currentLookupIntent(),
                     )
                 }
             },
             onListenAlong = { audioBookId ->
-                (application as NostosApplication).container.readAlongSession.start(audioBookId)
+                (application as NostosApplication).container.readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
             },
+            lookupActions =
+                ReaderLookupActions(
+                    onGoBack = viewModel::goBackLookup,
+                    onReadFromHere = viewModel::readFromHereLookup,
+                    onUndo = viewModel::undoLookupMove,
+                    onDismissUndo = viewModel::dismissLookupMoveUndo,
+                    onRequestReadAgain = viewModel::requestReadAgainLookup,
+                    onCancelReadAgain = viewModel::cancelReadAgainLookup,
+                    onConfirmReadAgain = viewModel::confirmReadAgainLookup,
+                    onContinueResumeOffer = viewModel::continueResumeOffer,
+                    onDismissResumeOffer = viewModel::dismissResumeOffer,
+                ),
         )
+
+    private fun currentLookupIntent(): ReaderOpenIntent =
+        if (viewModel.state.value.lookup.isActive) {
+            ReaderOpenIntent.LOOKUP
+        } else {
+            ReaderOpenIntent.CONTINUE
+        }
+
+    private fun ReaderOpenIntent.toLookupIntent(): LookupIntent =
+        if (this == ReaderOpenIntent.LOOKUP) LookupIntent.Lookup else LookupIntent.Continue
 
     private fun openReadAlongInPlayer() {
         val container = (application as NostosApplication).container
         val audioBookId = container.readAlongSession.handoffToPlayer() ?: return
-        container.requestPlayer(audioBookId)
+        container.requestPlayer(audioBookId, currentLookupIntent())
         startActivity(
             Intent(this@EpubReaderActivity, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -475,9 +535,15 @@ class EpubReaderActivity : FragmentActivity() {
     private fun switchToAudio(audioEditionId: String) {
         val container = (application as NostosApplication).container
         val sourceBookId = intent.getStringExtra(ReaderLauncher.EXTRA_BOOK_ID).orEmpty()
+        val openIntent = currentLookupIntent()
+        val lookup = openIntent == ReaderOpenIntent.LOOKUP
         lifecycleScope.launch {
-            container.continueInEdition(sourceBookId, audioEditionId)
-            container.requestPlayer(audioEditionId)
+            val handoff = container.continueInEdition(sourceBookId, audioEditionId, lookupMode = lookup)
+            container.requestPlayer(
+                audioEditionId,
+                openIntent,
+                startSeconds = if (lookup) handoff?.positionSeconds else null,
+            )
             startActivity(
                 Intent(this@EpubReaderActivity, MainActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -673,7 +739,19 @@ class EpubReaderActivity : FragmentActivity() {
             readAlongReader = syncReader
             container.readAlongSession.attach(syncReader)
             container.consumePendingReadAlongAudio()?.let { audioId ->
-                container.readAlongSession.attachToPlaying(audioId)
+                container.readAlongSession.attachToPlaying(audioId, currentLookupIntent().toLookupIntent())
+            }
+            lifecycleScope.launch {
+                container.readAlongSession.state
+                    .map { it.detached && it.hasSyncCues }
+                    .distinctUntilChanged()
+                    .collect { detached ->
+                        if (detached) {
+                            viewModel.onReadAlongDetached()
+                        } else {
+                            viewModel.onReadAlongReturnedToAudio()
+                        }
+                    }
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -810,6 +888,7 @@ class EpubReaderActivity : FragmentActivity() {
                     viewModel.showFootnote(note)
                     return false
                 }
+                viewModel.onInternalLinkFollowed()
                 return true
             }
         }
@@ -961,7 +1040,7 @@ class EpubReaderActivity : FragmentActivity() {
                     null
                 }
             val percent = progressPercent(pub, locator)
-            viewModel.onLocationChanged(cfi, percent, href)
+            viewModel.onLocationChanged(cfi, percent, href, fromReadAloud = readAloudMoves > 0)
             val waiter = awaitChapter
             if (waiter != null && awaitChapterHref == normalized) {
                 awaitChapter = null

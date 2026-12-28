@@ -103,6 +103,36 @@ class WireFixturesTest {
     }
 
     @Test
+    fun progressEntryReopenIsOptionalAndSerializesWhenTrue() {
+        val dto =
+            ProgressEntryDto(
+                bookId = "019b6f3e-4444-7000-8000-000000000001",
+                locator = "epubcfi(/6/2!/4/2,/1:0)",
+                percent = 1.0,
+                readingStatus = "reading",
+                updatedAt = "2026-12-28T10:00:00Z",
+                reopen = true,
+            )
+        val json = NostosJson.encodeToString(ProgressEntryDto.serializer(), dto)
+        assertTrue(json.contains("\"reopen\":true"), json)
+        val decoded = NostosJson.decodeFromString(ProgressEntryDto.serializer(), json)
+        assertEquals(true, decoded.reopen)
+
+        val withoutReopen = dto.copy(reopen = null)
+        val plain = NostosJson.encodeToString(ProgressEntryDto.serializer(), withoutReopen)
+        assertTrue(!plain.contains("\"reopen\""), plain)
+        assertNull(NostosJson.decodeFromString(ProgressEntryDto.serializer(), plain).reopen)
+        assertEquals(
+            true,
+            NostosJson
+                .decodeFromString(
+                    ProgressEntryDto.serializer(),
+                    """{"book_id":"019b6f3e-4444-7000-8000-000000000001","updated_at":"2026-12-28T10:00:00Z","reopen":true}""",
+                ).reopen,
+        )
+    }
+
+    @Test
     fun libraryFixturesDecodeRevisionPagesAndCollections() {
         val revision =
             NostosJson.decodeFromString(LibraryRevisionResponse.serializer(), fixture("library_revision.json"))

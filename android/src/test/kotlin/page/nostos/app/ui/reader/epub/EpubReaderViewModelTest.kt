@@ -19,6 +19,7 @@ import org.readium.r2.shared.util.Url
 import org.readium.r2.shared.util.mediatype.MediaType
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import page.nostos.app.data.LookupResumeOfferStore
 import page.nostos.app.data.ReaderPreferencesStore
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
@@ -30,6 +31,8 @@ import page.nostos.app.ui.reader.ReaderPageMode
 import page.nostos.app.ui.reader.ReaderPreferences
 import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.ReaderTypeface
+import page.nostos.shared.lookup.LookupEntryStatus
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -74,6 +77,31 @@ class EpubReaderViewModelTest {
         }
     }
 
+    private class FakeResumeOfferStore : LookupResumeOfferStore {
+        val offers = mutableSetOf<String>()
+        val consumed = mutableSetOf<String>()
+
+        override fun hasOffer(bookId: String): Boolean = bookId in offers
+
+        override fun markOffer(bookId: String) {
+            if (bookId !in consumed) offers += bookId
+        }
+
+        override fun clearOffer(bookId: String) {
+            offers -= bookId
+            consumed += bookId
+        }
+    }
+
+    private data class RestoredProgress(
+        val bookId: String,
+        val locator: String,
+        val percent: Double,
+        val readingStatus: ReadingStatus,
+        val finishedAtMillis: Long?,
+        val reopenPending: Boolean,
+    )
+
     private class FakeReader {
         val detail = MutableStateFlow<BookDetail?>(SampleData.mobyDetail)
         val annotations = MutableStateFlow(SampleData.annotations.filter { it.bookId == SampleData.MOBY_ID })
@@ -90,6 +118,8 @@ class EpubReaderViewModelTest {
                 ),
             )
         val savedProgress = mutableListOf<Triple<String, String, Double>>()
+        val reopenedProgress = mutableListOf<Triple<String, String, Double>>()
+        val restoredProgress = mutableListOf<RestoredProgress>()
         val savedDrafts = mutableListOf<AnnotationDraft>()
         val deletedIds = mutableListOf<String>()
         val placedCalls = mutableListOf<Pair<String, PlacedState>>()
@@ -110,6 +140,10 @@ class EpubReaderViewModelTest {
             initialAnnotationId: String? = null,
             preferencesStore: ReaderPreferencesStore = InMemoryPreferencesStore(),
             passageMarkStore: PassageMarkStore = PassageMarkStore.None,
+            initialOpenIntent: LookupIntent = LookupIntent.Continue,
+            initialLookupLocator: String? = null,
+            initialLookupPercent: Double? = null,
+            resumeOfferStore: LookupResumeOfferStore = LookupResumeOfferStore.None,
         ): EpubReaderViewModel =
             EpubReaderViewModel(
                 bookId = SampleData.MOBY_ID,
@@ -170,6 +204,25 @@ class EpubReaderViewModelTest {
                 openBook = { id -> openedBooks += id },
                 closeBook = { id -> closedBooks += id },
                 scheduleSync = { syncs += 1 },
+                initialOpenIntent = initialOpenIntent,
+                initialLookupLocator = initialLookupLocator,
+                initialLookupPercent = initialLookupPercent,
+                reopenProgress = { id, locator, percent ->
+                    reopenedProgress += Triple(id, locator, percent)
+                },
+                restoreProgress = { id, locator, percent, readingStatus, finishedAtMillis, reopenPending ->
+                    restoredProgress +=
+                        RestoredProgress(
+                            bookId = id,
+                            locator = locator,
+                            percent = percent,
+                            readingStatus = readingStatus,
+                            finishedAtMillis = finishedAtMillis,
+                            reopenPending = reopenPending,
+                        )
+                    savedProgress += Triple(id, locator, percent)
+                },
+                resumeOfferStore = resumeOfferStore,
                 passageMarkStore = passageMarkStore,
                 repinAnnotation = {
                     id,
@@ -391,7 +444,7 @@ class EpubReaderViewModelTest {
 
             viewModel.flushPosition()
             runCurrent()
-            assertEquals(3, fake.savedProgress.size)
+            assertEquals("a clean saved position is not written again", 2, fake.savedProgress.size)
             assertEquals("epubcfi(/6/2!/4/4,/1:9)", fake.savedProgress.last().second)
 
             viewModel.onLocationChanged(null, 20.0, "ch2.xhtml")
@@ -1012,6 +1065,395 @@ class EpubReaderViewModelTest {
             assertFalse(missingVm.state.value.loading)
             missingVm.onOpenFailed()
             assertTrue(missingVm.state.value.error)
+        }
+    }
+
+    @Test
+    fun lookupFromANoteGatesAllProgressWritesAndGoBackWritesNothing() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel = fake.viewModel(initialAnnotationId = SampleData.ANNOTATION_ISHMAEL)
+            runCurrent()
+            val started = viewModel.state.value.lookup
+            assertTrue(started.isActive)
+            assertEquals(LookupEntryStatus.Started, started.active?.status)
+
+            viewModel.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 42.0, "ch2.xhtml")
+            viewModel.flushPosition()
+            runCurrent()
+            assertTrue("lookup must not save progress", fake.savedProgress.isEmpty())
+
+            viewModel.goBackLookup()
+            runCurrent()
+            val navigation = viewModel.state.value.navigation
+            assertNotNull(navigation)
+            assertEquals("epubcfi(/6/2!/4/2,/1:0)", navigation?.locatorString)
+            assertFalse(viewModel.state.value.lookup.isActive)
+            assertTrue("Go back writes zero progress", fake.savedProgress.isEmpty())
+        }
+    }
+
+    @Test
+    fun tocSearchInternalLinkAndHighlightJumpsEnterLookupAndReadFromHereUndoRestoresPlace() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.onLocationChanged("epubcfi(/6/4!/4/2,/1:0)", 12.0, "ch1.xhtml")
+            runCurrent()
+            assertEquals(1, fake.savedProgress.size)
+
+            viewModel.openTocEntry(EpubTocEntry("t2", "Chapter 2", "ch2.xhtml", 0, null))
+            assertTrue(viewModel.state.value.lookup.isActive)
+            viewModel.onLocationChanged("epubcfi(/6/6!/4/2,/1:0)", 25.0, "ch2.xhtml")
+            val tocNavigation = viewModel.state.value.navigation!!
+            viewModel.navigationHandled(tocNavigation.id)
+            viewModel.openSearchResult(
+                ReaderSearchResult(
+                    title = "Chapter 3",
+                    snippet = "found",
+                    locator =
+                        Locator(
+                            href = Url("ch3.xhtml")!!,
+                            mediaType = MediaType.XHTML,
+                            title = "Chapter 3",
+                        ),
+                ),
+            )
+            viewModel.onInternalLinkFollowed()
+            viewModel.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 35.0, "ch3.xhtml")
+            runCurrent()
+            assertEquals("lookup jumps keep the saved place untouched", 1, fake.savedProgress.size)
+
+            viewModel.readFromHereLookup()
+            runCurrent()
+            assertEquals(
+                Triple(SampleData.MOBY_ID, "epubcfi(/6/8!/4/2,/1:0)", 35.0),
+                fake.savedProgress.last(),
+            )
+            assertFalse(viewModel.state.value.lookup.isActive)
+            assertEquals(
+                "epubcfi(/6/4!/4/2,/1:0)",
+                viewModel.state.value.lookup.moveUndo
+                    ?.previousPlace
+                    ?.locator,
+            )
+
+            viewModel.undoLookupMove()
+            runCurrent()
+            assertEquals(
+                "epubcfi(/6/4!/4/2,/1:0)",
+                fake.savedProgress.last().second,
+            )
+            assertNull(viewModel.state.value.lookup.moveUndo)
+        }
+    }
+
+    @Test
+    fun finishedEditionShowsFinishedLookupAndReadAgainRequiresConfirmationThenReopens() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val detail = fake.detail.value!!
+            fake.detail.value =
+                detail.copy(
+                    book = detail.book.copy(readingStatus = ReadingStatus.Finished),
+                )
+            val storedProgress = fake.progress.value!!
+            fake.progress.value =
+                storedProgress.copy(
+                    locator = "epubcfi(/6/2!/4/2,/1:0)",
+                    percent = 100.0,
+                    readingStatus = ReadingStatus.Finished,
+                )
+            val viewModel = fake.viewModel()
+            runCurrent()
+            assertEquals(
+                LookupEntryStatus.Finished,
+                viewModel.state.value.lookup.active
+                    ?.status,
+            )
+
+            viewModel.confirmReadAgainLookup()
+            runCurrent()
+            assertTrue("Read again needs confirmation", fake.reopenedProgress.isEmpty())
+            assertTrue(fake.savedProgress.isEmpty())
+
+            viewModel.requestReadAgainLookup()
+            assertTrue(viewModel.state.value.lookup.readAgainConfirmPending)
+            viewModel.cancelReadAgainLookup()
+            assertFalse(viewModel.state.value.lookup.readAgainConfirmPending)
+
+            viewModel.requestReadAgainLookup()
+            viewModel.confirmReadAgainLookup()
+            runCurrent()
+            assertEquals(1, fake.reopenedProgress.size)
+            assertEquals(SampleData.MOBY_ID, fake.reopenedProgress.single().first)
+            assertFalse(viewModel.state.value.lookup.isActive)
+            assertEquals(1, fake.syncs)
+        }
+    }
+
+    @Test
+    fun sustainedLookupTurnsEmphasizeReadFromHereAndRecordAOnceOnlyResumeOffer() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val store = FakeResumeOfferStore()
+            val fake = FakeReader()
+            val viewModel = fake.viewModel(resumeOfferStore = store)
+            runCurrent()
+            viewModel.onInternalLinkFollowed()
+            assertTrue(viewModel.state.value.lookup.isActive)
+            viewModel.onLocationChanged("epubcfi(/6/4!/4/2,/1:0)", 20.0, "ch1.xhtml")
+            for (index in 1..5) {
+                viewModel.onLocationChanged(
+                    "epubcfi(/6/${4 + index * 2}!/4/2,/1:0)",
+                    30.0 + index * 5,
+                    "ch$index.xhtml",
+                )
+            }
+            assertTrue(viewModel.state.value.lookup.emphasizesReadFromHere)
+            viewModel.goBackLookup()
+            runCurrent()
+            assertTrue(store.hasOffer(SampleData.MOBY_ID))
+
+            val next = fake.viewModel(resumeOfferStore = store)
+            runCurrent()
+            assertTrue(next.state.value.lookup.resumeOfferVisible)
+            next.dismissResumeOffer()
+            assertFalse(next.state.value.lookup.resumeOfferVisible)
+            assertFalse(store.hasOffer(SampleData.MOBY_ID))
+
+            val later = fake.viewModel(resumeOfferStore = store)
+            runCurrent()
+            assertFalse(later.state.value.lookup.resumeOfferVisible)
+        }
+    }
+
+    @Test
+    fun readAlongDetachedEntersEbookLookupAndReturnToAudioEndsIt() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.onReadAlongDetached()
+            assertTrue(viewModel.state.value.lookup.isActive)
+            assertTrue(
+                viewModel.state.value.lookup.active
+                    ?.fromReadAlongDetached == true,
+            )
+            viewModel.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 40.0, "ch2.xhtml")
+            runCurrent()
+            assertTrue(fake.savedProgress.isEmpty())
+
+            viewModel.onReadAlongReturnedToAudio()
+            assertFalse(viewModel.state.value.lookup.isActive)
+        }
+    }
+
+    @Test
+    fun flushPositionWritesNothingAfterLookupGoBackOrAutoReturn() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fromNote = FakeReader()
+            val goBackVm = fromNote.viewModel(initialAnnotationId = SampleData.ANNOTATION_ISHMAEL)
+            runCurrent()
+            goBackVm.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 25.0, "ch2.xhtml")
+            goBackVm.goBackLookup()
+            goBackVm.flushPosition()
+            runCurrent()
+            assertTrue("Go back then flush writes zero progress", fromNote.savedProgress.isEmpty())
+
+            val autoReturn = FakeReader()
+            val autoVm = autoReturn.viewModel(initialAnnotationId = SampleData.ANNOTATION_ISHMAEL)
+            runCurrent()
+            autoVm.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 25.0, "ch2.xhtml")
+            autoVm.onLocationChanged("epubcfi(/6/2!/4/2,/1:0)", 8.0, "ch1.xhtml")
+            assertFalse(autoVm.state.value.lookup.isActive)
+            autoVm.flushPosition()
+            runCurrent()
+            assertTrue("auto-return then flush writes zero progress", autoReturn.savedProgress.isEmpty())
+        }
+    }
+
+    @Test
+    fun lookupUndoRestoresPriorReadingStatusFinishedDateAndReopenFlag() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val detail = fake.detail.value!!
+            fake.detail.value = detail.copy(book = detail.book.copy(finishedAtMillis = 123_456L))
+            fake.progress.value =
+                fake.progress.value!!.copy(
+                    locator = "epubcfi(/6/4!/4/2,/1:0)",
+                    percent = 12.0,
+                    readingStatus = ReadingStatus.Reading,
+                    reopenPending = true,
+                )
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.onInternalLinkFollowed()
+            viewModel.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 35.0, "ch2.xhtml")
+            viewModel.readFromHereLookup()
+            runCurrent()
+            viewModel.undoLookupMove()
+            runCurrent()
+            val restored = fake.restoredProgress.single()
+            assertEquals("epubcfi(/6/4!/4/2,/1:0)", restored.locator)
+            assertEquals(12.0, restored.percent, 0.0001)
+            assertEquals(ReadingStatus.Reading, restored.readingStatus)
+            assertEquals(123_456L, restored.finishedAtMillis)
+            assertTrue(restored.reopenPending)
+        }
+    }
+
+    @Test
+    fun lookupUndoOnANotStartedBookRestoresTheStartAndUnreadStatus() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val detail = fake.detail.value!!
+            fake.detail.value =
+                detail.copy(
+                    book =
+                        detail.book.copy(
+                            readingStatus = ReadingStatus.Unread,
+                            finishedAtMillis = null,
+                        ),
+                )
+            fake.progress.value = null
+            val viewModel = fake.viewModel(initialAnnotationId = SampleData.ANNOTATION_ISHMAEL)
+            runCurrent()
+            assertEquals(
+                LookupEntryStatus.NotStarted,
+                viewModel.state.value.lookup.active
+                    ?.status,
+            )
+            viewModel.onLocationChanged("epubcfi(/6/8!/4/2,/1:0)", 20.0, "ch2.xhtml")
+            viewModel.readFromHereLookup()
+            runCurrent()
+            assertEquals("epubcfi(/6/8!/4/2,/1:0)", fake.savedProgress.last().second)
+
+            viewModel.undoLookupMove()
+            runCurrent()
+            val restored = fake.restoredProgress.single()
+            assertEquals("", restored.locator)
+            assertEquals(0.0, restored.percent, 0.0001)
+            assertEquals(ReadingStatus.Unread, restored.readingStatus)
+            assertNull(restored.finishedAtMillis)
+            assertFalse(restored.reopenPending)
+            val navigation = viewModel.state.value.navigation
+            assertNotNull(navigation)
+            assertNull(navigation?.locatorString)
+            assertEquals(0.0, navigation?.percent ?: -1.0, 0.0001)
+        }
+    }
+
+    @Test
+    fun transientLookupTargetOpensThereWithoutMovingTheSavedPlace() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val target = "epubcfi(/6/8!/4/2,/1:0)"
+            val viewModel =
+                fake.viewModel(
+                    initialOpenIntent = LookupIntent.Lookup,
+                    initialLookupLocator = target,
+                    initialLookupPercent = 33.0,
+                )
+            runCurrent()
+            val start = viewModel.state.value.startPosition as EpubStartPosition.Ready
+            assertEquals(target, start.locator)
+            assertEquals(33.0, start.percent, 0.0001)
+            val active = viewModel.state.value.lookup.active
+            assertEquals("epubcfi(/6/2!/4/2,/1:0)", active?.savedPlace?.locator)
+            assertEquals(8.0, active?.savedPlace?.percent ?: 0.0, 0.0001)
+            viewModel.flushPosition()
+            runCurrent()
+            assertTrue(fake.savedProgress.isEmpty())
+        }
+    }
+
+    @Test
+    fun remoteOfferCannotBeAcceptedWhileLookupIsActive() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            fake.progress.value =
+                fake.progress.value!!.copy(
+                    remotePosition =
+                        RemotePosition(
+                            locator = "epubcfi(/6/8!/4/2,/1:0)",
+                            percent = 42.0,
+                            readingStatus = ReadingStatus.Reading,
+                            updatedAtMillis = SampleData.NOW_MILLIS + 5_000,
+                        ),
+                )
+            val viewModel = fake.viewModel(initialAnnotationId = SampleData.ANNOTATION_ISHMAEL)
+            runCurrent()
+            assertTrue(viewModel.state.value.lookup.isActive)
+            viewModel.jumpToRemoteOffer()
+            runCurrent()
+            assertEquals(0, fake.acceptedRemote)
+            assertNull(viewModel.state.value.navigation)
+            assertTrue(fake.savedProgress.isEmpty())
+        }
+    }
+
+    @Test
+    fun transientPercentOnlyLookupDoesNotFallbackToSavedCfi() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel =
+                fake.viewModel(
+                    initialOpenIntent = LookupIntent.Lookup,
+                    initialLookupLocator = "",
+                    initialLookupPercent = 45.0,
+                )
+            runCurrent()
+            val start = viewModel.state.value.startPosition as EpubStartPosition.Ready
+            assertNull(start.locator)
+            assertEquals(45.0, start.percent, 0.0001)
+            val active = viewModel.state.value.lookup.active
+            assertEquals("epubcfi(/6/2!/4/2,/1:0)", active?.savedPlace?.locator)
+            assertEquals(8.0, active?.savedPlace?.percent ?: 0.0, 0.0001)
+        }
+    }
+
+    @Test
+    fun undoAfterReadAgainRestoresFreshReadingStatusAndReopenPending() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val detail = fake.detail.value!!
+            fake.detail.value =
+                detail.copy(
+                    book =
+                        detail.book.copy(
+                            readingStatus = ReadingStatus.Finished,
+                            finishedAtMillis = SampleData.NOW_MILLIS - 10_000L,
+                        ),
+                )
+            fake.progress.value =
+                fake.progress.value!!.copy(
+                    readingStatus = ReadingStatus.Finished,
+                    locator = "epubcfi(/6/2!/4/2,/1:0)",
+                    percent = 100.0,
+                )
+            val viewModel = fake.viewModel()
+            runCurrent()
+            assertTrue(viewModel.state.value.lookup.isActive)
+
+            viewModel.requestReadAgainLookup()
+            viewModel.confirmReadAgainLookup()
+            runCurrent()
+            assertFalse(viewModel.state.value.lookup.isActive)
+
+            // Mid-session lookup jump -> Read from here -> Undo must restore Reading + reopenPending=true.
+            viewModel.onInternalLinkFollowed()
+            viewModel.onLocationChanged("epubcfi(/6/12!/4/2,/1:0)", 50.0, "ch3.xhtml")
+            runCurrent()
+            viewModel.readFromHereLookup()
+            runCurrent()
+            viewModel.undoLookupMove()
+            runCurrent()
+
+            val restored = fake.restoredProgress.last()
+            assertEquals(ReadingStatus.Reading, restored.readingStatus)
+            assertNull(restored.finishedAtMillis)
+            assertTrue(restored.reopenPending)
         }
     }
 }

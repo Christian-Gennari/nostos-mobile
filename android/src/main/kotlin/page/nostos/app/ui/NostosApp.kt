@@ -106,6 +106,8 @@ import page.nostos.app.ui.components.rememberReducedMotion
 import page.nostos.app.ui.discover.DiscoverScreen
 import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.reader.ReaderLauncher
+import page.nostos.app.ui.reader.ReaderLookupActions
+import page.nostos.app.ui.reader.ReaderOpenIntent
 import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.screens.book.BookPageUiActions
 import page.nostos.app.ui.screens.book.BookScreen
@@ -151,6 +153,7 @@ import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
 import page.nostos.shared.auth.AccountState
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
 import page.nostos.shared.protocol.AssistantSourceReferenceWire
 import page.nostos.shared.repository.BookType
@@ -254,7 +257,12 @@ private fun AppNavHost(
                 val openedReader =
                     target.openReader &&
                         ReaderLauncher.isSupportedFormat(target.format) &&
-                        ReaderLauncher.open(context, target.bookId, format = target.format)
+                        ReaderLauncher.open(
+                            context,
+                            target.bookId,
+                            format = target.format,
+                            openIntent = target.openIntent,
+                        )
                 if (!openedReader) {
                     navController.navigate(BookRoute(target.bookId)) { launchSingleTop = true }
                 }
@@ -263,9 +271,15 @@ private fun AppNavHost(
         container.consumeLaunchTarget()
     }
     LaunchedEffect(pendingPlayer, launchState) {
-        val bookId = pendingPlayer ?: return@LaunchedEffect
+        val pending = pendingPlayer ?: return@LaunchedEffect
         if (launchState !is LaunchState.Home) return@LaunchedEffect
-        navController.navigate(PlayerRoute(bookId)) { launchSingleTop = true }
+        navController.navigate(
+            PlayerRoute(
+                bookId = pending.bookId,
+                startSeconds = pending.startSeconds,
+                openIntent = pending.openIntent.wire,
+            ),
+        ) { launchSingleTop = true }
         container.consumePendingPlayer()
     }
     val session by container.sessionStore.state.collectAsStateWithLifecycle()
@@ -1061,19 +1075,45 @@ private fun AppNavHost(
                                 val context = LocalContext.current
                                 val viewModel: AudioPlayerViewModel = viewModel(factory = factory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
-                                LaunchedEffect(route.bookId, route.startSeconds) {
-                                    viewModel.open(route.bookId, route.startSeconds)
+                                LaunchedEffect(route.bookId, route.startSeconds, route.openIntent) {
+                                    viewModel.open(
+                                        route.bookId,
+                                        route.startSeconds,
+                                        if (ReaderOpenIntent.fromWire(route.openIntent) == ReaderOpenIntent.LOOKUP) {
+                                            LookupIntent.Lookup
+                                        } else {
+                                            LookupIntent.Continue
+                                        },
+                                    )
                                 }
 
-                                suspend fun openEbookEdition(targetId: String) {
+                                suspend fun openEbookEdition(
+                                    targetId: String,
+                                    lookupLocator: String? = null,
+                                    lookupPercent: Double? = null,
+                                ) {
                                     container.playerController.pause()
                                     val target = container.libraryRepository.book(targetId)
                                     val local = container.libraryRepository.localFile(targetId)
+                                    val lookup = state.player.lookup.isActive
+                                    val openIntent =
+                                        if (lookup) {
+                                            ReaderOpenIntent.LOOKUP
+                                        } else {
+                                            ReaderOpenIntent.CONTINUE
+                                        }
                                     if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
                                         target != null &&
                                         ReaderLauncher.isSupportedFormat(target.format)
                                     ) {
-                                        ReaderLauncher.open(context, targetId, format = target.format)
+                                        ReaderLauncher.open(
+                                            context,
+                                            targetId,
+                                            format = target.format,
+                                            openIntent = openIntent,
+                                            lookupLocator = if (lookup) lookupLocator else null,
+                                            lookupPercent = if (lookup) lookupPercent else null,
+                                        )
                                     } else {
                                         navController.navigate(BookRoute(targetId))
                                     }
@@ -1081,18 +1121,36 @@ private fun AppNavHost(
 
                                 suspend fun openPairedEbookFromPlayer(targetId: String) {
                                     val audioBookId = state.player.bookId ?: return
-                                    container.openPairedEbookFromPlayer(audioBookId, targetId) ?: return
+                                    val lookup = state.player.lookup.isActive
+                                    val handoff =
+                                        container.openPairedEbookFromPlayer(audioBookId, targetId, lookupMode = lookup)
+                                            ?: return
                                     val target = container.libraryRepository.book(targetId) ?: return
                                     val local = container.libraryRepository.localFile(targetId)
+                                    val openIntent =
+                                        if (lookup) {
+                                            ReaderOpenIntent.LOOKUP
+                                        } else {
+                                            ReaderOpenIntent.CONTINUE
+                                        }
                                     if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
                                         ReaderLauncher.isSupportedFormat(target.format)
                                     ) {
                                         container.requestReadAlongAttach(audioBookId)
-                                        if (!ReaderLauncher.open(context, targetId, format = target.format)) {
+                                        if (!ReaderLauncher.open(
+                                                context,
+                                                targetId,
+                                                format = target.format,
+                                                openIntent = openIntent,
+                                                lookupLocator = if (lookup) handoff.locator else null,
+                                                lookupPercent = if (lookup) handoff.percent else null,
+                                            )
+                                        ) {
                                             container.consumePendingReadAlongAudio()
                                             navController.navigate(BookRoute(targetId))
                                         }
                                     } else {
+                                        container.consumePendingReadAlongAudio()
                                         navController.navigate(BookRoute(targetId))
                                     }
                                 }
@@ -1123,8 +1181,15 @@ private fun AppNavHost(
                                         val sourceId = state.player.bookId
                                         if (sourceId != null) {
                                             scope.launch {
-                                                if (container.continueInEdition(sourceId, targetId) != null) {
-                                                    openEbookEdition(targetId)
+                                                val lookup = state.player.lookup.isActive
+                                                val handoff =
+                                                    container.continueInEdition(sourceId, targetId, lookupMode = lookup)
+                                                if (handoff != null) {
+                                                    openEbookEdition(
+                                                        targetId,
+                                                        lookupLocator = if (lookup) handoff.locator else null,
+                                                        lookupPercent = if (lookup) handoff.percent else null,
+                                                    )
                                                 }
                                             }
                                         }
@@ -1133,18 +1198,29 @@ private fun AppNavHost(
                                         val sourceId =
                                             state.player.bookId
                                                 ?: return@chooseEdition SwitchEditionOutcome.Failed
+                                        val lookup = state.player.lookup.isActive
                                         val handoff =
-                                            container.continueInEdition(sourceId, targetId)
+                                            container.continueInEdition(sourceId, targetId, lookupMode = lookup)
                                                 ?: return@chooseEdition SwitchEditionOutcome.PlaceNotFound
                                         if (handoff.targetType == BookType.Audiobook) {
                                             navController.navigate(
                                                 PlayerRoute(
                                                     bookId = handoff.targetBookId,
                                                     startSeconds = handoff.positionSeconds,
+                                                    openIntent =
+                                                        if (lookup) {
+                                                            ReaderOpenIntent.LOOKUP.wire
+                                                        } else {
+                                                            ReaderOpenIntent.CONTINUE.wire
+                                                        },
                                                 ),
                                             ) { launchSingleTop = true }
                                         } else {
-                                            openEbookEdition(targetId)
+                                            openEbookEdition(
+                                                targetId,
+                                                lookupLocator = if (lookup) handoff.locator else null,
+                                                lookupPercent = if (lookup) handoff.percent else null,
+                                            )
                                         }
                                         SwitchEditionOutcome.Opened
                                     },
@@ -1152,7 +1228,17 @@ private fun AppNavHost(
                                         scope.launch {
                                             val target = container.libraryRepository.book(targetId) ?: return@launch
                                             if (target.type == BookType.Audiobook) {
-                                                navController.navigate(PlayerRoute(bookId = targetId)) {
+                                                navController.navigate(
+                                                    PlayerRoute(
+                                                        bookId = targetId,
+                                                        openIntent =
+                                                            if (state.player.lookup.isActive) {
+                                                                ReaderOpenIntent.LOOKUP.wire
+                                                            } else {
+                                                                ReaderOpenIntent.CONTINUE.wire
+                                                            },
+                                                    ),
+                                                ) {
                                                     launchSingleTop = true
                                                 }
                                             } else {
@@ -1180,6 +1266,18 @@ private fun AppNavHost(
                                             scope.launch { openPairedEbookFromPlayer(targetId) }
                                         }
                                     },
+                                    lookupActions =
+                                        ReaderLookupActions(
+                                            onGoBack = viewModel::lookupGoBack,
+                                            onReadFromHere = viewModel::lookupReadFromHere,
+                                            onUndo = viewModel::lookupUndo,
+                                            onDismissUndo = viewModel::lookupDismissUndo,
+                                            onRequestReadAgain = viewModel::lookupRequestReadAgain,
+                                            onCancelReadAgain = viewModel::lookupCancelReadAgain,
+                                            onConfirmReadAgain = viewModel::lookupConfirmReadAgain,
+                                            onContinueResumeOffer = viewModel::lookupContinueResumeOffer,
+                                            onDismissResumeOffer = viewModel::lookupDismissResumeOffer,
+                                        ),
                                 )
                             }
 
@@ -1213,7 +1311,13 @@ private fun AppNavHost(
                                             entry.bookDownloaded &&
                                             ReaderLauncher.isSupportedFormat(entry.bookFormat)
                                         ) {
-                                            ReaderLauncher.open(context, bookId, annotationId, format = entry.bookFormat)
+                                            ReaderLauncher.open(
+                                                context,
+                                                bookId,
+                                                annotationId,
+                                                format = entry.bookFormat,
+                                                openIntent = ReaderOpenIntent.LOOKUP,
+                                            )
                                         } else {
                                             navController.navigate(BookRoute(bookId, annotationId))
                                         }
@@ -1310,7 +1414,13 @@ private fun AppNavHost(
                                                 result.bookDownloaded &&
                                                 ReaderLauncher.isSupportedFormat(result.bookFormat)
                                             ) {
-                                                ReaderLauncher.open(context, bookId, annotationId, format = result.bookFormat)
+                                                ReaderLauncher.open(
+                                                    context,
+                                                    bookId,
+                                                    annotationId,
+                                                    format = result.bookFormat,
+                                                    openIntent = ReaderOpenIntent.LOOKUP,
+                                                )
                                             } else {
                                                 navController.navigate(BookRoute(bookId, annotationId))
                                             }
@@ -1729,9 +1839,17 @@ private fun BookDestination(
             onRepin = { annotation ->
                 val book = state.detail?.book
                 if (book != null && ReaderLauncher.isSupportedFormat(book.format)) {
-                    ReaderLauncher.open(context, book.id, annotation.id, format = book.format)
+                    ReaderLauncher.open(
+                        context,
+                        book.id,
+                        annotation.id,
+                        format = book.format,
+                        openIntent = ReaderOpenIntent.LOOKUP,
+                    )
                 } else if (book != null) {
-                    navController.navigate(PlayerRoute(book.id))
+                    navController.navigate(
+                        PlayerRoute(bookId = book.id, openIntent = ReaderOpenIntent.LOOKUP.wire),
+                    )
                 }
             },
             showBack = showBack,

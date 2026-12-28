@@ -53,6 +53,11 @@ import page.nostos.app.ui.reader.epub.ReaderSelection
 import page.nostos.app.ui.reader.epub.ReaderSheet
 import page.nostos.app.ui.reader.epub.TopicSuggestion
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.lookup.ActiveLookup
+import page.nostos.shared.lookup.LookupEntryStatus
+import page.nostos.shared.lookup.LookupMedia
+import page.nostos.shared.lookup.LookupPlace
+import page.nostos.shared.lookup.LookupState
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.PlacedState
 
@@ -201,6 +206,31 @@ class EpubReaderOverlayTest {
             .performClick()
         assertEquals(1, dismissals)
         assertClickablesHaveRole()
+    }
+
+    @Test
+    fun remoteOfferBannerIsHiddenWhileLookupIsActive() {
+        var jumps = 0
+        val lookup =
+            LookupState(
+                active =
+                    ActiveLookup(
+                        status = LookupEntryStatus.Started,
+                        media = LookupMedia.Epub,
+                        savedPlace = LookupPlace("epubcfi(/6/2!/4/2,/1:0)", 8.0),
+                    ),
+            )
+        render(
+            baseState().copy(remotePercent = 42.0, lookup = lookup),
+            EpubReaderActions(onRemoteJump = { jumps += 1 }),
+        )
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_remote_ahead, 42))
+            .assertDoesNotExist()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.reader_remote_jump))
+            .assertDoesNotExist()
+        assertEquals(0, jumps)
     }
 
     @Test

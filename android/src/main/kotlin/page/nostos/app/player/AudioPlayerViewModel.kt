@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.ui.util.parseTopicMentions
 import page.nostos.app.ui.util.topicNameKey
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
 import page.nostos.shared.repository.AnnotationKind
@@ -36,6 +37,32 @@ interface AudioPlayer {
         bookId: String,
         startSeconds: Double? = null,
     )
+
+    fun openBook(
+        bookId: String,
+        startSeconds: Double? = null,
+        lookupIntent: LookupIntent = LookupIntent.Continue,
+    ) = playBook(bookId, startSeconds)
+
+    fun refreshLookup() = Unit
+
+    fun lookupGoBack() = Unit
+
+    fun lookupReadFromHere() = Unit
+
+    fun lookupUndo() = Unit
+
+    fun lookupDismissUndo() = Unit
+
+    fun lookupRequestReadAgain() = Unit
+
+    fun lookupCancelReadAgain() = Unit
+
+    fun lookupConfirmReadAgain() = Unit
+
+    fun lookupContinueResumeOffer() = Unit
+
+    fun lookupDismissResumeOffer() = Unit
 
     fun togglePlayPause()
 
@@ -212,17 +239,41 @@ class AudioPlayerViewModel(
     fun open(
         bookId: String?,
         startSeconds: Double? = null,
+        lookupIntent: LookupIntent = LookupIntent.Continue,
     ) {
         if (bookId == null) return
         val current = player.state.value
-        if (current.bookId == bookId && startSeconds == null && current.loaded) return
-        player.playBook(bookId, startSeconds)
+        if (current.bookId == bookId && startSeconds == null && current.loaded &&
+            lookupIntent == LookupIntent.Continue
+        ) {
+            player.refreshLookup()
+            return
+        }
+        player.openBook(bookId, startSeconds, lookupIntent)
     }
 
     fun retry() {
         val bookId = state.value.player.bookId ?: return
         player.playBook(bookId)
     }
+
+    fun lookupGoBack() = player.lookupGoBack()
+
+    fun lookupReadFromHere() = player.lookupReadFromHere()
+
+    fun lookupUndo() = player.lookupUndo()
+
+    fun lookupDismissUndo() = player.lookupDismissUndo()
+
+    fun lookupRequestReadAgain() = player.lookupRequestReadAgain()
+
+    fun lookupCancelReadAgain() = player.lookupCancelReadAgain()
+
+    fun lookupConfirmReadAgain() = player.lookupConfirmReadAgain()
+
+    fun lookupContinueResumeOffer() = player.lookupContinueResumeOffer()
+
+    fun lookupDismissResumeOffer() = player.lookupDismissResumeOffer()
 
     fun togglePlayPause() = player.togglePlayPause()
 

@@ -711,6 +711,8 @@ data class ProgressState(
     val positionSeconds: Double? = null,
     /** Per-book audiobook playback speed, 0.5x to 3.0x. */
     val playbackRate: Double? = null,
+    /** True while an explicit "Read again" waits for the server to confirm it. */
+    val reopenPending: Boolean = false,
 )
 
 /** State of the local book file. */

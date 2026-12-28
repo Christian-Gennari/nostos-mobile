@@ -970,4 +970,52 @@ class AppContainerTest {
                 kit.scope.cancel()
             }
         }
+
+    @Test
+    fun lookupEditionHandoffSkipsSavingQueueingAndSync(): Unit =
+        runBlocking {
+            val textId = "019b6f3e-4444-7000-8000-000000000211"
+            val audioId = "019b6f3e-4444-7000-8000-000000000212"
+            val server =
+                FakeServer().apply {
+                    libraryBooksJson =
+                        """[{"id":"$textId","work_id":"work-1","type":"ebook","title":"Dune","format":"epub","has_file":true},""" +
+                        """{"id":"$audioId","work_id":"work-1","type":"audiobook","title":"Dune","duration_seconds":600.0,"has_file":true}]"""
+                }
+            val kit = createKit(session = pairedSession(), token = "tok-1", server = server)
+            try {
+                kit.container.initialize()
+                kit.container.requestSync()
+                awaitSyncSuccess(kit)
+                kit.container.progressRepository.save(textId, "phone:25", 25.0)
+
+                val toAudio = kit.container.continueInEdition(textId, audioId, lookupMode = true)
+                assertNotNull(toAudio)
+                assertEquals(25.0, toAudio?.percent ?: 0.0, 0.001)
+                assertEquals(150.0, toAudio?.positionSeconds ?: 0.0, 0.001)
+                assertNull(
+                    "lookup editions must not write the target audio progress",
+                    kit.container.progressRepository.get(audioId),
+                )
+
+                val savedText = kit.container.progressRepository.get(textId)
+                kit.container.progressRepository.saveAudio(audioId, 300.0, 600.0)
+                val toEbook = kit.container.openPairedEbookFromPlayer(audioId, textId, lookupMode = true)
+                assertNotNull(toEbook)
+                assertEquals(50.0, toEbook?.percent ?: 0.0, 0.001)
+                val after = kit.container.progressRepository.get(textId)
+                assertEquals("phone:25", after?.locator)
+                assertEquals(25.0, after?.percent ?: 0.0, 0.001)
+                assertEquals(savedText?.locator, after?.locator)
+                assertEquals(
+                    300.0,
+                    kit.container.progressRepository
+                        .get(audioId)
+                        ?.positionSeconds ?: 0.0,
+                    0.001,
+                )
+            } finally {
+                kit.scope.cancel()
+            }
+        }
 }

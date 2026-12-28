@@ -91,6 +91,9 @@ import page.nostos.app.ui.components.TopicLinkedText
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.reader.ReaderLookupActions
+import page.nostos.app.ui.reader.ReaderLookupBar
+import page.nostos.app.ui.reader.ReaderReadAgainDialog
 import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
@@ -161,6 +164,7 @@ fun AudioPlayerScreen(
     onChooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
     onOpenEditionWhereLeft: (String) -> Unit = {},
     onOpenPairedEbook: () -> Unit = {},
+    lookupActions: ReaderLookupActions = ReaderLookupActions(),
 ) {
     val colors = NostosTheme.colors
     val player = state.player
@@ -303,6 +307,28 @@ fun AudioPlayerScreen(
                             }
                         }
                     }
+                }
+            }
+            if (player.lookup.isActive ||
+                player.lookup.moveUndo != null ||
+                player.lookup.resumeOfferVisible
+            ) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = NostosSpacing.screen,
+                                end = NostosSpacing.screen,
+                                top = NostosSpacing.xSmall,
+                                bottom = NostosSpacing.small,
+                            ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ReaderLookupBar(
+                        lookup = player.lookup,
+                        actions = lookupActions,
+                    )
                 }
             }
             when {
@@ -474,6 +500,11 @@ fun AudioPlayerScreen(
             onDismiss = { showSwitchEdition = false },
         )
     }
+    ReaderReadAgainDialog(
+        visible = player.lookup.readAgainConfirmPending,
+        onConfirm = lookupActions.onConfirmReadAgain,
+        onDismiss = lookupActions.onCancelReadAgain,
+    )
 }
 
 @Composable

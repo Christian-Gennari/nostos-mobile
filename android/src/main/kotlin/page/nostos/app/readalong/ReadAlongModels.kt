@@ -3,6 +3,7 @@ package page.nostos.app.readalong
 import kotlinx.coroutines.flow.StateFlow
 import page.nostos.app.player.AudioPlayerController
 import page.nostos.app.player.PlayerUiState
+import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.protocol.SyncMapCueDto
@@ -132,13 +133,17 @@ interface ReadAlongAudio {
     fun playBook(
         bookId: String,
         startSeconds: Double? = null,
+        lookupIntent: LookupIntent = LookupIntent.Continue,
     )
 
     fun togglePlayPause()
 
     fun pause()
 
-    fun seekTo(seconds: Double)
+    fun seekTo(
+        seconds: Double,
+        persist: Boolean = true,
+    )
 
     fun setSpeed(speed: Float)
 
@@ -155,13 +160,17 @@ class ControllerReadAlongAudio(
     override fun playBook(
         bookId: String,
         startSeconds: Double?,
-    ) = controller.playBook(bookId, startSeconds)
+        lookupIntent: LookupIntent,
+    ) = controller.openBook(bookId, startSeconds, lookupIntent)
 
     override fun togglePlayPause() = controller.togglePlayPause()
 
     override fun pause() = controller.pause()
 
-    override fun seekTo(seconds: Double) = controller.seekTo(seconds)
+    override fun seekTo(
+        seconds: Double,
+        persist: Boolean,
+    ) = controller.seekTo(seconds, persist)
 
     override fun setSpeed(speed: Float) = controller.setSpeed(speed)
 
