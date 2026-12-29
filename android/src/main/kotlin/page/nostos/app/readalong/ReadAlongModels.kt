@@ -23,6 +23,21 @@ enum class ReadAlongFollowState {
     Detached,
 }
 
+/** Outcome of presenting one cue on the attached reader. */
+enum class ReadAlongPresentResult {
+    /** The cue is painted and visible in the current viewport. */
+    PresentedVisible,
+
+    /** The cue was painted or resolved, but lies off-screen (e.g., while detached). */
+    PresentedOffScreen,
+
+    /** No cue was painted (cue was null or outside the active chapter while detached). */
+    Cleared,
+
+    /** Presentation failed transiently (e.g., script/page not ready yet); caller may retry. */
+    Failed,
+}
+
 /** The progress label a syncing pair shows, for the bar's status pill and menu. */
 sealed interface ReadAlongSyncProgress {
     data object Syncing : ReadAlongSyncProgress
@@ -200,7 +215,7 @@ interface ReadAlongReader {
         cue: SyncMapCueDto?,
         followPage: Boolean,
         force: Boolean = false,
-    )
+    ): ReadAlongPresentResult
 
     suspend fun cueAtVisiblePage(cues: List<SyncMapCueDto>): SyncMapCueDto?
 

@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import page.nostos.app.player.PlayerUiState
 import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.protocol.BookSyncStatus
@@ -24,6 +25,7 @@ import page.nostos.shared.protocol.SyncMapCueDto
 import page.nostos.shared.protocol.SyncMapDocumentDto
 import page.nostos.shared.protocol.SyncMapFetchResult
 import page.nostos.shared.readaloud.lookupByAudioMs
+import page.nostos.shared.readaloud.lookupNearestSyncCueAtMs
 import page.nostos.shared.readaloud.lookupSyncCueAtMs
 import kotlin.math.roundToLong
 
@@ -32,6 +34,13 @@ private const val START_AHEAD_MIN_SECONDS = 60.0
 
 /** Fraction of the audiobook duration the saved spot must be ahead. */
 private const val START_AHEAD_MIN_FRACTION = 0.02
+
+/** Cap on-demand locate-audio waits so Play from here / Start never feels hung. */
+private const val LOCATE_AUDIO_TIMEOUT_MS = 2_500L
+
+/** Retry cadence when a cue presentation fails transiently (e.g. WebView script not ready). */
+private const val PRESENT_RETRY_DELAY_MS = 140L
+private const val PRESENT_MAX_RETRIES = 2
 
 /**
  * Drives the paired companion audiobook inside an EPUB or PDF reader.
@@ -87,6 +96,8 @@ class ReadAlongSession(
     private var syncGeneration = 0
     private var startGeneration = 0
     private var pollJob: Job? = null
+    private var presentationJob: Job? = null
+    private var prefetchJob: Job? = null
     private var syncUserInitiated = false
     private var autoPrepareRequested = false
     private var waitingForLoad = false
@@ -96,8 +107,9 @@ class ReadAlongSession(
     private var aheadAudioSeconds: Double? = null
     private var lookupIntent: LookupIntent = LookupIntent.Continue
 
-    /** The last loaded map, kept for a seamless audio-to-text handoff. */
+    /** The last loaded map, kept for instant warm reopen and audio-to-text handoff. */
     private var cachedMap: SyncMapDocumentDto? = null
+    private var cachedMapEtag: String? = null
     private var cachedMapTextBookId: String? = null
     private var cachedMapAudioBookId: String? = null
 
@@ -196,7 +208,7 @@ class ReadAlongSession(
                 val bookId = activeBookId.value ?: return@collect
                 if (waitingForLoad && player.bookId == bookId) {
                     waitingForLoad = false
-                    return@collect
+                    if (!player.loaded) return@collect
                 }
                 if (player.bookId == bookId && player.loaded && !player.error) {
                     val pendingSeek = pendingStartSeekSeconds
@@ -210,7 +222,11 @@ class ReadAlongSession(
                         seekPlayback((proportional.coerceIn(0.0, 100.0) / 100.0) * player.durationSeconds)
                     }
                 }
-                if (player.loaded && player.bookId != null && player.bookId != bookId) {
+                if (!waitingForLoad &&
+                    player.bookId != null &&
+                    player.bookId != bookId &&
+                    (player.loaded || player.loading || player.error)
+                ) {
                     stopInternal(stopAudio = false)
                 }
             }
@@ -232,7 +248,15 @@ class ReadAlongSession(
                         player.loaded &&
                         !player.error &&
                         cues.isNotEmpty()
-                val cue = if (running) lookupSyncCueAtMs(cues, player.positionSeconds * 1000.0) else null
+                val audioMs = player.positionSeconds * 1000.0
+                val forceTrigger = trigger != lastPresentedTrigger
+                val cue =
+                    if (running) {
+                        lookupSyncCueAtMs(cues, audioMs)
+                            ?: if (forceTrigger) lookupNearestSyncCueAtMs(cues, audioMs) else null
+                    } else {
+                        null
+                    }
                 ActivePresentation(
                     run = running,
                     cue = cue,
@@ -251,6 +275,7 @@ class ReadAlongSession(
                 )
             }.distinctUntilChanged().collect { presentation ->
                 val reader = attachedReader ?: return@collect
+                presentationJob?.cancel()
                 if (!presentation.run) {
                     reader.end()
                     return@collect
@@ -258,9 +283,34 @@ class ReadAlongSession(
                 val force = presentation.trigger != lastPresentedTrigger
                 if (force) lastPresentedTrigger = presentation.trigger
                 reader.setActive(true)
-                sessionScope.launch {
-                    reader.presentCue(presentation.cue, presentation.followPage, force)
-                }
+                presentationJob =
+                    sessionScope.launch {
+                        var attempt = 0
+                        var forceNow = force
+                        while (true) {
+                            val result =
+                                reader.presentCue(
+                                    presentation.cue,
+                                    presentation.followPage,
+                                    forceNow,
+                                )
+                            if (result == ReadAlongPresentResult.PresentedVisible &&
+                                !presentation.followPage &&
+                                followState.value == ReadAlongFollowState.Detached
+                            ) {
+                                // The spoken cue is already visible on screen; re-attach so the
+                                // detached pill never lingers right over an active highlight.
+                                followState.value = ReadAlongFollowState.Following
+                                return@launch
+                            }
+                            if (result != ReadAlongPresentResult.Failed || attempt >= PRESENT_MAX_RETRIES) {
+                                return@launch
+                            }
+                            attempt++
+                            forceNow = true
+                            delay(PRESENT_RETRY_DELAY_MS)
+                        }
+                    }
             }
         }
     }
@@ -272,12 +322,14 @@ class ReadAlongSession(
      */
     fun attach(source: ReadAlongReader?) {
         if (source === attachedReader) return
+        presentationJob?.cancel()
         attachedReader?.end()
         attachedReader = source
         attached.value = source != null
         attachment.value += 1
         resetSyncState()
         startGeneration++
+        waitingForLoad = false
         followState.value = ReadAlongFollowState.Following
         followTextEnabled.value = true
         pendingStartSeekSeconds = null
@@ -285,9 +337,55 @@ class ReadAlongSession(
         aheadAudioSeconds = null
         notice.value = null
         matching.value = false
-        if (activeBookId.value != null && source != null && source.canSyncText()) {
+        val currentAudio = activeBookId.value
+        if (currentAudio != null && source != null && source.canSyncText()) {
+            seedSyncMapFromCache(source.textBookId(), currentAudio)
             refreshSyncStatus()
         }
+    }
+
+    /**
+     * Quietly warms the sync map in memory when a paired ebook opens, so
+     * tapping Listen highlights the current sentence without waiting on two
+     * sequential network calls.
+     */
+    fun prefetchSyncMap(
+        textBookId: String,
+        audioBookId: String,
+    ) {
+        if (textBookId.isBlank() || audioBookId.isBlank()) return
+        if (cachedMap != null && cachedMapTextBookId == textBookId && cachedMapAudioBookId == audioBookId) return
+        prefetchJob?.cancel()
+        prefetchJob =
+            sessionScope.launch {
+                if (!featureOn()) return@launch
+                val status = safely { readStatus(textBookId, audioBookId) } ?: return@launch
+                val hasArtifact =
+                    (status.status == BookSyncStatus.PARTIAL || status.status == BookSyncStatus.READY) &&
+                        !status.stale &&
+                        status.cueCount > 0
+                if (!hasArtifact) return@launch
+                val ifNoneMatch =
+                    if (cachedMapTextBookId == textBookId && cachedMapAudioBookId == audioBookId) {
+                        cachedMapEtag
+                    } else {
+                        null
+                    }
+                val result = safely { fetchMap(textBookId, audioBookId, ifNoneMatch) } ?: return@launch
+                if (result is SyncMapFetchResult.Modified) {
+                    cachedMap = result.map
+                    cachedMapEtag = result.etag ?: status.etag
+                    cachedMapTextBookId = textBookId
+                    cachedMapAudioBookId = audioBookId
+                    if (activeBookId.value == audioBookId &&
+                        attachedReader?.textBookId() == textBookId &&
+                        syncMap.value == null
+                    ) {
+                        syncMap.value = result.map
+                        syncEtag = cachedMapEtag
+                    }
+                }
+            }
     }
 
     /**
@@ -313,13 +411,23 @@ class ReadAlongSession(
         this.lookupIntent = lookupIntent
         if (activeBookId.value == audioBookId) {
             stopReadAloud()
+            followState.value = ReadAlongFollowState.Following
+            followTextEnabled.value = true
+            aheadAudioSeconds = null
+            notice.value = null
+            returnTrigger.value += 1
             waitingForLoad = true
             audio.playBook(audioBookId, lookupIntent = lookupIntent)
+            if (reader.canSyncText()) {
+                seedSyncMapFromCache(reader.textBookId(), audioBookId)
+                if (syncMap.value == null) refreshSyncStatus()
+            }
             return
         }
         // Save the previous companion at once before loading another edition.
         if (activeBookId.value != null) audio.pause()
         stopReadAloud()
+        presentationJob?.cancel()
         reader.end()
         resetSyncState()
         val generation = ++startGeneration
@@ -334,6 +442,9 @@ class ReadAlongSession(
         aheadAudioSeconds = null
         activeBookId.value = audioBookId
         waitingForLoad = true
+        if (reader.canSyncText()) {
+            seedSyncMapFromCache(reader.textBookId(), audioBookId)
+        }
         audio.playBook(audioBookId, lookupIntent = lookupIntent)
         if (reader.canSyncText()) refreshSyncStatus()
         startFromCurrentPage(audioBookId, reader, generation)
@@ -358,11 +469,17 @@ class ReadAlongSession(
         if (activeBookId.value == audioBookId) {
             followState.value = ReadAlongFollowState.Following
             followTextEnabled.value = true
+            aheadAudioSeconds = null
+            notice.value = null
             returnTrigger.value += 1
-            if (reader.canSyncText() && syncStatus.value == null) refreshSyncStatus()
+            if (reader.canSyncText()) {
+                seedSyncMapFromCache(reader.textBookId(), audioBookId)
+                if (syncStatus.value == null) refreshSyncStatus()
+            }
             return
         }
         stopReadAloud()
+        presentationJob?.cancel()
         reader.end()
         resetSyncState()
         startGeneration++
@@ -377,7 +494,10 @@ class ReadAlongSession(
         aheadAudioSeconds = null
         activeBookId.value = audioBookId
         waitingForLoad = false
-        if (reader.canSyncText()) refreshSyncStatus()
+        if (reader.canSyncText()) {
+            seedSyncMapFromCache(reader.textBookId(), audioBookId)
+            refreshSyncStatus()
+        }
     }
 
     /** Closes the companion from its bar: saves progress, clears the mark and stops audio. */
@@ -395,6 +515,8 @@ class ReadAlongSession(
         syncGeneration++
         startGeneration++
         clearSyncPoll()
+        presentationJob?.cancel()
+        presentationJob = null
         attachedReader?.end()
         if (stopAudio && bookId != null && audio.state.value.bookId == bookId) {
             audio.stop()
@@ -447,6 +569,12 @@ class ReadAlongSession(
     }
 
     private fun seekPlayback(seconds: Double) {
+        val bookId = activeBookId.value ?: return
+        val player = audio.state.value
+        if (player.bookId != bookId || !player.loaded || player.error) {
+            pendingStartSeekSeconds = seconds
+            return
+        }
         audio.seekTo(seconds, persist = lookupIntent != LookupIntent.Lookup)
     }
 
@@ -927,8 +1055,21 @@ class ReadAlongSession(
             syncMap.value = result.map
             syncEtag = result.etag ?: syncStatus.value?.etag
             cachedMap = result.map
+            cachedMapEtag = syncEtag
             cachedMapTextBookId = textId
             cachedMapAudioBookId = audioId
+        }
+    }
+
+    private fun seedSyncMapFromCache(
+        textBookId: String,
+        audioBookId: String,
+    ) {
+        val map = cachedMap ?: return
+        if (cachedMapTextBookId != textBookId || cachedMapAudioBookId != audioBookId) return
+        if (syncMap.value == null) {
+            syncMap.value = map
+            syncEtag = cachedMapEtag
         }
     }
 
@@ -981,7 +1122,9 @@ class ReadAlongSession(
         excerpt: String,
     ): LocateAudioResponse? =
         try {
-            locateAudio(textId, audioId, excerpt)
+            withTimeoutOrNull(LOCATE_AUDIO_TIMEOUT_MS) {
+                locateAudio(textId, audioId, excerpt)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {

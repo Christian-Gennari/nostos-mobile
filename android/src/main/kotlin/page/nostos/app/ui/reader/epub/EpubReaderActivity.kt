@@ -150,6 +150,9 @@ class EpubReaderActivity : FragmentActivity() {
     private var readAloud: EpubReadAloud? = null
     private var readAlongReader: EpubReadAlongSync? = null
     private var readAloudMoves = 0
+    private var programmaticMovesInFlight = 0
+    private var initialNavigationSettled = false
+    private var readAloudDecorationGeneration = 0L
     private var movesHeld = false
     private var awaitChapterHref: String? = null
     private var awaitChapter: CompletableDeferred<Unit>? = null
@@ -738,8 +741,16 @@ class EpubReaderActivity : FragmentActivity() {
                 )
             readAlongReader = syncReader
             container.readAlongSession.attach(syncReader)
-            container.consumePendingReadAlongAudio()?.let { audioId ->
-                container.readAlongSession.attachToPlaying(audioId, currentLookupIntent().toLookupIntent())
+            val pendingAudio = container.consumePendingReadAlongAudio()
+            if (pendingAudio != null) {
+                container.readAlongSession.attachToPlaying(pendingAudio, currentLookupIntent().toLookupIntent())
+            } else {
+                viewModel.state.value.editions
+                    .firstOrNull { it.type == page.nostos.shared.repository.BookType.Audiobook }
+                    ?.id
+                    ?.let { audioId ->
+                        container.readAlongSession.prefetchSyncMap(viewModel.state.value.bookId, audioId)
+                    }
             }
             lifecycleScope.launch {
                 container.readAlongSession.state
@@ -989,6 +1000,10 @@ class EpubReaderActivity : FragmentActivity() {
         nav: EpubNavigatorFragment,
         locator: Locator,
     ) {
+        // Capture programmatic intent BEFORE waiting on controllerMutex or running JS,
+        // so slow chapter loads or decoration reconciliation never re-detach read-along.
+        val programmaticAtArrival =
+            readAloudMoves > 0 || programmaticMovesInFlight > 0 || !initialNavigationSettled
         controllerMutex.withLock {
             val pub = publication ?: return
             val href = locator.href.toString()
@@ -1002,9 +1017,16 @@ class EpubReaderActivity : FragmentActivity() {
                 currentChapterIndex = index
                 currentSpineBase = if (index >= 0) EpubCfiBridge.spineBase(index) else null
             }
+            val waiter = awaitChapter
+            if (waiter != null && awaitChapterHref == normalized) {
+                awaitChapter = null
+                awaitChapterHref = null
+                waiter.complete(Unit)
+            }
             val progression = pendingProgression
             if (progression != null && currentChapterIndex == pendingProgressionChapter) {
                 pendingProgression = null
+                markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
                 nav.evaluateJavascript(
                     "(function(){ if (window.readium && window.readium.scrollToPosition) { window.readium.scrollToPosition($progression); } })()",
                 )
@@ -1023,10 +1045,23 @@ class EpubReaderActivity : FragmentActivity() {
                     anchorOutcome = resolved
                 }
             }
-            reconcileDecorationsLocked(nav)
+            val programmaticMove =
+                programmaticAtArrival || readAloudMoves > 0 || programmaticMovesInFlight > 0
+            if (chapterChanged || !programmaticMove) {
+                reconcileDecorationsLocked(nav)
+            }
             if (suppressSaves) return
             if (anchorOutcome == true) return
-            val script = currentSpineBase?.let { EpubCfiBridge.pointCfiScript(it) }
+            val wasInitial = !initialNavigationSettled
+            if (wasInitial && pendingAnchor == null && pendingProgression == null) {
+                initialNavigationSettled = true
+            }
+            val script =
+                if (!programmaticMove || chapterChanged || wasInitial) {
+                    currentSpineBase?.let { EpubCfiBridge.pointCfiScript(it) }
+                } else {
+                    null
+                }
             val json =
                 if (script != null) {
                     parseJsonObject(nav.evaluateJavascript(script))
@@ -1040,14 +1075,8 @@ class EpubReaderActivity : FragmentActivity() {
                     null
                 }
             val percent = progressPercent(pub, locator)
-            viewModel.onLocationChanged(cfi, percent, href, fromReadAloud = readAloudMoves > 0)
-            val waiter = awaitChapter
-            if (waiter != null && awaitChapterHref == normalized) {
-                awaitChapter = null
-                awaitChapterHref = null
-                waiter.complete(Unit)
-            }
-            if (readAloudMoves == 0) {
+            viewModel.onLocationChanged(cfi, percent, href, fromReadAloud = programmaticMove)
+            if (!programmaticMove && !wasInitial) {
                 readAloud?.notifyUserMoved()
                 (application as NostosApplication).container.readAlongSession.onReaderMoved()
             }
@@ -1082,6 +1111,7 @@ class EpubReaderActivity : FragmentActivity() {
         val json = parseJsonObject(nav.evaluateJavascript(script)) ?: return false
         if (!json.optBoolean("found")) return false
         val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return false
+        markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
         nav.go(quoteLocator(link, json) ?: return false, animated = false)
         return true
     }
@@ -1365,9 +1395,7 @@ class EpubReaderActivity : FragmentActivity() {
                 start: Int,
                 length: Int,
                 turnPage: Boolean,
-            ) {
-                readAloudHost.showSpan(spineIndex, start, length, turnPage)
-            }
+            ): EpubSpanResult = showSpanInternal(spineIndex, start, length, turnPage)
 
             override fun clearMark() = readAloudHost.clearMark()
 
@@ -1412,19 +1440,29 @@ class EpubReaderActivity : FragmentActivity() {
                 val nav = navigator ?: return false
                 val currentPub = publication ?: return false
                 val link = currentPub.readingOrder.getOrNull(index) ?: return false
-                val locator = currentPub.locatorFromLink(link) ?: return false
                 val wantedHref = EpubCfiBridge.normalizeHref(link.url().toString())
+                if (currentChapterIndex == index && injectedHref != null &&
+                    EpubCfiBridge.normalizeHref(injectedHref) == wantedHref
+                ) {
+                    return true
+                }
+                val locator = currentPub.locatorFromLink(link) ?: return false
                 val waiter = CompletableDeferred<Unit>()
                 awaitChapterHref = wantedHref
                 awaitChapter = waiter
+                programmaticMovesInFlight++
                 markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
-                nav.go(locator, animated = false)
-                val ready = withTimeoutOrNull(READ_ALOUD_CHAPTER_TIMEOUT_MILLIS) { waiter.await() } != null
-                if (awaitChapter === waiter) {
-                    awaitChapter = null
-                    awaitChapterHref = null
+                return try {
+                    nav.go(locator, animated = false)
+                    withTimeoutOrNull(READ_ALOUD_CHAPTER_TIMEOUT_MILLIS) { waiter.await() } != null
+                } finally {
+                    programmaticMovesInFlight = maxOf(0, programmaticMovesInFlight - 1)
+                    markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
+                    if (awaitChapter === waiter) {
+                        awaitChapter = null
+                        awaitChapterHref = null
+                    }
                 }
-                return ready
             }
 
             override suspend fun showSpan(
@@ -1433,60 +1471,82 @@ class EpubReaderActivity : FragmentActivity() {
                 length: Int,
                 turnPage: Boolean,
             ) {
-                val nav = navigator ?: return
-                if (spineIndex != currentChapterIndex) return
-                if (turnPage && !proseSpanVisible(nav, start, length)) {
-                    val target = readAloudSpanLocator(nav, start, length)
-                    if (target != null) {
-                        markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
-                        nav.go(target, animated = false)
-                        for (attempt in 0 until READ_ALOUD_PAGE_POLL_ATTEMPTS) {
-                            delay(READ_ALOUD_PAGE_POLL_MILLIS)
-                            if (proseSpanVisible(nav, start, length)) break
-                        }
-                    }
-                }
-                val locator = readAloudSpanLocator(nav, start, length)
-                if (locator == null) {
-                    clearReadAloudDecoration(nav)
-                    return
-                }
-                val accent =
-                    viewModel.state.value.preferences.theme
-                        .nostosColors()
-                        .accent
-                        .toArgb()
-                val fill =
-                    AndroidColor.argb(
-                        READ_ALOUD_FILL_ALPHA,
-                        AndroidColor.red(accent),
-                        AndroidColor.green(accent),
-                        AndroidColor.blue(accent),
-                    )
-                nav.applyDecorations(
-                    listOf(
-                        Decoration(
-                            id = "$READ_ALOUD_DECORATION_ID-fill",
-                            locator = locator,
-                            style = Decoration.Style.Highlight(tint = fill),
-                        ),
-                        Decoration(
-                            id = "$READ_ALOUD_DECORATION_ID-line",
-                            locator = locator,
-                            style = Decoration.Style.Underline(tint = accent),
-                        ),
-                    ),
-                    READ_ALOUD_GROUP,
-                )
+                showSpanInternal(spineIndex, start, length, turnPage)
             }
 
             override fun clearMark() {
+                val generation = ++readAloudDecorationGeneration
                 lifecycleScope.launch {
                     val nav = navigator ?: return@launch
+                    if (generation != readAloudDecorationGeneration) return@launch
                     clearReadAloudDecoration(nav)
                 }
             }
         }
+
+    private suspend fun showSpanInternal(
+        spineIndex: Int,
+        start: Int,
+        length: Int,
+        turnPage: Boolean,
+    ): EpubSpanResult {
+        val nav = navigator ?: return EpubSpanResult.Failed
+        if (spineIndex != currentChapterIndex) return EpubSpanResult.Failed
+        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return EpubSpanResult.Failed
+        val generation = ++readAloudDecorationGeneration
+        val payload =
+            parseJsonObject(nav.evaluateJavascript(readAloudSpanPayloadScript(start, length)))
+                ?: return EpubSpanResult.Failed
+        if (!payload.optBoolean("found")) return EpubSpanResult.Failed
+        val locator = quoteLocator(link, payload) ?: return EpubSpanResult.Failed
+        var visible = payload.optBoolean("visible")
+        if (turnPage && !visible) {
+            programmaticMovesInFlight++
+            markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
+            try {
+                nav.go(locator, animated = false)
+                for (attempt in 0 until READ_ALOUD_PAGE_POLL_ATTEMPTS) {
+                    delay(READ_ALOUD_PAGE_POLL_MILLIS)
+                    if (proseSpanVisible(nav, start, length)) {
+                        visible = true
+                        break
+                    }
+                }
+            } finally {
+                programmaticMovesInFlight = maxOf(0, programmaticMovesInFlight - 1)
+                markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
+            }
+        }
+        if (generation != readAloudDecorationGeneration) return EpubSpanResult.Failed
+        val accent =
+            viewModel.state.value.preferences.theme
+                .nostosColors()
+                .accent
+                .toArgb()
+        val fill =
+            AndroidColor.argb(
+                READ_ALOUD_FILL_ALPHA,
+                AndroidColor.red(accent),
+                AndroidColor.green(accent),
+                AndroidColor.blue(accent),
+            )
+        nav.applyDecorations(
+            listOf(
+                Decoration(
+                    id = "$READ_ALOUD_DECORATION_ID-fill",
+                    locator = locator,
+                    style = Decoration.Style.Highlight(tint = fill),
+                ),
+                Decoration(
+                    id = "$READ_ALOUD_DECORATION_ID-line",
+                    locator = locator,
+                    style = Decoration.Style.Underline(tint = accent),
+                ),
+            ),
+            READ_ALOUD_GROUP,
+        )
+        return if (visible) EpubSpanResult.Visible else EpubSpanResult.OffScreen
+    }
 
     private suspend fun proseSpanVisible(
         nav: EpubNavigatorFragment,
@@ -1495,17 +1555,6 @@ class EpubReaderActivity : FragmentActivity() {
     ): Boolean {
         val json = parseJsonObject(nav.evaluateJavascript(readAloudSpanVisibleScript(start, length))) ?: return false
         return json.optBoolean("visible")
-    }
-
-    /** Where the sentence is, for the mark and for turning the page. */
-    private suspend fun readAloudSpanLocator(
-        nav: EpubNavigatorFragment,
-        start: Int,
-        length: Int,
-    ): Locator? {
-        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return null
-        val json = parseJsonObject(nav.evaluateJavascript(readAloudSpanTextScript(start, length))) ?: return null
-        return quoteLocator(link, json)
     }
 
     private suspend fun clearReadAloudDecoration(nav: EpubNavigatorFragment) {
@@ -1529,11 +1578,11 @@ class EpubReaderActivity : FragmentActivity() {
     ): String =
         "(function(){ var N=window.NostosCfi; if(!N||!N.proseSpanVisible){ return {visible:false}; } return {visible: !!N.proseSpanVisible(document, $start, $length)}; })()"
 
-    private fun readAloudSpanTextScript(
+    private fun readAloudSpanPayloadScript(
         start: Int,
         length: Int,
     ): String =
-        "(function(){ var N=window.NostosCfi; if(!N||!N.proseSpanText){ return null; } return N.proseSpanText(document, $start, $length); })()"
+        "(function(){ var N=window.NostosCfi; if(!N){ return {found:false,visible:false}; } if(N.proseSpanPayload){ return N.proseSpanPayload(document, $start, $length); } if(!N.proseSpanText){ return {found:false,visible:false}; } var t=N.proseSpanText(document, $start, $length); if(!t){ return {found:false,visible:false}; } t.found=true; t.visible=!!(N.proseSpanVisible&&N.proseSpanVisible(document, $start, $length)); return t; })()"
 
     private companion object {
         const val NAVIGATOR_TAG = "nostos-epub-navigator"
@@ -1543,11 +1592,11 @@ class EpubReaderActivity : FragmentActivity() {
         const val READ_ALOUD_FILL_ALPHA = 36
         const val SCRIPT_RETRY_MILLIS = 80L
         const val PROGRESSION_SETTLE_MILLIS = 80L
-        const val READ_ALOUD_MOVE_SETTLE_MILLIS = 400L
+        const val READ_ALOUD_MOVE_SETTLE_MILLIS = 1200L
         const val RESUME_SETTLE_MILLIS = 1500L
-        const val READ_ALOUD_CHAPTER_TIMEOUT_MILLIS = 5000L
-        const val READ_ALOUD_PAGE_POLL_ATTEMPTS = 15
-        const val READ_ALOUD_PAGE_POLL_MILLIS = 50L
+        const val READ_ALOUD_CHAPTER_TIMEOUT_MILLIS = 3000L
+        const val READ_ALOUD_PAGE_POLL_ATTEMPTS = 12
+        const val READ_ALOUD_PAGE_POLL_MILLIS = 30L
         const val READ_ALOUD_PROSE_SCRIPT =
             "(function(){ var N=window.NostosCfi; if(!N||!N.normalizedProse){ return {found:false}; } return {found:true, text:N.normalizedProse(document)}; })()"
         const val READ_ALOUD_VISIBLE_OFFSET_SCRIPT =

@@ -1,6 +1,7 @@
 package page.nostos.app.ui.reader.pdf
 
 import kotlinx.coroutines.CancellationException
+import page.nostos.app.readalong.ReadAlongPresentResult
 import page.nostos.app.readalong.ReadAlongReader
 import page.nostos.shared.protocol.SyncMapCueDto
 import page.nostos.shared.readaloud.excerptFromVisibleProse
@@ -22,13 +23,14 @@ interface PdfReadAlongSyncHost {
     fun showMark(
         pageNumber: Int,
         rects: List<PageRect>,
+        keepInView: Boolean = true,
     )
 
     fun clearMark()
 }
 
 /** Pages kept in memory for cue anchors. */
-private const val KEEP_SYNC_PAGES = 6
+private const val KEEP_SYNC_PAGES = 12
 
 /**
  * Drives live sentence highlighting and automatic page turns for a dense PDF
@@ -42,6 +44,7 @@ class PdfReadAlongSync(
     private var running = false
     private var lastPresentedKey: String? = null
     private var lastFollowPage = true
+    private var lastResult: ReadAlongPresentResult = ReadAlongPresentResult.Cleared
     private var presenting = false
     private var pending: PendingCue? = null
     private val pages = LinkedHashMap<Int, PdfPageText>()
@@ -61,6 +64,7 @@ class PdfReadAlongSync(
         running = active
         if (!active) {
             lastPresentedKey = null
+            lastResult = ReadAlongPresentResult.Cleared
             pending = null
             pages.clear()
             host.clearMark()
@@ -70,6 +74,7 @@ class PdfReadAlongSync(
     override fun end() {
         running = false
         lastPresentedKey = null
+        lastResult = ReadAlongPresentResult.Cleared
         pending = null
         pages.clear()
         host.clearMark()
@@ -79,23 +84,26 @@ class PdfReadAlongSync(
         cue: SyncMapCueDto?,
         followPage: Boolean,
         force: Boolean,
-    ) {
-        if (!running) return
+    ): ReadAlongPresentResult {
+        if (!running) return ReadAlongPresentResult.Cleared
         val key = cue?.let(::pdfSyncCueKey)
-        if (!force && !presenting && key == lastPresentedKey && followPage == lastFollowPage) return
+        if (!force && !presenting && key == lastPresentedKey && followPage == lastFollowPage) {
+            return lastResult
+        }
         if (presenting) {
             pending = PendingCue(cue, followPage, force || (pending?.force ?: false))
-            return
+            return lastResult
         }
         presenting = true
         try {
-            applyCue(cue, followPage)
+            var outcome = applyCue(cue, followPage)
             while (true) {
                 val next = pending ?: break
                 if (!running) break
                 pending = null
-                applyCue(next.cue, next.followPage)
+                outcome = applyCue(next.cue, next.followPage)
             }
+            return outcome
         } finally {
             presenting = false
         }
@@ -127,26 +135,29 @@ class PdfReadAlongSync(
     private suspend fun applyCue(
         cue: SyncMapCueDto?,
         followPage: Boolean,
-    ) {
-        if (!running) return
+    ): ReadAlongPresentResult {
+        if (!running) return ReadAlongPresentResult.Cleared
         lastFollowPage = followPage
         if (cue == null) {
             lastPresentedKey = null
+            lastResult = ReadAlongPresentResult.Cleared
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
         val key = pdfSyncCueKey(cue)
         val pageNumber = pdfCuePageNumber(cue)
         val pageCount = host.pageCount()
         if (pageNumber < 1 || (pageCount > 0 && pageNumber > pageCount)) {
             lastPresentedKey = key
+            lastResult = ReadAlongPresentResult.Cleared
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
         if (!followPage && pageNumber != host.currentPage()) {
             lastPresentedKey = key
+            lastResult = ReadAlongPresentResult.Cleared
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
         // Turn the page first so the viewer starts rendering the text layer;
         // the host stores the mark and paints it when that layer is ready.
@@ -154,26 +165,37 @@ class PdfReadAlongSync(
             host.goToPage(pageNumber)
         }
         val pageText = loadPageText(pageNumber)
-        if (!running) return
+        if (!running) return ReadAlongPresentResult.Cleared
         if (pageText == null) {
             lastPresentedKey = null
+            lastResult = ReadAlongPresentResult.Failed
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Failed
         }
         val span = resolvePdfCueSpan(pageText.text, cue)
         if (span == null) {
             lastPresentedKey = key
+            lastResult = ReadAlongPresentResult.Cleared
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
         val rects = rectsForPdfSpan(pageText, span.start, span.length)
         if (rects.isEmpty()) {
             lastPresentedKey = key
+            lastResult = ReadAlongPresentResult.Cleared
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
-        host.showMark(pageNumber, rects)
+        host.showMark(pageNumber, rects, keepInView = followPage)
         lastPresentedKey = key
+        val outcome =
+            if (followPage || pageNumber == host.currentPage()) {
+                ReadAlongPresentResult.PresentedVisible
+            } else {
+                ReadAlongPresentResult.PresentedOffScreen
+            }
+        lastResult = outcome
+        return outcome
     }
 
     private suspend fun loadPageText(pageNumber: Int): PdfPageText? {

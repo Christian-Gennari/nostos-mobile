@@ -18,6 +18,7 @@ interface PdfReaderBridgeHost {
         pageNumber: Int,
         yPercent: Double,
         numPages: Int,
+        programmatic: Boolean = false,
     )
 
     fun onSelectionChanged(payload: String)
@@ -56,7 +57,15 @@ class PdfReaderBridge(
         pageNumber: Int,
         yPercent: Double,
         numPages: Int,
-    ) = host.onPositionChanged(pageNumber, yPercent, numPages)
+        programmatic: Boolean,
+    ) = host.onPositionChanged(pageNumber, yPercent, numPages, programmatic)
+
+    @JavascriptInterface
+    fun onPositionChanged(
+        pageNumber: Int,
+        yPercent: Double,
+        numPages: Int,
+    ) = host.onPositionChanged(pageNumber, yPercent, numPages, false)
 
     @JavascriptInterface
     fun onSelectionChanged(payload: String) = host.onSelectionChanged(payload)

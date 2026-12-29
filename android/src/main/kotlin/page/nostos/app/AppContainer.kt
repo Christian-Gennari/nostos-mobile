@@ -1275,7 +1275,9 @@ class AppContainer(
         if (excerpt.isNullOrBlank() || !serverFeatures.supports(ServerFeatures.READ_ALONG)) return null
         val client = api ?: return null
         return try {
-            client.locateAudio(textBookId, audioBookId, excerpt)
+            kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                client.locateAudio(textBookId, audioBookId, excerpt)
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
@@ -1310,7 +1312,9 @@ class AppContainer(
         val client = api ?: return null
         val response =
             try {
-                client.locateText(audioBookId, textBookId, positionSeconds)
+                kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                    client.locateText(audioBookId, textBookId, positionSeconds)
+                }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {

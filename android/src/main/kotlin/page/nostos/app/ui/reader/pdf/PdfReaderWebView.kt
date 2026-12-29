@@ -56,6 +56,7 @@ interface PdfWebController {
     fun showReadAloudMark(
         pageNumber: Int,
         rectsJson: String,
+        keepInView: Boolean = true,
     )
 
     fun clearReadAloudMark()
@@ -129,8 +130,9 @@ private class WebViewPdfController(
     override fun showReadAloudMark(
         pageNumber: Int,
         rectsJson: String,
+        keepInView: Boolean,
     ) {
-        call("showReadAloudMark($pageNumber, ${JSONObject.quote(rectsJson)})")
+        call("showReadAloudMark($pageNumber, ${JSONObject.quote(rectsJson)}, $keepInView)")
     }
 
     override fun clearReadAloudMark() {
