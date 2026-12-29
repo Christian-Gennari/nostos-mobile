@@ -2,6 +2,7 @@ package page.nostos.app.ui.screens.toread
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +55,7 @@ import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
@@ -96,6 +101,7 @@ fun ToReadScreen(
     onDelete: (String) -> Unit,
     onUndoDelete: () -> Unit,
     modifier: Modifier = Modifier,
+    onCheckOff: (String) -> Unit = {},
     onLinkSuggested: (String, String) -> Unit = { _, _ -> },
     onDismissSuggestion: (String, String) -> Unit = { _, _ -> },
     onUnlink: (String) -> Unit = {},
@@ -244,6 +250,7 @@ fun ToReadScreen(
                                     onMoveUp = { onMoveUp(entry.entry.id) },
                                     onMoveDown = { onMoveDown(entry.entry.id) },
                                     onDelete = { onDelete(entry.entry.id) },
+                                    onCheckOff = { onCheckOff(entry.entry.id) },
                                 )
                             }
                         }
@@ -274,6 +281,7 @@ fun ToReadScreen(
                                     onMoveUp = {},
                                     onMoveDown = {},
                                     onDelete = { onDelete(entry.entry.id) },
+                                    onCheckOff = { onCheckOff(entry.entry.id) },
                                 )
                             }
                         }
@@ -406,6 +414,7 @@ private fun ToReadRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
     onDelete: () -> Unit,
+    onCheckOff: () -> Unit,
 ) {
     val colors = NostosTheme.colors
     val item = entry.entry
@@ -503,12 +512,80 @@ private fun ToReadRow(
                 onDelete = onDelete,
             )
         }
+        if (entry.isFinished) {
+            ToReadFinishedRow(
+                entryId = item.id,
+                title = item.title,
+                onCheckOff = onCheckOff,
+            )
+        }
         ToReadSuggestions(
             entry = entry,
             onLink = { suggestion -> onLinkSuggested(suggestion.id) },
             onDismiss = { suggestion -> onDismissSuggestion(suggestion.id) },
         )
         LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
+    }
+}
+
+@Composable
+private fun ToReadFinishedRow(
+    entryId: String,
+    title: String,
+    onCheckOff: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
+    val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
+    val status: @Composable (Modifier) -> Unit = { statusModifier ->
+        Row(
+            modifier = statusModifier,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check_circle),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.statusIcon),
+                tint = colors.accent,
+            )
+            Spacer(Modifier.width(NostosSpacing.xSmall))
+            Text(
+                text = stringResource(R.string.toread_finished),
+                style = NostosType.detailMuted,
+                color = colors.accent,
+            )
+        }
+    }
+    val checkOffButton: @Composable () -> Unit = {
+        NostosCompactButton(
+            text = stringResource(R.string.toread_check_off),
+            onClick = {
+                haptics.confirmAction()
+                onCheckOff()
+            },
+            style = NostosButtonStyle.Outline,
+            leadingIcon = painterResource(R.drawable.ic_check),
+            contentDescription = stringResource(R.string.toread_check_off_action, title),
+            modifier = Modifier.testTag("toread-check-off-$entryId"),
+        )
+    }
+    if (largeText) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+        ) {
+            status(Modifier.fillMaxWidth())
+            checkOffButton()
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xSmall),
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            status(Modifier.weight(1f))
+            checkOffButton()
+        }
     }
 }
 
@@ -595,10 +672,10 @@ private fun ToReadUndoBar(
             Text(
                 text =
                     stringResource(
-                        if (deleted.restoreFailed) {
-                            R.string.toread_restore_failed
-                        } else {
-                            R.string.toread_deleted
+                        when {
+                            deleted.restoreFailed -> R.string.toread_restore_failed
+                            deleted.checkedOff -> R.string.toread_checked_off
+                            else -> R.string.toread_deleted
                         },
                     ),
                 modifier = Modifier.weight(1f),

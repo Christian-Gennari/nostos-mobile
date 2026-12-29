@@ -510,6 +510,7 @@ class AppViewModelFactory(
                         observeEntries = { container.readingListRepository.observeAll() },
                         observeBooks = { container.libraryRepository.observeLibrary() },
                         observePendingCount = { container.readingListRepository.observePendingCount() },
+                        observeFinishedBookIds = { container.libraryRepository.observeFinishedBookIds() },
                         saveEntry = { draft ->
                             runCatching {
                                 container.runInAppScope { container.readingListRepository.save(draft) }

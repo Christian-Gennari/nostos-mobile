@@ -3,6 +3,7 @@ package page.nostos.app.screenshots
 import android.app.Application
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -42,6 +43,7 @@ class CaptureToReadScreenshotsTest {
 
     private enum class Preview {
         ToRead,
+        ToReadFinished,
         ToReadEmpty,
         ToReadLibraryPicker,
         ToReadEdit,
@@ -52,6 +54,7 @@ class CaptureToReadScreenshotsTest {
 
     private var preview by mutableStateOf(Preview.ToRead)
     private var theme by mutableStateOf(ThemeMode.Light)
+    private var fontScale by mutableFloatStateOf(1f)
 
     private val linkedBook =
         BookSummary(
@@ -121,6 +124,18 @@ class CaptureToReadScreenshotsTest {
             books = SampleData.summaries + linkedBook,
         )
 
+    private val toReadFinishedState =
+        toReadState.copy(
+            nextUp =
+                listOf(
+                    toReadState.nextUp.first().copy(
+                        book = linkedBook.copy(readingStatus = ReadingStatus.Finished, progressPercent = 100.0),
+                        isFinished = true,
+                    ),
+                    toReadState.nextUp[1],
+                ),
+        )
+
     private val photoState =
         CaptureUiState(
             mode = CaptureMode.Photo,
@@ -167,10 +182,12 @@ class CaptureToReadScreenshotsTest {
         name: String,
         previewValue: Preview,
         themeValue: ThemeMode,
+        scale: Float = 1f,
     ) {
         composeRule.runOnIdle {
             preview = previewValue
             theme = themeValue
+            fontScale = scale
         }
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("screenshots/$name")
@@ -204,10 +221,14 @@ class CaptureToReadScreenshotsTest {
 
     @Composable
     private fun Content() {
-        TestScreenshotSurface(themeMode = theme) {
+        TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
             when (preview) {
                 Preview.ToRead -> {
                     ToReadPreview(toReadState)
+                }
+
+                Preview.ToReadFinished -> {
+                    ToReadPreview(toReadFinishedState)
                 }
 
                 Preview.ToReadEmpty -> {
@@ -364,6 +385,9 @@ class CaptureToReadScreenshotsTest {
         composeRule.setContent { Content() }
         capture("toread-light.png", Preview.ToRead, ThemeMode.Light)
         capture("toread-dark.png", Preview.ToRead, ThemeMode.Dark)
+        capture("toread-finished-light.png", Preview.ToReadFinished, ThemeMode.Light)
+        capture("toread-finished-dark.png", Preview.ToReadFinished, ThemeMode.Dark)
+        capture("toread-finished-200-light.png", Preview.ToReadFinished, ThemeMode.Light, scale = 2f)
         capture("toread-empty-light.png", Preview.ToReadEmpty, ThemeMode.Light)
         capture("toread-empty-dark.png", Preview.ToReadEmpty, ThemeMode.Dark)
         capture("toread-library-picker-light.png", Preview.ToReadLibraryPicker, ThemeMode.Light)

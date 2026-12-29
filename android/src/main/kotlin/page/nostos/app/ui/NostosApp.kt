@@ -969,6 +969,7 @@ private fun AppNavHost(
                                         }
                                     },
                                     onDelete = viewModel::delete,
+                                    onCheckOff = viewModel::checkOff,
                                     onUndoDelete = viewModel::undoDelete,
                                     onLinkSuggested = viewModel::linkSuggested,
                                     onDismissSuggestion = viewModel::dismissSuggestion,

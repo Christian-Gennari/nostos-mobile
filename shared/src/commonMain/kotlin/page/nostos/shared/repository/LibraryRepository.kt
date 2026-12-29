@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import page.nostos.shared.repository.LibraryCounts
+import page.nostos.shared.store.BookFinishedRow
 import page.nostos.shared.store.BookSummaryRow
 import page.nostos.shared.store.LibraryCountsRow
 import page.nostos.shared.store.NostosDatabase
@@ -96,6 +97,22 @@ class LibraryRepository(
 
     /** How many distinct works the phone has in total, regardless of any filter. */
     fun observeBookCount(): Flow<Int> = db.bookDao().observeCount()
+
+    /**
+     * All local book ids whose work is currently finished, offline from Room.
+     * Includes every sibling edition id of a finished work so reading-list entries
+     * linked to any edition reflect completion.
+     */
+    fun observeFinishedBookIds(): Flow<Set<String>> =
+        db.bookDao().observeFinishedRows().map { rows ->
+            rows
+                .groupBy { workKeyOf(it.workId, it.id) }
+                .values
+                .asSequence()
+                .filter(::isWorkFinished)
+                .flatMap { members -> members.asSequence().map { it.id } }
+                .toSet()
+        }
 
     /** Counts of distinct works per reading state, favourite, collection state and type. */
     fun observeCounts(): Flow<LibraryCounts> =
@@ -277,6 +294,23 @@ internal fun workKeyOf(
     workId: String,
     id: String,
 ): String = workId.takeIf { it.isNotBlank() } ?: id
+
+private fun isEditionFinished(row: BookFinishedRow): Boolean =
+    ReadingStatus.fromWire(row.readingStatus) == ReadingStatus.Finished || row.finishedAtMillis != null
+
+private fun hasReadingProgress(row: BookFinishedRow): Boolean =
+    (row.progressPercent.isFinite() && row.progressPercent > 0.0) || !row.location.isNullOrBlank()
+
+private fun isWorkFinished(members: List<BookFinishedRow>): Boolean {
+    if (members.none(::isEditionFinished)) return false
+    val latestFinishedAtMillis = members.mapNotNull { it.finishedAtMillis }.maxOrNull() ?: return true
+    return members.none { row ->
+        !isEditionFinished(row) &&
+            hasReadingProgress(row) &&
+            row.lastReadAtMillis != null &&
+            row.lastReadAtMillis > latestFinishedAtMillis
+    }
+}
 
 private fun List<BookSummaryRow>.toWorkSummary(primary: BookSummaryRow): BookSummary {
     val present = mapTo(mutableSetOf()) { BookType.fromWire(it.type) }

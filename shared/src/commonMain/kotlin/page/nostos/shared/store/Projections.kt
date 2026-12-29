@@ -65,6 +65,16 @@ internal data class BookAddedAtRow(
     val addedAtMillis: Long,
 )
 
+internal data class BookFinishedRow(
+    val id: String,
+    val workId: String,
+    val readingStatus: String,
+    val progressPercent: Double,
+    val location: String?,
+    val lastReadAtMillis: Long?,
+    val finishedAtMillis: Long?,
+)
+
 internal data class AnnotationWithTopics(
     @Embedded val annotation: AnnotationEntity,
     @Relation(parentColumn = "id", entityColumn = "annotationId")

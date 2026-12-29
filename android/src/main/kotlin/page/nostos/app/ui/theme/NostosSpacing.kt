@@ -32,6 +32,7 @@ object NostosSizes {
     val touchTarget = 48.dp
     val iconMedium = 22.dp
     val iconSmall = 18.dp
+    val statusIcon = 16.dp
     val iconTiny = 14.dp
     val emptyMarkSize = 48.dp
     val emptyStateMarkSize = 32.dp

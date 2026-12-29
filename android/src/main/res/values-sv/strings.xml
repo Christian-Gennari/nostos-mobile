@@ -931,6 +931,10 @@
     <string name="toread_lookup_not_found">Ingen bok hittades för det ISBN-numret. Skriv titeln i stället.</string>
     <string name="toread_lookup_unavailable">Bokuppslagningen svarar inte just nu. Försök igen eller skriv titeln.</string>
     <string name="toread_invalid_isbn">Ange ett giltigt ISBN-10 eller ISBN-13.</string>
+    <string name="toread_finished">Läst</string>
+    <string name="toread_check_off">Bocka av</string>
+    <string name="toread_check_off_action">Bocka av %1$s</string>
+    <string name="toread_checked_off">Avbockad</string>
     <string name="settings_theme_true_black">Sant svart</string>
     <string name="reader_theme_true_black">Sant svart</string>
     <string name="state_not_selected">Inte vald</string>

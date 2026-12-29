@@ -31,7 +31,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build, lint and test
-        run: ./gradlew --no-daemon check :android:assembleDebug :android:assembleRelease :android:verifyReleaseBaselineProfile
+        run: ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" check :android:assembleDebug :android:assembleRelease :android:verifyReleaseBaselineProfile
 
       - name: Verify release APK packages the Baseline Profile
         run: |

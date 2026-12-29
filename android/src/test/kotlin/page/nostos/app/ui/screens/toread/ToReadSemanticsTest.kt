@@ -158,6 +158,9 @@ class ToReadSemanticsTest {
 
     private fun setPlainScreen(
         state: () -> ToReadUiState,
+        onOpenEntry: (ToReadEntry) -> Unit = {},
+        onCheckOff: (String) -> Unit = {},
+        onUndoDelete: () -> Unit = {},
         onUnlink: (String) -> Unit = {},
         onDismissFailure: (String) -> Unit = {},
         onOpenAcquire: (String) -> Unit = {},
@@ -189,9 +192,10 @@ class ToReadSemanticsTest {
                     onToggleNextUp = { _, _ -> },
                     onMoveUp = {},
                     onMoveDown = {},
-                    onOpenEntry = {},
+                    onOpenEntry = onOpenEntry,
                     onDelete = {},
-                    onUndoDelete = {},
+                    onCheckOff = onCheckOff,
+                    onUndoDelete = onUndoDelete,
                     onUnlink = onUnlink,
                     onDismissFailure = onDismissFailure,
                     onOpenAcquire = onOpenAcquire,
@@ -585,5 +589,121 @@ class ToReadSemanticsTest {
             }
         }
         composeRule.onNodeWithText(strings.getString(R.string.toread_suggestion_link)).assertDoesNotExist()
+    }
+
+    @Test
+    fun finishedEntriesShowFinishedStatusAndCheckOffAndUndoBar() {
+        val finishedBook = SampleData.summaries[0].copy(readingStatus = ReadingStatus.Finished)
+        val readingBook = SampleData.summaries[1].copy(readingStatus = ReadingStatus.Reading)
+        val unreadBook = SampleData.summaries[2].copy(readingStatus = ReadingStatus.Unread)
+        val finishedEntry =
+            ToReadEntry(
+                entry =
+                    ReadingListEntry(
+                        id = "finished-1",
+                        title = "Finished Classic",
+                        author = "George Eliot",
+                        bookId = finishedBook.id,
+                        isNextUp = true,
+                        nextPosition = 0,
+                    ),
+                book = finishedBook,
+                isFinished = true,
+            )
+        val readingEntry =
+            ToReadEntry(
+                entry =
+                    ReadingListEntry(
+                        id = "reading-1",
+                        title = "In Progress Novel",
+                        author = "Herman Melville",
+                        bookId = readingBook.id,
+                        isNextUp = true,
+                        nextPosition = 1,
+                    ),
+                book = readingBook,
+                isFinished = false,
+            )
+        val unreadEntry =
+            ToReadEntry(
+                entry =
+                    ReadingListEntry(
+                        id = "unread-1",
+                        title = "Unread Book",
+                        bookId = unreadBook.id,
+                    ),
+                book = unreadBook,
+                isFinished = false,
+            )
+        val unownedEntry =
+            ToReadEntry(
+                entry =
+                    ReadingListEntry(
+                        id = "unowned-1",
+                        title = "Unowned Wishlist Book",
+                    ),
+                book = null,
+                isFinished = false,
+            )
+        var state by mutableStateOf(
+            ToReadUiState(
+                loaded = true,
+                nextUp = listOf(finishedEntry, readingEntry),
+                someday = listOf(unreadEntry, unownedEntry),
+                books = listOf(finishedBook, readingBook, unreadBook),
+            ),
+        )
+        val opened = mutableListOf<String>()
+        val checkedOff = mutableListOf<String>()
+        var undoCalls = 0
+        setPlainScreen(
+            state = { state },
+            onOpenEntry = { opened += it.entry.id },
+            onCheckOff = { id ->
+                checkedOff += id
+                state =
+                    state.copy(
+                        nextUp = state.nextUp.filterNot { it.entry.id == id },
+                        someday = state.someday.filterNot { it.entry.id == id },
+                        undo = ToReadUndo(id = id, checkedOff = true),
+                    )
+            },
+            onUndoDelete = {
+                undoCalls += 1
+                state = state.copy(nextUp = listOf(finishedEntry, readingEntry), undo = null)
+            },
+        )
+
+        // Only the finished entry shows Finished and Check off.
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithText(strings.getString(R.string.toread_finished)).fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithText(strings.getString(R.string.toread_check_off)).fetchSemanticsNodes().size,
+        )
+        composeRule.onNodeWithTag("toread-check-off-finished-1").assertIsDisplayed().assert(buttonMatcher())
+        composeRule.onNodeWithTag("toread-check-off-reading-1").assertDoesNotExist()
+        composeRule.onNodeWithTag("toread-check-off-unread-1").assertDoesNotExist()
+        composeRule.onNodeWithTag("toread-check-off-unowned-1").assertDoesNotExist()
+
+        // Tapping Check off removes the entry, does not open the book, and shows the Checked off undo bar.
+        composeRule
+            .onNodeWithContentDescription(
+                strings.getString(R.string.toread_check_off_action, "Finished Classic"),
+            ).assert(buttonMatcher())
+            .performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(listOf("finished-1"), checkedOff)
+        assertTrue(opened.isEmpty())
+        composeRule.onNodeWithText("Finished Classic").assertDoesNotExist()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_checked_off)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.toread_undo)).assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(1, undoCalls)
+        composeRule.onNodeWithText("Finished Classic").assertIsDisplayed()
     }
 }

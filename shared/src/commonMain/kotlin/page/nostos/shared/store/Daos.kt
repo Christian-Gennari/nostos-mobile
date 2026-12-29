@@ -53,6 +53,14 @@ internal interface BookDao {
     @Query("SELECT COUNT(DISTINCT CASE WHEN workId != '' THEN workId ELSE id END) FROM books")
     fun observeCount(): Flow<Int>
 
+    @Query(
+        """
+        SELECT id, workId, readingStatus, progressPercent, location, lastReadAtMillis, finishedAtMillis
+        FROM books
+        """,
+    )
+    fun observeFinishedRows(): Flow<List<BookFinishedRow>>
+
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
