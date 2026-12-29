@@ -55,6 +55,7 @@ import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosChoiceRow
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
@@ -120,6 +121,7 @@ fun ToReadScreen(
     onOpenDiscover: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
+    var addChooserOpen by rememberSaveable { mutableStateOf(false) }
     val listedBookIds =
         remember(state.nextUp, state.someday) {
             (state.nextUp + state.someday).map { it.entry }.listedBookIds()
@@ -148,8 +150,7 @@ fun ToReadScreen(
                 item(key = "toread-header") {
                     ToReadHeader(
                         onBack = onBack,
-                        onAdd = onAdd,
-                        onOpenLibraryPicker = onOpenLibraryPicker,
+                        onOpenAddChooser = { addChooserOpen = true },
                         discoverSupported = discoverSupported,
                         onOpenDiscover = onOpenDiscover,
                     )
@@ -202,9 +203,10 @@ fun ToReadScreen(
                                 title = stringResource(R.string.toread_empty_title),
                                 body = stringResource(R.string.toread_empty_body),
                             ) {
-                                ToReadEmptyAddMenu(
-                                    onAdd = onAdd,
-                                    onOpenLibraryPicker = onOpenLibraryPicker,
+                                NostosButton(
+                                    text = stringResource(R.string.toread_add),
+                                    onClick = { addChooserOpen = true },
+                                    modifier = Modifier.testTag("toread-empty-add"),
                                 )
                             }
                         }
@@ -281,6 +283,19 @@ fun ToReadScreen(
             }
         }
     }
+    if (addChooserOpen) {
+        ToReadAddSheet(
+            onDismiss = { addChooserOpen = false },
+            onAdd = {
+                addChooserOpen = false
+                onAdd()
+            },
+            onOpenLibraryPicker = {
+                addChooserOpen = false
+                onOpenLibraryPicker()
+            },
+        )
+    }
     state.editing?.let { editing ->
         ToReadEditSheet(
             editing = editing,
@@ -346,8 +361,7 @@ private fun ToReadSectionHeading(
 @Composable
 private fun ToReadHeader(
     onBack: () -> Unit,
-    onAdd: () -> Unit,
-    onOpenLibraryPicker: () -> Unit,
+    onOpenAddChooser: () -> Unit,
     discoverSupported: Boolean,
     onOpenDiscover: () -> Unit,
 ) {
@@ -369,90 +383,83 @@ private fun ToReadHeader(
                     modifier = Modifier.testTag("toread-open-discover"),
                 )
             }
-            ToReadAddMenu(
-                onAdd = onAdd,
-                onOpenLibraryPicker = onOpenLibraryPicker,
+            NostosTopBarIconButton(
+                painter = painterResource(R.drawable.ic_plus),
+                contentDescription = stringResource(R.string.toread_add),
+                onClick = onOpenAddChooser,
+                modifier = Modifier.testTag("toread-add"),
             )
         }
         Spacer(Modifier.height(NostosSpacing.small))
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ToReadAddMenu(
-    onAdd: () -> Unit,
-    onOpenLibraryPicker: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var menuOpen by rememberSaveable { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        NostosTopBarIconButton(
-            painter = painterResource(R.drawable.ic_plus),
-            contentDescription = stringResource(R.string.toread_add),
-            onClick = { menuOpen = true },
-            modifier = Modifier.testTag("toread-add"),
-        )
-        ToReadAddDropdown(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            onAdd = onAdd,
-            onOpenLibraryPicker = onOpenLibraryPicker,
-        )
-    }
-}
-
-@Composable
-private fun ToReadEmptyAddMenu(
-    onAdd: () -> Unit,
-    onOpenLibraryPicker: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var menuOpen by rememberSaveable { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        NostosButton(
-            text = stringResource(R.string.toread_add),
-            onClick = { menuOpen = true },
-            modifier = Modifier.testTag("toread-empty-add"),
-        )
-        ToReadAddDropdown(
-            expanded = menuOpen,
-            onDismiss = { menuOpen = false },
-            onAdd = onAdd,
-            onOpenLibraryPicker = onOpenLibraryPicker,
-        )
-    }
-}
-
-@Composable
-private fun ToReadAddDropdown(
-    expanded: Boolean,
+private fun ToReadAddSheet(
     onDismiss: () -> Unit,
     onAdd: () -> Unit,
     onOpenLibraryPicker: () -> Unit,
 ) {
+    val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
-    NostosMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-    ) {
-        NostosMenuItem(
-            text = stringResource(R.string.toread_add_manually),
-            onClick = {
-                onDismiss()
-                haptics.tapSelection()
-                onAdd()
-            },
-            modifier = Modifier.testTag("toread-add-manually"),
-        )
-        NostosMenuItem(
-            text = stringResource(R.string.toread_acquire_from_library),
-            onClick = {
-                onDismiss()
-                haptics.tapSelection()
-                onOpenLibraryPicker()
-            },
-            modifier = Modifier.testTag("toread-add-from-library"),
-        )
+    NostosSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xLarge)
+                    .testTag("toread-add-sheet"),
+        ) {
+            Text(
+                text = stringResource(R.string.toread_edit_add_title),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = colors.text,
+            )
+            Spacer(Modifier.height(NostosSpacing.large))
+            Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.small)) {
+                NostosChoiceRow(
+                    title = stringResource(R.string.toread_add_manually),
+                    subtitle = stringResource(R.string.toread_add_manually_sub),
+                    leadingIcon = painterResource(R.drawable.ic_pencil_simple),
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_caret_right),
+                            contentDescription = null,
+                            modifier = Modifier.size(NostosSizes.choiceTrailSize),
+                            tint = colors.muted,
+                        )
+                    },
+                    onClick = {
+                        haptics.tapSelection()
+                        onAdd()
+                    },
+                    modifier = Modifier.testTag("toread-add-manually"),
+                )
+                NostosChoiceRow(
+                    title = stringResource(R.string.toread_acquire_from_library),
+                    subtitle = stringResource(R.string.toread_add_from_library_sub),
+                    leadingIcon = painterResource(R.drawable.ic_library),
+                    trailing = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_caret_right),
+                            contentDescription = null,
+                            modifier = Modifier.size(NostosSizes.choiceTrailSize),
+                            tint = colors.muted,
+                        )
+                    },
+                    onClick = {
+                        haptics.tapSelection()
+                        onOpenLibraryPicker()
+                    },
+                    modifier = Modifier.testTag("toread-add-from-library"),
+                )
+            }
+        }
     }
 }
 
