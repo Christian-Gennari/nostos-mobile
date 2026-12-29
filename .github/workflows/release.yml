@@ -122,7 +122,7 @@ jobs:
           NOSTOS_KEY_PASSWORD: ${{ secrets.NOSTOS_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon check :android:assembleRelease :android:bundleRelease \
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8" check :android:assembleRelease :android:bundleRelease \
             -PnostosVersionName="${{ steps.version.outputs.version }}" \
             -PnostosVersionCode="${{ steps.version.outputs.version_code }}"
 
