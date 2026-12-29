@@ -1836,6 +1836,28 @@ private fun BookDestination(
                     }
                 }
             },
+            onReadAlong = { ebookId, audioBookId ->
+                val sourceId = state.detail?.book?.id
+                scope.launch {
+                    val target = container.libraryRepository.book(ebookId)
+                    val local = container.libraryRepository.localFile(ebookId)
+                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
+                        target != null &&
+                        ReaderLauncher.isSupportedFormat(target.format)
+                    ) {
+                        if (sourceId == audioBookId) {
+                            container.openPairedEbookFromPlayer(audioBookId, ebookId)
+                        }
+                        container.requestReadAlongAttach(audioBookId)
+                        if (!ReaderLauncher.open(context, ebookId, format = target.format)) {
+                            container.consumePendingReadAlongAudio()
+                            onOpenBook(ebookId)
+                        }
+                    } else {
+                        onOpenBook(ebookId)
+                    }
+                }
+            },
             onPlayClip = { annotation ->
                 container.playerController.pause()
                 container.clipPlayerController.play(annotation.bookId, annotation)

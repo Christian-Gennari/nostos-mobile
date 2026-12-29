@@ -1057,7 +1057,7 @@ class AudioPlayerController(
     }
 
     companion object {
-        const val TICK_MILLIS = 500L
+        const val TICK_MILLIS = 125L
         const val POSITION_SAVE_INTERVAL_MILLIS = 10_000L
 
         private fun defaultPlayer(

@@ -73,6 +73,39 @@ fun lookupSyncCueAtMs(
     return null
 }
 
+/**
+ * Nearest cue to [audioMs], even inside a long pause or unaligned gap.
+ * Used when the reader explicitly returns to the audio position.
+ */
+fun lookupNearestSyncCueAtMs(
+    cues: List<SyncMapCueDto>,
+    audioMs: Double,
+): SyncMapCueDto? {
+    if (cues.isEmpty() || !audioMs.isFinite()) return null
+    if (audioMs <= 0.0) return cues.first()
+
+    var lo = 0
+    var hi = cues.lastIndex
+    var candidate = -1
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        if (cues[mid].startMs <= audioMs) {
+            candidate = mid
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    val before = cues.getOrNull(candidate)
+    val after = cues.getOrNull(candidate + 1)
+    if (before == null) return after
+    if (after == null) return before
+    if (audioMs <= before.endMs) return before
+    val distBefore = abs(audioMs - before.endMs)
+    val distAfter = abs(after.startMs - audioMs)
+    return if (distBefore <= distAfter) before else after
+}
+
 /** Stable identity of one cue, for deduplicating highlights. */
 fun syncCueKey(cue: SyncMapCueDto): String = "${cue.spineIndex}:${cue.startOffset}:${cue.endOffset}:${cue.startMs}"
 

@@ -44,6 +44,7 @@ import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
 import page.nostos.app.data.DeviceNameProvider
 import page.nostos.app.data.ThemeStore
+import page.nostos.app.readalong.ReadAlongPresentResult
 import page.nostos.app.readalong.ReadAlongReader
 import page.nostos.app.testing.TestTokenKeyProvider
 import page.nostos.shared.auth.AccountState
@@ -919,7 +920,7 @@ class AppContainerTest {
                         cue: SyncMapCueDto?,
                         followPage: Boolean,
                         force: Boolean,
-                    ) = Unit
+                    ): ReadAlongPresentResult = ReadAlongPresentResult.PresentedOffScreen
 
                     override suspend fun cueAtVisiblePage(cues: List<SyncMapCueDto>): SyncMapCueDto? = null
 

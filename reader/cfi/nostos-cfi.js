@@ -838,8 +838,21 @@
     return null;
   }
 
-  function rangeAtNormalizedResourceOffset(doc, targetOffset) {
+  var proseBlocksCache = typeof WeakMap !== 'undefined' ? new WeakMap() : null;
+
+  function getProseBlockEntries(doc) {
+    if (!doc || !doc.body) {
+      return [];
+    }
+    var bodyLen = (doc.body.textContent || '').length;
+    if (proseBlocksCache) {
+      var cached = proseBlocksCache.get(doc);
+      if (cached && cached.bodyLen === bodyLen) {
+        return cached.entries;
+      }
+    }
     var blocks = proseTextBlocks(doc);
+    var entries = [];
     var resourceOffset = 0;
     for (var i = 0; i < blocks.length; i++) {
       var block = blocks[i];
@@ -848,11 +861,35 @@
         continue;
       }
       var end = resourceOffset + normalized.length;
-      if (targetOffset <= end) {
-        var local = Math.max(0, Math.min(normalized.length - 1, targetOffset - resourceOffset));
-        return rangeAtNormalizedElementOffset(doc, block, local);
-      }
+      entries.push({
+        block: block,
+        start: resourceOffset,
+        end: end,
+        length: normalized.length
+      });
       resourceOffset = end + 1;
+    }
+    if (proseBlocksCache) {
+      proseBlocksCache.set(doc, { bodyLen: bodyLen, entries: entries });
+    }
+    return entries;
+  }
+
+  function rangeAtNormalizedResourceOffset(doc, targetOffset) {
+    var entries = getProseBlockEntries(doc);
+    var lo = 0;
+    var hi = entries.length - 1;
+    while (lo <= hi) {
+      var mid = (lo + hi) >>> 1;
+      var entry = entries[mid];
+      if (targetOffset < entry.start) {
+        hi = mid - 1;
+      } else if (targetOffset > entry.end) {
+        lo = mid + 1;
+      } else {
+        var local = Math.max(0, Math.min(entry.length - 1, targetOffset - entry.start));
+        return rangeAtNormalizedElementOffset(doc, entry.block, local);
+      }
     }
     return null;
   }
@@ -903,8 +940,7 @@
     );
   }
 
-  function proseSpanVisible(doc, startOffset, length) {
-    var range = proseRangeForSpan(doc, startOffset, length);
+  function rangeVisibleInViewport(doc, range) {
     if (!range) {
       return false;
     }
@@ -918,6 +954,11 @@
     return false;
   }
 
+  function proseSpanVisible(doc, startOffset, length) {
+    var range = proseRangeForSpan(doc, startOffset, length);
+    return rangeVisibleInViewport(doc, range);
+  }
+
   /**
    * The normalized offset of the first reading character on the visible page,
    * or -1 when no text shows.
@@ -927,14 +968,17 @@
       return -1;
     }
     var viewport = proseViewport(doc);
-    var blocks = proseTextBlocks(doc);
-    var resourceOffset = 0;
-    for (var b = 0; b < blocks.length; b++) {
-      var block = blocks[b];
-      var normalized = normalizeSourceText(block.textContent || '');
-      if (!normalized) {
-        continue;
+    var entries = getProseBlockEntries(doc);
+    for (var b = 0; b < entries.length; b++) {
+      var entry = entries[b];
+      var block = entry.block;
+      if (typeof block.getBoundingClientRect === 'function') {
+        var blockRect = block.getBoundingClientRect();
+        if (!rectIntersectsViewport(blockRect, viewport)) {
+          continue;
+        }
       }
+      var resourceOffset = entry.start;
       var walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT, null);
       var normOffset = 0;
       var pendingSpace = false;
@@ -982,7 +1026,6 @@
         }
         node = walker.nextNode();
       }
-      resourceOffset += normalized.length + 1;
     }
     return -1;
   }
@@ -1055,22 +1098,77 @@
     return proseOffsetAtPoint(doc, range.startContainer, range.startOffset);
   }
 
+  function collectContextBefore(doc, container, offset, maxLen) {
+    var result = '';
+    if (container && container.nodeType === TEXT_NODE) {
+      var head = (container.textContent || '').slice(0, offset);
+      result = head.length > maxLen ? head.slice(-maxLen) : head;
+      if (result.length >= maxLen) {
+        return result;
+      }
+    }
+    var walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, null);
+    walker.currentNode = container;
+    var node = walker.previousNode();
+    while (node && result.length < maxLen) {
+      if (!isReadiumInjected(node)) {
+        var text = node.textContent || '';
+        var need = maxLen - result.length;
+        result = (text.length > need ? text.slice(-need) : text) + result;
+      }
+      node = walker.previousNode();
+    }
+    return result;
+  }
+
+  function collectContextAfter(doc, container, offset, maxLen) {
+    var result = '';
+    if (container && container.nodeType === TEXT_NODE) {
+      var tail = (container.textContent || '').slice(offset);
+      result = tail.length > maxLen ? tail.slice(0, maxLen) : tail;
+      if (result.length >= maxLen) {
+        return result;
+      }
+    }
+    var walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, null);
+    walker.currentNode = container;
+    var node = walker.nextNode();
+    while (node && result.length < maxLen) {
+      if (!isReadiumInjected(node)) {
+        var text = node.textContent || '';
+        var need = maxLen - result.length;
+        result += text.length > need ? text.slice(0, need) : text;
+      }
+      node = walker.nextNode();
+    }
+    return result;
+  }
+
   /** The span's own characters with some context, line breaks included, or null. */
   function proseSpanText(doc, startOffset, length) {
     var range = proseRangeForSpan(doc, startOffset, length);
     if (!range) {
       return null;
     }
-    var before = doc.createRange();
-    before.selectNodeContents(doc.body);
-    before.setEnd(range.startContainer, range.startOffset);
-    var after = doc.createRange();
-    after.selectNodeContents(doc.body);
-    after.setStart(range.endContainer, range.endOffset);
     return {
       text: range.toString(),
-      before: before.toString().slice(-SPAN_CONTEXT_LENGTH),
-      after: after.toString().slice(0, SPAN_CONTEXT_LENGTH)
+      before: collectContextBefore(doc, range.startContainer, range.startOffset, SPAN_CONTEXT_LENGTH),
+      after: collectContextAfter(doc, range.endContainer, range.endOffset, SPAN_CONTEXT_LENGTH)
+    };
+  }
+
+  /** Single-call span lookup: text quote, bounded context, and viewport visibility. */
+  function proseSpanPayload(doc, startOffset, length) {
+    var range = proseRangeForSpan(doc, startOffset, length);
+    if (!range) {
+      return { found: false, visible: false };
+    }
+    return {
+      found: true,
+      visible: rangeVisibleInViewport(doc, range),
+      text: range.toString(),
+      before: collectContextBefore(doc, range.startContainer, range.startOffset, SPAN_CONTEXT_LENGTH),
+      after: collectContextAfter(doc, range.endContainer, range.endOffset, SPAN_CONTEXT_LENGTH)
     };
   }
 
@@ -1084,6 +1182,7 @@
     proseSpanVisible: proseSpanVisible,
     firstVisibleProseOffset: firstVisibleProseOffset,
     selectionProseOffset: selectionProseOffset,
-    proseSpanText: proseSpanText
+    proseSpanText: proseSpanText,
+    proseSpanPayload: proseSpanPayload
   };
 });

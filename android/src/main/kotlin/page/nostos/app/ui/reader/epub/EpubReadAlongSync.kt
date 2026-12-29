@@ -1,11 +1,24 @@
 package page.nostos.app.ui.reader.epub
 
 import kotlinx.coroutines.CancellationException
+import page.nostos.app.readalong.ReadAlongPresentResult
 import page.nostos.app.readalong.ReadAlongReader
 import page.nostos.shared.protocol.SyncMapCueDto
 import page.nostos.shared.readaloud.epubCueAtOffset
 import page.nostos.shared.readaloud.excerptFromVisibleProse
 import page.nostos.shared.readaloud.syncCueKey
+
+/** Result of showing one EPUB span on the host. */
+enum class EpubSpanResult {
+    /** Span decoration applied and visible in the current viewport. */
+    Visible,
+
+    /** Span decoration applied, but off-screen (e.g., detached on another page of the chapter). */
+    OffScreen,
+
+    /** Span could not be resolved/applied yet (e.g., script not injected or chapter changed). */
+    Failed,
+}
 
 /** What the EPUB read-along sync needs from the open reader. */
 interface EpubReadAlongSyncHost {
@@ -23,7 +36,7 @@ interface EpubReadAlongSyncHost {
         start: Int,
         length: Int,
         turnPage: Boolean,
-    )
+    ): EpubSpanResult
 
     fun clearMark()
 
@@ -40,7 +53,7 @@ interface EpubReadAlongSyncHost {
 /**
  * Drives live EPUB sentence highlighting and automatic page turns for a dense
  * sync map. Ported from the web app's `epub-read-along-sync.ts`; the actual
- * mark uses the read-aloud path (`showSpan` / `NostosCfi.proseSpanText`), so
+ * mark uses the read-aloud path (`showSpan` / `NostosCfi.proseSpanPayload`), so
  * it finds text by the chapter's own raw characters and leaves no selection.
  */
 class EpubReadAlongSync(
@@ -50,6 +63,7 @@ class EpubReadAlongSync(
     private var running = false
     private var lastPresentedKey: String? = null
     private var lastFollowPage = true
+    private var lastResult: ReadAlongPresentResult = ReadAlongPresentResult.Cleared
     private var presenting = false
     private var pending: PendingCue? = null
 
@@ -71,6 +85,7 @@ class EpubReadAlongSync(
         running = active
         if (!active) {
             lastPresentedKey = null
+            lastResult = ReadAlongPresentResult.Cleared
             pending = null
             host.clearMark()
         }
@@ -80,6 +95,7 @@ class EpubReadAlongSync(
     override fun end() {
         running = false
         lastPresentedKey = null
+        lastResult = ReadAlongPresentResult.Cleared
         pending = null
         host.clearMark()
     }
@@ -88,23 +104,26 @@ class EpubReadAlongSync(
         cue: SyncMapCueDto?,
         followPage: Boolean,
         force: Boolean,
-    ) {
-        if (!running) return
+    ): ReadAlongPresentResult {
+        if (!running) return ReadAlongPresentResult.Cleared
         val key = cue?.let(::syncCueKey)
-        if (!force && !presenting && key == lastPresentedKey && followPage == lastFollowPage) return
+        if (!force && !presenting && key == lastPresentedKey && followPage == lastFollowPage) {
+            return lastResult
+        }
         if (presenting) {
             pending = PendingCue(cue, followPage, force || (pending?.force ?: false))
-            return
+            return lastResult
         }
         presenting = true
         try {
-            applyCue(cue, followPage)
+            var outcome = applyCue(cue, followPage)
             while (true) {
                 val next = pending ?: break
                 if (!running) break
                 pending = null
-                applyCue(next.cue, next.followPage)
+                outcome = applyCue(next.cue, next.followPage)
             }
+            return outcome
         } finally {
             presenting = false
         }
@@ -138,38 +157,68 @@ class EpubReadAlongSync(
     private suspend fun applyCue(
         cue: SyncMapCueDto?,
         followPage: Boolean,
-    ) {
-        if (!running) return
+    ): ReadAlongPresentResult {
+        if (!running) return ReadAlongPresentResult.Cleared
         lastFollowPage = followPage
         if (cue == null) {
             lastPresentedKey = null
+            lastResult = ReadAlongPresentResult.Cleared
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
         val key = syncCueKey(cue)
-        if (cue.spineIndex != host.currentSpineIndex()) {
+        val currentSpine = host.currentSpineIndex()
+        if (cue.spineIndex != currentSpine) {
             if (!followPage) {
+                if (currentSpine < 0) {
+                    // Chapter index hasn't initialized yet; allow retry once ready.
+                    lastPresentedKey = null
+                    lastResult = ReadAlongPresentResult.Failed
+                    return ReadAlongPresentResult.Failed
+                }
                 lastPresentedKey = key
+                lastResult = ReadAlongPresentResult.Cleared
                 host.clearMark()
-                return
+                return ReadAlongPresentResult.Cleared
             }
             val turned = safely { host.displaySection(cue.spineIndex) } == true
-            if (!running) return
+            if (!running) return ReadAlongPresentResult.Cleared
             if (!turned || cue.spineIndex != host.currentSpineIndex()) {
                 lastPresentedKey = null
+                lastResult = ReadAlongPresentResult.Failed
                 host.clearMark()
-                return
+                return ReadAlongPresentResult.Failed
             }
         }
         val length = maxOf(1, cue.endOffset - cue.startOffset)
-        safely {
-            host.showSpan(cue.spineIndex, cue.startOffset, length, followPage)
-        }
+        val spanResult =
+            safely {
+                host.showSpan(cue.spineIndex, cue.startOffset, length, followPage)
+            } ?: EpubSpanResult.Failed
         if (!running) {
             host.clearMark()
-            return
+            return ReadAlongPresentResult.Cleared
         }
-        lastPresentedKey = key
+        return when (spanResult) {
+            EpubSpanResult.Visible -> {
+                lastPresentedKey = key
+                lastResult = ReadAlongPresentResult.PresentedVisible
+                ReadAlongPresentResult.PresentedVisible
+            }
+
+            EpubSpanResult.OffScreen -> {
+                lastPresentedKey = key
+                lastResult = ReadAlongPresentResult.PresentedOffScreen
+                ReadAlongPresentResult.PresentedOffScreen
+            }
+
+            EpubSpanResult.Failed -> {
+                // Do not record lastPresentedKey on transient failure so retries can paint.
+                lastPresentedKey = null
+                lastResult = ReadAlongPresentResult.Failed
+                ReadAlongPresentResult.Failed
+            }
+        }
     }
 
     private suspend fun <T> safely(work: suspend () -> T): T? =

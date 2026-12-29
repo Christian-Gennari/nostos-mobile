@@ -92,6 +92,7 @@ class PdfReaderActivity :
 
     private var readAloud: PdfReadAloud? = null
     private var readAlongReader: PdfReadAlongSync? = null
+    private var readAlongStateJob: kotlinx.coroutines.Job? = null
     private var pdfWebController: PdfWebController? = null
     private val readAloudMoves = AtomicInteger(0)
     private var movesHeld = false
@@ -385,49 +386,55 @@ class PdfReaderActivity :
     override fun initialStateJson(): String = viewModel.initialStateJson()
 
     override fun onDocumentReady(numPages: Int) {
-        viewModel.onDocumentReady(numPages)
-        mainHandler.post { attachReadAloud() }
+        mainHandler.post {
+            viewModel.onDocumentReady(numPages)
+            attachReadAloud()
+        }
     }
 
     override fun onOutline(json: String) {
-        viewModel.onOutline(json)
+        mainHandler.post { viewModel.onOutline(json) }
     }
 
     override fun onPositionChanged(
         pageNumber: Int,
         yPercent: Double,
         numPages: Int,
+        programmatic: Boolean,
     ) {
-        viewModel.onPositionChanged(
-            pageNumber,
-            yPercent,
-            numPages,
-            fromReadAloud = readAloudMoves.get() > 0,
-        )
-        if (readAloudMoves.get() == 0) {
-            readAloud?.notifyUserMoved()
-            container.readAlongSession.onReaderMoved()
+        mainHandler.post {
+            val isProgrammatic = programmatic || readAloudMoves.get() > 0
+            viewModel.onPositionChanged(
+                pageNumber,
+                yPercent,
+                numPages,
+                fromReadAloud = isProgrammatic,
+            )
+            if (!isProgrammatic) {
+                readAloud?.notifyUserMoved()
+                container.readAlongSession.onReaderMoved()
+            }
         }
     }
 
     override fun onSelectionChanged(payload: String) {
-        viewModel.onSelectionChanged(payload)
+        mainHandler.post { viewModel.onSelectionChanged(payload) }
     }
 
     override fun onSelectionCleared() {
-        viewModel.onSelectionCleared()
+        mainHandler.post { viewModel.onSelectionCleared() }
     }
 
     override fun onCrossPageSelection() {
-        viewModel.onCrossPageSelection()
+        mainHandler.post { viewModel.onCrossPageSelection() }
     }
 
     override fun onHighlightTapped(id: String) {
-        viewModel.openEditorForHighlight(id)
+        mainHandler.post { viewModel.openEditorForHighlight(id) }
     }
 
     override fun onViewStateChanged(json: String) {
-        viewModel.onViewStateChanged(json)
+        mainHandler.post { viewModel.onViewStateChanged(json) }
     }
 
     override fun onPageText(
@@ -440,8 +447,10 @@ class PdfReaderActivity :
     }
 
     override fun onError(message: String) {
-        viewModel.onWebError()
-        mainHandler.post { detachReadAloud() }
+        mainHandler.post {
+            viewModel.onWebError()
+            detachReadAloud()
+        }
     }
 
     private fun attachReadAloud() {
@@ -462,21 +471,31 @@ class PdfReaderActivity :
             )
         readAlongReader = syncReader
         container.readAlongSession.attach(syncReader)
-        container.consumePendingReadAlongAudio()?.let { audioId ->
-            container.readAlongSession.attachToPlaying(audioId, currentLookupIntent().toLookupIntent())
-        }
-        lifecycleScope.launch {
-            container.readAlongSession.state
-                .map { it.detached && it.hasSyncCues }
-                .distinctUntilChanged()
-                .collect { detached ->
-                    if (detached) {
-                        viewModel.onReadAlongDetached()
-                    } else {
-                        viewModel.onReadAlongReturnedToAudio()
-                    }
+        val pendingAudio = container.consumePendingReadAlongAudio()
+        if (pendingAudio != null) {
+            container.readAlongSession.attachToPlaying(pendingAudio, currentLookupIntent().toLookupIntent())
+        } else {
+            viewModel.state.value.editions
+                .firstOrNull { it.type == page.nostos.shared.repository.BookType.Audiobook }
+                ?.id
+                ?.let { audioId ->
+                    container.readAlongSession.prefetchSyncMap(viewModel.state.value.bookId, audioId)
                 }
         }
+        readAlongStateJob?.cancel()
+        readAlongStateJob =
+            lifecycleScope.launch {
+                container.readAlongSession.state
+                    .map { it.detached && it.hasSyncCues }
+                    .distinctUntilChanged()
+                    .collect { detached ->
+                        if (detached) {
+                            viewModel.onReadAlongDetached()
+                        } else {
+                            viewModel.onReadAlongReturnedToAudio()
+                        }
+                    }
+            }
     }
 
     private fun currentLookupIntent(): ReaderOpenIntent =
@@ -519,6 +538,8 @@ class PdfReaderActivity :
     }
 
     private fun detachReadAloud() {
+        readAlongStateJob?.cancel()
+        readAlongStateJob = null
         if (readAloud != null) {
             container.readAloudSession.detach(readAloud)
             readAloud = null
@@ -547,7 +568,11 @@ class PdfReaderActivity :
             override fun showMark(
                 pageNumber: Int,
                 rects: List<PageRect>,
-            ) = readAloudHost.showMark(pageNumber, rects)
+                keepInView: Boolean,
+            ) {
+                if (keepInView) markReadAloudMove()
+                pdfWebController?.showReadAloudMark(pageNumber, rectsJson(rects), keepInView)
+            }
 
             override fun clearMark() = readAloudHost.clearMark()
         }

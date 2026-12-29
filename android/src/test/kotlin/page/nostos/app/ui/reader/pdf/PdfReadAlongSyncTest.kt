@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import page.nostos.app.readalong.ReadAlongPresentResult
 import page.nostos.shared.protocol.SyncMapCueDto
 
 private class FakePdfReadAlongSyncHost(
@@ -15,6 +16,7 @@ private class FakePdfReadAlongSyncHost(
     val loads = mutableListOf<Int>()
     val turns = mutableListOf<Int>()
     val marks = mutableListOf<Pair<Int, List<PageRect>>>()
+    val keepInViewFlags = mutableListOf<Boolean>()
     var cleared = 0
     var page = startPage
     var available = true
@@ -37,8 +39,10 @@ private class FakePdfReadAlongSyncHost(
     override fun showMark(
         pageNumber: Int,
         rects: List<PageRect>,
+        keepInView: Boolean,
     ) {
         marks += pageNumber to rects
+        keepInViewFlags += keepInView
     }
 
     override fun clearMark() {
@@ -273,5 +277,17 @@ class PdfReadAlongSyncTest {
             missing.available = false
             val missingSync = PdfReadAlongSync(missing, "pdf-1")
             assertFalse(missingSync.hasReadableText())
+        }
+
+    @Test
+    fun detachedMarkDoesNotScrollAndReportsVisibleOnCurrentPage() =
+        runTest {
+            val host = FakePdfReadAlongSyncHost(listOf(pdfPage(listOf("Call me Ishmael."))), startPage = 1)
+            val sync = PdfReadAlongSync(host, "pdf-1")
+            sync.setActive(true)
+
+            val result = sync.presentCue(pdfCue(pageIndex = 0), followPage = false)
+            assertEquals(ReadAlongPresentResult.PresentedVisible, result)
+            assertEquals(listOf(false), host.keepInViewFlags)
         }
 }

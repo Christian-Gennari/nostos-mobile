@@ -70,6 +70,17 @@ class ReadAlongLookupsTest {
     }
 
     @Test
+    fun lookupNearestSyncCueAtMsFindsClosestCueInsideLongGaps() {
+        assertNull(lookupNearestSyncCueAtMs(emptyList(), 1000.0))
+        assertEquals(cues[0], lookupNearestSyncCueAtMs(cues, 0.0))
+        assertEquals(cues[0], lookupNearestSyncCueAtMs(cues, 200.0))
+        // Gap between cue 1 (end 8000) and cue 2 (start 15000): midpoint is 11500.
+        assertEquals(cues[1], lookupNearestSyncCueAtMs(cues, 10000.0))
+        assertEquals(cues[2], lookupNearestSyncCueAtMs(cues, 13000.0))
+        assertEquals(cues[2], lookupNearestSyncCueAtMs(cues, 99000.0))
+    }
+
+    @Test
     fun alignmentAudioToTextLookupFindsTheCueAtAPosition() {
         assertEquals(cues[2], lookupByAudioMs(cues, cues[2].startMs + 200))
         assertEquals(cues[0], lookupByAudioMs(cues, 4300))

@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import page.nostos.app.readalong.ReadAlongPresentResult
 import page.nostos.shared.protocol.SyncMapCueDto
 
 private class FakeEpubReadAlongSyncHost(
@@ -30,6 +31,7 @@ private class FakeEpubReadAlongSyncHost(
     val marks = mutableListOf<Mark>()
     var cleared = 0
     var displayGate: CompletableDeferred<Unit>? = null
+    var nextSpanResult: EpubSpanResult = EpubSpanResult.Visible
 
     override fun currentSpineIndex(): Int = spine
 
@@ -46,8 +48,10 @@ private class FakeEpubReadAlongSyncHost(
         start: Int,
         length: Int,
         turnPage: Boolean,
-    ) {
+    ): EpubSpanResult {
+        if (nextSpanResult == EpubSpanResult.Failed) return EpubSpanResult.Failed
         marks += Mark(spineIndex, start, length, turnPage)
+        return nextSpanResult
     }
 
     override fun clearMark() {
@@ -253,6 +257,38 @@ class EpubReadAlongSyncTest {
             assertTrue(host.cleared > before)
             sync.presentCue(cue(startMs = 5_000, endMs = 6_000), followPage = true)
             assertEquals(1, host.marks.size)
+        }
+
+    @Test
+    fun failedShowSpanIsNotCachedAndRetriesOnSameCue() =
+        awaitTest {
+            val host = FakeEpubReadAlongSyncHost()
+            host.nextSpanResult = EpubSpanResult.Failed
+            val sync = EpubReadAlongSync(host, "epub-1")
+            sync.setActive(true)
+
+            val first = sync.presentCue(cue(), followPage = true)
+            assertEquals(ReadAlongPresentResult.Failed, first)
+            assertTrue(host.marks.isEmpty())
+
+            host.nextSpanResult = EpubSpanResult.Visible
+            val second = sync.presentCue(cue(), followPage = true)
+            assertEquals(ReadAlongPresentResult.PresentedVisible, second)
+            assertEquals(1, host.marks.size)
+        }
+
+    @Test
+    fun detachedCueOnVisiblePageReportsPresentedVisibleForAutoReattach() =
+        awaitTest {
+            val host = FakeEpubReadAlongSyncHost(spine = 0)
+            host.nextSpanResult = EpubSpanResult.Visible
+            val sync = EpubReadAlongSync(host, "epub-1")
+            sync.setActive(true)
+
+            val result = sync.presentCue(cue(spine = 0), followPage = false)
+            assertEquals(ReadAlongPresentResult.PresentedVisible, result)
+            assertEquals(1, host.marks.size)
+            assertFalse(host.marks.single().turnPage)
         }
 
     private fun awaitTest(block: suspend kotlinx.coroutines.test.TestScope.() -> Unit) = runTest { block() }

@@ -142,12 +142,16 @@ private class FakeReadAlongReader(
         ends++
     }
 
+    var nextPresentResult: ReadAlongPresentResult = ReadAlongPresentResult.PresentedOffScreen
+    var presentResults: ArrayDeque<ReadAlongPresentResult> = ArrayDeque()
+
     override suspend fun presentCue(
         cue: SyncMapCueDto?,
         followPage: Boolean,
         force: Boolean,
-    ) {
+    ): ReadAlongPresentResult {
         presented += PresentedCue(cue, followPage, force)
+        return if (presentResults.isNotEmpty()) presentResults.removeFirst() else nextPresentResult
     }
 
     override suspend fun cueAtVisiblePage(cues: List<SyncMapCueDto>): SyncMapCueDto? = visibleCue
@@ -1148,5 +1152,155 @@ class ReadAlongSessionTest {
             settle()
             assertEquals(listOf("audio-1"), h.audio.played)
             assertTrue(h.session.state.value.active)
+        }
+
+    @Test
+    fun detachedAutoReattachesWhenActiveCueIsVisibleOnScreen() =
+        runTest {
+            val cues = listOf(cue(10_000, 15_000), cue(15_000, 20_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 1.0, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 12.0)
+            settle()
+
+            h.reader.nextPresentResult = ReadAlongPresentResult.PresentedOffScreen
+            h.session.onReaderMoved()
+            settle()
+            assertTrue(h.session.state.value.detached)
+
+            // Active cue advances onto the screen the reader is already viewing:
+            // auto-reattach clears the detached pill so highlight + pill never collide.
+            h.reader.nextPresentResult = ReadAlongPresentResult.PresentedVisible
+            h.audio.state.value =
+                h.audio.state.value
+                    .copy(positionSeconds = 16.0)
+            settle()
+            assertFalse(h.session.state.value.detached)
+            assertEquals(ReadAlongFollowState.Following, h.session.state.value.followState)
+        }
+
+    @Test
+    fun returnToAudioInCueGapJumpsToNearestCue() =
+        runTest {
+            val cues = listOf(cue(10_000, 12_000), cue(30_000, 35_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 1.0, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            // Position 20.0s is inside the long gap between 12s and 30s where lookupSyncCueAtMs returns null.
+            h.audio.finishLoad("audio-1", position = 20.0)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+            assertTrue(h.session.state.value.detached)
+
+            h.session.returnToAudio()
+            settle()
+            assertFalse(h.session.state.value.detached)
+            val returned = h.reader.presented.last()
+            assertTrue(returned.followPage)
+            assertTrue(returned.force)
+            assertNotNull(returned.cue)
+            assertEquals(10_000L, returned.cue?.startMs)
+        }
+
+    @Test
+    fun failedCuePresentationRetriesAutomatically() =
+        runTest {
+            val cues = listOf(cue(10_000, 15_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 1, coverageRatio = 1.0, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.reader.presentResults.addLast(ReadAlongPresentResult.Failed)
+            h.reader.presentResults.addLast(ReadAlongPresentResult.PresentedVisible)
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 12.0)
+            settle()
+            assertEquals(1, h.reader.presented.size)
+
+            advanceTimeBy(200L)
+            runCurrent()
+            assertEquals(2, h.reader.presented.size)
+            assertTrue(
+                h.reader.presented
+                    .last()
+                    .force,
+            )
+        }
+
+    @Test
+    fun cachedSyncMapSeedsWarmReopenBeforeNetworkResponds() =
+        runTest {
+            val cues = listOf(cue(118_000, 124_000))
+            var offline = false
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        if (offline) throw NostosError.Offline()
+                        syncStatus(BookSyncStatus.READY, cueCount = 1, coverageRatio = 1.0, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            assertEquals("audio-1", h.session.handoffToPlayer())
+            settle()
+
+            // Even if network is offline on reopen, warm cache immediately highlights.
+            offline = true
+            val presentedBefore = h.reader.presented.size
+            h.session.attachToPlaying("audio-1")
+            settle()
+            assertTrue(h.session.state.value.hasSyncCues)
+            assertTrue(h.reader.presented.size > presentedBefore)
+        }
+
+    @Test
+    fun startSameAudioIdWhileDetachedReattachesAndClearsNotice() =
+        runTest {
+            val cues = listOf(cue(10_000, 15_000))
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.READY, cueCount = 1, coverageRatio = 1.0, etag = "e1")
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(cues), "e1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 12.0)
+            settle()
+            h.session.onReaderMoved()
+            settle()
+            assertTrue(h.session.state.value.detached)
+
+            h.session.start("audio-1")
+            settle()
+            assertFalse(h.session.state.value.detached)
+            assertEquals(ReadAlongFollowState.Following, h.session.state.value.followState)
         }
 }

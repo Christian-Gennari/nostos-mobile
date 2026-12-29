@@ -604,7 +604,9 @@
             paintPage(pageNumber);
             if (readAloudMark && readAloudMark.pageNumber === pageNumber) {
               paintReadAloudMark(pageNumber, readAloudMark.rects);
-              keepMarkInView(pageNumber);
+              if (readAloudMark.keepInView !== false) {
+                keepMarkInView(pageNumber);
+              }
             }
           });
         });
@@ -621,6 +623,13 @@
           throw err;
         },
       );
+  }
+
+  var programmaticScrollUntil = 0;
+
+  function markProgrammaticScroll(ms) {
+    var until = Date.now() + (ms || 600);
+    if (until > programmaticScrollUntil) programmaticScrollUntil = until;
   }
 
   function scheduleReport(delay) {
@@ -643,7 +652,8 @@
       return;
     }
     lastReported = { pageNumber: pos.pageNumber, yPercent: y };
-    callBridge('onPositionChanged', [pos.pageNumber, y, numPages]);
+    var programmatic = Date.now() <= programmaticScrollUntil;
+    callBridge('onPositionChanged', [pos.pageNumber, y, numPages, programmatic]);
   }
 
   function onScroll() {
@@ -1033,6 +1043,7 @@
       ensurePageSize(page)
         .then(function () {
           layoutAllPages();
+          markProgrammaticScroll(800);
           scrollToPosition(page, y);
           updateVisiblePages();
           scheduleReport(0);
@@ -1040,6 +1051,7 @@
         .catch(reportError);
       return;
     }
+    markProgrammaticScroll(800);
     scrollToPosition(page, y);
     updateVisiblePages();
     scheduleReport(0);
@@ -1126,11 +1138,13 @@
       mark.left <= view.right - 40;
     if (visible) return;
     if (typeof box.scrollIntoView === 'function') {
+      markProgrammaticScroll(800);
       box.scrollIntoView({ block: 'center', inline: 'nearest' });
     }
   }
 
-  function showReadAloudMark(pageNumber, value) {
+  function showReadAloudMark(pageNumber, value, keepInView) {
+    var shouldKeepInView = keepInView !== false;
     var rects = value;
     if (typeof value === 'string') {
       try {
@@ -1141,13 +1155,18 @@
     }
     if (!Array.isArray(rects)) rects = [];
     var previous = readAloudMark;
-    readAloudMark = rects.length > 0 ? { pageNumber: pageNumber, rects: rects } : null;
+    readAloudMark =
+      rects.length > 0
+        ? { pageNumber: pageNumber, rects: rects, keepInView: shouldKeepInView }
+        : null;
     if (previous && previous.pageNumber !== pageNumber) {
       paintReadAloudMark(previous.pageNumber, []);
     }
     if (pageNumber > 0) {
       paintReadAloudMark(pageNumber, rects);
-      keepMarkInView(pageNumber);
+      if (shouldKeepInView) {
+        keepMarkInView(pageNumber);
+      }
     }
   }
 
@@ -1245,6 +1264,7 @@
         var jump = pendingJump || { pageNumber: initialPage, yPercent: initialY };
         jump.pageNumber = clamp(jump.pageNumber, 1, numPages);
         pendingJump = null;
+        markProgrammaticScroll(1000);
         scrollToPosition(jump.pageNumber, jump.yPercent);
         ready = true;
         lastReported = { pageNumber: 0, yPercent: -1 };

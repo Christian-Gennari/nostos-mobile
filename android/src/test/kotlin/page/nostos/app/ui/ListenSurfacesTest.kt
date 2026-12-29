@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -68,9 +69,10 @@ class ListenSurfacesTest {
         )
 
     @Test
-    fun audiobookBookPageOffersListenAndContinueReading() {
+    fun audiobookBookPageKeepsReadLeftAndListenRightWithIntentChoosers() {
         var listened: String? = null
         var handoff: String? = null
+        var readAlongPair: Pair<String, String>? = null
         val ebookEdition = SampleData.summaries.first { it.id == SampleData.MIDDLEMARCH_ID }
         val detail =
             SampleData.meditationsDetail.copy(
@@ -103,17 +105,41 @@ class ListenSurfacesTest {
                     onOpenBook = {},
                     onListen = { listened = it },
                     onHandoff = { handoff = it },
+                    onReadAlong = { ebookId, audioId -> readAlongPair = ebookId to audioId },
                     onPlayClip = { played -> assertNotNull(played.clipStartSeconds) },
                 )
             }
         }
+        val readBounds =
+            composeRule
+                .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val listenBounds =
+            composeRule
+                .onNodeWithText(strings.getString(R.string.book_action_listen))
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue(
+            "Expected Read (${readBounds.left}) to stay left of Listen (${listenBounds.left}) on audiobook page",
+            readBounds.left < listenBounds.left,
+        )
+
         composeRule.onNodeWithText(strings.getString(R.string.book_action_listen)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_full_player_title)).performClick()
         assertEquals(SampleData.MEDITATIONS_ID, listened)
+
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
             .performScrollTo()
             .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.player_switch_ebook_title)).performClick()
         assertEquals(SampleData.MIDDLEMARCH_ID, handoff)
+
+        composeRule.onNodeWithText(strings.getString(R.string.book_action_listen)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_paired_audiobook_title)).performClick()
+        assertEquals(SampleData.MIDDLEMARCH_ID to SampleData.MEDITATIONS_ID, readAlongPair)
+
         composeRule
             .onNodeWithText(strings.getString(R.string.player_clip_play))
             .performScrollTo()
@@ -121,8 +147,9 @@ class ListenSurfacesTest {
     }
 
     @Test
-    fun ebookBookPageOffersContinueListening() {
+    fun ebookBookPageKeepsReadLeftAndListenRightWithListenChooser() {
         var handoff: String? = null
+        var readAlongPair: Pair<String, String>? = null
         val detail = SampleData.middlemarchDetail
         val state =
             BookUiState(
@@ -130,7 +157,7 @@ class ListenSurfacesTest {
                 detail = detail,
                 annotations = emptyList(),
                 description = simpleHtmlToText(detail.book.description),
-                primaryAction = BookPrimaryAction.Download,
+                primaryAction = BookPrimaryAction.Read,
             )
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
@@ -142,14 +169,38 @@ class ListenSurfacesTest {
                     onRead = {},
                     onOpenBook = {},
                     onHandoff = { handoff = it },
+                    onReadAlong = { ebookId, audioId -> readAlongPair = ebookId to audioId },
                 )
             }
         }
+        val readBounds =
+            composeRule
+                .onNodeWithText(strings.getString(R.string.book_action_read))
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val listenBounds =
+            composeRule
+                .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue(
+            "Expected Read (${readBounds.left}) to stay left of Listen (${listenBounds.left}) on ebook page",
+            readBounds.left < listenBounds.left,
+        )
+
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
             .performScrollTo()
             .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_full_player_title)).performClick()
         assertEquals(SampleData.MIDDLEMARCH_AUDIO_ID, handoff)
+
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_paired_audiobook_title)).performClick()
+        assertEquals(SampleData.MIDDLEMARCH_ID to SampleData.MIDDLEMARCH_AUDIO_ID, readAlongPair)
     }
 
     @Test
