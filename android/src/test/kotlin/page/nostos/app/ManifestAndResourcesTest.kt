@@ -41,6 +41,8 @@ class ManifestAndResourcesTest {
                 "android.permission.WAKE_LOCK",
                 "android.permission.CAMERA",
                 "android.permission.RECORD_AUDIO",
+                // Direct-distribution APK updates from signed GitHub Releases (stripped for Play builds; see docs/release.md).
+                "android.permission.REQUEST_INSTALL_PACKAGES",
             ).sorted(),
             names.sorted(),
         )
