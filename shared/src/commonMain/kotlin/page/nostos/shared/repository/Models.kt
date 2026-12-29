@@ -134,6 +134,12 @@ data class LibraryCounts(
     val collections: Map<String, Int> = emptyMap(),
 )
 
+/** The edition whose cover image is shown, and that image's version. */
+data class CoverSource(
+    val bookId: String,
+    val coverVersion: String,
+)
+
 /** Light book data for a grid, desk or edition list; never note bodies. */
 data class BookSummary(
     val id: String,

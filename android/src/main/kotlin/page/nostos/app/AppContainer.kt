@@ -18,12 +18,14 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -102,6 +104,7 @@ import page.nostos.shared.repository.AudioRepository
 import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
+import page.nostos.shared.repository.CoverSource
 import page.nostos.shared.repository.DiscoverMood
 import page.nostos.shared.repository.DiscoverRepository
 import page.nostos.shared.repository.EditionHandoff
@@ -263,6 +266,13 @@ class AppContainer(
             imageLoader = coverImageLoader,
             originProvider = { sessionStore.state.value?.origin },
         )
+    }
+
+    /** Sibling covers for editions without one; read by every `BookCover`. */
+    val borrowedCovers: StateFlow<Map<String, CoverSource>> by lazy {
+        libraryRepository
+            .observeBorrowedCovers()
+            .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
     }
 
     /** The local library view, sort and filter choices. */

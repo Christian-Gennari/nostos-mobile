@@ -3,6 +3,7 @@ package page.nostos.shared.store
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.CoverSource
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.LibrarySort
@@ -77,6 +78,42 @@ class LibraryWorkGroupingTest {
                 assertEquals(1, single.editionCount)
                 assertEquals(listOf(BookType.Ebook), single.editionTypes)
                 assertEquals(2, library.observeBookCount().first())
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun editionsWithoutACoverBorrowASiblings() =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            try {
+                val library = LibraryRepository(db)
+                db.bookDao().upsertAll(
+                    listOf(
+                        book(id = "a-audio", workId = "work-1", type = "audiobook").copy(coverVersion = "square"),
+                        book(id = "b-ebook", workId = "work-1").copy(coverVersion = "tall"),
+                        book(id = "c-paper", workId = "work-1", type = "physical"),
+                        book(id = "d-bare", workId = "work-2"),
+                        book(id = "e-bare", workId = "work-2"),
+                        book(id = "f-loose", workId = ""),
+                        book(id = "g-loose", workId = "").copy(coverVersion = "other"),
+                    ),
+                )
+
+                assertEquals(
+                    mapOf("c-paper" to CoverSource("b-ebook", "tall")),
+                    library.observeBorrowedCovers().first(),
+                )
+
+                db.bookDao().upsert(book(id = "b-ebook", workId = "work-1"))
+                assertEquals(
+                    mapOf(
+                        "b-ebook" to CoverSource("a-audio", "square"),
+                        "c-paper" to CoverSource("a-audio", "square"),
+                    ),
+                    library.observeBorrowedCovers().first(),
+                )
             } finally {
                 db.close()
             }

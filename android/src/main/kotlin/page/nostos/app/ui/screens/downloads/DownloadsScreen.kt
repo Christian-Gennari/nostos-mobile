@@ -441,7 +441,7 @@ private fun DownloadedBookRow(
         ) {
             BookCover(
                 bookId = book.bookId,
-                coverVersion = null,
+                coverVersion = book.coverVersion,
                 title = title,
                 author = book.author,
                 modifier = Modifier.width(NostosSizes.rowCoverWidth),
