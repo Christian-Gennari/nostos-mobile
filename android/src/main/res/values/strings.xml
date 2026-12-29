@@ -878,6 +878,8 @@
     <string name="toread_title">To read</string>
     <string name="toread_add">Add book</string>
     <string name="toread_add_manually">Add manually</string>
+    <string name="toread_add_manually_sub">Enter a title, author, or scan an ISBN</string>
+    <string name="toread_add_from_library_sub">Pick a book you already have</string>
     <string name="toread_loading">Loading your list…</string>
     <string name="toread_empty_title">Your to-read list is empty</string>
     <string name="toread_empty_body">Add books you want to read next. It works offline and syncs later.</string>

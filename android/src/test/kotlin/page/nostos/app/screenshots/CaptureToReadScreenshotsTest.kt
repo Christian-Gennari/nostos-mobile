@@ -6,11 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -405,13 +405,31 @@ class CaptureToReadScreenshotsTest {
     fun toReadAddMenuScreenshots() {
         preview = Preview.ToRead
         composeRule.setContent { Content() }
-        composeRule.onNodeWithTag("toread-add").performClick()
+        composeRule.onNodeWithTag("toread-add").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
-        composeRule.runOnIdle { theme = ThemeMode.Light }
+        composeRule.runOnIdle {
+            theme = ThemeMode.Light
+            fontScale = 1f
+        }
         composeRule.waitForIdle()
-        composeRule.onNode(isPopup()).captureRoboImage("screenshots/toread-add-menu-light.png")
-        composeRule.runOnIdle { theme = ThemeMode.Dark }
+        composeRule.onRoot().captureRoboImage("screenshots/toread-add-menu-light.png")
+        composeRule.runOnIdle {
+            theme = ThemeMode.Dark
+            fontScale = 1f
+        }
         composeRule.waitForIdle()
-        composeRule.onNode(isPopup()).captureRoboImage("screenshots/toread-add-menu-dark.png")
+        composeRule.onRoot().captureRoboImage("screenshots/toread-add-menu-dark.png")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi", fontScale = 2f, application = Application::class)
+    fun toReadAddMenu200Screenshot() {
+        preview = Preview.ToRead
+        theme = ThemeMode.Light
+        fontScale = 2f
+        composeRule.setContent { Content() }
+        composeRule.onNodeWithTag("toread-add").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/toread-add-menu-200-light.png")
     }
 }

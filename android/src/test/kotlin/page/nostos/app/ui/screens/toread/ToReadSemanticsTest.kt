@@ -477,12 +477,29 @@ class ToReadSemanticsTest {
             },
             onPickLibraryBook = { picked = it },
         )
+        composeRule.onNodeWithTag("toread-add-sheet").assertDoesNotExist()
         composeRule.onNodeWithTag("toread-add-from-library").assertDoesNotExist()
         composeRule.onNodeWithTag("toread-add").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("toread-add-manually").assertIsDisplayed()
-        composeRule.onNodeWithTag("toread-add-from-library").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("toread-add-sheet").assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_edit_add_title))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithTag("toread-add-manually")
+            .assertIsDisplayed()
+            .assert(buttonMatcher())
+            .assert(hasText(strings.getString(R.string.toread_add_manually)))
+            .assert(hasText(strings.getString(R.string.toread_add_manually_sub)))
+        composeRule
+            .onNodeWithTag("toread-add-from-library")
+            .assertIsDisplayed()
+            .assert(buttonMatcher())
+            .assert(hasText(strings.getString(R.string.toread_acquire_from_library)))
+            .assert(hasText(strings.getString(R.string.toread_add_from_library_sub)))
+            .performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-sheet").assertDoesNotExist()
         assertEquals(1, openCalls)
         composeRule
             .onNodeWithText(strings.getString(R.string.toread_acquire_from_library))
@@ -516,10 +533,22 @@ class ToReadSemanticsTest {
             state = { ToReadUiState(loaded = true, books = SampleData.summaries) },
             onAdd = { added += 1 },
         )
+        composeRule.onNodeWithTag("toread-add-sheet").assertDoesNotExist()
         composeRule.onNodeWithTag("toread-add").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("toread-add-manually").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("toread-add-sheet").assertIsDisplayed()
+        composeRule
+            .onNodeWithText(strings.getString(R.string.toread_edit_add_title))
+            .assertIsDisplayed()
+        composeRule
+            .onNodeWithTag("toread-add-manually")
+            .assertIsDisplayed()
+            .assert(buttonMatcher())
+            .assert(hasText(strings.getString(R.string.toread_add_manually)))
+            .assert(hasText(strings.getString(R.string.toread_add_manually_sub)))
+            .performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-sheet").assertDoesNotExist()
         assertEquals(1, added)
     }
 
@@ -537,14 +566,27 @@ class ToReadSemanticsTest {
             .assertIsDisplayed()
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("toread-add-manually").assertIsDisplayed()
-        composeRule.onNodeWithTag("toread-add-from-library").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("toread-add-sheet").assertIsDisplayed()
+        composeRule
+            .onNodeWithTag("toread-add-manually")
+            .assertIsDisplayed()
+            .assert(hasText(strings.getString(R.string.toread_add_manually)))
+            .assert(hasText(strings.getString(R.string.toread_add_manually_sub)))
+        composeRule
+            .onNodeWithTag("toread-add-from-library")
+            .assertIsDisplayed()
+            .assert(hasText(strings.getString(R.string.toread_acquire_from_library)))
+            .assert(hasText(strings.getString(R.string.toread_add_from_library_sub)))
+            .performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-sheet").assertDoesNotExist()
         assertEquals(1, opened)
         composeRule.onNodeWithTag("toread-empty-add").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("toread-add-manually").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-sheet").assertDoesNotExist()
         assertEquals(1, added)
     }
 
