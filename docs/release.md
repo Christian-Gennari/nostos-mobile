@@ -10,8 +10,8 @@
 
 ## Channels
 
-1. **GitHub Releases**, a signed APK from the first usable build.
-2. **Google Play**, internal test, then closed test, then production.
+1. **GitHub Releases**, a signed APK from the first usable build. Direct APKs include an in-app updater (Settings → App updates) that checks GitHub Releases, verifies the APK's SHA-256 checksum, and launches Android's package installer via `REQUEST_INSTALL_PACKAGES`.
+2. **Google Play**, internal test, then closed test, then production. Before uploading to Play, strip `REQUEST_INSTALL_PACKAGES` from the Play build variant (`tools:node="remove"`) so updates come through Play instead.
 3. **F-Droid**, after 1.0. The app has no proprietary libraries, so this stays possible.
 
 F-Droid normally signs with its own key, so people cannot switch between it and

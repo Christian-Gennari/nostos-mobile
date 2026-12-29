@@ -152,6 +152,7 @@ import page.nostos.app.ui.screens.toread.ToReadViewModel
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.theme.isDark
+import page.nostos.app.update.availableVersionName
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.lookup.LookupIntent
 import page.nostos.shared.protocol.AssistantEvidenceReferenceWire
@@ -1507,6 +1508,9 @@ private fun AppNavHost(
                             composable<SettingsRoute> {
                                 val viewModel: SettingsViewModel = viewModel(factory = factory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
+                                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                                    viewModel.refreshInstallPermission()
+                                }
                                 LaunchedEffect(viewModel) {
                                     viewModel.events.collect { event ->
                                         when (event) {
@@ -1540,6 +1544,10 @@ private fun AppNavHost(
                                     },
                                     onOpenBilling = { openPairingPage(context, NOSTOS_CLOUD_ACCOUNT_URL) },
                                     onOpenWebSettings = { url -> openPairingPage(context, url) },
+                                    onCheckForUpdates = viewModel::checkForUpdates,
+                                    onDownloadUpdate = viewModel::downloadUpdate,
+                                    onCancelUpdateDownload = viewModel::cancelUpdateDownload,
+                                    onInstallUpdate = viewModel::installUpdate,
                                 )
                             }
                         }
@@ -1586,6 +1594,7 @@ private fun AppNavHost(
             )
         }
         if (accountMenuOpen) {
+            val updateState by container.appUpdateController.state.collectAsStateWithLifecycle()
             AccountMenuSheet(
                 profile = accountProfile,
                 onDismiss = { accountMenuOpen = false },
@@ -1607,6 +1616,7 @@ private fun AppNavHost(
                         signOutPromptPending = container.pendingChangesCount()
                     }
                 },
+                availableUpdateVersion = updateState.availableVersionName(),
             )
         }
         val pendingForSignOut = signOutPromptPending

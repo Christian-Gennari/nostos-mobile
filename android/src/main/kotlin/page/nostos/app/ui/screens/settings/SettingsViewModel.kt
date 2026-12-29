@@ -17,6 +17,8 @@ import page.nostos.app.LaunchState
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.AppLanguage
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.update.AppReleaseInfo
+import page.nostos.app.update.AppUpdateState
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountInfo
 import page.nostos.shared.sync.SyncStatus
@@ -51,6 +53,8 @@ data class SettingsUiState(
     val prompt: UnpairPrompt? = null,
     val webSettings: List<WebSettingsLink> = emptyList(),
     val feedbackUrl: String? = null,
+    val showUpdates: Boolean = false,
+    val updateState: AppUpdateState = AppUpdateState.Idle,
 )
 
 sealed interface SettingsEvent {
@@ -70,6 +74,12 @@ class SettingsViewModel(
     private val onWifiOnlyChange: (Boolean) -> Unit = {},
     private val languageFlow: StateFlow<AppLanguage> = MutableStateFlow(AppLanguage.System),
     private val onLanguageSelect: (AppLanguage) -> Unit = {},
+    private val updateStateFlow: StateFlow<AppUpdateState>? = null,
+    private val onCheckForUpdates: () -> Unit = {},
+    private val onDownloadUpdate: (AppReleaseInfo) -> Unit = {},
+    private val onCancelUpdateDownload: () -> Unit = {},
+    private val onInstallUpdate: () -> Unit = {},
+    private val onRefreshInstallPermission: () -> Unit = {},
 ) : ViewModel() {
     private val prompt = MutableStateFlow<UnpairPrompt?>(null)
     private val mutableEvents = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 1)
@@ -105,6 +115,11 @@ class SettingsViewModel(
             settingsState.copy(wifiOnlyDownloads = wifiOnly)
         }.combine(languageFlow) { settingsState, language ->
             settingsState.copy(language = language)
+        }.combine(updateStateFlow ?: MutableStateFlow(AppUpdateState.Idle)) { settingsState, updateState ->
+            settingsState.copy(
+                showUpdates = updateStateFlow != null,
+                updateState = updateState,
+            )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -117,6 +132,8 @@ class SettingsViewModel(
                     syncing = syncStatusFlow.value.running,
                     lastSyncError = syncStatusFlow.value.lastError,
                     prompt = prompt.value,
+                    showUpdates = updateStateFlow != null,
+                    updateState = updateStateFlow?.value ?: AppUpdateState.Idle,
                 ),
         )
 
@@ -151,6 +168,26 @@ class SettingsViewModel(
 
     fun setWifiOnlyDownloads(enabled: Boolean) {
         onWifiOnlyChange(enabled)
+    }
+
+    fun checkForUpdates() {
+        onCheckForUpdates()
+    }
+
+    fun downloadUpdate(release: AppReleaseInfo) {
+        onDownloadUpdate(release)
+    }
+
+    fun cancelUpdateDownload() {
+        onCancelUpdateDownload()
+    }
+
+    fun installUpdate() {
+        onInstallUpdate()
+    }
+
+    fun refreshInstallPermission() {
+        onRefreshInstallPermission()
     }
 
     fun unpairClicked() {

@@ -159,6 +159,7 @@ fun AccountMenuSheet(
     onOpenBilling: () -> Unit,
     onConnectAgain: () -> Unit,
     onSignOut: () -> Unit,
+    availableUpdateVersion: String? = null,
 ) {
     NostosSheet(onDismissRequest = onDismiss) {
         AccountMenuSheetContent(
@@ -187,6 +188,7 @@ fun AccountMenuSheet(
                 onDismiss()
                 onSignOut()
             },
+            availableUpdateVersion = availableUpdateVersion,
             modifier = Modifier.navigationBarsPadding(),
         )
     }
@@ -203,6 +205,7 @@ fun AccountMenuSheetContent(
     onConnectAgain: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
+    availableUpdateVersion: String? = null,
 ) {
     val colors = NostosTheme.colors
     val host = formatOriginHost(profile.origin)
@@ -326,6 +329,14 @@ fun AccountMenuSheetContent(
             onClick = onOpenSettings,
             modifier = Modifier.testTag("account-menu-settings"),
         )
+        if (!availableUpdateVersion.isNullOrBlank()) {
+            AccountMenuItemRow(
+                iconRes = R.drawable.ic_download,
+                label = stringResource(R.string.account_menu_update_available, availableUpdateVersion),
+                onClick = onOpenSettings,
+                modifier = Modifier.testTag("account-menu-update"),
+            )
+        }
         AccountMenuItemRow(
             iconRes = R.drawable.ic_download,
             label = stringResource(R.string.account_menu_downloads),

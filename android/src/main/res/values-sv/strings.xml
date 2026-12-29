@@ -1188,6 +1188,32 @@
     </plurals>
     <string name="account_menu_open_settings_to_sync">Öppna Inställningar</string>
     <string name="account_menu_signing_out">Loggar ut…</string>
+    <string name="account_menu_update_available">Uppdatering tillgänglig · %1$s</string>
+
+    <!-- In-app updates -->
+    <string name="settings_section_updates">Appuppdateringar</string>
+    <string name="settings_update_app_label">Nostos för Android</string>
+    <string name="settings_update_up_to_date">Du har den senaste versionen</string>
+    <string name="settings_update_check">Sök nu</string>
+    <string name="settings_update_checking">Söker efter uppdateringar…</string>
+    <string name="settings_update_available_title">Nostos %1$s är redo</string>
+    <string name="settings_update_available_body">Version %1$s kan laddas ned och installeras från GitHub Releases.</string>
+    <string name="settings_update_available_body_size">Version %1$s (%2$s) kan laddas ned och installeras från GitHub Releases.</string>
+    <string name="settings_update_download">Ladda ned uppdatering</string>
+    <string name="settings_update_release_notes">Versionsinformation</string>
+    <string name="settings_update_downloading">Laddar ned Nostos %1$s…</string>
+    <string name="settings_update_downloading_progress">%1$s av %2$s</string>
+    <string name="settings_update_verifying">Verifierar kontrollsumman…</string>
+    <string name="settings_update_ready_title">Redo att installera %1$s</string>
+    <string name="settings_update_ready_body">Nedladdningen klarade SHA-256-verifieringen. Tryck nedan för att uppdatera Nostos.</string>
+    <string name="settings_update_permission_hint">Tillåt Nostos att installera appuppdateringar i Android-inställningarna en gång och återvänd sedan hit.</string>
+    <string name="settings_update_allow_install">Tillåt i Inställningar</string>
+    <string name="settings_update_install">Installera uppdatering</string>
+    <string name="settings_update_error_offline">Det gick inte att söka efter uppdateringar offline.</string>
+    <string name="settings_update_error_check">Det gick inte att söka efter uppdateringar just nu.</string>
+    <string name="settings_update_error_download">Det gick inte att ladda ned uppdateringen.</string>
+    <string name="settings_update_error_checksum">Det gick inte att verifiera kontrollsumman. Filen togs bort.</string>
+    <string name="settings_update_error_install">Det gick inte att öppna Android-installeraren.</string>
 
     <!-- App-wide polish audit -->
     <string name="search_ask_nostos">Fråga Nostos om ”%1$s”</string>
