@@ -24,7 +24,9 @@ class LibraryWorkGroupingTest {
         hasFile: Boolean = false,
         readingStatus: String = "unread",
         progressPercent: Double = 0.0,
+        location: String? = null,
         lastReadAtMillis: Long? = null,
+        finishedAtMillis: Long? = null,
         addedAtMillis: Long = 0,
     ): BookEntity =
         BookEntity(
@@ -36,7 +38,9 @@ class LibraryWorkGroupingTest {
             hasFile = hasFile,
             readingStatus = readingStatus,
             progressPercent = progressPercent,
+            location = location,
             lastReadAtMillis = lastReadAtMillis,
+            finishedAtMillis = finishedAtMillis,
             addedAtMillis = addedAtMillis,
         )
 
@@ -425,6 +429,138 @@ class LibraryWorkGroupingTest {
                 val single = library.observeHomeDesk(limit = 1).first()
                 assertEquals("w-audio", single.current?.id)
                 assertTrue(single.open.isEmpty())
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun observeFinishedBookIdsExcludesUnreadAndReadingAndIncludesFinishedSingleBooks() =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            try {
+                val library = LibraryRepository(db)
+                db.bookDao().upsertAll(
+                    listOf(
+                        book(id = "unread-1", readingStatus = "unread"),
+                        book(
+                            id = "reading-1",
+                            readingStatus = "reading",
+                            progressPercent = 45.0,
+                            lastReadAtMillis = 500L,
+                        ),
+                        book(
+                            id = "finished-status",
+                            readingStatus = "finished",
+                            progressPercent = 100.0,
+                            finishedAtMillis = 1_000L,
+                        ),
+                        book(
+                            id = "finished-timestamp",
+                            readingStatus = "reading",
+                            finishedAtMillis = 1_200L,
+                        ),
+                    ),
+                )
+
+                assertEquals(
+                    setOf("finished-status", "finished-timestamp"),
+                    library.observeFinishedBookIds().first(),
+                )
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun observeFinishedBookIdsIncludesAllEditionsOfFinishedWork() =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            try {
+                val library = LibraryRepository(db)
+                db.bookDao().upsertAll(
+                    listOf(
+                        book(
+                            id = "work-ebook",
+                            workId = "work-1",
+                            type = "ebook",
+                            readingStatus = "finished",
+                            progressPercent = 100.0,
+                            lastReadAtMillis = 1_000L,
+                            finishedAtMillis = 1_000L,
+                        ),
+                        book(
+                            id = "work-audio",
+                            workId = "work-1",
+                            type = "audiobook",
+                            readingStatus = "unread",
+                        ),
+                        book(
+                            id = "work-paper",
+                            workId = "work-1",
+                            type = "physical",
+                            readingStatus = "reading",
+                            progressPercent = 20.0,
+                            lastReadAtMillis = 500L,
+                        ),
+                        book(id = "other-unread", workId = "work-2", readingStatus = "unread"),
+                    ),
+                )
+
+                assertEquals(
+                    setOf("work-ebook", "work-audio", "work-paper"),
+                    library.observeFinishedBookIds().first(),
+                )
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
+    fun observeFinishedBookIdsExcludesWorkWhenUnfinishedSiblingEditionWasReadMoreRecently() =
+        runBlocking {
+            val db = newInMemoryDatabase()
+            try {
+                val library = LibraryRepository(db)
+                db.bookDao().upsertAll(
+                    listOf(
+                        book(
+                            id = "reread-finished-ebook",
+                            workId = "work-reread-percent",
+                            type = "ebook",
+                            readingStatus = "finished",
+                            progressPercent = 100.0,
+                            lastReadAtMillis = 1_000L,
+                            finishedAtMillis = 1_000L,
+                        ),
+                        book(
+                            id = "reread-active-audio",
+                            workId = "work-reread-percent",
+                            type = "audiobook",
+                            readingStatus = "reading",
+                            progressPercent = 12.0,
+                            lastReadAtMillis = 2_000L,
+                        ),
+                        book(
+                            id = "reread-loc-finished",
+                            workId = "work-reread-location",
+                            type = "ebook",
+                            readingStatus = "finished",
+                            finishedAtMillis = 1_000L,
+                        ),
+                        book(
+                            id = "reread-loc-active",
+                            workId = "work-reread-location",
+                            type = "physical",
+                            readingStatus = "reading",
+                            progressPercent = 0.0,
+                            location = "{\"page\":4}",
+                            lastReadAtMillis = 2_000L,
+                        ),
+                    ),
+                )
+
+                assertEquals(emptySet(), library.observeFinishedBookIds().first())
             } finally {
                 db.close()
             }

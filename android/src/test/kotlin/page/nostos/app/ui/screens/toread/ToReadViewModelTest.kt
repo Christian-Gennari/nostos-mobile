@@ -23,6 +23,7 @@ import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
 import page.nostos.shared.repository.ReadingListSuggestedBook
+import page.nostos.shared.repository.ReadingStatus
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ToReadViewModelTest {
@@ -47,6 +48,7 @@ class ToReadViewModelTest {
                 ),
             )
         val books = MutableStateFlow(SampleData.summaries)
+        val finishedBookIds = MutableStateFlow(emptySet<String>())
         val pending = MutableStateFlow(2)
         val savedDrafts = mutableListOf<ReadingListDraft>()
         val toggles = mutableListOf<Pair<String, Boolean>>()
@@ -101,6 +103,7 @@ class ToReadViewModelTest {
                     dismissed += entryId to bookId
                     true
                 },
+                observeFinishedBookIds = { finishedBookIds },
                 observeFailures = { failures },
                 observeLinkSupported = { linkSupported },
                 unlinkEntry = { id ->
@@ -781,5 +784,89 @@ class ToReadViewModelTest {
                 viewModel.state.value.undo
                     ?.restoreFailed == true,
             )
+        }
+
+    @Test
+    fun detectsFinishedEntriesFromBookSummaryAndMultiEditionFinishedIds(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val finishedBook = SampleData.summaries[0].copy(readingStatus = ReadingStatus.Finished)
+            val readingBook = SampleData.summaries[1].copy(readingStatus = ReadingStatus.Reading)
+            val unreadBook = SampleData.summaries[2].copy(readingStatus = ReadingStatus.Unread)
+            val siblingEditionId = "edition-sibling-finished"
+            fixture.books.value = listOf(finishedBook, readingBook, unreadBook)
+            fixture.finishedBookIds.value = setOf(finishedBook.id, siblingEditionId)
+            fixture.entries.value =
+                listOf(
+                    ReadingListEntry(
+                        id = "finished-direct",
+                        title = "Finished Direct",
+                        bookId = finishedBook.id,
+                        isNextUp = true,
+                        nextPosition = 0,
+                    ),
+                    ReadingListEntry(
+                        id = "finished-sibling",
+                        title = "Finished Sibling Edition",
+                        linkedBookId = siblingEditionId,
+                        isNextUp = true,
+                        nextPosition = 1,
+                    ),
+                    ReadingListEntry(
+                        id = "reading-entry",
+                        title = "Reading Book",
+                        bookId = readingBook.id,
+                    ),
+                    ReadingListEntry(
+                        id = "unread-entry",
+                        title = "Unread Book",
+                        bookId = unreadBook.id,
+                    ),
+                    ReadingListEntry(
+                        id = "unowned-entry",
+                        title = "Unowned Book",
+                    ),
+                )
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            val byId = (viewModel.state.value.nextUp + viewModel.state.value.someday).associateBy { it.entry.id }
+            assertTrue(byId.getValue("finished-direct").isFinished)
+            assertTrue(byId.getValue("finished-sibling").isFinished)
+            assertNull(byId.getValue("finished-sibling").book)
+            assertFalse(byId.getValue("reading-entry").isFinished)
+            assertFalse(byId.getValue("unread-entry").isFinished)
+            assertFalse(byId.getValue("unowned-entry").isFinished)
+        }
+
+    @Test
+    fun checkOffRemovesEntryShowsCheckedOffUndoAndRestoresOnUndo(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+
+            viewModel.openEdit("a")
+            runCurrent()
+            assertNotNull(viewModel.state.value.editing)
+
+            viewModel.checkOff("a")
+            runCurrent()
+            assertEquals(listOf("a"), fixture.deleted)
+            assertNull(viewModel.state.value.editing)
+            assertEquals(ToReadUndo(id = "a", checkedOff = true), viewModel.state.value.undo)
+            assertEquals(1, fixture.changes)
+
+            viewModel.undoDelete()
+            runCurrent()
+            assertEquals(listOf("a"), fixture.restored)
+            assertNull(viewModel.state.value.undo)
+            assertEquals(2, fixture.changes)
+
+            viewModel.delete("b")
+            runCurrent()
+            assertEquals(ToReadUndo(id = "b", checkedOff = false), viewModel.state.value.undo)
         }
 }

@@ -19,6 +19,7 @@ import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ReadingListDraft
 import page.nostos.shared.repository.ReadingListEntry
+import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.util.isbnFromBarcode
 import page.nostos.shared.util.normalizeIsbn
 
@@ -26,6 +27,7 @@ import page.nostos.shared.util.normalizeIsbn
 data class ToReadEntry(
     val entry: ReadingListEntry,
     val book: BookSummary?,
+    val isFinished: Boolean = false,
 )
 
 /** The quiet message shown under the ISBN field after a lookup. */
@@ -98,6 +100,7 @@ internal fun List<ReadingListEntry>.listedBookIds(): Set<String> =
 data class ToReadUndo(
     val id: String,
     val restoreFailed: Boolean = false,
+    val checkedOff: Boolean = false,
 )
 
 /** One immutable state for the To read screen. */
@@ -122,6 +125,7 @@ data class ToReadUiState(
 private data class ToReadContent(
     val entries: List<ReadingListEntry>,
     val books: List<BookSummary>,
+    val finishedBookIds: Set<String>,
     val failures: List<LibraryWriteFailure>,
     val linkWritesSupported: Boolean,
 )
@@ -144,6 +148,7 @@ class ToReadViewModel(
     private val deleteEntry: suspend (String) -> Boolean,
     private val restoreEntry: suspend (String) -> Boolean,
     private val dismissSuggestedBook: suspend (String, String) -> Boolean = { _, _ -> true },
+    private val observeFinishedBookIds: () -> Flow<Set<String>> = { flowOf(emptySet()) },
     private val observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
     private val observeLinkSupported: () -> Flow<Boolean> = { flowOf(true) },
     private val unlinkEntry: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued(it) },
@@ -181,10 +186,11 @@ class ToReadViewModel(
                     combine(
                         observeEntries(),
                         observeBooks(),
+                        observeFinishedBookIds(),
                         observeFailures(),
                         observeLinkSupported(),
-                    ) { entries, books, failures, linkSupported ->
-                        ToReadContent(entries, books, failures, linkSupported)
+                    ) { entries, books, finishedBookIds, failures, linkSupported ->
+                        ToReadContent(entries, books, finishedBookIds, failures, linkSupported)
                     }.collect { newContent ->
                         content.value = newContent
                         error.value = false
@@ -201,7 +207,11 @@ class ToReadViewModel(
         val books = current.books.associateBy { it.id }
         return current.entries.map { entry ->
             val linkedId = entry.bookId ?: entry.linkedBookId
-            ToReadEntry(entry = entry, book = linkedId?.let { books[it] })
+            val book = linkedId?.let { books[it] }
+            val isFinished =
+                book?.readingStatus == ReadingStatus.Finished ||
+                    (linkedId != null && linkedId in current.finishedBookIds)
+            ToReadEntry(entry = entry, book = book, isFinished = isFinished)
         }
     }
 
@@ -660,6 +670,17 @@ class ToReadViewModel(
     }
 
     fun delete(id: String) {
+        removeEntry(id = id, checkedOff = false)
+    }
+
+    fun checkOff(id: String) {
+        removeEntry(id = id, checkedOff = true)
+    }
+
+    private fun removeEntry(
+        id: String,
+        checkedOff: Boolean,
+    ) {
         viewModelScope.launch {
             val deleted = runLocal { deleteEntry(id) }
             if (!deleted) return@launch
@@ -667,7 +688,7 @@ class ToReadViewModel(
                 isbnLookupJob?.cancel()
                 editing.value = null
             }
-            undo.value = ToReadUndo(id)
+            undo.value = ToReadUndo(id, checkedOff = checkedOff)
             onLocalChange()
             undoTimer?.cancel()
             undoTimer =
@@ -688,7 +709,7 @@ class ToReadViewModel(
                 if (undo.value?.id == deleted.id) undo.value = null
                 onLocalChange()
             } else if (undo.value?.id == deleted.id) {
-                undo.value = ToReadUndo(deleted.id, restoreFailed = true)
+                undo.value = ToReadUndo(deleted.id, restoreFailed = true, checkedOff = deleted.checkedOff)
                 undoTimer =
                     viewModelScope.launch {
                         delay(UNDO_MILLIS)

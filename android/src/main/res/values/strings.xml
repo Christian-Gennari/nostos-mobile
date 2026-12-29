@@ -931,6 +931,10 @@
     <string name="toread_lookup_not_found">No book was found for that ISBN. Type the title instead.</string>
     <string name="toread_lookup_unavailable">Book lookup is not answering right now. Try again, or type the title.</string>
     <string name="toread_invalid_isbn">Enter a valid ISBN-10 or ISBN-13.</string>
+    <string name="toread_finished">Finished</string>
+    <string name="toread_check_off">Check off</string>
+    <string name="toread_check_off_action">Check off %1$s</string>
+    <string name="toread_checked_off">Checked off</string>
     <string name="settings_theme_true_black">True black</string>
     <string name="reader_theme_true_black">True black</string>
     <string name="state_not_selected">Not selected</string>
