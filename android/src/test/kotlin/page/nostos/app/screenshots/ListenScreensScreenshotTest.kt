@@ -4,8 +4,11 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -26,6 +29,8 @@ import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AudioChapter
+import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ReadingStatus
 
@@ -163,5 +168,95 @@ class ListenScreensScreenshotTest {
         capture("player-dark.png", ThemeMode.Dark, true)
         capture("book-listen-light.png", ThemeMode.Light, false)
         capture("book-listen-dark.png", ThemeMode.Dark, false)
+    }
+
+    private val pairedEbook =
+        BookSummary(
+            id = SampleData.MIDDLEMARCH_ID,
+            workId = SampleData.meditationsDetail.book.workId,
+            type = BookType.Ebook,
+            title = "Meditations",
+            author = "Marcus Aurelius",
+            series = null,
+            coverVersion = null,
+            hasFile = true,
+            downloaded = true,
+            readingStatus = ReadingStatus.Reading,
+            progressPercent = 24.0,
+            location = null,
+            lastReadAtMillis = SampleData.NOVEMBER_3,
+            favourite = false,
+            rating = 0,
+            format = "epub",
+        )
+
+    @Test
+    fun captureAudioReadBookSheet() {
+        val withEbook = playerState.copy(ebookEdition = pairedEbook, editions = listOf(pairedEbook))
+        theme = ThemeMode.Light
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme) {
+                AudioPlayerScreen(
+                    state = withEbook,
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("player-read-book").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-light.png")
+        composeRule.runOnIdle { theme = ThemeMode.Dark }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-dark.png")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi", fontScale = 2f, application = Application::class)
+    fun captureAudioReadBookSheet200() {
+        val withEbook = playerState.copy(ebookEdition = pairedEbook, editions = listOf(pairedEbook))
+        theme = ThemeMode.Light
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = 2f) {
+                AudioPlayerScreen(
+                    state = withEbook,
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSkipBackwardSecondsSelect = {},
+                    onSkipForwardSecondsSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("player-read-book").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-200-light.png")
     }
 }

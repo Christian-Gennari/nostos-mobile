@@ -9,20 +9,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import page.nostos.app.R
 import page.nostos.app.readaloud.ReadAloudNotice
 import page.nostos.app.readaloud.ReadAloudStatus
 import page.nostos.app.readaloud.ReadAloudUiState
@@ -47,7 +45,6 @@ class ReadAloudScreenshotTest {
     val composeRule = createComposeRule()
 
     private var theme by mutableStateOf(ThemeMode.Light)
-    private val app: Application = RuntimeEnvironment.getApplication()
 
     private fun capture(name: String) {
         composeRule.onRoot().captureRoboImage("screenshots/read-aloud-$name.png")
@@ -139,7 +136,7 @@ class ReadAloudScreenshotTest {
         captureLightAndDark(
             "voice-menu",
             interact = {
-                composeRule.onNodeWithTag("read-aloud-voice").performClick()
+                composeRule.onNodeWithTag("read-aloud-voice").performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
             EpubReaderOverlay(
@@ -169,25 +166,6 @@ class ReadAloudScreenshotTest {
                 readAloudOffered = true,
                 onReadAloud = {},
                 onDismiss = {},
-            )
-        }
-    }
-
-    @Test
-    fun readerMenuWithListenWhileReading() {
-        captureLightAndDark(
-            "reader-menu",
-            interact = {
-                composeRule
-                    .onNodeWithContentDescription(app.getString(R.string.reader_more_actions))
-                    .performClick()
-            },
-        ) {
-            EpubReaderOverlay(
-                state = epubState(),
-                actions = EpubReaderActions(),
-                readAloudState = ReadAloudUiState(available = true),
-                readAloudActions = ReadAloudActions(),
             )
         }
     }

@@ -27,6 +27,11 @@ import page.nostos.app.ui.reader.ReaderPreferences
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
 import page.nostos.app.ui.reader.epub.EpubStartPosition
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.lookup.ActiveLookup
+import page.nostos.shared.lookup.LookupEntryStatus
+import page.nostos.shared.lookup.LookupMedia
+import page.nostos.shared.lookup.LookupPlace
+import page.nostos.shared.lookup.LookupState
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.repository.BookSummary
@@ -67,7 +72,10 @@ class ReadAlongScreenshotTest {
         }
     }
 
-    private fun epubState(): EpubReaderUiState =
+    private fun epubState(
+        editions: List<BookSummary> = emptyList(),
+        lookup: LookupState = LookupState(),
+    ): EpubReaderUiState =
         EpubReaderUiState(
             bookId = SampleData.MOBY_ID,
             loading = false,
@@ -80,7 +88,20 @@ class ReadAlongScreenshotTest {
             currentHref = "ch1.xhtml",
             percent = 8.0,
             chromeVisible = true,
+            audioEditionId = editions.firstOrNull { it.type == BookType.Audiobook }?.id,
+            editions = editions,
+            lookup = lookup,
             topics = SampleData.topics,
+        )
+
+    private fun detachedLookup(): LookupState =
+        LookupState(
+            active =
+                ActiveLookup(
+                    status = LookupEntryStatus.Started,
+                    media = LookupMedia.Epub,
+                    savedPlace = LookupPlace("epubcfi(/6/2!/4/2,/1:0)", 8.0),
+                ),
         )
 
     private fun active(
@@ -168,9 +189,10 @@ class ReadAlongScreenshotTest {
 
     @Test
     fun readAlongBarDetached() {
+        val paired = listOf(audiobook("audio-1", narrator = "Scott Brick"))
         captureLightAndDark("bar-detached") {
             EpubReaderOverlay(
-                state = epubState(),
+                state = epubState(editions = paired, lookup = detachedLookup()),
                 actions = EpubReaderActions(),
                 readAloudState = ReadAloudUiState(available = true),
                 readAlongState = active(detached = true, syncStatus = readyStatus()),
@@ -206,6 +228,7 @@ class ReadAlongScreenshotTest {
                         audiobook("audio-2", narrator = "Narrator B", edition = "Abridged"),
                     ),
                 readAlongEnabled = true,
+                onOpenFullPlayer = {},
             )
         }
     }
@@ -225,9 +248,10 @@ class ReadAlongScreenshotTest {
 
     @Test
     fun readAlongBarDetachedAt200PercentText() {
+        val paired = listOf(audiobook("audio-1", narrator = "Scott Brick"))
         captureLightAndDark("bar-detached-200", fontScale = 2f) {
             EpubReaderOverlay(
-                state = epubState(),
+                state = epubState(editions = paired, lookup = detachedLookup()),
                 actions = EpubReaderActions(),
                 readAloudState = ReadAloudUiState(available = true),
                 readAlongState = active(detached = true, syncStatus = readyStatus()),
@@ -259,6 +283,7 @@ class ReadAlongScreenshotTest {
                 onDismiss = {},
                 audiobooks = listOf(audiobook("audio-1", narrator = "Scott Brick")),
                 readAlongEnabled = true,
+                onOpenFullPlayer = {},
             )
         }
     }

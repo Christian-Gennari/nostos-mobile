@@ -35,6 +35,11 @@ import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.reader.epub.EpubReaderUiState
 import page.nostos.app.ui.reader.epub.EpubStartPosition
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.lookup.ActiveLookup
+import page.nostos.shared.lookup.LookupEntryStatus
+import page.nostos.shared.lookup.LookupMedia
+import page.nostos.shared.lookup.LookupPlace
+import page.nostos.shared.lookup.LookupState
 import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.repository.BookSummary
@@ -234,24 +239,24 @@ class ReadAlongUiTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "w412dp-h915dp-mdpi", application = Application::class)
-    fun widePhoneShowsInlineFullPlayerButtonOnSingleRowBar() {
+    fun widePhoneKeepsFullPlayerInOptionsMenuToKeepTransportPillSlim() {
         var full = 0
         renderBar(
             { active(synced = true) },
             ReadAlongActions(onOpenInPlayer = { full++ }),
         )
 
-        composeRule.onNodeWithTag("read-along-full-player").performClick()
-        assertEquals(1, full)
-
+        composeRule.onAllNodesWithTag("read-along-full-player").assertCountEquals(0)
         composeRule.onNodeWithTag("read-along-options").performClick()
-        composeRule.onAllNodesWithTag("read-along-open-full").assertCountEquals(0)
+        composeRule.onNodeWithTag("read-along-open-full").performClick()
+        assertEquals(1, full)
     }
 
     @Test
-    fun theFooterListenButtonKeepsTheBookOpenWhenTheAudiobookCanPlayAlong() {
+    fun theFooterListenButtonOpensListenSheetWithAllChoicesAndNoDuplicateTopBarControls() {
         var left: String? = null
         var along: String? = null
+        var readAloud = 0
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
                 EpubReaderOverlay(
@@ -264,14 +269,42 @@ class ReadAlongUiTest {
                             editions = listOf(audiobookSummary()),
                         ),
                     actions = EpubReaderActions(onSwitchToAudio = { left = it }, onListenAlong = { along = it }),
+                    readAloudState = ReadAloudUiState(available = true),
+                    readAloudActions = ReadAloudActions(onReadAloud = { readAloud++ }),
                     readAlongEnabled = true,
                 )
             }
         }
-        composeRule.onNodeWithText(strings.getString(R.string.reader_chrome_listen)).performClick()
-        composeRule.onNodeWithText("Scott Brick", substring = true).performClick()
+        composeRule.onAllNodesWithTag("reader-listen").assertCountEquals(1)
+        composeRule
+            .onAllNodes(hasText(strings.getString(R.string.reader_chrome_listen)))
+            .assertCountEquals(1)
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_topbar_listen))
+            .assertDoesNotExist()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_more_actions))
+            .assertDoesNotExist()
+
+        composeRule.onNodeWithTag("reader-listen").performClick()
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.listen_sheet_close))
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("listen-dialog-audiobook").assertIsDisplayed()
+        composeRule.onNodeWithTag("listen-dialog-full-player").assertIsDisplayed()
+        composeRule.onNodeWithTag("listen-dialog-read-aloud").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("listen-dialog-audiobook").performClick()
         assertEquals("audio-1", along)
         assertEquals(null, left)
+
+        composeRule.onNodeWithTag("reader-listen").performClick()
+        composeRule.onNodeWithTag("listen-dialog-full-player").performClick()
+        assertEquals("audio-1", left)
+
+        composeRule.onNodeWithTag("reader-listen").performClick()
+        composeRule.onNodeWithTag("listen-dialog-read-aloud").performClick()
+        assertEquals(1, readAloud)
     }
 
     @Test
@@ -523,8 +556,9 @@ class ReadAlongUiTest {
     }
 
     @Test
-    fun listenSheetListsPairedAudiobooksAboveReadAloudWithTheWebWords() {
+    fun listenSheetListsPairedAudiobooksFullPlayerAndReadAloud() {
         var chosen: String? = null
+        var fullPlayer: String? = null
         var readAloud = 0
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
@@ -540,6 +574,7 @@ class ReadAlongUiTest {
                         ),
                     readAlongEnabled = true,
                     onAudiobook = { chosen = it },
+                    onOpenFullPlayer = { fullPlayer = it },
                 )
             }
         }
@@ -551,10 +586,15 @@ class ReadAlongUiTest {
         composeRule
             .onAllNodes(hasText(strings.getString(R.string.listen_sheet_paired_audiobook_marks)))
             .assertCountEquals(2)
+        composeRule.onNodeWithTag("listen-dialog-full-player").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_full_player_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_full_player_sub)).assertIsDisplayed()
         composeRule.onNodeWithTag("listen-dialog-read-aloud").assertIsDisplayed()
 
         composeRule.onAllNodesWithTag("listen-dialog-audiobook")[0].performClick()
         assertEquals("audio-1", chosen)
+        composeRule.onNodeWithTag("listen-dialog-full-player").performClick()
+        assertEquals("audio-1", fullPlayer)
         composeRule.onNodeWithTag("listen-dialog-read-aloud").performClick()
         assertEquals(1, readAloud)
     }
@@ -630,7 +670,7 @@ class ReadAlongUiTest {
     }
 
     @Test
-    fun readerMenuStopsListeningAlongAndOffersListenWithPairs() {
+    fun epubBottomBarListenStopsActiveReadAlongAndHidesTopBarMoreWhenOnlyAudiobookPaired() {
         var stopped = 0
         val readAlongActions = ReadAlongActions(onStop = { stopped++ })
         composeRule.setContent {
@@ -645,50 +685,16 @@ class ReadAlongUiTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_stop_listening_along)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_stop_listening_along)).performClick()
+        composeRule.onAllNodesWithTag("reader-listen").assertCountEquals(1)
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.reader_more_actions))
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("reader-listen").performClick()
         assertEquals(1, stopped)
     }
 
     @Test
-    fun readerMenuNamesThePairedAudiobookHintOnlyWhenTheFeatureIsOn() {
-        composeRule.setContent {
-            TestScreenshotSurface(ThemeMode.Light) {
-                EpubReaderOverlay(
-                    state = epubState(editions = listOf(audiobookSummary("audio-1"))),
-                    actions = EpubReaderActions(),
-                    readAloudState = ReadAloudUiState(available = true),
-                    readAlongEnabled = true,
-                )
-            }
-        }
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen_paired_hint)).assertIsDisplayed()
-    }
-
-    @Test
-    fun topBarHeadphonesStartsThePairedAudiobookFromTheCurrentPageWithoutASheet() {
-        var along: String? = null
-        composeRule.setContent {
-            TestScreenshotSurface(ThemeMode.Light) {
-                EpubReaderOverlay(
-                    state = epubState(editions = listOf(audiobookSummary("audio-1"))),
-                    actions = EpubReaderActions(onListenAlong = { along = it }),
-                    readAloudState = ReadAloudUiState(available = true),
-                    readAlongEnabled = true,
-                )
-            }
-        }
-        composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.reader_topbar_listen))
-            .performClick()
-        assertEquals("audio-1", along)
-        composeRule.onAllNodes(hasText(strings.getString(R.string.listen_sheet_title))).assertCountEquals(0)
-    }
-
-    @Test
-    fun topBarHeadphonesStartsReadAloudWhenNoAudiobookIsPaired() {
+    fun epubBottomBarListenStartsReadAloudDirectlyWhenNoAudiobookIsPaired() {
         var readAloud = 0
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
@@ -701,25 +707,27 @@ class ReadAlongUiTest {
                 )
             }
         }
+        composeRule.onAllNodesWithTag("reader-listen").assertCountEquals(1)
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.reader_topbar_listen))
-            .performClick()
+            .onNodeWithContentDescription(strings.getString(R.string.reader_more_actions))
+            .assertDoesNotExist()
+        composeRule.onNodeWithTag("reader-listen").performClick()
         assertEquals(1, readAloud)
-        composeRule.onAllNodes(hasText(strings.getString(R.string.listen_sheet_title))).assertCountEquals(0)
+        composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.listen_sheet_close))
+            .assertDoesNotExist()
     }
 
     @Test
-    fun topBarHeadphonesStopsActiveListening() {
+    fun epubBottomBarListenStopsActiveReadAloud() {
         var stopped = 0
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
                 EpubReaderOverlay(
                     state = epubState(),
                     actions = EpubReaderActions(),
-                    readAlongState = active(),
-                    readAlongActions = ReadAlongActions(onStop = { stopped++ }),
                     readAloudState = ReadAloudUiState(available = true, status = ReadAloudStatus.Playing),
-                    readAloudActions = ReadAloudActions(),
+                    readAloudActions = ReadAloudActions(onStop = { stopped++ }),
                 )
             }
         }
@@ -749,24 +757,38 @@ class ReadAlongUiTest {
     }
 
     @Test
-    fun readerMenuKeepsTheReadAloudHintWithoutTheFeature() {
+    fun detachedReadAlongSuppressesLookupBarOnEpubWhileKeepingDetachedPill() {
+        val lookup =
+            LookupState(
+                active =
+                    ActiveLookup(
+                        status = LookupEntryStatus.Started,
+                        media = LookupMedia.Epub,
+                        savedPlace = LookupPlace("epubcfi(/6/2!/4/2,/1:0)", 8.0),
+                    ),
+            )
+        var readAlong by mutableStateOf(active(detached = true))
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
                 EpubReaderOverlay(
-                    state = epubState(editions = listOf(audiobookSummary("audio-1"))),
+                    state = epubState(editions = listOf(audiobookSummary("audio-1"))).copy(lookup = lookup),
                     actions = EpubReaderActions(),
-                    readAloudState = ReadAloudUiState(available = true),
-                    readAlongEnabled = false,
+                    readAlongState = readAlong,
+                    readAlongEnabled = true,
                 )
             }
         }
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen_hint)).assertIsDisplayed()
+        composeRule.onNodeWithTag("read-along-detached").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("reader-lookup-bar").assertCountEquals(0)
         assertFalse(
             composeRule
-                .onAllNodes(hasText(strings.getString(R.string.reader_more_listen_paired_hint)))
+                .onAllNodes(hasText(strings.getString(R.string.reader_lookup_looking_up)))
                 .fetchSemanticsNodes()
                 .isNotEmpty(),
         )
+
+        readAlong = active(detached = false)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reader-lookup-bar").assertIsDisplayed()
     }
 }

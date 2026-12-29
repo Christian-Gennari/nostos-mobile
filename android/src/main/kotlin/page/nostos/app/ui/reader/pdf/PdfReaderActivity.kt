@@ -262,6 +262,7 @@ class PdfReaderActivity :
                                     )
                                 }
                             },
+                            switchToAudio = ::switchToAudio,
                             listenAlong = { audioBookId ->
                                 container.readAlongSession.start(audioBookId, currentLookupIntent().toLookupIntent())
                             },
@@ -496,6 +497,25 @@ class PdfReaderActivity :
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         )
         finish()
+    }
+
+    private fun switchToAudio(audioEditionId: String) {
+        val sourceBookId = viewModel.state.value.bookId
+        val openIntent = currentLookupIntent()
+        val lookup = openIntent == ReaderOpenIntent.LOOKUP
+        lifecycleScope.launch {
+            val handoff = container.continueInEdition(sourceBookId, audioEditionId, lookupMode = lookup)
+            container.requestPlayer(
+                audioEditionId,
+                openIntent,
+                startSeconds = if (lookup) handoff?.positionSeconds else null,
+            )
+            startActivity(
+                Intent(this@PdfReaderActivity, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+            finish()
+        }
     }
 
     private fun detachReadAloud() {
