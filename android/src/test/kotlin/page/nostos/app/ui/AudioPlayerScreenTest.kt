@@ -172,10 +172,10 @@ class AudioPlayerScreenTest {
         assertEquals(1, openedNotes)
 
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.player_more_actions))
+            .onNodeWithTag("player-read-book")
             .performClick()
         composeRule
-            .onNodeWithText(strings.getString(R.string.book_action_continue_reading))
+            .onNodeWithTag("player-switch-ebook")
             .performClick()
         assertEquals(1, handoffs)
 
@@ -188,8 +188,9 @@ class AudioPlayerScreenTest {
     }
 
     @Test
-    fun playerTopBarHasOneTapReadButtonForThePairedEbook() {
-        var opened = 0
+    fun playerTopBarReadButtonOpensReadChooserSheetWithNoDuplicateInMoreMenu() {
+        var readAlong = 0
+        var switchedTo: String? = null
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
                 AudioPlayerScreen(
@@ -210,26 +211,58 @@ class AudioPlayerScreenTest {
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
-                    onContinueReading = {},
-                    onOpenPairedEbook = { opened++ },
+                    onContinueReading = { switchedTo = it },
+                    onOpenPairedEbook = { readAlong++ },
                 )
             }
         }
         composeRule
+            .onNodeWithContentDescription(strings.getString(R.string.player_more_actions))
+            .assertDoesNotExist()
+        composeRule
             .onNodeWithContentDescription(strings.getString(R.string.player_open_paired_ebook))
             .assertIsDisplayed()
             .performClick()
-        assertEquals(1, opened)
+        composeRule.onNodeWithTag("player-read-sheet").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.player_read_sheet_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.player_read_along_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.player_switch_ebook_title)).assertIsDisplayed()
+        composeRule.onNodeWithTag("player-read-along").performClick()
+        assertEquals(1, readAlong)
+
+        composeRule.onNodeWithTag("player-read-book").performClick()
+        composeRule.onNodeWithTag("player-switch-ebook").performClick()
+        assertEquals(SampleData.MIDDLEMARCH_ID, switchedTo)
     }
 
     @Test
-    fun playerMenuOffersContinueInAnotherEditionAndItsDeclineOpensWhereLeft() {
+    fun playerMenuOffersContinueInAnotherAudiobookEditionAndItsDeclineOpensWhereLeft() {
+        val otherAudio =
+            BookSummary(
+                id = "audio-edition-2",
+                workId = SampleData.meditationsDetail.book.workId,
+                type = BookType.Audiobook,
+                title = "Meditations",
+                author = "Marcus Aurelius",
+                series = null,
+                coverVersion = null,
+                hasFile = true,
+                downloaded = false,
+                readingStatus = ReadingStatus.Unread,
+                progressPercent = 20.0,
+                location = null,
+                lastReadAtMillis = null,
+                favourite = false,
+                rating = 0,
+                format = "audiobook",
+                edition = "Abridged",
+            )
         var chosen: String? = null
         var openedWhereLeft: String? = null
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
                 AudioPlayerScreen(
-                    state = state().copy(editions = listOf(ebookEdition)),
+                    state = state().copy(editions = listOf(ebookEdition, otherAudio)),
                     onBack = {},
                     onRetry = {},
                     onTogglePlay = {},
@@ -261,17 +294,17 @@ class AudioPlayerScreenTest {
         composeRule.onNodeWithText(strings.getString(R.string.reader_more_switch_audio_hint)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_title)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_title)).assertIsDisplayed()
-        composeRule.onNodeWithTag("switch-edition-epub").performClick()
+        composeRule.onNodeWithTag("switch-edition-audiobook").performClick()
         composeRule.waitUntil(timeoutMillis = 2_000) {
             composeRule
                 .onAllNodesWithText(strings.getString(R.string.switch_edition_declined_exact))
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        assertEquals(SampleData.MIDDLEMARCH_ID, chosen)
+        assertEquals("audio-edition-2", chosen)
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_open_where_left)).performClick()
         composeRule.waitForIdle()
-        assertEquals(SampleData.MIDDLEMARCH_ID, openedWhereLeft)
+        assertEquals("audio-edition-2", openedWhereLeft)
     }
 
     @Test

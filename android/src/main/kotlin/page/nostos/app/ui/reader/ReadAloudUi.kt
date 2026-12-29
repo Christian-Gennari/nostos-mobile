@@ -560,9 +560,9 @@ private fun SpeedControl(
 }
 
 /**
- * "Listen while reading": the ways this ebook can be heard without leaving the
- * page, one row each. Paired audiobooks come first (when the server has the
- * read-along routes and the work has one), then the read-aloud voice.
+ * "Listen": the ways this ebook can be heard, one choice row each. Paired
+ * audiobooks (read-along and the full audiobook player) come first, then the
+ * read-aloud voice.
  */
 @Composable
 fun ListenWhileReadingSheet(
@@ -574,9 +574,18 @@ fun ListenWhileReadingSheet(
     readAlongEnabled: Boolean = false,
     syncsText: Boolean = readAlongEnabled,
     onAudiobook: (String) -> Unit = {},
+    onOpenFullPlayer: ((String) -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
     val paired = if (readAlongEnabled) audiobooks else emptyList()
+    val trail: @Composable () -> Unit = {
+        Icon(
+            painter = painterResource(R.drawable.ic_caret_right),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.choiceTrailSize),
+            tint = colors.muted,
+        )
+    }
     ReaderBottomSheet(onDismiss = onDismiss, scrollable = true) {
         ReaderSheetHeader(
             title = stringResource(R.string.listen_sheet_title),
@@ -613,23 +622,27 @@ fun ListenWhileReadingSheet(
                             },
                         ),
                     leadingIcon = painterResource(R.drawable.ic_headphones),
-                    trailing = {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_caret_right),
-                            contentDescription = null,
-                            modifier = Modifier.size(ReaderSizes.readAlongRowTrail),
-                            tint = colors.muted,
-                        )
-                    },
+                    trailing = trail,
                     onClick = { onAudiobook(edition.id) },
                     modifier = Modifier.testTag("listen-dialog-audiobook"),
+                )
+            }
+            if (audiobooks.isNotEmpty() && onOpenFullPlayer != null) {
+                NostosChoiceRow(
+                    title = stringResource(R.string.listen_sheet_full_player_title),
+                    subtitle = stringResource(R.string.listen_sheet_full_player_sub),
+                    leadingIcon = painterResource(R.drawable.ic_arrow_square_out),
+                    trailing = trail,
+                    onClick = { onOpenFullPlayer(audiobooks.first().id) },
+                    modifier = Modifier.testTag("listen-dialog-full-player"),
                 )
             }
             if (readAloudOffered) {
                 NostosChoiceRow(
                     title = stringResource(R.string.listen_sheet_read_aloud_title),
-                    meta = stringResource(R.string.listen_sheet_read_aloud_meta),
+                    subtitle = stringResource(R.string.listen_sheet_read_aloud_meta),
                     leadingIcon = painterResource(R.drawable.ic_waveform),
+                    trailing = trail,
                     onClick = onReadAloud,
                     modifier = Modifier.testTag("listen-dialog-read-aloud"),
                 )

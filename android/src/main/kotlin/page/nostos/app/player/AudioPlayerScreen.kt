@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -74,6 +76,7 @@ import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosChip
+import page.nostos.app.ui.components.NostosChoiceRow
 import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
@@ -171,15 +174,32 @@ fun AudioPlayerScreen(
     var showSpeedSheet by rememberSaveable { mutableStateOf(false) }
     var showSleepSheet by rememberSaveable { mutableStateOf(false) }
     var showClipsSheet by rememberSaveable { mutableStateOf(false) }
-    var showSwitchEdition by rememberSaveable { mutableStateOf(false) }
+    var showReadBookSheet by rememberSaveable { mutableStateOf(false) }
+    var showSwitchOtherEdition by rememberSaveable { mutableStateOf(false) }
+    var showSwitchEbookEdition by rememberSaveable { mutableStateOf(false) }
     var playerMenuOpen by remember { mutableStateOf(false) }
-    val hasOtherEditions =
-        remember(player.bookId, state.editions) {
-            switchEditionTargets(player.bookId, state.editions).isNotEmpty()
-        }
-    val pairedEbook =
+    val pairedEbooks =
         remember(player.bookId, state.editions, state.ebookEdition) {
-            state.ebookEdition ?: state.editions.firstOrNull { it.type == BookType.Ebook }
+            val fromEditions =
+                state.editions.filter {
+                    it.id != player.bookId && it.type == BookType.Ebook && it.hasFile
+                }
+            if (fromEditions.isNotEmpty()) {
+                fromEditions
+            } else {
+                listOfNotNull(state.ebookEdition)
+            }
+        }
+    val pairedEbook = pairedEbooks.firstOrNull()
+    val otherNonEbookEditions =
+        remember(player.bookId, state.editions) {
+            state.editions.filter {
+                it.id != player.bookId && it.hasFile && it.type != BookType.Ebook
+            }
+        }
+    val hasOtherNonEbookEditions =
+        remember(player.bookId, otherNonEbookEditions) {
+            switchEditionTargets(player.bookId, otherNonEbookEditions).isNotEmpty()
         }
     Box(
         modifier = modifier.fillMaxSize().background(colors.background),
@@ -241,8 +261,7 @@ fun AudioPlayerScreen(
                         )
                     }
                 }
-                val hasSwitchAction = hasOtherEditions || state.ebookEdition != null
-                if (pairedEbook != null || player.loaded || hasSwitchAction) {
+                if (pairedEbook != null || player.loaded || hasOtherNonEbookEditions) {
                     Row(
                         modifier = Modifier.offset(x = NostosSizes.topBarIconInset),
                         verticalAlignment = Alignment.CenterVertically,
@@ -251,8 +270,9 @@ fun AudioPlayerScreen(
                             NostosIconButton(
                                 painter = painterResource(R.drawable.ic_book),
                                 contentDescription = stringResource(R.string.player_open_paired_ebook),
-                                onClick = onOpenPairedEbook,
+                                onClick = { showReadBookSheet = true },
                                 tint = colors.text,
+                                modifier = Modifier.testTag("player-read-book"),
                             )
                         }
                         if (player.loaded) {
@@ -267,7 +287,7 @@ fun AudioPlayerScreen(
                                 showBadge = state.annotations.isNotEmpty(),
                             )
                         }
-                        if (hasSwitchAction) {
+                        if (hasOtherNonEbookEditions) {
                             Box {
                                 NostosIconButton(
                                     painter = painterResource(R.drawable.ic_more_vertical),
@@ -280,29 +300,15 @@ fun AudioPlayerScreen(
                                     onDismissRequest = { playerMenuOpen = false },
                                 ) {
                                     NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
-                                    if (hasOtherEditions) {
-                                        NostosMenuItem(
-                                            text = stringResource(R.string.switch_edition_title),
-                                            hint = stringResource(R.string.reader_more_switch_audio_hint),
-                                            painter = painterResource(R.drawable.ic_arrow_square_out),
-                                            onClick = {
-                                                playerMenuOpen = false
-                                                showSwitchEdition = true
-                                            },
-                                        )
-                                    } else {
-                                        state.ebookEdition?.let { ebook ->
-                                            NostosMenuItem(
-                                                text = stringResource(R.string.book_action_continue_reading),
-                                                hint = stringResource(R.string.reader_more_switch_audio_hint),
-                                                painter = painterResource(R.drawable.ic_book),
-                                                onClick = {
-                                                    playerMenuOpen = false
-                                                    onContinueReading(ebook.id)
-                                                },
-                                            )
-                                        }
-                                    }
+                                    NostosMenuItem(
+                                        text = stringResource(R.string.switch_edition_title),
+                                        hint = stringResource(R.string.reader_more_switch_audio_hint),
+                                        painter = painterResource(R.drawable.ic_arrow_square_out),
+                                        onClick = {
+                                            playerMenuOpen = false
+                                            showSwitchOtherEdition = true
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -490,14 +496,36 @@ fun AudioPlayerScreen(
             onDismiss = onDismissNote,
         )
     }
-    if (showSwitchEdition) {
+    if (showReadBookSheet && pairedEbook != null) {
+        AudioReadBookSheet(
+            bookTitle = player.title.takeIf { it.isNotBlank() },
+            onDismiss = { showReadBookSheet = false },
+            onReadAlong = {
+                showReadBookSheet = false
+                onOpenPairedEbook()
+            },
+            onSwitchToEbook = {
+                showReadBookSheet = false
+                if (pairedEbooks.size > 1) {
+                    showSwitchEbookEdition = true
+                } else {
+                    onContinueReading(pairedEbook.id)
+                }
+            },
+        )
+    }
+    if (showSwitchOtherEdition || showSwitchEbookEdition) {
+        val candidates = if (showSwitchEbookEdition) pairedEbooks else otherNonEbookEditions
         SwitchEditionDialog(
             bookTitle = player.title.takeIf { it.isNotBlank() },
-            editions = state.editions,
+            editions = candidates,
             sourceBookId = player.bookId,
             onChoose = onChooseEdition,
             onOpenWhereLeft = onOpenEditionWhereLeft,
-            onDismiss = { showSwitchEdition = false },
+            onDismiss = {
+                showSwitchOtherEdition = false
+                showSwitchEbookEdition = false
+            },
         )
     }
     ReaderReadAgainDialog(
@@ -1083,6 +1111,76 @@ private fun ChapterRow(
             style = NostosType.tabularDetail,
             color = colors.lightText,
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioReadBookSheet(
+    bookTitle: String?,
+    onDismiss: () -> Unit,
+    onReadAlong: () -> Unit,
+    onSwitchToEbook: () -> Unit,
+) {
+    val colors = NostosTheme.colors
+    val haptics = rememberNostosHaptics()
+    val trail: @Composable () -> Unit = {
+        Icon(
+            painter = painterResource(R.drawable.ic_caret_right),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.choiceTrailSize),
+            tint = colors.muted,
+        )
+    }
+    NostosSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(bottom = NostosSpacing.xLarge)
+                    .testTag("player-read-sheet"),
+        ) {
+            ReaderSheetHeader(
+                title = stringResource(R.string.player_read_sheet_title),
+                onClose = onDismiss,
+                closeDescription = stringResource(R.string.player_read_sheet_close),
+            )
+            if (!bookTitle.isNullOrBlank()) {
+                Text(
+                    text = bookTitle,
+                    modifier = Modifier.padding(bottom = NostosSpacing.medium),
+                    style = NostosType.detailMuted,
+                    color = colors.muted,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.small)) {
+                NostosChoiceRow(
+                    title = stringResource(R.string.player_read_along_title),
+                    subtitle = stringResource(R.string.player_read_along_sub),
+                    leadingIcon = painterResource(R.drawable.ic_headphones),
+                    trailing = trail,
+                    onClick = {
+                        haptics.tapSelection()
+                        onReadAlong()
+                    },
+                    modifier = Modifier.testTag("player-read-along"),
+                )
+                NostosChoiceRow(
+                    title = stringResource(R.string.player_switch_ebook_title),
+                    subtitle = stringResource(R.string.player_switch_ebook_sub),
+                    leadingIcon = painterResource(R.drawable.ic_book),
+                    trailing = trail,
+                    onClick = {
+                        haptics.tapSelection()
+                        onSwitchToEbook()
+                    },
+                    modifier = Modifier.testTag("player-switch-ebook"),
+                )
+            }
+        }
     }
 }
 

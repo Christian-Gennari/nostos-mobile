@@ -10,11 +10,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
@@ -161,7 +162,9 @@ class SwitchEditionScreenshotTest {
         val gate = CompletableDeferred<SwitchEditionOutcome>()
         captureLightAndDark(
             "busy",
-            interact = { composeRule.onNodeWithTag("switch-edition-audiobook").performClick() },
+            interact = {
+                composeRule.onNodeWithTag("switch-edition-audiobook").performSemanticsAction(SemanticsActions.OnClick)
+            },
             content = dialogScene { gate.await() },
         )
     }
@@ -170,7 +173,9 @@ class SwitchEditionScreenshotTest {
     fun declinedPlace() {
         captureLightAndDark(
             "declined",
-            interact = { composeRule.onNodeWithTag("switch-edition-audiobook").performClick() },
+            interact = {
+                composeRule.onNodeWithTag("switch-edition-audiobook").performSemanticsAction(SemanticsActions.OnClick)
+            },
             content = dialogScene { SwitchEditionOutcome.PlaceNotFound },
         )
     }
@@ -211,7 +216,7 @@ class SwitchEditionScreenshotTest {
             interact = {
                 composeRule
                     .onNodeWithContentDescription(app.getString(R.string.reader_more_actions))
-                    .performClick()
+                    .performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
             EpubReaderOverlay(

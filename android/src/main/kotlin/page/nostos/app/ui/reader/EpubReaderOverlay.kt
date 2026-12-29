@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -41,7 +42,6 @@ import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosMenuLabel
-import page.nostos.app.ui.components.NostosMenuSeparator
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
@@ -52,6 +52,7 @@ import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.shared.repository.BookSummary
+import page.nostos.shared.repository.BookType
 import kotlin.math.roundToInt
 
 /**
@@ -71,16 +72,23 @@ fun EpubReaderOverlay(
     readAlongEnabled: Boolean = false,
 ) {
     var listenSheetOpen by remember { mutableStateOf(false) }
-    var switchEditionOpen by remember { mutableStateOf(false) }
-    val hasOtherEditions =
+    var switchEditionCandidates by remember { mutableStateOf<List<BookSummary>?>(null) }
+    val otherTextEditions =
         remember(state.bookId, state.editions) {
-            switchEditionTargets(state.bookId, state.editions).isNotEmpty()
+            state.editions.filter { it.id != state.bookId && it.hasFile && it.type != BookType.Audiobook }
+        }
+    val hasOtherTextEditions =
+        remember(state.bookId, otherTextEditions) {
+            switchEditionTargets(state.bookId, otherTextEditions).isNotEmpty()
         }
     val audiobooks =
         remember(state.bookId, state.editions) {
             pairedAudiobooks(state.bookId, state.editions)
         }
+    val fullPlayerAudioId = audiobooks.firstOrNull()?.id ?: state.audioEditionId
     val canListenAlong = readAlongEnabled && audiobooks.isNotEmpty()
+    val listenActive = readAlongState.active || readAloudState.active
+    val showListenControl = canListenAlong || fullPlayerAudioId != null || readAloudState.available || listenActive
     val modal =
         state.sheet != ReaderSheet.None ||
             state.selection != null ||
@@ -90,10 +98,10 @@ fun EpubReaderOverlay(
             state.imageInspect != null ||
             state.passageDraft != null ||
             listenSheetOpen ||
-            switchEditionOpen
+            switchEditionCandidates != null
     BackHandler(enabled = modal) {
         when {
-            switchEditionOpen -> switchEditionOpen = false
+            switchEditionCandidates != null -> switchEditionCandidates = null
             listenSheetOpen -> listenSheetOpen = false
             else -> actions.onBack()
         }
@@ -182,16 +190,8 @@ fun EpubReaderOverlay(
                                 author = state.bookAuthor,
                                 onBack = actions.onBack,
                                 onSearch = { actions.onOpenSheet(ReaderSheet.Search) },
-                                readAloudState = readAloudState,
-                                readAloudActions = readAloudActions,
-                                readAlongState = readAlongState,
-                                readAlongActions = readAlongActions,
-                                onOpenListen = { listenSheetOpen = true },
-                                canListenAlong = canListenAlong,
-                                audiobooks = audiobooks,
-                                onListenAlong = actions.onListenAlong,
-                                hasOtherEditions = hasOtherEditions,
-                                onOpenSwitchEdition = { switchEditionOpen = true },
+                                hasOtherEditions = hasOtherTextEditions,
+                                onOpenSwitchEdition = { switchEditionCandidates = otherTextEditions },
                             )
                         }
                         if (remotePercent != null) {
@@ -208,10 +208,11 @@ fun EpubReaderOverlay(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (state.lookup.isActive ||
-                        state.lookup.moveUndo != null ||
-                        state.lookup.resumeOfferVisible
-                    ) {
+                    val hasLookupUi =
+                        state.lookup.isActive ||
+                            state.lookup.moveUndo != null ||
+                            state.lookup.resumeOfferVisible
+                    if (hasLookupUi && !(readAlongState.active && readAlongState.detached)) {
                         ReaderLookupBar(
                             lookup = state.lookup,
                             actions = actions.lookupActions,
@@ -259,7 +260,39 @@ fun EpubReaderOverlay(
                         ReaderFooter(
                             state = state,
                             actions = actions,
-                            onListenHere = { listenSheetOpen = true }.takeIf { canListenAlong },
+                            showListen = showListenControl,
+                            listenActive = listenActive,
+                            onListenClick = {
+                                when {
+                                    readAlongState.active -> {
+                                        readAlongActions.onStop()
+                                    }
+
+                                    readAloudState.active -> {
+                                        readAloudActions.onStop()
+                                    }
+
+                                    canListenAlong -> {
+                                        listenSheetOpen = true
+                                    }
+
+                                    audiobooks.isNotEmpty() && readAloudState.available -> {
+                                        listenSheetOpen = true
+                                    }
+
+                                    fullPlayerAudioId != null -> {
+                                        if (audiobooks.size > 1) {
+                                            switchEditionCandidates = audiobooks
+                                        } else {
+                                            actions.onSwitchToAudio(fullPlayerAudioId)
+                                        }
+                                    }
+
+                                    readAloudState.available -> {
+                                        readAloudActions.onReadAloud()
+                                    }
+                                }
+                            },
                         )
                     }
                 }
@@ -280,16 +313,24 @@ fun EpubReaderOverlay(
                     listenSheetOpen = false
                     actions.onListenAlong(audioBookId)
                 },
+                onOpenFullPlayer = { audioBookId ->
+                    listenSheetOpen = false
+                    if (audiobooks.size > 1) {
+                        switchEditionCandidates = audiobooks
+                    } else {
+                        actions.onSwitchToAudio(audioBookId)
+                    }
+                },
             )
         }
-        if (switchEditionOpen) {
+        switchEditionCandidates?.let { candidates ->
             SwitchEditionDialog(
                 bookTitle = state.bookTitle,
-                editions = state.editions,
+                editions = candidates,
                 sourceBookId = state.bookId,
                 onChoose = actions.onChooseEdition,
                 onOpenWhereLeft = actions.onOpenEditionWhereLeft,
-                onDismiss = { switchEditionOpen = false },
+                onDismiss = { switchEditionCandidates = null },
             )
         }
         state.passageMark?.let { mark ->
@@ -387,26 +428,12 @@ private fun ReaderTopBar(
     author: String?,
     onBack: () -> Unit,
     onSearch: () -> Unit,
-    readAloudState: ReadAloudUiState,
-    readAloudActions: ReadAloudActions,
-    readAlongState: ReadAlongUiState,
-    readAlongActions: ReadAlongActions,
-    onOpenListen: () -> Unit,
-    canListenAlong: Boolean,
-    audiobooks: List<BookSummary>,
-    onListenAlong: (String) -> Unit,
     hasOtherEditions: Boolean,
     onOpenSwitchEdition: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
     var menuExpanded by remember { mutableStateOf(false) }
-    val hasMoreMenu =
-        readAloudState.available ||
-            readAloudState.active ||
-            readAlongState.active ||
-            canListenAlong ||
-            hasOtherEditions
     Column(
         modifier =
             modifier
@@ -457,90 +484,28 @@ private fun ReaderTopBar(
                     onClick = onSearch,
                     tint = colors.text,
                 )
-                ReaderListenButton(
-                    readAlongState = readAlongState,
-                    readAlongActions = readAlongActions,
-                    readAloudState = readAloudState,
-                    readAloudActions = readAloudActions,
-                    canListenAlong = canListenAlong,
-                    audiobooks = audiobooks,
-                    onListenAlong = onListenAlong,
-                )
-                if (hasMoreMenu) {
+                if (hasOtherEditions) {
                     Box {
                         NostosIconButton(
                             painter = painterResource(R.drawable.ic_more_vertical),
                             contentDescription = stringResource(R.string.reader_more_actions),
                             onClick = { menuExpanded = true },
-                            tint = if (readAloudState.active || readAlongState.active) colors.accent else colors.text,
+                            tint = colors.text,
                         )
                         NostosMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false },
                         ) {
-                            if (readAloudState.available || readAloudState.active || readAlongState.active || canListenAlong) {
-                                NostosMenuLabel(text = stringResource(R.string.reader_more_listen_section))
-                                if (readAlongState.active) {
-                                    NostosMenuItem(
-                                        text = stringResource(R.string.reader_more_stop_listening_along),
-                                        painter = painterResource(R.drawable.ic_stop),
-                                        onClick = {
-                                            menuExpanded = false
-                                            readAlongActions.onStop()
-                                        },
-                                    )
-                                } else if (readAloudState.active) {
-                                    NostosMenuItem(
-                                        text = stringResource(R.string.reader_more_stop_read_aloud),
-                                        painter = painterResource(R.drawable.ic_stop),
-                                        onClick = {
-                                            menuExpanded = false
-                                            readAloudActions.onStop()
-                                        },
-                                    )
-                                } else {
-                                    val listenHint =
-                                        when {
-                                            canListenAlong && readAloudState.available -> {
-                                                stringResource(R.string.reader_more_listen_paired_hint)
-                                            }
-
-                                            canListenAlong -> {
-                                                stringResource(R.string.reader_more_listen_paired_only_hint)
-                                            }
-
-                                            else -> {
-                                                stringResource(R.string.reader_more_listen_hint)
-                                            }
-                                        }
-                                    NostosMenuItem(
-                                        text = stringResource(R.string.reader_more_listen),
-                                        hint = listenHint,
-                                        painter = painterResource(R.drawable.ic_headphones),
-                                        onClick = {
-                                            menuExpanded = false
-                                            onOpenListen()
-                                        },
-                                    )
-                                }
-                            }
-                            if (hasOtherEditions) {
-                                if (readAloudState.available || readAloudState.active || readAlongState.active ||
-                                    canListenAlong
-                                ) {
-                                    NostosMenuSeparator()
-                                }
-                                NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
-                                NostosMenuItem(
-                                    text = stringResource(R.string.switch_edition_title),
-                                    hint = stringResource(R.string.reader_more_switch_ebook_hint),
-                                    painter = painterResource(R.drawable.ic_arrow_square_out),
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenSwitchEdition()
-                                    },
-                                )
-                            }
+                            NostosMenuLabel(text = stringResource(R.string.reader_more_switch_section))
+                            NostosMenuItem(
+                                text = stringResource(R.string.switch_edition_title),
+                                hint = stringResource(R.string.reader_more_switch_ebook_hint),
+                                painter = painterResource(R.drawable.ic_arrow_square_out),
+                                onClick = {
+                                    menuExpanded = false
+                                    onOpenSwitchEdition()
+                                },
+                            )
                         }
                     }
                 }
@@ -599,7 +564,9 @@ private fun RemoteOfferBanner(
 private fun ReaderFooter(
     state: EpubReaderUiState,
     actions: EpubReaderActions,
-    onListenHere: (() -> Unit)?,
+    showListen: Boolean,
+    listenActive: Boolean,
+    onListenClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = NostosTheme.colors
@@ -681,13 +648,19 @@ private fun ReaderFooter(
                     onClick = { actions.onOpenSheet(ReaderSheet.Text) },
                     modifier = Modifier.weight(1f),
                 )
-                state.audioEditionId?.let { audioId ->
+                if (showListen) {
                     ReaderIconAction(
                         painter = painterResource(R.drawable.ic_headphones),
                         label = stringResource(R.string.reader_chrome_listen),
-                        // With a paired audiobook the book stays open; else this opens the player.
-                        onClick = { onListenHere?.invoke() ?: actions.onSwitchToAudio(audioId) },
-                        modifier = Modifier.weight(1f),
+                        contentDescription =
+                            if (listenActive) {
+                                stringResource(R.string.reader_topbar_stop_listening)
+                            } else {
+                                null
+                            },
+                        accent = listenActive,
+                        onClick = onListenClick,
+                        modifier = Modifier.weight(1f).testTag("reader-listen"),
                     )
                 }
             }

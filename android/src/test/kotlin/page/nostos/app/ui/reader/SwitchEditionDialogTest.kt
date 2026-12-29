@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -79,6 +80,7 @@ class SwitchEditionDialogTest {
             progress = 31.0,
         )
     private val pdfEdition = edition(id = "pdf-1", format = "pdf", progress = 0.0)
+    private val epubEdition = edition(id = "epub-1", format = "epub", progress = 42.0)
 
     private fun waitForText(text: String) {
         composeRule.waitUntil(timeoutMillis = 2_000) {
@@ -243,7 +245,7 @@ class SwitchEditionDialogTest {
     }
 
     @Test
-    fun epubReaderMenuOpensContinueInAnotherEditionAndItsOutcomes() {
+    fun epubReaderMenuOpensContinueInAnotherNonAudioEditionAndItsOutcomes() {
         var chosen: String? = null
         var openedWhereLeft: String? = null
         composeRule.setContent {
@@ -260,7 +262,7 @@ class SwitchEditionDialogTest {
                             preferences = ReaderPreferences(),
                             percent = 8.0,
                             chromeVisible = true,
-                            editions = listOf(audioEdition),
+                            editions = listOf(audioEdition, pdfEdition),
                             topics = SampleData.topics,
                         ),
                     actions =
@@ -277,19 +279,20 @@ class SwitchEditionDialogTest {
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.reader_more_switch_section)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_title)).performClick()
-        composeRule.onNodeWithTag("switch-edition-audiobook").performClick()
+        composeRule.onAllNodesWithTag("switch-edition-audiobook").assertCountEquals(0)
+        composeRule.onNodeWithTag("switch-edition-pdf").performClick()
         waitForText(strings.getString(R.string.switch_edition_declined_exact))
-        assertEquals("audio-1", chosen)
+        assertEquals("pdf-1", chosen)
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_open_where_left)).performClick()
         composeRule.waitForIdle()
-        assertEquals("audio-1", openedWhereLeft)
+        assertEquals("pdf-1", openedWhereLeft)
         composeRule.onAllNodesWithTag("switch-edition-dialog").fetchSemanticsNodes().let {
             assertEquals(0, it.size)
         }
     }
 
     @Test
-    fun pdfReaderMenuOffersContinueInAnotherEdition() {
+    fun pdfReaderMenuOffersContinueInAnotherNonAudioEdition() {
         var chosen: String? = null
         var openedWhereLeft: String? = null
         composeRule.setContent {
@@ -305,7 +308,7 @@ class SwitchEditionDialogTest {
                             numPages = 10,
                             initialPage = 3,
                             currentPage = 3,
-                            editions = listOf(audioEdition),
+                            editions = listOf(audioEdition, epubEdition),
                         ),
                     webViewSupported = true,
                     actions =
@@ -321,11 +324,12 @@ class SwitchEditionDialogTest {
         }
         composeRule.onNodeWithContentDescription(strings.getString(R.string.pdf_more_actions)).performClick()
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_title)).performClick()
-        composeRule.onNodeWithTag("switch-edition-audiobook").performClick()
+        composeRule.onAllNodesWithTag("switch-edition-audiobook").assertCountEquals(0)
+        composeRule.onNodeWithTag("switch-edition-epub").performClick()
         waitForText(strings.getString(R.string.switch_edition_declined_exact))
-        assertEquals("audio-1", chosen)
+        assertEquals("epub-1", chosen)
         composeRule.onNodeWithText(strings.getString(R.string.switch_edition_open_where_left)).performClick()
         composeRule.waitForIdle()
-        assertEquals("audio-1", openedWhereLeft)
+        assertEquals("epub-1", openedWhereLeft)
     }
 }

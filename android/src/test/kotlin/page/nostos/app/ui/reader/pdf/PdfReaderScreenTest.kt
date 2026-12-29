@@ -765,4 +765,81 @@ class PdfReaderScreenTest {
             .performClick()
         assertEquals(1, stopped)
     }
+
+    @Test
+    fun topBarHeadphonesOpensListenChooserWhenPairedAudiobookExistsAndSuppressesLookupBarWhenDetached() {
+        val audiobook =
+            page.nostos.shared.repository.BookSummary(
+                id = "audio-1",
+                workId = "work-1",
+                type = page.nostos.shared.repository.BookType.Audiobook,
+                title = "Report 911",
+                author = null,
+                series = null,
+                coverVersion = null,
+                hasFile = true,
+                readingStatus = page.nostos.shared.repository.ReadingStatus.Unread,
+                progressPercent = 0.0,
+                location = null,
+                lastReadAtMillis = null,
+                favourite = false,
+                rating = 0,
+                format = "audiobook",
+                narrator = "Narrator A",
+            )
+        val lookup =
+            page.nostos.shared.lookup.LookupState(
+                active =
+                    page.nostos.shared.lookup.ActiveLookup(
+                        status = page.nostos.shared.lookup.LookupEntryStatus.Started,
+                        media = page.nostos.shared.lookup.LookupMedia.Pdf,
+                        savedPlace =
+                            page.nostos.shared.lookup.LookupPlace(
+                                PdfHighlightCodec.positionRangeJson(1, 0.0),
+                                10.0,
+                            ),
+                    ),
+            )
+        var along: String? = null
+        var switched: String? = null
+        var readAlongState by mutableStateOf(ReadAlongUiState())
+        composeRule.setContent {
+            NostosTheme(themeMode = ThemeMode.Light) {
+                PdfReaderScreen(
+                    state = readyState().copy(editions = listOf(audiobook), lookup = lookup),
+                    webViewSupported = true,
+                    actions =
+                        PdfReaderActions(
+                            listenAlong = { along = it },
+                            switchToAudio = { switched = it },
+                        ),
+                    readAloudState = ReadAloudUiState(available = true),
+                    readAlongState = readAlongState,
+                    readAlongEnabled = true,
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription(string(R.string.pdf_more_actions)).performClick()
+        composeRule.onNodeWithText(string(R.string.switch_edition_title)).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_topbar_listen)).performClick()
+        composeRule.onNodeWithText(string(R.string.listen_sheet_title)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.listen_sheet_full_player_title)).performClick()
+        assertEquals("audio-1", switched)
+
+        composeRule.onNodeWithContentDescription(string(R.string.reader_topbar_listen)).performClick()
+        composeRule.onNodeWithText(string(R.string.listen_sheet_paired_audiobook_title)).performClick()
+        assertEquals("audio-1", along)
+
+        composeRule.onNodeWithText(string(R.string.reader_lookup_looking_up)).assertIsDisplayed()
+        readAlongState =
+            ReadAlongUiState(
+                available = true,
+                active = true,
+                audioBookId = "audio-1",
+                detached = true,
+            )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(string(R.string.read_along_return_to_audio)).assertIsDisplayed()
+        composeRule.onNodeWithText(string(R.string.reader_lookup_looking_up)).assertDoesNotExist()
+    }
 }

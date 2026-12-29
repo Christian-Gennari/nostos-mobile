@@ -295,7 +295,8 @@ class ReadAloudUiTest {
         composeRule.onNodeWithText("Moby-Dick").assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_read_aloud_title)).assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_read_aloud_meta)).assertIsDisplayed()
-        composeRule.onAllNodes(hasText("Paired audiobook")).assertCountEquals(0)
+        composeRule.onAllNodes(hasText(strings.getString(R.string.listen_sheet_paired_audiobook_title))).assertCountEquals(0)
+        composeRule.onAllNodesWithTag("listen-dialog-full-player").assertCountEquals(0)
         composeRule.onNodeWithTag("listen-dialog-read-aloud").performClick()
         assertEquals(1, readAloud)
         composeRule
@@ -320,7 +321,7 @@ class ReadAloudUiTest {
         )
 
     @Test
-    fun epubReaderMenuOffersListenWhileReadingAndOpensTheSheet() {
+    fun epubBottomBarListenStartsReadAloudDirectlyWithoutDuplicateMenu() {
         var started = 0
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
@@ -332,17 +333,13 @@ class ReadAloudUiTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen_section)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_title)).assertIsDisplayed()
-        composeRule.onNodeWithTag("listen-dialog-read-aloud").performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).assertDoesNotExist()
+        composeRule.onNodeWithTag("reader-listen").performClick()
         assertEquals(1, started)
-        composeRule.onAllNodesWithTag("listen-dialog-read-aloud").assertCountEquals(0)
     }
 
     @Test
-    fun epubReaderMenuStopsReadingAloudWhileItIsActive() {
+    fun epubBottomBarListenStopsReadingAloudWhileItIsActive() {
         var stopped = 0
         composeRule.setContent {
             TestScreenshotSurface(ThemeMode.Light) {
@@ -354,14 +351,14 @@ class ReadAloudUiTest {
                 )
             }
         }
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_stop_read_aloud)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_more_actions)).assertDoesNotExist()
+        composeRule.onNodeWithTag("reader-listen").performClick()
         assertEquals(1, stopped)
         composeRule.onNodeWithTag("read-aloud-bar").assertIsDisplayed()
     }
 
     @Test
-    fun pdfReaderMenuOffersListenWhileReadingAndShowsTheBarWhenActive() {
+    fun pdfTopBarListenStartsReadAloudDirectlyAndMoreMenuHasNoDuplicateListen() {
         var started = 0
         val state = mutableStateOf(ReadAloudUiState(available = true))
         composeRule.setContent {
@@ -385,9 +382,8 @@ class ReadAloudUiTest {
             }
         }
         composeRule.onNodeWithContentDescription(strings.getString(R.string.pdf_more_actions)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen_section)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_more_listen)).performClick()
-        composeRule.onNodeWithTag("listen-dialog-read-aloud").performClick()
+        composeRule.onAllNodes(hasText(strings.getString(R.string.listen_sheet_title))).assertCountEquals(0)
+        composeRule.onNodeWithTag("reader-listen").performClick()
         assertEquals(1, started)
 
         state.value = playing()

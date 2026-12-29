@@ -28,6 +28,15 @@ New features join a screen without adding to what is always visible.
 - **Say things once.** No box explains normal behaviour, no count or date is
   shown twice, and an empty section is left out with its heading.
 - **Rare fields fold.** Forms show what most people fill in, then "More details".
+- **Intent first, method second.** When one user intent has multiple ways to
+  accomplish it (for example, adding a book to To read manually or from the
+  library, or listening to an ebook via read-along, the full audiobook player,
+  or read-aloud), show **one** control for the intent — never two or more
+  competing buttons on the same screen. Tapping that control reveals the
+  methods in a polished `NostosSheet` with `NostosChoiceRow` items (icon tile,
+  clear title, short description, chevron), not a bare floating dropdown. Never
+  duplicate the same action across the top bar, bottom bar, overflow menu, and
+  floating bars at once.
 
 `NostosTopHeader`, `NostosSelectionBar`, `NostosIconAction`, `NostosListAction` and
 `NostosValueRow` draw these patterns. Use them before you add a new layout.
