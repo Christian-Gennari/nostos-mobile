@@ -877,6 +877,7 @@
     <string name="home_to_read">Att läsa</string>
     <string name="toread_title">Att läsa</string>
     <string name="toread_add">Lägg till bok</string>
+    <string name="toread_add_manually">Lägg till manuellt</string>
     <string name="toread_loading">Läser in din lista…</string>
     <string name="toread_empty_title">Listan Att läsa är tom</string>
     <string name="toread_empty_body">Lägg till böcker du vill läsa härnäst. Det fungerar offline och synkas senare.</string>

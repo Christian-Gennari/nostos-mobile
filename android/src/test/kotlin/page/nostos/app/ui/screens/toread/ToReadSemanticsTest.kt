@@ -158,6 +158,7 @@ class ToReadSemanticsTest {
 
     private fun setPlainScreen(
         state: () -> ToReadUiState,
+        onAdd: () -> Unit = {},
         onOpenEntry: (ToReadEntry) -> Unit = {},
         onCheckOff: (String) -> Unit = {},
         onUndoDelete: () -> Unit = {},
@@ -178,7 +179,7 @@ class ToReadSemanticsTest {
                     state = state(),
                     onBack = {},
                     onRetry = {},
-                    onAdd = {},
+                    onAdd = onAdd,
                     onEdit = {},
                     onSaveEdit = {},
                     onCancelEdit = {},
@@ -476,7 +477,11 @@ class ToReadSemanticsTest {
             },
             onPickLibraryBook = { picked = it },
         )
-        composeRule.onNodeWithTag("toread-add-from-library").performClick()
+        composeRule.onNodeWithTag("toread-add-from-library").assertDoesNotExist()
+        composeRule.onNodeWithTag("toread-add").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-manually").assertIsDisplayed()
+        composeRule.onNodeWithTag("toread-add-from-library").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(1, openCalls)
         composeRule
@@ -505,20 +510,42 @@ class ToReadSemanticsTest {
     }
 
     @Test
-    fun emptyStateOffersFromYourLibrary() {
+    fun addMenuOffersManualEntry() {
+        var added = 0
+        setPlainScreen(
+            state = { ToReadUiState(loaded = true, books = SampleData.summaries) },
+            onAdd = { added += 1 },
+        )
+        composeRule.onNodeWithTag("toread-add").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-manually").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, added)
+    }
+
+    @Test
+    fun emptyStateOffersAddMenuWithManualAndLibraryOptions() {
+        var added = 0
         var opened = 0
         setPlainScreen(
             state = { ToReadUiState(loaded = true, books = SampleData.summaries) },
+            onAdd = { added += 1 },
             onOpenLibraryPicker = { opened += 1 },
         )
         composeRule
-            .onNodeWithText(strings.getString(R.string.toread_add))
-            .assertIsDisplayed()
-        composeRule
-            .onNodeWithTag("toread-empty-from-library")
+            .onNodeWithTag("toread-empty-add")
             .assertIsDisplayed()
             .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-manually").assertIsDisplayed()
+        composeRule.onNodeWithTag("toread-add-from-library").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         assertEquals(1, opened)
+        composeRule.onNodeWithTag("toread-empty-add").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("toread-add-manually").performClick()
+        composeRule.waitForIdle()
+        assertEquals(1, added)
     }
 
     @Test
