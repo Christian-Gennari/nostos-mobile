@@ -101,6 +101,11 @@ class CaptureAndToReadScreensTest {
         composeRule.onNodeWithText("Next Book").assertIsDisplayed()
         composeRule.onNodeWithText("Later Book").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Add book").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Add manually").assertIsDisplayed()
+        composeRule.onNodeWithText("From your library").assertIsDisplayed()
+        composeRule.onNodeWithText("Add manually").performClick()
+        composeRule.waitForIdle()
         assertEquals(1, addClicks)
         composeRule
             .onNodeWithContentDescription("Actions for Next Book")

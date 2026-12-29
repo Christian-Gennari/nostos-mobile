@@ -6,8 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -396,5 +399,19 @@ class CaptureToReadScreenshotsTest {
         capture("capture-note-dark.png", Preview.CaptureNote, ThemeMode.Dark)
         capture("capture-photo-light.png", Preview.CapturePhoto, ThemeMode.Light)
         capture("capture-book-light.png", Preview.CaptureBook, ThemeMode.Light)
+    }
+
+    @Test
+    fun toReadAddMenuScreenshots() {
+        preview = Preview.ToRead
+        composeRule.setContent { Content() }
+        composeRule.onNodeWithTag("toread-add").performClick()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { theme = ThemeMode.Light }
+        composeRule.waitForIdle()
+        composeRule.onNode(isPopup()).captureRoboImage("screenshots/toread-add-menu-light.png")
+        composeRule.runOnIdle { theme = ThemeMode.Dark }
+        composeRule.waitForIdle()
+        composeRule.onNode(isPopup()).captureRoboImage("screenshots/toread-add-menu-dark.png")
     }
 }
