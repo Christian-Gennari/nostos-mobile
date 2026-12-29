@@ -696,6 +696,12 @@ class AppViewModelFactory(
                         onWifiOnlyChange = { container.downloadPreferences.setWifiOnly(it) },
                         languageFlow = container.languageStore.language,
                         onLanguageSelect = { container.languageStore.setLanguage(it) },
+                        updateStateFlow = container.appUpdateController.state,
+                        onCheckForUpdates = { container.appUpdateController.checkForUpdates(manual = true) },
+                        onDownloadUpdate = { container.appUpdateController.downloadUpdate(it) },
+                        onCancelUpdateDownload = { container.appUpdateController.cancelDownload() },
+                        onInstallUpdate = { container.appUpdateController.installUpdate() },
+                        onRefreshInstallPermission = { container.appUpdateController.refreshInstallPermission() },
                     )
                 }
 

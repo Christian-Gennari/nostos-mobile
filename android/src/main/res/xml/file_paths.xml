@@ -3,4 +3,7 @@
     <cache-path
         name="capture_photos"
         path="capture_photos/" />
+    <cache-path
+        name="app_updates"
+        path="app_updates/" />
 </paths>

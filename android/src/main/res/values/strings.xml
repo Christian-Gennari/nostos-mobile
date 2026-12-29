@@ -1188,6 +1188,32 @@
     </plurals>
     <string name="account_menu_open_settings_to_sync">Open Settings</string>
     <string name="account_menu_signing_out">Signing out…</string>
+    <string name="account_menu_update_available">Update available · %1$s</string>
+
+    <!-- In-app updates -->
+    <string name="settings_section_updates">App updates</string>
+    <string name="settings_update_app_label">Nostos for Android</string>
+    <string name="settings_update_up_to_date">You are up to date</string>
+    <string name="settings_update_check">Check now</string>
+    <string name="settings_update_checking">Checking for updates…</string>
+    <string name="settings_update_available_title">Nostos %1$s is ready</string>
+    <string name="settings_update_available_body">Version %1$s can be downloaded and installed from GitHub Releases.</string>
+    <string name="settings_update_available_body_size">Version %1$s (%2$s) can be downloaded and installed from GitHub Releases.</string>
+    <string name="settings_update_download">Download update</string>
+    <string name="settings_update_release_notes">Release notes</string>
+    <string name="settings_update_downloading">Downloading Nostos %1$s…</string>
+    <string name="settings_update_downloading_progress">%1$s of %2$s</string>
+    <string name="settings_update_verifying">Verifying download checksum…</string>
+    <string name="settings_update_ready_title">Ready to install %1$s</string>
+    <string name="settings_update_ready_body">The download passed SHA-256 verification. Tap below to update Nostos.</string>
+    <string name="settings_update_permission_hint">Allow Nostos to install app updates in Android settings once, then return here to install.</string>
+    <string name="settings_update_allow_install">Allow updates in Settings</string>
+    <string name="settings_update_install">Install update</string>
+    <string name="settings_update_error_offline">Could not check for updates while offline.</string>
+    <string name="settings_update_error_check">Could not check for updates right now.</string>
+    <string name="settings_update_error_download">Could not download the update.</string>
+    <string name="settings_update_error_checksum">Could not verify the update checksum. The file was removed.</string>
+    <string name="settings_update_error_install">Could not open the Android installer.</string>
 
     <!-- App-wide polish audit -->
     <string name="search_ask_nostos">Ask Nostos about “%1$s”</string>

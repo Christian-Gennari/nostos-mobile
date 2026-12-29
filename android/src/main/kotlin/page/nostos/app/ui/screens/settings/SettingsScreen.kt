@@ -53,6 +53,7 @@ import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.app.update.AppReleaseInfo
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.NostosError
 import java.text.DateFormat
@@ -76,6 +77,10 @@ fun SettingsScreen(
     onLanguageSelect: (AppLanguage) -> Unit = {},
     onOpenBilling: (() -> Unit)? = null,
     onOpenWebSettings: (String) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: (AppReleaseInfo) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
@@ -257,6 +262,33 @@ fun SettingsScreen(
                 onOpenWebSettings(url)
             },
         )
+
+        if (state.showUpdates) {
+            SettingsUpdateSection(
+                updateState = state.updateState,
+                appVersion = appVersion,
+                onCheckForUpdates = {
+                    haptics.tapSelection()
+                    onCheckForUpdates()
+                },
+                onDownloadUpdate = { release ->
+                    haptics.confirmAction()
+                    onDownloadUpdate(release)
+                },
+                onCancelUpdateDownload = {
+                    haptics.tapSelection()
+                    onCancelUpdateDownload()
+                },
+                onInstallUpdate = {
+                    haptics.confirmAction()
+                    onInstallUpdate()
+                },
+                onOpenReleaseNotes = { url ->
+                    haptics.tapSelection()
+                    onOpenWebSettings(url)
+                },
+            )
+        }
 
         Spacer(Modifier.height(NostosSpacing.xLarge))
         when (val prompt = state.prompt) {

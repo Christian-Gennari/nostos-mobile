@@ -237,6 +237,24 @@ class AppContainer(
                 apiProvider = { api },
             )
 
+    /** In-app updater for signed GitHub Releases APKs (disabled when running with test engines). */
+    val appUpdateController: page.nostos.app.update.AppUpdateController =
+        page.nostos.app.update.AppUpdateController(
+            context = appContext,
+            scope = scope,
+            currentVersionName =
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+                }.getOrNull().orEmpty(),
+            isOnline = {
+                page.nostos.app.data.NetworkStatus
+                    .isOnline(appContext)
+            },
+            clock = clock,
+            enabled = engineFactory == null,
+        )
+
     /** Covers use the app's own authenticated OkHttp client and a versioned disk cache. */
     private val coverImageLoader: ImageLoader by lazy { buildCoverImageLoader(appContext, okHttpClient) }
     val coverImageProvider: CoverImageProvider by lazy {
@@ -441,6 +459,8 @@ class AppContainer(
             consumePendingOpenSync()
             requestCaptureSync()
             schedulePendingBookUploads()
+            appUpdateController.cleanupStaleApks()
+            appUpdateController.checkForUpdates(manual = false)
         }
     }
 
