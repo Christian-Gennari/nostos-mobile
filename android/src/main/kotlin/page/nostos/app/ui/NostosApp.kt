@@ -851,7 +851,7 @@ private fun AppNavHost(
                                                 bookId = bookId,
                                                 highlightId = null,
                                                 onBack = onBack,
-                                                onOpenBook = openBook,
+                                                onSwitchEdition = openBook,
                                                 useSharedCover = false,
                                                 showBack = false,
                                             )
@@ -1079,7 +1079,12 @@ private fun AppNavHost(
                                     bookId = route.bookId,
                                     highlightId = route.highlightId,
                                     onBack = { navController.popBackStack() },
-                                    onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                                    // The book page is one place: switching editions replaces it, so Back leaves the book.
+                                    onSwitchEdition = { editionId ->
+                                        navController.navigate(BookRoute(editionId)) {
+                                            popUpTo<BookRoute> { inclusive = true }
+                                        }
+                                    },
                                 )
                             }
 
@@ -1675,7 +1680,7 @@ private fun BookDestination(
     bookId: String,
     highlightId: String?,
     onBack: () -> Unit,
-    onOpenBook: (String) -> Unit,
+    onSwitchEdition: (String) -> Unit,
     useSharedCover: Boolean = true,
     showBack: Boolean = true,
 ) {
@@ -1815,7 +1820,7 @@ private fun BookDestination(
                     viewModel.read()
                 }
             },
-            onOpenBook = onOpenBook,
+            onOpenBook = onSwitchEdition,
             onOpenTopic = { topicId ->
                 navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
             },
