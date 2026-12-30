@@ -255,7 +255,6 @@ class FreshEyesEdgeCasesScreenshotsTest {
                             onRefresh = {},
                             onOpenLibrary = {},
                             onOpenBook = { _, _ -> },
-                            onOpenCapture = {},
                             onOpenToRead = {},
                         )
                     }
@@ -362,7 +361,6 @@ class FreshEyesEdgeCasesScreenshotsTest {
                     onRefresh = {},
                     onOpenLibrary = {},
                     onOpenBook = { _, _ -> },
-                    onOpenCapture = {},
                     onOpenToRead = {},
                 )
             }

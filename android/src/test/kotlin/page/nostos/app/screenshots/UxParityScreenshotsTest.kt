@@ -387,7 +387,6 @@ class UxParityScreenshotsTest {
                         onRefresh = {},
                         onOpenLibrary = {},
                         onOpenBook = { _, _ -> },
-                        onOpenCapture = {},
                         onOpenToRead = {},
                         modifier = Modifier.weight(1f),
                     )

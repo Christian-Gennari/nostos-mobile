@@ -741,7 +741,6 @@ private fun AppNavHost(
                                                 navController.navigate(BookRoute(book.id, null))
                                             }
                                         },
-                                        onOpenCapture = { navController.navigate(CaptureRoute()) },
                                         onOpenToRead = { navController.navigate(ToReadRoute) },
                                         discoverSupported = discoverSupported,
                                         onOpenDiscover = {

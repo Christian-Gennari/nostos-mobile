@@ -132,8 +132,6 @@ object NostosSizes {
     val discoverSpotlightCoverWidth = 104.dp
     val discoverRowCoverWidth = 68.dp
     val discoverShelfCoverWidth = 40.dp
-    val fabSize = 56.dp
-    val fabCorner = 16.dp
 
     // Library grid, chips and list rows.
     val gridGap = 6.dp
@@ -243,8 +241,5 @@ object NostosSizes {
     /** Empty space at each side of a star, so a row of stars can start at the text margin. */
     val starInset = (starTouchTarget - iconMedium) / 2
     val pageInputWidth = 80.dp
-
-    /** Below this width, large text moves Home's Capture action into the top bar. */
-    val narrowCaptureTopBarWidth = 360.dp
     val navRailWidth = 88.dp
 }

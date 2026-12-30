@@ -495,7 +495,7 @@ class ScreenshotTest {
             }
 
             Preview.HomeDesk -> {
-                HomeScreen(state = sampleHomeState(), onOpenSettings = {
+                HomeScreen(state = sampleHomeState(), discoverSupported = true, onOpenSettings = {
                 }, onConnectAgain = {}, onRefresh = {}, onOpenLibrary = {}, onOpenBook = {
                     _,
                     _,
