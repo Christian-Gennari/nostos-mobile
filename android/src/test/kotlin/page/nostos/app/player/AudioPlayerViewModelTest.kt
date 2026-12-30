@@ -261,6 +261,17 @@ class AudioPlayerViewModelTest {
     }
 
     @Test
+    fun aBookClosedFromTheMiniPlayerIsReportedOnlyAfterItWasOpened() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val harness = Harness()
+            assertFalse(harness.viewModel.wasClosed())
+            harness.viewModel.open(SampleData.MEDITATIONS_ID)
+            assertFalse(harness.viewModel.wasClosed())
+            harness.player.state.value = PlayerUiState()
+            assertTrue(harness.viewModel.wasClosed())
+        }
+
+    @Test
     fun addNotePinsThePlayheadSavesAPlainTimestampNoteAndKeepsPlaying() =
         runTest(mainDispatcherRule.dispatcher) {
             val harness = Harness()

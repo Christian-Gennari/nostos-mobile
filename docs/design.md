@@ -70,7 +70,8 @@ and **You**.
 - **You** opens account, search, downloads and settings.
 
 One capture button saves a thought, a quote or a photographed page. A mini
-player sits above the bottom bar while a book plays.
+player sits above the bottom bar while a book is loaded. Its ✕ saves the place,
+stops playback and removes the bar.
 
 ## Look
 

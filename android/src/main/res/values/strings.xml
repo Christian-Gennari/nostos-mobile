@@ -805,6 +805,7 @@
     <string name="player_clip_bounds_invalid">The end must be after the start.</string>
     <string name="player_clip_save_failed">The clip could not be saved. Try again.</string>
     <string name="player_mini_open">Open player</string>
+    <string name="player_mini_close">Close player</string>
     <string name="player_progress_description">Playback position</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>

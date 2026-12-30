@@ -595,6 +595,29 @@ class AudioPlayerController(
         runCatching { appContext.stopService(Intent(appContext, NostosAudioService::class.java)) }
     }
 
+    /**
+     * Ends listening from the mini player: saves the place, stops playback and
+     * unloads the book, so no player bar or notification stays behind.
+     */
+    fun close() {
+        stop()
+        adoptJob?.cancel()
+        adoptJob = null
+        currentBook?.let { progress.closeBook(it.id) }
+        // Forget the book before the playlist: an emptied playlist reports its
+        // end, which must not mark the book as finished.
+        currentBook = null
+        currentTracks = emptyList()
+        pausedAtMillis = null
+        mutableState.value =
+            PlayerUiState(
+                skipBackwardSeconds = preferences.skipBackwardSeconds.value,
+                skipForwardSeconds = preferences.skipForwardSeconds.value,
+            )
+        player?.stop()
+        player?.clearMediaItems()
+    }
+
     /** Stops playback and releases the player, for unpairing or replacing local data. */
     fun release() {
         if (lookupSession.closeWithoutActing()) {

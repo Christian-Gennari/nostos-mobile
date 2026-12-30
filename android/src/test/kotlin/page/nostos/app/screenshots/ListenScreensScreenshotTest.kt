@@ -18,6 +18,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerUiState
+import page.nostos.app.player.MiniPlayerBar
 import page.nostos.app.player.PlayerUiState
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
@@ -167,6 +168,20 @@ class ListenScreensScreenshotTest {
         capture("player-dark.png", ThemeMode.Dark, true)
         capture("book-listen-light.png", ThemeMode.Light, false)
         capture("book-listen-dark.png", ThemeMode.Dark, false)
+    }
+
+    @Test
+    fun captureMiniPlayer() {
+        var fontScale by mutableStateOf(1f)
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
+                MiniPlayerBar(state = playerState.player, onOpen = {}, onTogglePlay = {}, onClose = {})
+            }
+        }
+        capture("mini-player-light.png", ThemeMode.Light, true)
+        capture("mini-player-dark.png", ThemeMode.Dark, true)
+        composeRule.runOnIdle { fontScale = 2f }
+        capture("mini-player-200-light.png", ThemeMode.Light, true)
     }
 
     private val pairedEbook =

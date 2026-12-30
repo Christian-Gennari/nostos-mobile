@@ -35,6 +35,7 @@ fun MiniPlayerBar(
     state: PlayerUiState,
     onOpen: () -> Unit,
     onTogglePlay: () -> Unit,
+    onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bookId = state.bookId
@@ -64,7 +65,8 @@ fun MiniPlayerBar(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
+                    .padding(start = NostosSpacing.medium, end = NostosSpacing.small)
+                    .padding(vertical = NostosSpacing.xSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -116,6 +118,11 @@ fun MiniPlayerBar(
                     stringResource(
                         if (state.isPlaying) R.string.player_state_playing else R.string.player_state_paused,
                     ),
+            )
+            NostosIconButton(
+                painter = painterResource(R.drawable.ic_close),
+                contentDescription = stringResource(R.string.player_mini_close),
+                onClick = onClose,
             )
         }
         NostosProgressBar(progress = progress)

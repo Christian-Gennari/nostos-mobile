@@ -805,6 +805,7 @@
     <string name="player_clip_bounds_invalid">Slutet måste vara efter starten.</string>
     <string name="player_clip_save_failed">Klippet kunde inte sparas. Försök igen.</string>
     <string name="player_mini_open">Öppna spelaren</string>
+    <string name="player_mini_close">Stäng spelaren</string>
     <string name="player_progress_description">Uppspelningsposition</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>
