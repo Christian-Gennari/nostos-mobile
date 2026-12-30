@@ -44,6 +44,8 @@ class SettingsViewModelTest {
         val theme = MutableStateFlow(ThemeMode.System)
         val language = MutableStateFlow(AppLanguage.System)
         val wifiOnly = MutableStateFlow(true)
+        val skipBackward = MutableStateFlow(30)
+        val skipForward = MutableStateFlow(30)
         val wifiOnlyCalls = mutableListOf<Boolean>()
         val languageCalls = mutableListOf<AppLanguage>()
         var syncNowCalls = 0
@@ -72,6 +74,10 @@ class SettingsViewModelTest {
                     wifiOnlyCalls += it
                     wifiOnly.value = it
                 },
+                skipBackwardFlow = skipBackward,
+                onSkipBackwardChange = { skipBackward.value = it },
+                skipForwardFlow = skipForward,
+                onSkipForwardChange = { skipForward.value = it },
                 languageFlow = language,
                 onLanguageSelect = {
                     languageCalls += it
@@ -102,6 +108,12 @@ class SettingsViewModelTest {
             runCurrent()
             assertEquals(listOf(false), fixture.wifiOnlyCalls)
             assertEquals(false, viewModel.state.value.wifiOnlyDownloads)
+
+            viewModel.setSkipBackwardSeconds(10)
+            viewModel.setSkipForwardSeconds(45)
+            runCurrent()
+            assertEquals(10, viewModel.state.value.skipBackwardSeconds)
+            assertEquals(45, viewModel.state.value.skipForwardSeconds)
 
             fixture.pending.value = 3
             fixture.status.value = SyncStatus(running = false, lastError = NostosError.Offline())

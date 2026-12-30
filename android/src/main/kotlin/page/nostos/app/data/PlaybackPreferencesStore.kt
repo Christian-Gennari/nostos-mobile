@@ -19,6 +19,11 @@ interface PlaybackPreferencesStore {
         speed: Float,
     )
 
+    /** The speed the listener last chose on this phone, for a book that has none of its own yet. */
+    fun lastChosenSpeed(): Float?
+
+    fun setLastChosenSpeed(speed: Float)
+
     /** Seconds skipped backward by the player's back button. */
     val skipBackwardSeconds: StateFlow<Int>
 
@@ -51,6 +56,13 @@ class SharedPrefsPlaybackPreferencesStore(
         prefs.edit { putFloat(speedKey(bookId), AudioPlaybackMath.clampSpeed(speed)) }
     }
 
+    override fun lastChosenSpeed(): Float? =
+        if (prefs.contains(KEY_LAST_SPEED)) AudioPlaybackMath.clampSpeed(prefs.getFloat(KEY_LAST_SPEED, 1.0f)) else null
+
+    override fun setLastChosenSpeed(speed: Float) {
+        prefs.edit { putFloat(KEY_LAST_SPEED, AudioPlaybackMath.clampSpeed(speed)) }
+    }
+
     override val skipBackwardSeconds: StateFlow<Int> = mutableSkipBack.asStateFlow()
 
     override val skipForwardSeconds: StateFlow<Int> = mutableSkipForward.asStateFlow()
@@ -77,6 +89,7 @@ class SharedPrefsPlaybackPreferencesStore(
         const val PREFS_NAME = "nostos_playback"
         const val KEY_SKIP_BACKWARD = "skip_backward_seconds"
         const val KEY_SKIP_FORWARD = "skip_forward_seconds"
+        const val KEY_LAST_SPEED = "last_speed"
         const val KEY_SPEED_PREFIX = "speed_"
         const val DEFAULT_SKIP_SECONDS = 30
     }

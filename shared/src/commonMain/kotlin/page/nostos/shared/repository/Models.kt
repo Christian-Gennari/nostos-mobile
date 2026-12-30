@@ -236,7 +236,10 @@ object AudioDefaults {
     const val CLIP_SECONDS = 30.0
     const val MIN_SPEED = 0.5f
     const val MAX_SPEED = 3.0f
-    const val SPEED_STEP = 0.25f
+    const val SPEED_STEPS_PER_UNIT = 20
+
+    /** The speeds offered as one-tap choices; the fine step reaches everything between. */
+    val SPEED_PRESETS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
     val SKIP_OPTIONS_SECONDS = listOf(10, 15, 30, 45, 60)
     val SLEEP_OPTIONS_MINUTES = listOf(5, 10, 15, 30, 45, 60)
     const val SMART_REWIND_SHORT_MILLIS = 15_000L

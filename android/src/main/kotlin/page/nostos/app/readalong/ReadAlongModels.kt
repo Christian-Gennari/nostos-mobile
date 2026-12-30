@@ -8,9 +8,6 @@ import page.nostos.shared.protocol.BookSyncStatus
 import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.protocol.SyncMapCueDto
 
-/** The speeds the companion bar offers, as the web player lists them. */
-val READ_ALONG_RATES: List<Double> = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
-
 /** How far the companion bar's skip buttons move the audio. */
 const val READ_ALONG_SKIP_SECONDS = 15.0
 

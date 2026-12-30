@@ -152,8 +152,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = { playedClips += 1 },
@@ -216,8 +214,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -284,8 +280,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -338,8 +332,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = { speed = it },
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = { sleepEndChapter += 1 },
                     onPlayClip = {},
@@ -357,6 +349,10 @@ class AudioPlayerScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText(strings.getString(R.string.player_speed_option, "1.5")).performClick()
         assertEquals(1.5f, speed)
+        composeRule.onNodeWithTag("playback-speed-faster").performClick()
+        assertEquals(1.3f, speed)
+        composeRule.onNodeWithTag("playback-speed-slower").performClick()
+        assertEquals(1.2f, speed)
 
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.player_sleep_timer_title))
@@ -409,8 +405,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -467,8 +461,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -517,8 +509,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -585,8 +575,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -625,8 +613,6 @@ class AudioPlayerScreenTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},

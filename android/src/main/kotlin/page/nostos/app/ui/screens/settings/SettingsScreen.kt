@@ -11,6 +11,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -50,6 +51,7 @@ import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.update.AppReleaseInfo
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.repository.AudioDefaults
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -68,6 +70,8 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     onOpenDownloads: () -> Unit = {},
     onWifiOnlyChange: (Boolean) -> Unit = {},
+    onSkipBackwardSecondsSelect: (Int) -> Unit = {},
+    onSkipForwardSecondsSelect: (Int) -> Unit = {},
     onLanguageSelect: (AppLanguage) -> Unit = {},
     onOpenBilling: (() -> Unit)? = null,
     onOpenWebSettings: (String) -> Unit = {},
@@ -183,6 +187,23 @@ fun SettingsScreen(
             }
         }
 
+        SettingsGroup(title = stringResource(R.string.settings_section_listening)) {
+            SkipLengthRow(
+                label = stringResource(R.string.player_skip_backward_setting),
+                seconds = state.skipBackwardSeconds,
+                painter = painterResource(R.drawable.ic_rewind_seconds),
+                onSelect = onSkipBackwardSecondsSelect,
+                modifier = Modifier.testTag("settings-skip-backward"),
+            )
+            SkipLengthRow(
+                label = stringResource(R.string.player_skip_forward_setting),
+                seconds = state.skipForwardSeconds,
+                painter = painterResource(R.drawable.ic_forward_seconds),
+                onSelect = onSkipForwardSecondsSelect,
+                modifier = Modifier.testTag("settings-skip-forward"),
+            )
+        }
+
         SettingsGroup(title = stringResource(R.string.settings_section_storage)) {
             NostosSettingRow(
                 title = stringResource(R.string.downloads_wifi_only),
@@ -257,6 +278,36 @@ private fun SettingsGroup(
         LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
         SectionHeading(text = title)
         content()
+    }
+}
+
+/** How far one of the audiobook player's skip buttons moves. */
+@Composable
+private fun SkipLengthRow(
+    label: String,
+    seconds: Int,
+    painter: Painter,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberNostosHaptics()
+    NostosValueRow(
+        label = label,
+        value = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
+        painter = painter,
+        modifier = modifier,
+    ) { close ->
+        AudioDefaults.SKIP_OPTIONS_SECONDS.forEach { option ->
+            NostosMenuItem(
+                text = pluralStringResource(R.plurals.player_skip_seconds_option, option, option),
+                onClick = {
+                    close()
+                    haptics.tapSelection()
+                    onSelect(option)
+                },
+                selected = seconds == option,
+            )
+        }
     }
 }
 

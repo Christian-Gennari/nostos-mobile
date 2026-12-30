@@ -173,6 +173,13 @@ class AudioPlayerController(
                 skipForwardSeconds = preferences.skipForwardSeconds.value,
             )
         }
+        // The lengths are chosen in Settings, also while a book is playing.
+        scope.launch {
+            preferences.skipBackwardSeconds.collect { seconds -> mutableState.update { it.copy(skipBackwardSeconds = seconds) } }
+        }
+        scope.launch {
+            preferences.skipForwardSeconds.collect { seconds -> mutableState.update { it.copy(skipForwardSeconds = seconds) } }
+        }
         startTicker()
     }
 
@@ -293,11 +300,8 @@ class AudioPlayerController(
         if (playlist.isEmpty()) error("No audio sources")
         val progressState = progress.get(bookId)
         openLookupForBook(book, progressState, lookupIntent)
-        val savedSpeed =
-            preferences.speedFor(bookId)
-                ?: progressState?.playbackRate?.toFloat()?.let(AudioPlaybackMath::clampSpeed)
-                ?: 1.0f
-        if (preferences.speedFor(bookId) == null) preferences.setSpeed(bookId, savedSpeed)
+        val savedSpeed = startSpeed(bookId, progressState?.playbackRate)
+        preferences.setSpeed(bookId, savedSpeed)
         val duration = durationOf(book, tracks)
         val savedPosition =
             startSeconds
@@ -488,26 +492,32 @@ class AudioPlayerController(
         if (next in chapters.indices) skipToChapter(next)
     }
 
+    /**
+     * The speed a book opens at. The synced one comes first: it carries this
+     * phone's own choice and any newer one made on the web.
+     */
+    private fun startSpeed(
+        bookId: String,
+        syncedRate: Double?,
+    ): Float =
+        AudioPlaybackMath.clampSpeed(
+            syncedRate?.toFloat()
+                ?: preferences.speedFor(bookId)
+                ?: preferences.lastChosenSpeed()
+                ?: 1.0f,
+        )
+
     /** Saves the per-book playback speed, applies it and queues the progress sync. */
     override fun setSpeed(speed: Float) {
         val clamped = AudioPlaybackMath.clampSpeed(speed)
         val book = currentBook
         if (book != null) preferences.setSpeed(book.id, clamped)
+        preferences.setLastChosenSpeed(clamped)
         player?.setPlaybackSpeed(clamped)
         mutableState.update { it.copy(playbackRate = clamped) }
         if (book != null && lookupSession.canSaveProgress()) {
             persistPositionAsync()
         }
-    }
-
-    override fun setSkipBackwardSeconds(seconds: Int) {
-        preferences.setSkipBackwardSeconds(seconds)
-        mutableState.update { it.copy(skipBackwardSeconds = preferences.skipBackwardSeconds.value) }
-    }
-
-    override fun setSkipForwardSeconds(seconds: Int) {
-        preferences.setSkipForwardSeconds(seconds)
-        mutableState.update { it.copy(skipForwardSeconds = preferences.skipForwardSeconds.value) }
     }
 
     /** Sets a wall-clock sleep timer of [minutes] minutes; null cancels it. */
@@ -1044,10 +1054,7 @@ class AudioPlayerController(
                 val progressState = progress.get(bookId)
                 openLookupForBook(book, progressState, LookupIntent.Continue)
                 val tracks = book.playableTracks
-                val speed =
-                    preferences.speedFor(bookId)
-                        ?: progressState?.playbackRate?.toFloat()?.let(AudioPlaybackMath::clampSpeed)
-                        ?: 1.0f
+                val speed = startSpeed(bookId, progressState?.playbackRate)
                 preferences.setSpeed(bookId, speed)
                 player?.setPlaybackSpeed(speed)
                 currentBook = book

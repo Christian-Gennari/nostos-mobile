@@ -190,6 +190,8 @@ class ReadAlongUiTest {
         composeRule.onNodeWithTag("read-along-rate").performClick()
         composeRule.onNodeWithText(strings.getString(R.string.player_speed_option, "1.25")).performClick()
         assertEquals(1.25, chosen ?: 0.0, 0.0001)
+        composeRule.onNodeWithTag("playback-speed-faster").performClick()
+        assertEquals(1.05, chosen ?: 0.0, 0.0001)
     }
 
     @Test

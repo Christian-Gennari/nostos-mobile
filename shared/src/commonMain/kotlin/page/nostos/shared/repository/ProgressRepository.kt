@@ -421,7 +421,8 @@ class ProgressRepository(
 
     private fun clampPlaybackRate(value: Double): Double =
         if (value.isFinite()) {
-            value.coerceIn(0.5, 3.0)
+            // A Float speed arrives as 1.149999976; the wire carries 1.15.
+            kotlin.math.round(value.coerceIn(0.5, 3.0) * 100.0) / 100.0
         } else {
             1.0
         }

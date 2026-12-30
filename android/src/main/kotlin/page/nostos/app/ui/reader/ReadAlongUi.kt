@@ -44,7 +44,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
-import page.nostos.app.readalong.READ_ALONG_RATES
+import page.nostos.app.player.PlaybackSpeedSheet
 import page.nostos.app.readalong.ReadAlongNotice
 import page.nostos.app.readalong.ReadAlongSyncProgress
 import page.nostos.app.readalong.ReadAlongUiState
@@ -66,7 +66,6 @@ import page.nostos.shared.readaloud.formatCompanionTime
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.parseClockDurationSeconds
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -572,18 +571,12 @@ private fun ReadAlongSpeedControl(
             shape = CircleShape,
             modifier = Modifier.testTag("read-along-rate"),
         )
-        NostosMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            READ_ALONG_RATES.forEach { optionRate ->
-                val option = stringResource(R.string.player_speed_option, formatReadAloudRateNumber(optionRate))
-                NostosMenuItem(
-                    text = option,
-                    selected = abs(rate - optionRate) < 0.0001,
-                    onClick = {
-                        expanded = false
-                        onRate(optionRate)
-                    },
-                )
-            }
+        if (expanded) {
+            PlaybackSpeedSheet(
+                speed = rate.toFloat(),
+                onSpeedSelect = { onRate(it.toDouble()) },
+                onDismiss = { expanded = false },
+            )
         }
     }
 }

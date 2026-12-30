@@ -113,9 +113,15 @@ object AudioPlaybackMath {
     fun clampSpeed(speed: Float): Float {
         if (!speed.isFinite()) return 1.0f
         val clamped = speed.coerceIn(AudioDefaults.MIN_SPEED, AudioDefaults.MAX_SPEED)
-        val stepped = kotlin.math.round(clamped / AudioDefaults.SPEED_STEP) * AudioDefaults.SPEED_STEP
-        return stepped.coerceIn(AudioDefaults.MIN_SPEED, AudioDefaults.MAX_SPEED)
+        // Dividing whole steps gives the float nearest to 1.15; multiplying by 0.05 drifts.
+        return kotlin.math.round(clamped * AudioDefaults.SPEED_STEPS_PER_UNIT) / AudioDefaults.SPEED_STEPS_PER_UNIT
     }
+
+    /** The speed [steps] fine steps faster (or slower, when negative), within the offered range. */
+    fun nudgeSpeed(
+        speed: Float,
+        steps: Int,
+    ): Float = clampSpeed(clampSpeed(speed) + steps.toFloat() / AudioDefaults.SPEED_STEPS_PER_UNIT)
 
     /** The smart rewind after a pause, in seconds. */
     fun smartRewindSeconds(pauseMillis: Long): Double =

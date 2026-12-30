@@ -50,6 +50,8 @@ data class SettingsUiState(
     val theme: ThemeMode = ThemeMode.System,
     val language: AppLanguage = AppLanguage.System,
     val wifiOnlyDownloads: Boolean = true,
+    val skipBackwardSeconds: Int = 30,
+    val skipForwardSeconds: Int = 30,
     val prompt: UnpairPrompt? = null,
     val webSettings: List<WebSettingsLink> = emptyList(),
     val feedbackUrl: String? = null,
@@ -72,6 +74,10 @@ class SettingsViewModel(
     private val onUnpair: suspend () -> Unit,
     private val wifiOnlyFlow: StateFlow<Boolean> = MutableStateFlow(true),
     private val onWifiOnlyChange: (Boolean) -> Unit = {},
+    private val skipBackwardFlow: StateFlow<Int> = MutableStateFlow(30),
+    private val onSkipBackwardChange: (Int) -> Unit = {},
+    private val skipForwardFlow: StateFlow<Int> = MutableStateFlow(30),
+    private val onSkipForwardChange: (Int) -> Unit = {},
     private val languageFlow: StateFlow<AppLanguage> = MutableStateFlow(AppLanguage.System),
     private val onLanguageSelect: (AppLanguage) -> Unit = {},
     private val updateStateFlow: StateFlow<AppUpdateState>? = null,
@@ -113,6 +119,10 @@ class SettingsViewModel(
             settingsState.copy(theme = theme)
         }.combine(wifiOnlyFlow) { settingsState, wifiOnly ->
             settingsState.copy(wifiOnlyDownloads = wifiOnly)
+        }.combine(skipBackwardFlow) { settingsState, seconds ->
+            settingsState.copy(skipBackwardSeconds = seconds)
+        }.combine(skipForwardFlow) { settingsState, seconds ->
+            settingsState.copy(skipForwardSeconds = seconds)
         }.combine(languageFlow) { settingsState, language ->
             settingsState.copy(language = language)
         }.combine(updateStateFlow ?: MutableStateFlow(AppUpdateState.Idle)) { settingsState, updateState ->
@@ -128,6 +138,8 @@ class SettingsViewModel(
                     theme = themeFlow.value,
                     language = languageFlow.value,
                     wifiOnlyDownloads = wifiOnlyFlow.value,
+                    skipBackwardSeconds = skipBackwardFlow.value,
+                    skipForwardSeconds = skipForwardFlow.value,
                     reconnect = (launchStateFlow.value as? LaunchState.Home)?.reconnect,
                     syncing = syncStatusFlow.value.running,
                     lastSyncError = syncStatusFlow.value.lastError,
@@ -168,6 +180,14 @@ class SettingsViewModel(
 
     fun setWifiOnlyDownloads(enabled: Boolean) {
         onWifiOnlyChange(enabled)
+    }
+
+    fun setSkipBackwardSeconds(seconds: Int) {
+        onSkipBackwardChange(seconds)
+    }
+
+    fun setSkipForwardSeconds(seconds: Int) {
+        onSkipForwardChange(seconds)
     }
 
     fun checkForUpdates() {

@@ -80,10 +80,6 @@ interface AudioPlayer {
 
     fun setSpeed(speed: Float)
 
-    fun setSkipBackwardSeconds(seconds: Int)
-
-    fun setSkipForwardSeconds(seconds: Int)
-
     fun setSleepTimerMinutes(minutes: Int?)
 
     fun setSleepAtChapterEnd()
@@ -296,10 +292,6 @@ class AudioPlayerViewModel(
     fun selectChapter(index: Int) = player.skipToChapter(index)
 
     fun setSpeed(speed: Float) = player.setSpeed(speed)
-
-    fun setSkipBackwardSeconds(seconds: Int) = player.setSkipBackwardSeconds(seconds)
-
-    fun setSkipForwardSeconds(seconds: Int) = player.setSkipForwardSeconds(seconds)
 
     fun setSleepTimer(minutes: Int?) = player.setSleepTimerMinutes(minutes)
 

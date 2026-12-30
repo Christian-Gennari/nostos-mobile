@@ -176,10 +176,6 @@ class AudioPlayerViewModelTest {
 
         override fun setSpeed(speed: Float) = Unit
 
-        override fun setSkipBackwardSeconds(seconds: Int) = Unit
-
-        override fun setSkipForwardSeconds(seconds: Int) = Unit
-
         override fun setSleepTimerMinutes(minutes: Int?) = Unit
 
         override fun setSleepAtChapterEnd() = Unit
