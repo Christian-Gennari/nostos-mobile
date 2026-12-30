@@ -203,6 +203,40 @@ class BookPageViewModelTest {
     private fun <T : Any> assertNotNullValue(value: T?): T = value ?: throw AssertionError("Expected non-null")
 
     @Test
+    fun notesOfEveryEditionShowUntilOneEditionIsChosen(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val own = SampleData.annotations.filter { it.bookId == SampleData.MIDDLEMARCH_ID }
+            val audio = own.first().copy(id = "audio-note", bookId = SampleData.MIDDLEMARCH_AUDIO_ID)
+            fixture.annotations.value = own + audio
+            val vm = fixture.viewModel()
+            collect(vm)
+            settle(vm)
+            assertEquals(own + audio, vm.state.value.visibleAnnotations)
+            assertEquals(
+                listOf(
+                    NoteEdition(SampleData.MIDDLEMARCH_ID, own.size),
+                    NoteEdition(SampleData.MIDDLEMARCH_AUDIO_ID, 1),
+                ),
+                vm.state.value.noteEditions,
+            )
+
+            vm.showNotesFrom(SampleData.MIDDLEMARCH_AUDIO_ID)
+            settle(vm)
+            assertEquals(listOf(audio), vm.state.value.visibleAnnotations)
+
+            // The last note of the chosen edition is deleted: the page shows the rest, not an empty list.
+            fixture.annotations.value = own
+            settle(vm)
+            assertNull(vm.state.value.noteEditionId)
+            assertTrue(
+                vm.state.value.noteEditions
+                    .isEmpty(),
+            )
+            assertEquals(own, vm.state.value.visibleAnnotations)
+        }
+
+    @Test
     fun readingStatusAsksForResetOffersFinishAllAndWritesProgress(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val fixture = Fixture()

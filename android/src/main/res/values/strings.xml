@@ -226,6 +226,8 @@
     <string name="book_no_notes">Highlight a passage or write a note while reading. It will appear here.</string>
     <string name="book_note_not_placed">Not placed in this book</string>
     <string name="book_notes_heading">Highlights and notes</string>
+    <string name="book_notes_all_editions">All editions</string>
+    <string name="book_notes_edition_filter">Show notes from: %1$s</string>
     <string name="book_not_on_this_phone">Not on this phone yet</string>
     <string name="book_other_editions">Other editions</string>
     <string name="book_rating_value">%1$d of 5</string>

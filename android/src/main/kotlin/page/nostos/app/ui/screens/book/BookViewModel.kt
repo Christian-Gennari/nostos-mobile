@@ -72,7 +72,10 @@ data class BookUiState(
     val error: Boolean = false,
     val missing: Boolean = false,
     val detail: BookDetail? = null,
+    /** The notes of every edition of this book, oldest first. */
     val annotations: List<Annotation> = emptyList(),
+    /** The edition the notes are filtered to, or null for all of them. */
+    val chosenNoteEditionId: String? = null,
     val topicNames: Map<String, String> = emptyMap(),
     val topicIdsByName: Map<String, String> = emptyMap(),
     val description: String = "",
@@ -111,6 +114,19 @@ data class BookUiState(
     val supportsEditionsWrite: Boolean get() = ServerFeatures.EDITIONS_WRITE in features
     val paperPage: Int? get() = readPaperPage(detail?.book?.location)
     val paperPageCount: Int? get() = detail?.book?.pageCount?.takeIf { it > 0 }
+
+    /** The editions that have notes; empty when there is nothing to filter by. */
+    val noteEditions: List<NoteEdition> by lazy { noteEditionsOf(detail, annotations) }
+
+    /** The filter in effect: a chosen edition with no notes left falls back to all. */
+    val noteEditionId: String? by lazy {
+        chosenNoteEditionId?.takeIf { chosen -> noteEditions.any { it.id == chosen } }
+    }
+
+    /** The notes the page shows and counts. */
+    val visibleAnnotations: List<Annotation> by lazy {
+        noteEditionId?.let { id -> annotations.filter { it.bookId == id } } ?: annotations
+    }
 }
 
 private data class LocalUi(
@@ -124,6 +140,7 @@ private data class LocalUi(
     val replaceFileConfirm: Boolean = false,
     val localError: BookLocalError? = null,
     val deleted: Boolean = false,
+    val chosenNoteEditionId: String? = null,
 )
 
 class BookViewModel(
@@ -305,6 +322,7 @@ class BookViewModel(
             replaceFileConfirm = base.ui.replaceFileConfirm,
             localError = base.ui.localError,
             deleted = base.ui.deleted,
+            chosenNoteEditionId = base.ui.chosenNoteEditionId,
         )
     }
 
@@ -1099,6 +1117,11 @@ class BookViewModel(
     }
 
     // --- Notes editor (reused NotesViewModel) ---
+
+    /** Shows the notes of one edition, or of every edition when [editionId] is null. */
+    fun showNotesFrom(editionId: String?) {
+        local.update { it.copy(chosenNoteEditionId = editionId) }
+    }
 
     fun editNote(id: String) {
         notesEditor?.beginEdit(id)

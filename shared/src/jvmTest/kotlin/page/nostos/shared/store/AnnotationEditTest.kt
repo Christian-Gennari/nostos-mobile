@@ -84,6 +84,49 @@ class AnnotationEditTest {
         }
 
     @Test
+    fun notesOfAWorkComeFromEveryEditionAndFollowRegrouping(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val db = newInMemoryDatabase()
+            val annotations = AnnotationRepository(db, clock)
+
+            fun book(
+                id: String,
+                workId: String,
+            ) = BookEntity(id = id, workId = workId, type = "ebook", title = id, author = null)
+
+            suspend fun note(bookId: String): String {
+                clock.advance(1_000)
+                return annotations.save(AnnotationDraft(bookId = bookId, content = "A note in $bookId"))
+            }
+            try {
+                db.bookDao().upsertAll(
+                    listOf(book("epub", "work"), book("audio", "work"), book("other", "other"), book("loose-1", ""), book("loose-2", "")),
+                )
+                val first = note("audio")
+                val second = note("epub")
+                note("other")
+                val loose = note("loose-1")
+                note("loose-2")
+                val unknown = note("not-synced-yet")
+
+                suspend fun idsFor(bookId: String) = annotations.observeForWorkOf(bookId).first().map { it.id }
+                assertEquals(listOf(first, second), idsFor("epub"))
+                assertEquals(listOf(first, second), idsFor("audio"))
+                assertEquals(listOf(loose), idsFor("loose-1"))
+                assertEquals(listOf(unknown), idsFor("not-synced-yet"))
+
+                annotations.delete(first)
+                assertEquals(listOf(second), idsFor("audio"))
+
+                db.bookDao().upsertAll(listOf(book("audio", "own-work")))
+                assertEquals(emptyList(), idsFor("audio"))
+            } finally {
+                db.close()
+            }
+        }
+
+    @Test
     fun epubCfiSourceAnchorValueIsPlacedWithoutARangeCfi(): Unit =
         runBlocking {
             val db = newInMemoryDatabase()

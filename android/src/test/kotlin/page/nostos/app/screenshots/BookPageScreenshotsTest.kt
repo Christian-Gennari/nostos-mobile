@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
@@ -112,6 +113,66 @@ class BookPageScreenshotsTest {
                             .hasClickAction(),
                 ).captureRoboImage("screenshots/$name")
         }
+    }
+
+    @Test
+    fun notesOfEveryEditionScreenshots() {
+        val own = state().annotations
+        val audio =
+            own.first().copy(
+                id = "audio-note",
+                bookId = SampleData.MIDDLEMARCH_AUDIO_ID,
+                selectedText = null,
+                content = "The narrator slows down here. Listen again before the essay.",
+                passageTitle = "Chapter 42",
+                topicIds = emptyList(),
+            )
+        val all = state().copy(annotations = own + audio)
+        var screenState by mutableStateOf(all)
+        var fontScale by mutableStateOf(1f)
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
+                BookScreen(
+                    state = screenState,
+                    onBack = {},
+                    onRetry = {},
+                    onDownload = {},
+                    onRead = {},
+                    onOpenBook = {},
+                    actions =
+                        BookPageUiActions(
+                            onShowNotesFrom = { screenState = screenState.copy(chosenNoteEditionId = it) },
+                        ),
+                )
+            }
+        }
+
+        fun scrollToNotes() {
+            composeRule.onNodeWithText("The narrator slows down here", substring = true).performScrollTo()
+            composeRule.waitForIdle()
+        }
+        scrollToNotes()
+        captureRoot("book-notes-editions-light.png", ThemeMode.Light)
+        captureRoot("book-notes-editions-dark.png", ThemeMode.Dark)
+
+        composeRule.onNodeWithTag("book-notes-edition-filter").performClick()
+        for ((name, mode) in listOf("light" to ThemeMode.Light, "dark" to ThemeMode.Dark)) {
+            composeRule.runOnIdle { theme = mode }
+            composeRule.waitForIdle()
+            composeRule.onNode(isPopup()).captureRoboImage("screenshots/book-notes-editions-menu-$name.png")
+        }
+        composeRule.onNodeWithTag("book-notes-edition-${SampleData.MIDDLEMARCH_AUDIO_ID}").performClick()
+        scrollToNotes()
+        captureRoot("book-notes-edition-filtered-light.png", ThemeMode.Light)
+        captureRoot("book-notes-edition-filtered-dark.png", ThemeMode.Dark)
+
+        composeRule.runOnIdle {
+            fontScale = 2f
+            screenState = all
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("book-notes-edition-filter").performScrollTo()
+        captureRoot("book-notes-editions-200-light.png", ThemeMode.Light)
     }
 
     @Test
