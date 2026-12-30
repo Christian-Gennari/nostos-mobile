@@ -1104,20 +1104,60 @@ class NostosApi(
             readJson<WorkSuggestionsResponse>(response).books
         }
 
-    /** Reads the Discover reading table for [mood] and [seed]. */
-    suspend fun discover(
-        mood: String,
-        seed: Int,
-    ): DiscoverResponseDto =
+    /** Reads one page of Discover suggestions; another [seed] gives other books. */
+    suspend fun discover(seed: Int): DiscoverResponseDto =
         call {
             val response =
                 authenticatedGet("/mobile/v1/discover") {
-                    parameter("mood", mood)
                     parameter("seed", seed)
                 }
             checkStatus(response)
             readJson(response)
         }
+
+    /** Reads one suggested book: what the reader and their books say about it, and a description. */
+    suspend fun discoverBook(
+        title: String,
+        author: String,
+    ): DiscoverBookDto =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/discover/book") {
+                    parameter("title", title)
+                    parameter("author", author)
+                }
+            checkStatus(response)
+            readJson(response)
+        }
+
+    /** Free editions of exactly this book in the server's enabled catalogues. */
+    suspend fun discoverCopies(
+        title: String,
+        author: String,
+    ): List<DiscoverCopyDto> =
+        call {
+            val response =
+                authenticatedGet("/mobile/v1/discover/copies") {
+                    parameter("title", title)
+                    parameter("author", author)
+                }
+            checkStatus(response)
+            readJson<DiscoverCopiesDto>(response).copies
+        }
+
+    /** Queues the import of one free edition; the book arrives with a later library sync. */
+    suspend fun importDiscoverCopy(
+        providerId: String,
+        externalId: String,
+    ) {
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/discover/copies/import") {
+                    setBody(DiscoverImportRequest(providerId = providerId, externalId = externalId))
+                }
+            checkStatus(response)
+        }
+    }
 
     /** Updates only the given Discover tuning fields and returns the saved preferences. */
     suspend fun updateDiscoverPreferences(request: UpdateDiscoverPreferencesRequest): DiscoverPreferencesDto =
@@ -1135,6 +1175,17 @@ class NostosApi(
         call {
             val response =
                 authenticatedPost("/mobile/v1/discover/dismiss") {
+                    setBody(DiscoverDismissRequest(key = key))
+                }
+            checkStatus(response)
+        }
+    }
+
+    /** Lets one dismissed Discover pick be suggested again; the server answers 204. */
+    suspend fun restoreDiscover(key: String) {
+        call {
+            val response =
+                authenticatedPost("/mobile/v1/discover/restore") {
                     setBody(DiscoverDismissRequest(key = key))
                 }
             checkStatus(response)

@@ -77,25 +77,29 @@ data class DiscoverPickDto(
     val readingListTier: String? = null,
     @SerialName("owned_book_id")
     val ownedBookId: String? = null,
+    val description: String? = null,
+    val quote: String? = null,
+    @SerialName("quote_from")
+    val quoteFrom: String? = null,
 )
 
+/** Picks that share one reason, such as the books the reader's own books cite. */
 @Serializable
-data class DiscoverShelfPickDto(
-    val kind: String = "",
+data class DiscoverSectionDto(
+    val id: String = "",
     val title: String = "",
-    val author: String? = null,
-    val why: String = "",
-    @SerialName("origin_label")
-    val originLabel: String = "",
-    @SerialName("reading_list_entry_id")
-    val readingListEntryId: String? = null,
-    @SerialName("book_id")
-    val bookId: String? = null,
-    @SerialName("cover_url")
-    val coverUrl: String? = null,
-    @SerialName("cover_version")
-    val coverVersion: String? = null,
-    val format: String? = null,
+    val picks: List<DiscoverPickDto> = emptyList(),
+)
+
+/** How far a first visit has read the library; ask again until it is done. */
+@Serializable
+data class DiscoverProgressDto(
+    @SerialName("books_read")
+    val booksRead: Int = 0,
+    @SerialName("books_total")
+    val booksTotal: Int = 0,
+    @SerialName("details_pending")
+    val detailsPending: Boolean = false,
 )
 
 @Serializable
@@ -116,9 +120,88 @@ data class DiscoverResponseDto(
     val usingLibrarySignals: Boolean = false,
     val spotlight: DiscoverPickDto? = null,
     val table: List<DiscoverPickDto> = emptyList(),
-    @SerialName("waiting_on_shelves")
-    val waitingOnShelves: List<DiscoverShelfPickDto> = emptyList(),
     val collections: List<DiscoverCollectionOptionDto> = emptyList(),
+    val sections: List<DiscoverSectionDto> = emptyList(),
+    val progress: DiscoverProgressDto? = null,
+)
+
+@Serializable
+data class DiscoverNoteDto(
+    @SerialName("note_id")
+    val noteId: String = "",
+    @SerialName("book_id")
+    val bookId: String = "",
+    @SerialName("book_title")
+    val bookTitle: String = "",
+    val kind: String = "",
+    val text: String = "",
+)
+
+@Serializable
+data class DiscoverPassageDto(
+    @SerialName("book_id")
+    val bookId: String = "",
+    @SerialName("book_title")
+    val bookTitle: String = "",
+    @SerialName("book_author")
+    val bookAuthor: String? = null,
+    val text: String = "",
+    val location: String? = null,
+    @SerialName("is_reference")
+    val isReference: Boolean = false,
+)
+
+@Serializable
+data class DiscoverOwnedBookDto(
+    @SerialName("book_id")
+    val bookId: String = "",
+    val title: String = "",
+)
+
+/** One suggested book, from `GET /mobile/v1/discover/book`. */
+@Serializable
+data class DiscoverBookDto(
+    val book: DiscoverPickDto = DiscoverPickDto(),
+    val description: String? = null,
+    @SerialName("description_source")
+    val descriptionSource: String? = null,
+    @SerialName("description_url")
+    val descriptionUrl: String? = null,
+    @SerialName("catalog_url")
+    val catalogUrl: String? = null,
+    val notes: List<DiscoverNoteDto> = emptyList(),
+    val passages: List<DiscoverPassageDto> = emptyList(),
+    @SerialName("same_author")
+    val sameAuthor: List<DiscoverOwnedBookDto> = emptyList(),
+)
+
+/** A free edition the server can import. */
+@Serializable
+data class DiscoverCopyDto(
+    @SerialName("provider_id")
+    val providerId: String = "",
+    @SerialName("provider_name")
+    val providerName: String = "",
+    @SerialName("external_id")
+    val externalId: String = "",
+    val title: String = "",
+    val author: String? = null,
+    @SerialName("media_kind")
+    val mediaKind: String = "",
+    val detail: String? = null,
+)
+
+@Serializable
+data class DiscoverCopiesDto(
+    val copies: List<DiscoverCopyDto> = emptyList(),
+)
+
+@Serializable
+data class DiscoverImportRequest(
+    @SerialName("provider_id")
+    val providerId: String,
+    @SerialName("external_id")
+    val externalId: String,
 )
 
 @Serializable

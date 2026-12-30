@@ -64,6 +64,7 @@ import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.navigation.CaptureRoute
 import page.nostos.app.navigation.ConnectRoute
+import page.nostos.app.navigation.DiscoverBookRoute
 import page.nostos.app.navigation.DiscoverRoute
 import page.nostos.app.navigation.DocumentRoute
 import page.nostos.app.navigation.DocumentsRoute
@@ -104,6 +105,8 @@ import page.nostos.app.ui.components.NostosNavigationRail
 import page.nostos.app.ui.components.ScreenMotion
 import page.nostos.app.ui.components.rememberAdaptiveWidthClass
 import page.nostos.app.ui.components.rememberReducedMotion
+import page.nostos.app.ui.discover.DiscoverBookScreen
+import page.nostos.app.ui.discover.DiscoverBookViewModel
 import page.nostos.app.ui.discover.DiscoverScreen
 import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.reader.ReaderLauncher
@@ -1018,29 +1021,56 @@ private fun AppNavHost(
                                     DiscoverScreen(
                                         state = state,
                                         onBack = { navController.popBackStack() },
-                                        onSelectMood = viewModel::selectMood,
-                                        onRefresh = viewModel::refreshPicks,
-                                        onOpenTune = viewModel::openTune,
-                                        onCloseTune = viewModel::closeTune,
-                                        onSetUseLibrary = viewModel::setUseLibrary,
-                                        onSetUseNotes = viewModel::setUseNotes,
-                                        onSetIncludeShelves = viewModel::setIncludeShelves,
-                                        onSetInstantOnly = viewModel::setInstantOnly,
-                                        onSetIncludeAudio = viewModel::setIncludeAudio,
-                                        onToggleCollectionExcluded = viewModel::toggleCollectionExcluded,
-                                        onResetPreferences = viewModel::resetPreferences,
-                                        onSavePick = viewModel::savePick,
-                                        onDismissPick = viewModel::dismiss,
-                                        onOpenBook = { bookId ->
-                                            navController.navigate(BookRoute(bookId)) { launchSingleTop = true }
+                                        onRetry = viewModel::retry,
+                                        onShowOthers = viewModel::showOthers,
+                                        onOpenPick = { pick ->
+                                            navController.navigate(DiscoverBookRoute(pick.title, pick.author)) {
+                                                launchSingleTop = true
+                                            }
                                         },
-                                        onOpenToRead = {
-                                            navController.navigate(ToReadRoute) { launchSingleTop = true }
-                                        },
+                                        onOpenCollections = viewModel::openCollections,
+                                        onCloseCollections = viewModel::closeCollections,
+                                        onToggleCollection = viewModel::toggleCollection,
+                                        onStartOver = viewModel::startOver,
                                     )
                                 } else {
                                     LaunchedEffect(Unit) { navController.popBackStack() }
                                 }
+                            }
+
+                            composable<DiscoverBookRoute> { entry ->
+                                val route = entry.toRoute<DiscoverBookRoute>()
+                                val viewModel: DiscoverBookViewModel =
+                                    viewModel(factory = discoverBookViewModelFactory(container, route))
+                                val state by viewModel.state.collectAsStateWithLifecycle()
+                                val context = LocalContext.current
+                                DiscoverBookScreen(
+                                    state = state,
+                                    onBack = { navController.popBackStack() },
+                                    onRetry = viewModel::refresh,
+                                    onSave = viewModel::save,
+                                    onOpenToRead = {
+                                        navController.navigate(ToReadRoute) { launchSingleTop = true }
+                                    },
+                                    onFindCopy = viewModel::findCopy,
+                                    onCloseCopies = viewModel::closeCopies,
+                                    onGetCopy = viewModel::getCopy,
+                                    onAddOwnCopy = {
+                                        navController.navigate(
+                                            CaptureRoute(
+                                                bookTitle = state.title,
+                                                bookAuthor = state.author,
+                                                bookIsbn = state.ui.pick.isbn,
+                                                bookPublishedDate = state.ui.pick.publishedDate,
+                                            ),
+                                        )
+                                    },
+                                    onNotForMe = { viewModel.notForMe { navController.popBackStack() } },
+                                    onOpenBook = { bookId ->
+                                        navController.navigate(BookRoute(bookId)) { launchSingleTop = true }
+                                    },
+                                    onOpenSource = { url -> openDocumentWebPage(context, url) },
+                                )
                             }
 
                             composable<CaptureRoute> { entry ->

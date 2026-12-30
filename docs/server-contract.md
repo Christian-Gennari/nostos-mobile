@@ -223,48 +223,61 @@ is online. Without the feature or offline it keeps its Open Library lookup.
 
 ## Discover
 
-`discover` adds the paired-phone Discover reading table. The app does not
+`discover` adds the paired-phone Discover page: books the reader's own books,
+notes and authors lead to, each with the reason it is there. The app does not
 require it to pair; its entry points appear only when the stored capabilities
 list `discover`.
 
-- `GET /mobile/v1/discover?mood={all|short|atmospheric|essays|audio}&seed={int}`
-  answers `snake_case` JSON: `preferences` (`use_library`, `use_notes`,
-  `include_shelves`, `instant_only`, `include_audio`,
-  `excluded_collection_ids`, `dismissed_count`), `mood`, `library_book_count`,
-  `using_library_signals`, `spotlight`, `table`, `waiting_on_shelves` and
-  `collections` (`{ id, name, book_count }`). Picks carry `key`, `title`,
-  `author`, `isbn`, `published_date`, `length_label`, `format_label`,
-  `media_kind`, `source_label`, `why`, `signal`, `recommended_by`,
-  `is_instant_download`, `provider_id`, `external_id`, `cover_url`,
-  `reading_list_entry_id`, `reading_list_tier` and `owned_book_id`. Shelf picks
-  carry `kind`, `title`, `author`, `why`, `origin_label`,
-  `reading_list_entry_id`, `book_id`, `cover_url`, `cover_version` and
-  `format`. Cover URLs are already rewritten to same-origin
-  `/mobile/v1/books/{id}/cover` or
-  `/mobile/v1/discover/providers/{providerId}/items/{externalId}/cover`.
-- `PUT /mobile/v1/discover/preferences` takes a nullable update (`use_library`,
-  `use_notes`, `include_shelves`, `instant_only`, `include_audio`,
-  `excluded_collection_ids`) and returns the full preferences.
-- `POST /mobile/v1/discover/dismiss` `{ "key": "..." }` answers `204 No
-  Content`.
+- `GET /mobile/v1/discover?seed={int}` answers `snake_case` JSON:
+  `preferences` (the app uses `excluded_collection_ids` and
+  `dismissed_count`), `spotlight`, `sections` (`{ id, title, picks }`),
+  `collections` (`{ id, name, book_count }`) and `progress` (`books_read`,
+  `books_total`, `details_pending`). `seed` is the page number: 0 is the first
+  page, and each next one shows other books. A section id is `cited`, `notes`,
+  `authors`, `topic:{name}` or `collection:{id}`; the app writes the heading in
+  its own language and falls back to `title` for an id it does not know. Picks
+  carry `key`, `title`, `author`, `isbn`, `published_date`, `length_label`,
+  `why`, `description`, `quote`, `quote_from`, `recommended_by`, `cover_url`,
+  `reading_list_entry_id` and `owned_book_id`.
+- While `books_read` is below `books_total` the server is still reading the
+  library for what it cites. While `details_pending` is true it is still
+  fetching descriptions. The app asks again every 700 ms, at most 60 times.
+- `GET /mobile/v1/discover/book?title={title}&author={author}` answers one
+  book: `book` (the pick), `description`, `description_source`,
+  `description_url`, `catalog_url`, and where the reader met it: `notes`,
+  `passages` (`is_reference` marks a line of a bibliography) and `same_author`.
+- `GET /mobile/v1/discover/copies?title={title}&author={author}` lists free
+  copies of exactly that book. An empty list means none was found.
+- `POST /mobile/v1/discover/copies/import` `{ "provider_id": "...",
+  "external_id": "..." }` answers `202 Accepted` and the server fetches the
+  copy; the book reaches the phone with a later sync. 404 `provider_unknown`,
+  503 `import_unavailable`.
+- `PUT /mobile/v1/discover/preferences` takes a nullable update; the app sends
+  `excluded_collection_ids`. It returns the full preferences.
+- `POST /mobile/v1/discover/dismiss` and `POST /mobile/v1/discover/restore`
+  `{ "key": "..." }` answer `204 No Content`.
 - `POST /mobile/v1/discover/reset` with an empty body restores defaults and
   clears dismissed picks, returning the preferences.
-- `GET /mobile/v1/discover/providers/{providerId}/items/{externalId}/cover`
-  returns image bytes and uses the normal mobile Bearer token. The app loads
-  covers only from same-origin `/mobile/v1/...` paths through the shared
-  authenticated OkHttp client, preserving the path's existing encoding and
-  rejecting third-party absolute URLs.
+- Cover URLs are already rewritten to same-origin `/mobile/v1/...` paths. The
+  app loads covers only from those, with the normal mobile Bearer token,
+  through the shared authenticated OkHttp client, preserving the path's
+  existing encoding and rejecting third-party absolute URLs.
 
-Snapshots per mood, tuning preferences and the outbound `PREFERENCES`,
-`DISMISS` and `RESET` rows live in `CaptureDatabase` (`nostos-capture.db`,
-schema version 5; migration 4→5). The screen reads only the local database.
-Dismissing a pick removes it from cached snapshots and queues its key; tuning
-changes merge into one pending preference patch; reset clears pending tuning
-and dismissals and queues a reset. Sync drains `RESET` → `PREFERENCES` →
-`DISMISS`, removing only confirmed generations; a 404 or 405 for an older
-server drops that row quietly while other errors keep it for retry. Refresh
-stores the snapshot and server preferences in one transaction, but pending
-local tuning wins until it confirms. The app also refreshes
+A server from before this version answers without `sections` and `progress`.
+The app then shows its `table` picks as one section. `mood` is not sent any
+more, and the fields that belong to it are ignored.
+
+The last page, opened books, preferences and the outbound `PREFERENCES`,
+`DISMISS`, `RESTORE` and `RESET` rows live in `CaptureDatabase`
+(`nostos-capture.db`, schema version 6; migration 5→6 adds `discover_books`).
+The screens read only the local database, so the last page and every opened
+book are there offline. Dismissing a pick removes it from the cached page and
+queues its key; preference changes merge into one pending patch; reset clears
+pending preferences and dismissals and queues a reset. Sync drains `RESET`
+first, removing only confirmed generations; a 404 or 405 for an older server
+drops that row quietly while other errors keep it for retry. Refresh stores
+the page and server preferences in one transaction, but pending local
+preferences win until they are confirmed. The app also refreshes
 `server_account.features` and `serverVersion` on each sync round so already
 paired devices pick up `discover` without pairing again.
 

@@ -49,20 +49,6 @@ class DiscoverApiTest {
             ownedBookId = null,
         )
 
-    private val shelfPick =
-        DiscoverShelfPickDto(
-            kind = "library",
-            title = "Middlemarch",
-            author = "George Eliot",
-            why = "Unread on your shelf",
-            originLabel = "Unread",
-            readingListEntryId = null,
-            bookId = "book-1",
-            coverUrl = "/mobile/v1/books/book-1/cover",
-            coverVersion = "c-1",
-            format = "ebook",
-        )
-
     @Test
     fun discoverReadsSnakeCasePayloadQueryAndPreferences(): Unit =
         runBlocking {
@@ -79,16 +65,14 @@ class DiscoverApiTest {
                 )
             server.discoverSpotlight = pick
             server.discoverTable = listOf(pick.copy(key = "editorial:table", title = "The Table Pick"))
-            server.discoverWaitingOnShelves = listOf(shelfPick)
             server.discoverCollections =
                 listOf(DiscoverCollectionOptionDto(id = "collection-1", name = "Classics", bookCount = 9))
             server.discoverLibraryBookCount = 24
             server.discoverUsingLibrarySignals = true
             val api = api(server)
 
-            val response = api.discover("atmospheric", 3)
+            val response = api.discover(3)
 
-            assertEquals("atmospheric", response.mood)
             assertEquals(24, response.libraryBookCount)
             assertTrue(response.usingLibrarySignals)
             assertEquals(false, response.preferences.useNotes)
@@ -114,21 +98,12 @@ class DiscoverApiTest {
             assertNull(spotlight.ownedBookId)
             assertEquals(1, response.table.size)
             assertEquals("The Table Pick", response.table.single().title)
-            val shelf = response.waitingOnShelves.single()
-            assertEquals("library", shelf.kind)
-            assertEquals("Middlemarch", shelf.title)
-            assertEquals("George Eliot", shelf.author)
-            assertEquals("Unread", shelf.originLabel)
-            assertEquals("book-1", shelf.bookId)
-            assertEquals("c-1", shelf.coverVersion)
-            assertEquals("ebook", shelf.format)
             assertEquals("collection-1", response.collections.single().id)
             assertEquals(9, response.collections.single().bookCount)
 
             val request = server.requestLog.single()
             assertEquals("GET", request.method)
             assertEquals("/mobile/v1/discover", request.path)
-            assertEquals("atmospheric", request.query["mood"])
             assertEquals("3", request.query["seed"])
         }
 
@@ -136,9 +111,8 @@ class DiscoverApiTest {
     fun discoverDefaultsAndUnknownFieldsStayReadable(): Unit =
         runBlocking {
             val server = FakeNostosServer(clock)
-            server.discoverOverride = { mood, seed ->
+            server.discoverOverride = { seed ->
                 DiscoverResponseDto(
-                    mood = mood,
                     libraryBookCount = seed,
                     spotlight =
                         DiscoverPickDto(
@@ -150,13 +124,14 @@ class DiscoverApiTest {
             }
             val api = api(server)
 
-            val response = api.discover("all", 0)
+            val response = api.discover(0)
 
             assertEquals("Minimal", response.spotlight?.title)
             assertFalse(response.spotlight?.isInstantDownload ?: true)
             assertTrue(response.preferences.useLibrary)
             assertTrue(response.table.isEmpty())
-            assertTrue(response.waitingOnShelves.isEmpty())
+            assertTrue(response.sections.isEmpty())
+            assertNull(response.progress)
         }
 
     @Test
@@ -234,7 +209,7 @@ class DiscoverApiTest {
                     clock = clock,
                 )
             assertIs<NostosError.Unauthorised>(
-                assertFailsWith<NostosError> { missingToken.discover("all", 0) },
+                assertFailsWith<NostosError> { missingToken.discover(0) },
             )
             val badToken =
                 NostosApi(
@@ -244,7 +219,7 @@ class DiscoverApiTest {
                     clock = clock,
                 )
             assertIs<NostosError.Unauthorised>(
-                assertFailsWith<NostosError> { badToken.discover("all", 0) },
+                assertFailsWith<NostosError> { badToken.discover(0) },
             )
             val api = api(server)
             val capabilities = api.capabilities()

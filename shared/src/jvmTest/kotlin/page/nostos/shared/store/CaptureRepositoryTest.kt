@@ -66,17 +66,17 @@ class CaptureRepositoryTest {
     }
 
     @Test
-    fun captureDatabaseExportsSchemaVersion5() {
+    fun captureDatabaseExportsSchemaVersion6() {
         val candidates =
             listOf(
-                File("schemas/page.nostos.shared.store.CaptureDatabase/5.json"),
-                File("../shared/schemas/page.nostos.shared.store.CaptureDatabase/5.json"),
-                File("shared/schemas/page.nostos.shared.store.CaptureDatabase/5.json"),
+                File("schemas/page.nostos.shared.store.CaptureDatabase/6.json"),
+                File("../shared/schemas/page.nostos.shared.store.CaptureDatabase/6.json"),
+                File("shared/schemas/page.nostos.shared.store.CaptureDatabase/6.json"),
             )
         val schema = candidates.firstOrNull { it.isFile }
-        assertNotNull(schema, "CaptureDatabase 5.json must be exported")
+        assertNotNull(schema, "CaptureDatabase 6.json must be exported")
         val text = schema.readText()
-        assertTrue(text.contains("\"version\": 5"))
+        assertTrue(text.contains("\"version\": 6"))
         assertTrue(text.contains("reading_list_items"))
         assertTrue(text.contains("suggestedBooksJson"))
         assertTrue(text.contains("reading_list_outbox"))
@@ -92,7 +92,8 @@ class CaptureRepositoryTest {
         assertTrue(text.contains("discover_snapshots"))
         assertTrue(text.contains("discover_preferences"))
         assertTrue(text.contains("discover_outbox"))
-        assertEquals(5, CaptureDatabase.VERSION)
+        assertTrue(text.contains("discover_books"))
+        assertEquals(6, CaptureDatabase.VERSION)
     }
 
     @Test

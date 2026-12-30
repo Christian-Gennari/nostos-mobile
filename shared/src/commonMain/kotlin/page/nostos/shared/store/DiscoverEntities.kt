@@ -3,11 +3,19 @@ package page.nostos.shared.store
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
-/** One cached Discover answer for a mood, stored as the server's snake_case JSON. */
+/** The cached Discover answer under its one key ("all"), stored as the server's snake_case JSON. */
 @Entity(tableName = "discover_snapshots")
 internal data class DiscoverSnapshotEntity(
     @PrimaryKey val mood: String,
     val seed: Int,
+    val payloadJson: String,
+    val fetchedAtMillis: Long,
+)
+
+/** One suggested book's page, stored as the server's JSON so it opens offline. */
+@Entity(tableName = "discover_books")
+internal data class DiscoverBookEntity(
+    @PrimaryKey val address: String,
     val payloadJson: String,
     val fetchedAtMillis: Long,
 )
@@ -42,6 +50,7 @@ internal data class DiscoverOutboxEntity(
 internal object DiscoverOutboxKinds {
     const val PREFERENCES = "PREFERENCES"
     const val DISMISS = "DISMISS"
+    const val RESTORE = "RESTORE"
     const val RESET = "RESET"
 
     const val PREFERENCES_ENTITY_ID = "preferences"

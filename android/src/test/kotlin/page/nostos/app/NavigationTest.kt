@@ -1,6 +1,8 @@
 package page.nostos.app
 
 import android.app.Application
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.ui.test.assertIsDisplayed
@@ -37,8 +39,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import page.nostos.app.data.AndroidPairingKeyManager
 import page.nostos.app.data.AndroidSessionStore
 import page.nostos.app.data.AndroidTokenStore
@@ -286,6 +290,14 @@ class NavigationTest {
             },
             gatewayFactory = { _, _ -> gateway },
         )
+    }
+
+    /** Robolectric's network reports no internet until its capabilities say so. */
+    private fun connectToTheInternet() {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+        val capabilities = ShadowNetworkCapabilities.newInstance()
+        shadowOf(capabilities).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, capabilities)
     }
 
     private fun waitForText(text: String) {
@@ -613,6 +625,7 @@ class NavigationTest {
 
     @Test
     fun discoverEntryPointsAppearOnlyWithDiscoverFeatureAndOpenTheScreen() {
+        connectToTheInternet()
         discoverEnabled = true
         val container =
             createContainer(
@@ -640,7 +653,14 @@ class NavigationTest {
             composeRule.onAllNodesWithTag("discover-list").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText(strings.getString(R.string.discover_title)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.discover_mood_all)).assertIsDisplayed()
+        waitForText("Discover Pick")
+        composeRule.onNodeWithTag("discover-spotlight").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag("discover-book").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("discover-save").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
+        waitForText("Discover Pick")
 
         composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
         waitForText(strings.getString(R.string.home_first_run_title))
