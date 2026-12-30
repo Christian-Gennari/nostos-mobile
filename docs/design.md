@@ -131,7 +131,8 @@ Side margin 24 dp. Spacing in steps of 4 dp. Buttons and inputs use 8 dp
 corners (buttons 44 dp high in a 48 dp target). Covers have 6 dp corners and keep a 2:3 shape.
 A book without a cover shows a sibling edition's, or a generated one: title and author
 on a cloth whose colour follows the title, the same colour as in the web app and in
-every theme (`NostosCoverCloth`).
+every theme (`NostosCoverCloth`). A cover too narrow for a title shows the title's first letter
+after a leading article ("The Metamorphosis" shows M), centred on the cover.
 Rows are separated by a line, not put in cards. A highlighted quote is drawn in
 Newsreader beside a 3 dp square rail in its pen colour (or the hairline border
 when no pen is stored), matching the web app.

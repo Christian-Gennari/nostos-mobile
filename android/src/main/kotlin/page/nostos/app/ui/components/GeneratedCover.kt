@@ -18,9 +18,26 @@ internal fun coverClothIndex(title: String): Int {
     return (hash % NostosCoverCloth.cloths.size.toUInt()).toInt()
 }
 
-/** The letter a thumbnail too small for a title shows. */
-internal fun coverMonogram(title: String): String =
-    (title.firstOrNull { it.isLetterOrDigit() } ?: title.trim().firstOrNull())?.uppercase() ?: "?"
+/**
+ * A leading article, with something left after it. The title's language is not
+ * known here, so this is one list for the languages books most often come in.
+ * `coverMonogram` in generated-cover.ts has the same list.
+ */
+private val leadingArticle =
+    Regex(
+        "^[^\\p{L}\\p{N}]*(?:(?:the|a|an|den|det|de|en|ett|der|die|das|ein|eine|het|een|" +
+            "le|la|les|un|une|el|los|las|una|il|lo|gli)[\\s\\u00a0]+|l['’]\\s*)(?=.*[\\p{L}\\p{N}])",
+        RegexOption.IGNORE_CASE,
+    )
+
+/**
+ * The letter a thumbnail too small for a title shows: the first one after a
+ * leading article, or half a shelf would read "T".
+ */
+internal fun coverMonogram(title: String): String {
+    val filed = title.replaceFirst(leadingArticle, "")
+    return (filed.firstOrNull { it.isLetterOrDigit() } ?: title.trim().firstOrNull())?.uppercase() ?: "?"
+}
 
 /**
  * The title's size as a fraction of the cover's width: smaller for a long

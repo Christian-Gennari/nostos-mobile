@@ -23,6 +23,24 @@ class GeneratedCoverTest {
         assertEquals("?", coverMonogram(" "))
     }
 
+    /** The web app asserts the same titles (generated-cover.spec.ts). */
+    @Test
+    fun theMonogramSkipsALeadingArticle() {
+        val titles =
+            listOf(
+                "The Old Man and the Sea",
+                "The Metamorphosis",
+                "A Room of One’s Own",
+                "“The Dead”",
+                "Den allvarsamma leken",
+                "L’Étranger",
+            )
+        assertEquals(listOf("O", "M", "R", "D", "A", "É"), titles.map(::coverMonogram))
+        // Not an article: the whole title, part of a word, or an initial.
+        val whole = listOf("The", "A", "Theogony", "Ansichten", "A. B. C.")
+        assertEquals(listOf("T", "A", "T", "A", "A"), whole.map(::coverMonogram))
+    }
+
     @Test
     fun longTitlesAndWordsShrinkTheType() {
         assertEquals(0.13f, coverTitleFraction("Walden"), 0f)
