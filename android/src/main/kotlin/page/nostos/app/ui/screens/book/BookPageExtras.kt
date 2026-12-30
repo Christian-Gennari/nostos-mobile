@@ -13,11 +13,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import page.nostos.app.R
+import page.nostos.app.ui.capture.UploadProgress
+import page.nostos.app.ui.capture.uploadingLabel
 import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
-import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
@@ -57,6 +58,7 @@ internal fun BookLocalErrorNotice(
                 BookLocalError.CoverReadFailed -> R.string.book_cover_read_failed
                 BookLocalError.CoverSaveFailed -> R.string.book_cover_save_failed
                 BookLocalError.FileFailed -> R.string.book_file_upload_failed
+                BookLocalError.EditionFileFailed -> R.string.library_file_failed_body
                 BookLocalError.DeleteFailed -> R.string.book_delete_failed
             },
         )
@@ -95,14 +97,14 @@ internal fun BookFileUploadBlock(
             PendingBookState.Uploading -> {
                 Row(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = stringResource(R.string.capture_pending_uploading, upload.progressPercent),
+                        text = uploadingLabel(upload),
                         modifier = Modifier.weight(1f),
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.text,
                     )
                 }
                 Spacer(Modifier.height(NostosSpacing.small))
-                NostosProgressBar(progress = upload.progressPercent / 100f)
+                UploadProgress(upload)
             }
 
             PendingBookState.Failed -> {

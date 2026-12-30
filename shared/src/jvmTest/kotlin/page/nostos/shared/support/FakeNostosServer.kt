@@ -3137,16 +3137,20 @@ class FakeNostosServer(
                 normalizeIsbn(it) ?: return errorJson(400, "Enter a valid ISBN-10 or ISBN-13.")
             }
         val author = body.author?.trim()?.takeIf { it.isNotEmpty() }
+        val target =
+            body.editionOf?.let { books[it] ?: return errorJson(404, "Book not found.") }
+        val type = resolveBookType(body)
         val existing =
             books.values.firstOrNull { book ->
+                if (target != null || body.fileAttached == true) return@firstOrNull false
                 (isbn != null && normalizeIsbn(book.isbn) == isbn) ||
                     (author != null && book.title.equals(title, ignoreCase = true) && book.author.equals(author, ignoreCase = true))
             }
         val book =
             existing ?: FakeBook(
                 id = UuidV7.newId(now()),
-                workId = UuidV7.newId(now()),
-                type = resolveBookType(body),
+                workId = target?.workId ?: UuidV7.newId(now()),
+                type = type,
                 title = title,
                 author = author,
                 isbn = isbn,

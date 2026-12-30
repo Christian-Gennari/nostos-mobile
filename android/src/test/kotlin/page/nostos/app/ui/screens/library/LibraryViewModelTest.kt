@@ -89,7 +89,6 @@ class LibraryViewModelTest {
             LibraryWriteResult.Queued()
         },
         deleteCollection: suspend (String) -> LibraryWriteResult = { LibraryWriteResult.Queued() },
-        addFileBook: suspend (String) -> Boolean = { true },
         observeFailures: () -> Flow<List<LibraryWriteFailure>> = { flowOf(emptyList()) },
         resolveFailureName: suspend (LibraryWriteFailure) -> String? = { null },
         clearWriteFailure: suspend (LibraryWriteKind, String) -> Unit = { _, _ -> },
@@ -121,7 +120,6 @@ class LibraryViewModelTest {
             createCollection = createCollection,
             updateCollection = updateCollection,
             deleteCollection = deleteCollection,
-            addFileBook = addFileBook,
             observeFailures = observeFailures,
             resolveFailureName = resolveFailureName,
             clearWriteFailure = clearWriteFailure,
@@ -993,40 +991,6 @@ class LibraryViewModelTest {
             viewModel.closeCollectionsSheet()
             runCurrent()
             assertFalse(viewModel.state.value.collectionsSheetOpen)
-        }
-
-    @Test
-    fun addBookChooseFileSendsTheChosenDocumentToTheImporter(): Unit =
-        runTest(mainDispatcherRule.dispatcher) {
-            val chosen = mutableListOf<String>()
-            val viewModel = createViewModel(addFileBook = { uri -> chosen.add(uri) })
-            viewModel.addChosenFile("content://docs/novel.epub")
-            viewModel.addChosenFile("content://docs/audio.m4b")
-            viewModel.addChosenFile("  ")
-            runCurrent()
-            assertEquals(
-                listOf("content://docs/novel.epub", "content://docs/audio.m4b"),
-                chosen,
-            )
-        }
-
-    @Test
-    fun aFileThatCannotBeAddedShowsANoticeUntilDismissedOrAnotherFileWorks(): Unit =
-        runTest(mainDispatcherRule.dispatcher) {
-            val viewModel = createViewModel(addFileBook = { uri -> uri.endsWith(".epub") })
-            backgroundScope.launch { viewModel.state.collect {} }
-            viewModel.addChosenFile("content://docs/broken")
-            runCurrent()
-            assertTrue(viewModel.state.value.fileAddFailed)
-            viewModel.dismissFileAddFailure()
-            runCurrent()
-            assertFalse(viewModel.state.value.fileAddFailed)
-            viewModel.addChosenFile("content://docs/broken")
-            runCurrent()
-            assertTrue(viewModel.state.value.fileAddFailed)
-            viewModel.addChosenFile("content://docs/novel.epub")
-            runCurrent()
-            assertFalse(viewModel.state.value.fileAddFailed)
         }
 
     @Test

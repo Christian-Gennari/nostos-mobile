@@ -30,7 +30,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
         DiscoverPreferencesEntity::class,
         DiscoverOutboxEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 @ConstructedBy(CaptureDatabaseConstructor::class)
@@ -62,7 +62,7 @@ abstract class CaptureDatabase : RoomDatabase() {
     internal abstract fun discoverOutboxDao(): DiscoverOutboxDao
 
     companion object {
-        const val VERSION: Int = 6
+        const val VERSION: Int = 7
         const val DATABASE_NAME: String = "nostos-capture.db"
 
         /** Adds stored reading-list suggestions, local dismissals and write refusals. */
@@ -171,8 +171,25 @@ abstract class CaptureDatabase : RoomDatabase() {
                 }
             }
 
+        /** Remembers which book a queued book is another edition of. */
+        val MIGRATION_6_7: Migration =
+            object : Migration(6, 7) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    connection
+                        .prepare("ALTER TABLE `pending_book_uploads` ADD COLUMN `editionOfBookId` TEXT")
+                        .use { statement -> statement.step() }
+                }
+            }
+
         val MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            arrayOf(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+                MIGRATION_6_7,
+            )
     }
 }
 

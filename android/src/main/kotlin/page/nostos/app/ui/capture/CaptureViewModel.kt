@@ -100,6 +100,8 @@ data class CaptureUiState(
     val bookLookupPublisher: String? = null,
     val bookLookupPublishedDate: String? = null,
     val bookLookupPageCount: Int? = null,
+    /** The form adds one more edition of a book, so it shows nothing else. */
+    val forEdition: Boolean = false,
 )
 
 class CaptureViewModel(
@@ -133,6 +135,7 @@ class CaptureViewModel(
     initialPage: String? = null,
     initialMode: String? = null,
     openScannerOnStart: Boolean = false,
+    forEdition: Boolean = false,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
@@ -147,6 +150,7 @@ class CaptureViewModel(
                     initialBookId?.takeIf { it.isNotBlank() }
                         ?: savedState.get<String>(KEY_NOTE_BOOK_ID)?.takeIf { it.isNotBlank() },
                 scannerOpen = openScannerOnStart,
+                forEdition = forEdition,
                 noteText = initialText ?: savedState.get<String>(KEY_NOTE_TEXT).orEmpty(),
                 notePage = initialPage?.takeIf { it.isNotBlank() } ?: savedState.get<String>(KEY_NOTE_PAGE).orEmpty(),
                 photoBookId = initialBookId?.takeIf { it.isNotBlank() },

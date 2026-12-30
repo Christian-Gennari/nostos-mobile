@@ -51,6 +51,10 @@ class BookPageViewModelTest {
         val features = MutableStateFlow(allBookFeatures())
         val library = MutableStateFlow(SampleData.summaries)
         val fileUpload = MutableStateFlow<PendingBook?>(null)
+        val serverBookId = MutableStateFlow<String?>(null)
+        val uploads = MutableStateFlow<Map<String, PendingBook>>(emptyMap())
+        val addedEditionFiles = mutableListOf<Pair<String, String>>()
+        var editionFileReadable = true
 
         val editCalls = mutableListOf<Pair<String, BookPatch>>()
         val finishedAtCalls = mutableListOf<Pair<String, Long?>>()
@@ -167,6 +171,12 @@ class BookPageViewModelTest {
                 },
                 retryReplaceFile = { id -> retriedReplaceCalls += id },
                 observeFileUpload = { fileUpload },
+                observeServerBookId = { serverBookId },
+                observeUploads = { uploads },
+                addFileEdition = { book, uri ->
+                    addedEditionFiles += book.id to uri
+                    editionFileReadable
+                },
                 lookupIsbn = { lookupResult },
             )
 
@@ -201,6 +211,66 @@ class BookPageViewModelTest {
     }
 
     private fun <T : Any> assertNotNullValue(value: T?): T = value ?: throw AssertionError("Expected non-null")
+
+    @Test
+    fun aFileEditionIsAddedToTheBookOnScreenAndShowsItsUpload(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val vm = fixture.viewModel()
+            collect(vm)
+            settle(vm)
+            vm.openAddEdition()
+            settle(vm)
+            assertTrue(vm.state.value.addEditionOpen)
+
+            vm.addFileEdition("content://docs/audio.m4b")
+            settle(vm)
+            assertEquals(SampleData.MIDDLEMARCH_ID to "content://docs/audio.m4b", fixture.addedEditionFiles.single())
+            assertFalse(vm.state.value.addEditionOpen)
+            assertFalse(vm.state.value.addingEdition)
+
+            val upload = PendingBook(localId = "l", title = "Middlemarch", fileName = "a.m4b", state = PendingBookState.Uploading)
+            fixture.uploads.value = mapOf(SampleData.MIDDLEMARCH_AUDIO_ID to upload, "another-book" to upload)
+            settle(vm)
+            assertEquals(setOf(SampleData.MIDDLEMARCH_AUDIO_ID), vm.state.value.editionUploads.keys)
+
+            fixture.editionFileReadable = false
+            vm.addFileEdition("content://docs/broken")
+            settle(vm)
+            assertEquals(BookLocalError.EditionFileFailed, vm.state.value.localError)
+        }
+
+    @Test
+    fun aBookAddedOnThisPhoneOffersNoSecondUploadAndMovesToTheServersId(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val vm = fixture.viewModel()
+            collect(vm)
+            settle(vm)
+            assertTrue(vm.state.value.canChooseFile)
+
+            val first = PendingBook(localId = "phone-id", title = "Notes", fileName = "n.m4b", state = PendingBookState.Uploading)
+            fixture.fileUpload.value = first
+            settle(vm)
+            assertFalse(vm.state.value.canChooseFile)
+
+            // Nothing on the server yet: the same file is tried again under this phone's id.
+            fixture.fileUpload.value = first.copy(state = PendingBookState.Failed)
+            settle(vm)
+            assertFalse(vm.state.value.canChooseFile)
+            vm.retryReplaceFile()
+            assertEquals(listOf("phone-id"), fixture.retriedReplaceCalls)
+
+            fixture.fileUpload.value = first.copy(state = PendingBookState.Failed, serverBookId = "server-id")
+            settle(vm)
+            assertTrue(vm.state.value.canChooseFile)
+
+            fixture.serverBookId.value = "server-id"
+            fixture.detailFlow.value = null
+            settle(vm)
+            assertEquals("server-id", vm.state.value.serverBookId)
+            assertFalse(vm.state.value.missing)
+        }
 
     @Test
     fun notesOfEveryEditionShowUntilOneEditionIsChosen(): Unit =

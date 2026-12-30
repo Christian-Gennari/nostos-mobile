@@ -1,10 +1,11 @@
 package page.nostos.app.data
 
+import android.media.MediaMetadataRetriever
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.zip.ZipFile
 
-/** Reads the title and author from an EPUB or PDF without network access. */
+/** Reads the title and author from a book file without network access. */
 object BookMetadataReader {
     fun read(
         file: File,
@@ -14,7 +15,7 @@ object BookMetadataReader {
             when (kind) {
                 SharedFileKind.Epub -> readEpub(file)
                 SharedFileKind.Pdf -> readPdf(file)
-                SharedFileKind.Mp3, SharedFileKind.M4a, SharedFileKind.M4b -> BookFileMetadata()
+                SharedFileKind.Mp3, SharedFileKind.M4a, SharedFileKind.M4b -> readAudio(file)
             }
         }.getOrDefault(BookFileMetadata())
 
@@ -24,6 +25,53 @@ object BookMetadataReader {
             .replace('_', ' ')
             .trim()
             .ifEmpty { fileName }
+
+    /**
+     * The title and author to offer for a file: its own details first, then its
+     * name. Audiobook files are often called "Author - Title" and carry no tags.
+     */
+    fun suggestedDetails(
+        metadata: BookFileMetadata,
+        fileName: String,
+    ): BookFileMetadata {
+        val ownTitle = metadata.title?.trim()?.takeIf { it.isNotEmpty() }
+        val author = metadata.author?.trim()?.takeIf { it.isNotEmpty() }
+        val title = ownTitle ?: titleFromFileName(fileName)
+        val parts = title.split(NAME_SEPARATOR, limit = 2).map { it.trim() }
+        if (parts.size < 2 || parts.any { it.isEmpty() }) return BookFileMetadata(title, author)
+        val (first, second) = parts
+        return when {
+            author != null && first.equals(author, ignoreCase = true) -> BookFileMetadata(second, author)
+            author != null && second.equals(author, ignoreCase = true) -> BookFileMetadata(first, author)
+            author != null || ownTitle != null -> BookFileMetadata(title, author)
+            first.all { it.isDigit() } -> BookFileMetadata(second, null)
+            else -> BookFileMetadata(second, first)
+        }
+    }
+
+    private val NAME_SEPARATOR = Regex("""\s+[-–—]\s+""")
+
+    /** An audiobook's album is the book; its track title is often only a chapter. */
+    private fun readAudio(file: File): BookFileMetadata {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+
+            fun tag(vararg keys: Int): String? =
+                keys.asSequence().firstNotNullOfOrNull { key -> retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            BookFileMetadata(
+                title = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM, MediaMetadataRetriever.METADATA_KEY_TITLE),
+                author =
+                    tag(
+                        MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST,
+                        MediaMetadataRetriever.METADATA_KEY_ARTIST,
+                        MediaMetadataRetriever.METADATA_KEY_AUTHOR,
+                    ),
+            )
+        } finally {
+            retriever.release()
+        }
+    }
 
     private fun readEpub(file: File): BookFileMetadata {
         ZipFile(file).use { zip ->

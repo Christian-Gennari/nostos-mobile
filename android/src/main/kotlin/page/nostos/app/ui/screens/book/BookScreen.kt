@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
+import page.nostos.app.ui.capture.uploadingLabel
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
@@ -98,6 +99,8 @@ import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.PendingBook
+import page.nostos.shared.repository.PendingBookState
 import page.nostos.shared.repository.PlacedState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.parseAudioSeconds
@@ -284,6 +287,14 @@ fun BookScreen(
                 actions = actions,
             )
         }
+        if (state.addEditionOpen && book != null) {
+            AddEditionSheet(
+                bookTitle = book.title,
+                busy = state.addingEdition,
+                canLink = state.supportsEditionsWrite,
+                actions = actions,
+            )
+        }
         if (state.editions != null && book != null) {
             BookEditionsSheet(
                 state = state.editions,
@@ -466,7 +477,7 @@ private fun BookTopBar(
                                 },
                             )
                         }
-                        if (book.type != BookType.Physical) {
+                        if (book.type != BookType.Physical && state.canChooseFile) {
                             val replace = book.hasFile
                             NostosMenuItem(
                                 text =
@@ -736,6 +747,13 @@ private fun BookHeader(
         BookFileUploadBlock(
             upload = state.fileUpload,
             onRetry = actions.onRetryReplaceFile,
+            // Without an action above it, the upload takes the action's place.
+            modifier =
+                if (state.primaryAction == BookPrimaryAction.None) {
+                    Modifier.padding(top = NostosSpacing.medium)
+                } else {
+                    Modifier
+                },
         )
         BookStatusSection(
             state = state,
@@ -806,6 +824,8 @@ private fun BookAction(
     val haptics = rememberNostosHaptics()
     // A paper book has no file to read, so the page stepper is its only action.
     if (book.type == BookType.Physical && state.primaryAction == BookPrimaryAction.None) return
+    // The upload right below says where the file is.
+    if (state.primaryAction == BookPrimaryAction.None && state.fileUpload?.isActive == true) return
     val startDownload = {
         haptics.confirmAction()
         downloadActions.onDownload()
@@ -1171,11 +1191,20 @@ private fun BookAboutAndDetails(
             detail.editions.forEachIndexed { index, edition ->
                 EditionRow(
                     edition = edition,
+                    upload = state.editionUploads[edition.id],
                     showTitle = edition.title != book.title,
                     onClick = { onOpenBook(edition.id) },
                 )
                 if (index < detail.editions.lastIndex) LineDivider()
             }
+        }
+        if (state.supportsAddEdition) {
+            NostosListAction(
+                text = stringResource(R.string.book_add_edition),
+                painter = painterResource(R.drawable.ic_plus),
+                onClick = actions.onOpenAddEdition,
+                modifier = Modifier.padding(top = NostosSpacing.small).testTag("book-add-edition"),
+            )
         }
         BookDetails(state = state, detail = detail)
     }
@@ -1313,6 +1342,7 @@ private fun displayFormat(format: String?): String? {
 @Composable
 private fun EditionRow(
     edition: BookSummary,
+    upload: PendingBook?,
     showTitle: Boolean,
     onClick: () -> Unit,
 ) {
@@ -1378,6 +1408,20 @@ private fun EditionRow(
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
                     color = colors.lightText,
+                )
+            }
+            if (upload != null) {
+                val failed = upload.state == PendingBookState.Failed
+                Text(
+                    text =
+                        when (upload.state) {
+                            PendingBookState.Uploading -> uploadingLabel(upload)
+                            PendingBookState.Failed -> stringResource(R.string.capture_pending_failed)
+                            else -> stringResource(R.string.capture_pending_upload_queued)
+                        },
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = NostosType.detailMuted,
+                    color = if (failed) colors.error else colors.muted,
                 )
             }
         }

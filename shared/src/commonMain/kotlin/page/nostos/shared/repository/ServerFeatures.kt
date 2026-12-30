@@ -46,6 +46,9 @@ class ServerFeatures(
         /** The paired server has the Discover reading table routes. */
         const val DISCOVER = "discover"
 
+        /** The paired server can create a book as another edition of one it has. */
+        const val ADD_EDITION = "add_edition"
+
         /** Parses the comma-separated sorted feature list stored on the account row. */
         fun parse(features: String?): Set<String> =
             features

@@ -35,6 +35,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
+import page.nostos.app.data.BOOK_FILE_TYPES
 import page.nostos.app.data.LibraryView
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
@@ -583,11 +584,11 @@ class LibraryActionsUiTest {
         composeRule.onNodeWithText(strings.getString(R.string.library_add_scan_isbn)).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("paper", "scan"), calls)
-        assertTrue("application/epub+zip" in LIBRARY_OPEN_DOCUMENT_TYPES)
-        assertTrue("application/pdf" in LIBRARY_OPEN_DOCUMENT_TYPES)
-        assertTrue("audio/mpeg" in LIBRARY_OPEN_DOCUMENT_TYPES)
-        assertTrue("audio/mp4" in LIBRARY_OPEN_DOCUMENT_TYPES)
-        assertTrue("audio/m4b" in LIBRARY_OPEN_DOCUMENT_TYPES)
+        assertTrue("application/epub+zip" in BOOK_FILE_TYPES)
+        assertTrue("application/pdf" in BOOK_FILE_TYPES)
+        assertTrue("audio/mpeg" in BOOK_FILE_TYPES)
+        assertTrue("audio/mp4" in BOOK_FILE_TYPES)
+        assertTrue("audio/m4b" in BOOK_FILE_TYPES)
     }
 
     @Test

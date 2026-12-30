@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
@@ -40,6 +41,8 @@ import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.LibraryWriteKind
+import page.nostos.shared.repository.PendingBook
+import page.nostos.shared.repository.PendingBookState
 import page.nostos.shared.repository.ReadingStatus
 
 @RunWith(RobolectricTestRunner::class)
@@ -296,5 +299,89 @@ class BookPageScreenshotsTest {
         )
         captureRoot("book-failure-notice-light.png", ThemeMode.Light)
         captureRoot("book-failure-notice-dark.png", ThemeMode.Dark)
+    }
+
+    /** What an audiobook looks like on the page of the book it was added to, and on its own page. */
+    @Test
+    fun addEditionScreenshots() {
+        val base = state(primaryAction = BookPrimaryAction.Read)
+        val open = base.copy(addEditionOpen = true)
+        val upload =
+            PendingBook(
+                localId = "local",
+                title = "Middlemarch",
+                fileName = "middlemarch.m4b",
+                totalBytes = 100,
+                bytesSent = 42,
+                state = PendingBookState.Uploading,
+            )
+        val alone = base.copy(detail = base.detail!!.copy(editions = emptyList()))
+        val audioDetail =
+            SampleData.detailFor(SampleData.MIDDLEMARCH_AUDIO_ID)!!.let { detail ->
+                detail.copy(book = detail.book.copy(hasFile = false, tracks = emptyList()))
+            }
+        val ownPage = state(detail = audioDetail, primaryAction = BookPrimaryAction.None)
+        var screenState by mutableStateOf(alone)
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme) {
+                BookScreen(
+                    state = screenState,
+                    onBack = {},
+                    onRetry = {},
+                    onDownload = {},
+                    onRead = {},
+                    onOpenBook = {},
+                )
+            }
+        }
+        for ((name, mode) in listOf("light" to ThemeMode.Light, "dark" to ThemeMode.Dark)) {
+            composeRule.runOnIdle { screenState = alone }
+            composeRule.onNodeWithTag("book-add-edition").performScrollTo()
+            captureRoot("book-add-edition-single-$name.png", mode)
+            composeRule.runOnIdle {
+                screenState = base.copy(editionUploads = mapOf(SampleData.MIDDLEMARCH_AUDIO_ID to upload))
+            }
+            composeRule.onNodeWithTag("book-add-edition").performScrollTo()
+            captureRoot("book-add-edition-uploading-$name.png", mode)
+            composeRule.runOnIdle { screenState = open }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("add-edition-sheet").captureRoboImage("screenshots/book-add-edition-sheet-$name.png")
+            composeRule.runOnIdle { screenState = ownPage.copy(fileUpload = upload) }
+            captureRoot("book-first-upload-$name.png", mode)
+        }
+    }
+
+    @Test
+    fun finishingUploadLightScreenshot() = captureFinishingUpload("light", ThemeMode.Light)
+
+    @Test
+    fun finishingUploadDarkScreenshot() = captureFinishingUpload("dark", ThemeMode.Dark)
+
+    private fun captureFinishingUpload(
+        name: String,
+        mode: ThemeMode,
+    ) {
+        val detail = SampleData.detailFor(SampleData.MIDDLEMARCH_AUDIO_ID)!!
+        val upload =
+            PendingBook(
+                localId = "local",
+                title = "Middlemarch",
+                fileName = "middlemarch.m4b",
+                totalBytes = 100,
+                bytesSent = 100,
+                state = PendingBookState.Uploading,
+            )
+        theme = mode
+        // The bar without a percentage never comes to rest, so the clock is moved by hand.
+        composeRule.mainClock.autoAdvance = false
+        setScreen(
+            state(
+                detail = detail.copy(book = detail.book.copy(hasFile = false, tracks = emptyList())),
+                primaryAction = BookPrimaryAction.None,
+            ).copy(fileUpload = upload),
+        )
+        composeRule.mainClock.advanceTimeBy(600)
+        composeRule.onNodeWithText("Finishing on the server…").assertIsDisplayed()
+        composeRule.onRoot().captureRoboImage("screenshots/book-first-upload-finishing-$name.png")
     }
 }

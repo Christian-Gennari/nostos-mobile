@@ -35,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,11 +57,14 @@ import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
 import page.nostos.app.AppLaunchTarget
 import page.nostos.app.LaunchState
+import page.nostos.app.R
 import page.nostos.app.ReconnectReason
+import page.nostos.app.data.BOOK_FILE_TYPES
 import page.nostos.app.data.NOSTOS_CLOUD_ACCOUNT_URL
 import page.nostos.app.data.isNostosCloudOrigin
 import page.nostos.app.data.saveLocalCoverJpeg
 import page.nostos.app.data.stageBookFile
+import page.nostos.app.navigation.AddFileBookRoute
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.BooksRootView
 import page.nostos.app.navigation.CaptureRoute
@@ -89,6 +94,7 @@ import page.nostos.app.ui.assistant.AskNostosAvailability
 import page.nostos.app.ui.assistant.AskNostosContext
 import page.nostos.app.ui.assistant.AskNostosHost
 import page.nostos.app.ui.assistant.AskNostosViewModel
+import page.nostos.app.ui.capture.AddFileBookHost
 import page.nostos.app.ui.capture.CaptureHost
 import page.nostos.app.ui.capture.CaptureMode
 import page.nostos.app.ui.components.AccountDockProfile
@@ -822,7 +828,9 @@ private fun AppNavHost(
                                                 onDismissCollectionMove = viewModel::dismissCollectionMove,
                                                 onSelectCollectionMove = viewModel::confirmMoveCollection,
                                                 onDismissCollectionError = viewModel::dismissCollectionError,
-                                                onChooseFile = { uri -> viewModel.addChosenFile(uri.toString()) },
+                                                onChooseFile = { uri ->
+                                                    navController.navigate(AddFileBookRoute(uri.toString()))
+                                                },
                                                 onCreatePaperBook = {
                                                     navController.navigate(
                                                         CaptureRoute(initialMode = CaptureMode.Book.name),
@@ -837,7 +845,6 @@ private fun AppNavHost(
                                                     )
                                                 },
                                                 onDismissFailure = viewModel::dismissFailure,
-                                                onDismissFileAddFailure = viewModel::dismissFileAddFailure,
                                                 onDismissDialog = viewModel::dismissDialog,
                                                 onConfirmDialog = viewModel::confirmDialog,
                                                 modifier = paneModifier,
@@ -1073,6 +1080,22 @@ private fun AppNavHost(
                                 )
                             }
 
+                            composable<AddFileBookRoute> { entry ->
+                                val route = entry.toRoute<AddFileBookRoute>()
+                                AddFileBookHost(
+                                    container = container,
+                                    uri = route.uri.toUri(),
+                                    title = stringResource(R.string.add_file_title),
+                                    onBack = { navController.popBackStack() },
+                                    // The new book's page shows its upload.
+                                    onAdded = { bookId ->
+                                        navController.navigate(BookRoute(bookId)) {
+                                            popUpTo<AddFileBookRoute> { inclusive = true }
+                                        }
+                                    },
+                                )
+                            }
+
                             composable<CaptureRoute> { entry ->
                                 val route = entry.toRoute<CaptureRoute>()
                                 CaptureHost(
@@ -1087,9 +1110,10 @@ private fun AppNavHost(
                                     initialPage = route.initialPage,
                                     initialMode = route.initialMode,
                                     openScanner = route.openScanner,
+                                    editionOfBookId = route.editionOfBookId,
                                     onBack = { navController.popBackStack() },
                                     onSaved =
-                                        if (route.acquireEntryId != null) {
+                                        if (route.acquireEntryId != null || route.editionOfBookId != null) {
                                             { navController.popBackStack() }
                                         } else {
                                             {}
@@ -1743,8 +1767,31 @@ private fun BookDestination(
                 }
             }
         }
+    val editionFilePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) viewModel.addFileEdition(uri.toString())
+        }
     LaunchedEffect(state.deleted) {
         if (state.deleted) onBack()
+    }
+    // A book added on this phone gets the server's id once it is created there.
+    LaunchedEffect(state.serverBookId) {
+        state.serverBookId?.let(onSwitchEdition)
+    }
+    val addPaperEdition = { scan: Boolean ->
+        viewModel.closeAddEdition()
+        state.detail?.book?.let { book ->
+            navController.navigate(
+                CaptureRoute(
+                    bookTitle = book.title,
+                    bookAuthor = book.author,
+                    initialMode = CaptureMode.Book.name,
+                    openScanner = scan,
+                    editionOfBookId = book.id,
+                ),
+            ) { launchSingleTop = true }
+        }
+        Unit
     }
     val pageActions =
         BookPageUiActions(
@@ -1788,6 +1835,15 @@ private fun BookDestination(
             onConfirmLinkEdition = viewModel::confirmLinkEdition,
             onConfirmUnlinkEdition = viewModel::confirmUnlinkEdition,
             onDismissEditionsFailure = viewModel::dismissEditionsFailure,
+            onOpenAddEdition = viewModel::openAddEdition,
+            onCloseAddEdition = viewModel::closeAddEdition,
+            onPickEditionFile = { editionFilePicker.launch(BOOK_FILE_TYPES) },
+            onAddPaperEdition = { addPaperEdition(false) },
+            onScanEdition = { addPaperEdition(true) },
+            onLinkLibraryEdition = {
+                viewModel.closeAddEdition()
+                viewModel.openEditions()
+            },
             onRequestDelete = viewModel::requestDeleteBook,
             onDismissDelete = viewModel::dismissDeleteConfirm,
             onConfirmDelete = viewModel::confirmDeleteBook,

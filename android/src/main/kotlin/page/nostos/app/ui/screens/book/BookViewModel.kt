@@ -38,6 +38,7 @@ import page.nostos.shared.repository.LocalFileFailureReasons
 import page.nostos.shared.repository.LocalFileInfo
 import page.nostos.shared.repository.LocalFileState
 import page.nostos.shared.repository.PendingBook
+import page.nostos.shared.repository.PendingBookState
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.Topic
@@ -94,6 +95,12 @@ data class BookUiState(
     val collections: List<Collection> = emptyList(),
     val libraryBooks: List<BookSummary> = emptyList(),
     val fileUpload: PendingBook? = null,
+    /** Unfinished uploads of this book's editions, by edition id. */
+    val editionUploads: Map<String, PendingBook> = emptyMap(),
+    /** The id this book got on the server, once a book added on this phone exists there. */
+    val serverBookId: String? = null,
+    val addEditionOpen: Boolean = false,
+    val addingEdition: Boolean = false,
     val pendingReset: Boolean = false,
     val finishPrompt: FinishEditionsPrompt? = null,
     val reviewEditor: ReviewEditorState? = null,
@@ -112,6 +119,14 @@ data class BookUiState(
     val supportsCoverWrite: Boolean get() = ServerFeatures.COVER_WRITE in features
     val supportsCollectionsWrite: Boolean get() = ServerFeatures.COLLECTIONS_WRITE in features
     val supportsEditionsWrite: Boolean get() = ServerFeatures.EDITIONS_WRITE in features
+    val supportsAddEdition: Boolean get() = ServerFeatures.ADD_EDITION in features
+
+    /** The first upload carries the book's own file, so no second one is offered next to it. */
+    val canChooseFile: Boolean
+        get() {
+            val upload = fileUpload?.takeIf { it.isActive } ?: return true
+            return upload.state == PendingBookState.Failed && upload.serverBookId != null
+        }
     val paperPage: Int? get() = readPaperPage(detail?.book?.location)
     val paperPageCount: Int? get() = detail?.book?.pageCount?.takeIf { it > 0 }
 
@@ -135,6 +150,8 @@ private data class LocalUi(
     val reviewEditor: ReviewEditorState? = null,
     val edit: BookEditUi? = null,
     val editions: BookEditionsUi? = null,
+    val addEditionOpen: Boolean = false,
+    val addingEdition: Boolean = false,
     val deleteConfirm: Boolean = false,
     val coverRemoveConfirm: Boolean = false,
     val replaceFileConfirm: Boolean = false,
@@ -180,6 +197,8 @@ class BookViewModel(
     private data class Extras(
         val fileUpload: PendingBook?,
         val comments: NotesUiState,
+        val serverBookId: String? = null,
+        val uploads: Map<String, PendingBook> = emptyMap(),
     )
 
     private data class Base(
@@ -252,7 +271,9 @@ class BookViewModel(
                 combine(
                     actions.observeFileUpload(bookId),
                     notesEditor?.state ?: flowOf(NotesUiState()),
-                ) { upload, comments -> Extras(upload, comments) }
+                    actions.observeServerBookId(bookId),
+                    actions.observeUploads(),
+                ) { upload, comments, serverBookId, uploads -> Extras(upload, comments, serverBookId, uploads) }
                     .catch { failure ->
                         if (failure is CancellationException) throw failure
                         error.value = true
@@ -317,6 +338,8 @@ class BookViewModel(
             reviewEditor = base.ui.reviewEditor,
             edit = base.ui.edit,
             editions = base.ui.editions,
+            addEditionOpen = base.ui.addEditionOpen,
+            addingEdition = base.ui.addingEdition,
             deleteConfirm = base.ui.deleteConfirm,
             coverRemoveConfirm = base.ui.coverRemoveConfirm,
             replaceFileConfirm = base.ui.replaceFileConfirm,
@@ -337,6 +360,11 @@ class BookViewModel(
             collections = inputs.collections,
             libraryBooks = inputs.libraryBooks,
             fileUpload = extras.fileUpload,
+            serverBookId = extras.serverBookId,
+            // The page is about to move to the server's id; the old one is not a missing book.
+            missing = state.missing && extras.serverBookId == null,
+            editionUploads =
+                extras.uploads.filterKeys { id -> state.detail?.editions?.any { it.id == id } == true },
             noteEditing = extras.comments.editing,
             noteUndo = extras.comments.undo,
         )
@@ -787,6 +815,31 @@ class BookViewModel(
 
     // --- Editions ---
 
+    fun openAddEdition() {
+        if (currentBook() != null) local.update { it.copy(addEditionOpen = true) }
+    }
+
+    fun closeAddEdition() {
+        local.update { it.copy(addEditionOpen = false) }
+    }
+
+    /** Copies the chosen file and adds it; the new edition then shows its own upload. */
+    fun addFileEdition(uriText: String) {
+        val book = currentBook() ?: return
+        if (local.value.addingEdition) return
+        local.update { it.copy(addingEdition = true, localError = null) }
+        viewModelScope.launch {
+            val added = actions.addFileEdition(book, uriText)
+            local.update {
+                it.copy(
+                    addingEdition = false,
+                    addEditionOpen = false,
+                    localError = if (added) it.localError else BookLocalError.EditionFileFailed,
+                )
+            }
+        }
+    }
+
     fun openEditions() {
         val book = currentBook() ?: return
         local.update { it.copy(editions = BookEditionsUi(suggestionsLoading = true)) }
@@ -1102,8 +1155,8 @@ class BookViewModel(
     }
 
     fun retryReplaceFile() {
-        val book = currentBook() ?: return
-        actions.retryReplaceFile(book.id)
+        val upload = extras.value.fileUpload ?: return
+        actions.retryReplaceFile(upload.localId)
     }
 
     fun dismissLocalError() {

@@ -14,23 +14,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import page.nostos.app.R
+import page.nostos.app.data.BOOK_FILE_TYPES
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosTopBarIconButton
-
-/** The file types the book upload accepts: EPUB, PDF and the audio formats it plays. */
-internal val LIBRARY_OPEN_DOCUMENT_TYPES =
-    arrayOf(
-        "application/epub+zip",
-        "application/pdf",
-        "audio/mpeg",
-        "audio/mp4",
-        "audio/x-m4a",
-        "audio/m4a",
-        "audio/x-m4b",
-        "audio/m4b",
-        "application/octet-stream",
-    )
 
 /** The Library top bar's "+" menu: choose a file, add a paper book or scan an ISBN. */
 @Composable
@@ -60,7 +47,7 @@ internal fun LibraryAddBookMenu(
                 text = stringResource(R.string.library_add_choose_file),
                 onClick = {
                     menuOpen = false
-                    picker.launch(LIBRARY_OPEN_DOCUMENT_TYPES)
+                    picker.launch(BOOK_FILE_TYPES)
                 },
                 modifier = Modifier.testTag("library-add-choose-file"),
             )

@@ -631,7 +631,7 @@ class DiscoverRepositoryTest {
                     .addMigrations(*CaptureDatabase.MIGRATIONS)
                     .build()
             try {
-                assertEquals(6, CaptureDatabase.VERSION)
+                assertEquals(7, CaptureDatabase.VERSION)
                 val item = assertNotNull(migrated.readingListDao().get("local-1"))
                 assertEquals("Old Wish", item.title)
                 assertEquals("Ada Author", item.author)

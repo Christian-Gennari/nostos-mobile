@@ -52,9 +52,9 @@ A change to any of them changes the library revision and page ETag.
 The paired phone protocol adds these features, in order, after the existing
 ones: `book_edit`, `book_delete`, `cover_write`, `collections_write`,
 `editions_write`, `topics_write`, `topic_kinds_write`, `reading_list_link`,
-`assistant_voice`, `writings`, `isbn_lookup` and `discover`. The app does not require them to pair; it
-reads the stored feature list and refuses to queue an edit the server does not
-advertise.
+`assistant_voice`, `writings`, `isbn_lookup`, `discover` and `add_edition`. The
+app does not require them to pair; it reads the stored feature list and refuses
+to queue an edit the server does not advertise.
 
 All write bodies are snake_case JSON. An absent or null PATCH/PUT field means
 no change; the web clearing rules apply (`rating` 0 clears, an empty string
@@ -211,6 +211,23 @@ when the reader or the companion bar closes. Matching the page and the audio
 uses this map, so both need a synced text. Without the feature the readers do
 not offer the paired audiobook.
 
+## Adding books and editions
+
+`POST /books` creates a book from the phone. `add_edition` adds three optional
+fields to its body:
+
+- `client_id`: the phone's id for the book. The same id gives the same book
+  again, so a request whose answer was lost does not add it twice.
+- `file_attached`: true when a file follows. The server then answers with an
+  existing book only when that book has the same type and no file yet.
+- `edition_of`: the id of a book in the library. The new book joins its work;
+  an unknown id answers 404.
+
+`POST /books/{id}/file/uploads/{upload}/complete` checks and stores the whole
+file before it answers, which takes a while for a long audiobook. The server
+finishes that work when the phone disconnects and gives the same answer to a
+repeated request.
+
 ## ISBN lookup
 
 `isbn_lookup` adds `GET /books/lookup/{isbn}`. It answers 200 with the web
@@ -269,7 +286,7 @@ more, and the fields that belong to it are ignored.
 
 The last page, opened books, preferences and the outbound `PREFERENCES`,
 `DISMISS`, `RESTORE` and `RESET` rows live in `CaptureDatabase`
-(`nostos-capture.db`, schema version 6; migration 5→6 adds `discover_books`).
+(`nostos-capture.db`, since schema version 6).
 The screens read only the local database, so the last page and every opened
 book are there offline. Dismissing a pick removes it from the cached page and
 queues its key; preference changes merge into one pending patch; reset clears

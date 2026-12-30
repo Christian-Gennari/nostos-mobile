@@ -68,6 +68,14 @@ data class CaptureRoute(
     val initialPage: String? = null,
     val initialMode: String? = null,
     val openScanner: Boolean = false,
+    /** Set when the new book is another edition of this one. */
+    val editionOfBookId: String? = null,
+)
+
+/** Adds the book file at [uri], after a look at its title and author. */
+@Serializable
+data class AddFileBookRoute(
+    val uri: String,
 )
 
 @Serializable

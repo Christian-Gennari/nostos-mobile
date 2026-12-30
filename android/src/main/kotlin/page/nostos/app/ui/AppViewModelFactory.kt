@@ -1,6 +1,6 @@
 package page.nostos.app.ui
 
-import androidx.core.net.toUri
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -8,17 +8,14 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
-import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.NetworkStatus
-import page.nostos.app.data.displayNameOf
 import page.nostos.app.data.localCoverFile
-import page.nostos.app.data.stageSharedFile
+import page.nostos.app.data.prepareBookFile
 import page.nostos.app.navigation.BookRoute
 import page.nostos.app.navigation.DiscoverBookRoute
 import page.nostos.app.player.AudioPlayerViewModel
+import page.nostos.app.ui.capture.AddFileBookViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.discover.DiscoverBookViewModel
 import page.nostos.app.ui.discover.DiscoverViewModel
@@ -42,7 +39,6 @@ import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ServerFeatures
 import java.io.File
-import java.io.IOException
 
 /** One hand-wired factory; ViewModels take explicit, testable dependencies. */
 class AppViewModelFactory(
@@ -61,6 +57,7 @@ class AppViewModelFactory(
     private val captureInitialPage: String? = null,
     private val captureInitialMode: String? = null,
     private val captureOpenScanner: Boolean = false,
+    private val captureEditionOf: String? = null,
 ) : ViewModelProvider.Factory {
     private fun notesViewModel(
         savedState: SavedStateHandle,
@@ -275,7 +272,6 @@ class AppViewModelFactory(
                             container.bookEditRepository.updateCollection(id, name, parentId)
                         },
                         deleteCollection = { id -> container.bookEditRepository.deleteCollection(id) },
-                        addFileBook = { uriText -> addFileBook(container, uriText) },
                         observeFailures = { container.bookEditRepository.observeFailures() },
                         resolveFailureName = { failure ->
                             when (failure.kind) {
@@ -349,6 +345,9 @@ class AppViewModelFactory(
                             startReplaceFile = { id, staged -> container.startBookFileReplace(id, staged) },
                             retryReplaceFile = { id -> container.retryBookUpload(id) },
                             observeFileUpload = { id -> container.observeBookFileUpload(id) },
+                            observeServerBookId = { id -> container.captureRepository.observeServerBookId(id) },
+                            observeUploads = { container.captureRepository.observeActiveUploads() },
+                            addFileEdition = { book, uri -> container.addFileEdition(book, uri) },
                             lookupIsbn = { isbn -> container.isbnLookup.lookup(isbn) },
                         )
                     BookViewModel(
@@ -599,6 +598,7 @@ class AppViewModelFactory(
                                     publisher = draft.publisher,
                                     publishedDate = draft.publishedDate,
                                     pageCount = draft.pageCount,
+                                    editionOf = captureEditionOf,
                                 )
                             }
                         },
@@ -650,6 +650,7 @@ class AppViewModelFactory(
                         initialPage = captureInitialPage,
                         initialMode = captureInitialMode,
                         openScannerOnStart = captureOpenScanner,
+                        forEdition = captureEditionOf != null,
                     )
                 }
 
@@ -698,56 +699,26 @@ class AppViewModelFactory(
         @Suppress("UNCHECKED_CAST")
         return viewModel as T
     }
-
-    /** False when the file cannot be read, is not a book, or cannot be stored. */
-    private suspend fun addFileBook(
-        container: AppContainer,
-        uriText: String,
-    ): Boolean {
-        val context = container.applicationContext
-        val uri = uriText.toUri()
-        val staged =
-            withContext(Dispatchers.IO) {
-                try {
-                    stageSharedFile(context, uri, displayNameOf(context.contentResolver, uri))
-                } catch (_: IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
-            } ?: return false
-        val metadata =
-            withContext(Dispatchers.IO) {
-                BookMetadataReader.read(File(staged.stagingPath), staged.kind)
-            }
-        val title =
-            metadata.title?.takeIf { it.isNotBlank() } ?: BookMetadataReader.titleFromFileName(staged.fileName)
-        val author = metadata.author?.takeIf { it.isNotBlank() }
-        val localId =
-            runCatching {
-                container.runInAppScope {
-                    container.captureRepository.addSharedFileBook(
-                        title = title,
-                        author = author,
-                        format = staged.kind.format,
-                        mediaType = staged.kind.mediaType,
-                        localFilePath = staged.stagingPath,
-                        fileName = staged.fileName,
-                        contentType = staged.kind.contentType,
-                        totalBytes = staged.totalBytes,
-                        sha256 = staged.sha256,
-                    )
-                }
-            }.getOrNull()
-        if (localId == null) {
-            withContext(Dispatchers.IO) { File(staged.stagingPath).delete() }
-            return false
-        }
-        container.enqueueBookUpload(localId)
-        container.requestCaptureSync()
-        return true
-    }
 }
+
+/** Copies one book file and adds it to the library, or to the editions of a book. */
+fun addFileBookViewModelFactory(
+    container: AppContainer,
+    uri: Uri,
+    displayName: String?,
+    mimeType: String?,
+): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer {
+            AddFileBookViewModel(
+                prepare = { prepareBookFile(container.applicationContext, uri, displayName, mimeType) },
+                observeBooks = { container.libraryRepository.observeLibrary() },
+                observeCanAddEdition = { container.serverFeatures.observeSupports(ServerFeatures.ADD_EDITION) },
+                add = container::addFileBook,
+                discard = { file -> File(file.staged.stagingPath).delete() },
+            )
+        }
+    }
 
 /** The page of one suggested book, addressed by the route's title and author. */
 fun discoverBookViewModelFactory(

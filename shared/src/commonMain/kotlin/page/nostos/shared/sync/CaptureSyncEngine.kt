@@ -80,6 +80,9 @@ class CaptureSyncEngine(
 ) {
     private val mutex = Mutex()
 
+    /** Held for a whole file transfer, so notes and lists keep syncing during a long upload. */
+    private val uploadMutex = Mutex()
+
     /** Creates queued books and syncs the To read list. */
     suspend fun syncAll(api: NostosApi): CaptureSyncOutcome = mutex.withLock { syncAllLocked(api) }
 
@@ -148,7 +151,7 @@ class CaptureSyncEngine(
         localId: String,
         api: NostosApi,
     ): CaptureSyncOutcome =
-        mutex.withLock {
+        uploadMutex.withLock {
             val outcome = uploadPendingBookLocked(localId, api)
             CaptureSyncOutcome(
                 createdBooks = if (outcome == CaptureStepOutcome.Done) 1 else 0,
@@ -235,6 +238,11 @@ class CaptureSyncEngine(
     ): BookCreation {
         val entity = captureDb.pendingBookDao().get(localId) ?: return BookCreation.Gone
         if (entity.serverBookId != null) return BookCreation.Done(entity)
+        val editionOf =
+            when (val target = editionTargetLocked(entity, api)) {
+                is EditionTarget.Ready -> target.bookId
+                is EditionTarget.Waiting -> return BookCreation.Retry(target.error)
+            }
         val request =
             CreateBookRequest(
                 title = entity.title,
@@ -252,6 +260,9 @@ class CaptureSyncEngine(
                 volume = entity.volume,
                 narrator = entity.narrator,
                 pageCount = entity.pageCount,
+                fileAttached = (entity.localFilePath != null).takeIf { it },
+                editionOf = editionOf,
+                clientId = localId,
             )
         val response =
             try {
@@ -269,6 +280,36 @@ class CaptureSyncEngine(
         }
         val updated = applyBookCreated(entity, response.id, response.book)
         return BookCreation.Done(updated)
+    }
+
+    private sealed interface EditionTarget {
+        /** The server's id to send, or null for a book that stands alone. */
+        data class Ready(
+            val bookId: String?,
+        ) : EditionTarget
+
+        data class Waiting(
+            val error: NostosError,
+        ) : EditionTarget
+    }
+
+    /**
+     * The book [entity] is another edition of, created first when it was added on
+     * this phone too. A target the server refused leaves the book on its own.
+     */
+    private suspend fun editionTargetLocked(
+        entity: PendingBookUploadEntity,
+        api: NostosApi,
+    ): EditionTarget {
+        val target = entity.editionOfBookId?.takeIf { it != entity.localId } ?: return EditionTarget.Ready(null)
+        val pending = captureDb.pendingBookDao().get(target) ?: return EditionTarget.Ready(target)
+        if (pending.serverBookId != null) return EditionTarget.Ready(pending.serverBookId)
+        if (pending.state == PendingBookStates.FAILED) return EditionTarget.Ready(null)
+        return when (val created = ensureBookCreatedLocked(target, api)) {
+            is BookCreation.Done -> EditionTarget.Ready(created.entity.serverBookId)
+            is BookCreation.Retry -> EditionTarget.Waiting(created.error)
+            BookCreation.Failed, BookCreation.Gone -> EditionTarget.Ready(null)
+        }
     }
 
     /**
@@ -295,8 +336,12 @@ class CaptureSyncEngine(
                 error = null,
                 updatedAtMillis = now,
             )
+        val queuedEditions = captureDb.pendingBookDao().editionsOf(localId)
         captureDb.writeTransaction {
             captureDb.pendingBookDao().upsert(updated)
+            for (edition in queuedEditions) {
+                captureDb.pendingBookDao().upsert(edition.copy(editionOfBookId = serverBookId))
+            }
             val state = captureDb.captureStateDao().get(INBOX_BOOK_KEY)
             if (state == localId) {
                 captureDb.captureStateDao().put(CaptureStateEntity(INBOX_BOOK_KEY, serverBookId))
@@ -395,6 +440,11 @@ class CaptureSyncEngine(
                     mainDb.localFileDao().delete(localId)
                 }
             }
+            val workId = mainDb.bookDao().get(serverBookId)?.workId
+            for (edition in queuedEditions) {
+                val row = mainDb.bookDao().get(edition.localId) ?: continue
+                if (workId != null) mainDb.bookDao().upsert(row.copy(workId = workId))
+            }
         }
         return updated
     }
@@ -439,7 +489,7 @@ class CaptureSyncEngine(
         if (initial.state == PendingBookStates.DONE) return CaptureStepOutcome.Done
         if (initial.state == PendingBookStates.FAILED) return CaptureStepOutcome.Failed
         val created =
-            when (val result = ensureBookCreatedLocked(localId, api)) {
+            when (val result = mutex.withLock { ensureBookCreatedLocked(localId, api) }) {
                 is BookCreation.Done -> result.entity
                 is BookCreation.Retry -> return CaptureStepOutcome.Retry
                 BookCreation.Failed -> return CaptureStepOutcome.Failed
@@ -598,6 +648,13 @@ class CaptureSyncEngine(
                     updatedAtMillis = clock.nowMillis(),
                 ),
             )
+        // The page can offer the file at once, before the next library sync.
+        mainDb.writeTransaction {
+            val book = mainDb.bookDao().get(serverBookId)
+            if (book != null) {
+                mainDb.bookDao().upsert(book.copy(hasFile = true, format = current.format ?: book.format))
+            }
+        }
         current.localFilePath?.let { deleteFilePath(it) }
         return CaptureStepOutcome.Done
     }
