@@ -115,19 +115,12 @@ object NostosSizes {
     const val COVER_ASPECT = 2f / 3f
     val coverCorner = 6.dp
     val coverElevation = 3.dp
-    val coverPlaceholderPadding = 6.dp
     val coverCompactWidth = 64.dp
-    val coverNarrowWidth = 80.dp
-    val coverNarrowPadding = 5.dp
-    val coverTitleMinFontSize = 4.sp
-    val coverTitleMaxFontSize = 14.sp
-    val coverNarrowTitleMaxFontSize = 11.sp
-    val coverAuthorMinFontSize = 6.sp
-    val coverAuthorMaxFontSize = 11.sp
-    val coverNarrowAuthorMaxFontSize = 9.sp
-    val coverMonogramMinFontSize = 8.sp
-    val coverMonogramMaxFontSize = 18.sp
-    val coverFontStep = 1.sp
+
+    /** Below this a generated cover shows one letter; below the next, no author. */
+    val coverMonogramMaxWidth = 72.dp
+    val coverAuthorMinWidth = 84.dp
+    val coverAuthorMinSize = 10.dp
     val homeCoverWidth = 92.dp
     val rowCoverWidth = 40.dp
     val suggestionCoverWidth = 28.dp

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -66,6 +67,7 @@ class CoilCoverImageProvider(
         coverVersion: String,
         widthPx: Int,
         contentDescription: String?,
+        onUnavailable: () -> Unit,
         modifier: Modifier,
     ) {
         val fadeMillis = if (LocalReducedMotion.current) 0 else COVER_FADE_MILLIS
@@ -88,6 +90,7 @@ class CoilCoverImageProvider(
                 Box(modifier = modifier) {
                     AsyncImage(
                         model = localRequest,
+                        onError = { onUnavailable() },
                         contentDescription = contentDescription,
                         imageLoader = imageLoader,
                         modifier = Modifier.fillMaxSize(),
@@ -97,7 +100,11 @@ class CoilCoverImageProvider(
                 return
             }
         }
-        val origin = originProvider() ?: return
+        val origin = originProvider()
+        if (origin == null) {
+            LaunchedEffect(Unit) { onUnavailable() }
+            return
+        }
         val request =
             remember(bookId, coverVersion, requestWidth, origin, fadeMillis, key) {
                 ImageRequest
@@ -134,6 +141,7 @@ class CoilCoverImageProvider(
             }
             AsyncImage(
                 model = request,
+                onError = { onUnavailable() },
                 contentDescription = contentDescription,
                 imageLoader = imageLoader,
                 modifier = Modifier.fillMaxSize(),
@@ -148,14 +156,23 @@ class CoilCoverImageProvider(
         cacheKey: String,
         widthPx: Int,
         contentDescription: String?,
+        onUnavailable: () -> Unit,
         modifier: Modifier,
     ) {
-        val origin = originProvider() ?: return
+        val origin = originProvider()
+        if (origin == null) {
+            LaunchedEffect(Unit) { onUnavailable() }
+            return
+        }
         val requestWidth = coverRequestWidth(widthPx)
         val url =
             remember(path, origin, requestWidth) {
                 coverUrlFromPath(origin, path, requestWidth)
-            } ?: return
+            }
+        if (url == null) {
+            LaunchedEffect(Unit) { onUnavailable() }
+            return
+        }
         val fadeMillis = if (LocalReducedMotion.current) 0 else COVER_FADE_MILLIS
         val key = "$cacheKey|$requestWidth"
         val request =
@@ -171,6 +188,7 @@ class CoilCoverImageProvider(
         Box(modifier = modifier) {
             AsyncImage(
                 model = request,
+                onError = { onUnavailable() },
                 contentDescription = contentDescription,
                 imageLoader = imageLoader,
                 modifier = Modifier.fillMaxSize(),

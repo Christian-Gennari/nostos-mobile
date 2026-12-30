@@ -3,6 +3,7 @@ package page.nostos.shared.repository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -113,6 +114,32 @@ class LibraryRepository(
                 .flatMap { members -> members.asSequence().map { it.id } }
                 .toSet()
         }
+
+    /**
+     * For every edition without a cover whose work has one: the sibling cover
+     * to show, by book id. A book-shaped cover is preferred to an audiobook's,
+     * which is usually square; then the id decides. The web app uses the same
+     * rule (`borrowedCoverUrl` in cover-url.ts).
+     */
+    fun observeBorrowedCovers(): Flow<Map<String, CoverSource>> =
+        db
+            .bookDao()
+            .observeCoverLendingRows()
+            .distinctUntilChanged()
+            .map { rows ->
+                rows
+                    .groupBy { it.workId }
+                    .values
+                    .flatMap { members ->
+                        val (covered, bare) = members.partition { !it.coverVersion.isNullOrBlank() }
+                        val lender =
+                            covered.minWithOrNull(
+                                compareBy({ BookType.fromWire(it.type) == BookType.Audiobook }, { it.id }),
+                            ) ?: return@flatMap emptyList()
+                        val source = CoverSource(lender.id, lender.coverVersion.orEmpty())
+                        bare.map { it.id to source }
+                    }.toMap()
+            }
 
     /** Counts of distinct works per reading state, favourite, collection state and type. */
     fun observeCounts(): Flow<LibraryCounts> =

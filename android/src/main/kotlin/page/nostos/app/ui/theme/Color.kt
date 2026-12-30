@@ -156,6 +156,27 @@ data class NostosColors(
     val scrim: Color = Color(0x52000000),
 )
 
+/**
+ * Generated covers: the cloths a book without an image is bound in. A cover is
+ * an object, so it keeps one colour in every theme. The web app has the same
+ * list in the same order (`--cover-cloth-*` in styles.css).
+ */
+object NostosCoverCloth {
+    val cloths =
+        listOf(
+            Color(0xFF293E32),
+            Color(0xFF5B2F33),
+            Color(0xFF2F4358),
+            Color(0xFF634A2C),
+            Color(0xFF4A3650),
+            Color(0xFF245052),
+            Color(0xFF744430),
+            Color(0xFF454B52),
+        )
+    val ink = Color(0xFFF4EFE4)
+    val spine = Color(0x33000000)
+}
+
 internal val LightNostosColors =
     NostosColors(
         isLight = true,

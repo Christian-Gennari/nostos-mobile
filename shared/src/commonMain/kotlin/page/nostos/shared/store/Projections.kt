@@ -65,6 +65,13 @@ internal data class BookAddedAtRow(
     val addedAtMillis: Long,
 )
 
+internal data class EditionCoverRow(
+    val id: String,
+    val workId: String,
+    val type: String,
+    val coverVersion: String?,
+)
+
 internal data class BookFinishedRow(
     val id: String,
     val workId: String,

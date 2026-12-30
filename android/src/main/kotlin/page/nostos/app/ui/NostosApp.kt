@@ -95,6 +95,7 @@ import page.nostos.app.ui.components.AccountMenuSheet
 import page.nostos.app.ui.components.AccountSignOutDialog
 import page.nostos.app.ui.components.AdaptiveWidthClass
 import page.nostos.app.ui.components.CoverSharedTransition
+import page.nostos.app.ui.components.LocalBorrowedCovers
 import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.components.LocalCoverSharedTransition
 import page.nostos.app.ui.components.LocalReducedMotion
@@ -170,6 +171,7 @@ fun NostosApp(container: AppContainer) {
     }
     val dark = themeMode.isDark()
     val reducedMotion = rememberReducedMotion()
+    val borrowedCovers by container.borrowedCovers.collectAsStateWithLifecycle()
     val view = LocalView.current
     SideEffect {
         val activity = view.context as? ComponentActivity
@@ -186,6 +188,7 @@ fun NostosApp(container: AppContainer) {
     NostosTheme(themeMode = themeMode) {
         CompositionLocalProvider(
             LocalCoverImageProvider provides container.coverImageProvider,
+            LocalBorrowedCovers provides borrowedCovers,
             LocalReducedMotion provides reducedMotion,
         ) {
             when (val state = launchState) {

@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.data.LibraryView
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
+import page.nostos.app.ui.components.LocalBorrowedCovers
 import page.nostos.app.ui.components.LocalCoverImageProvider
 import page.nostos.app.ui.screens.book.BookPrimaryAction
 import page.nostos.app.ui.screens.book.BookScreen
@@ -41,6 +43,7 @@ import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.app.ui.util.topicIdsByName
 import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.CoverSource
 import page.nostos.shared.repository.LibraryFilter
 import page.nostos.shared.repository.LibrarySort
 import page.nostos.shared.repository.LocalFileInfo
@@ -64,6 +67,7 @@ class LibraryScreenshotsTest {
                 }
             }
 
+    private var borrowedCovers by mutableStateOf(emptyMap<String, CoverSource>())
     private var showLibrary by mutableStateOf(true)
     private var libraryState by mutableStateOf(sampleLibraryState())
     private var bookState by mutableStateOf(sampleBookState())
@@ -145,32 +149,34 @@ class LibraryScreenshotsTest {
     private fun setContent() {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
-                if (showLibrary) {
-                    LibraryScreen(
-                        state = libraryState,
-                        onQueryChange = {},
-                        onToggleView = {},
-                        onToggleOptions = {},
-                        onSortSelect = {},
-                        onTypeToggle = {},
-                        onStatusToggle = {},
-                        onDownloadedToggle = {},
-                        onCollectionToggle = {},
-                        onClearFilters = {},
-                        onClearSearchAndFilters = {},
-                        onSync = {},
-                        onRetry = {},
-                        onOpenBook = {},
-                    )
-                } else {
-                    BookScreen(
-                        state = bookState,
-                        onBack = {},
-                        onRetry = {},
-                        onDownload = {},
-                        onRead = {},
-                        onOpenBook = {},
-                    )
+                CompositionLocalProvider(LocalBorrowedCovers provides borrowedCovers) {
+                    if (showLibrary) {
+                        LibraryScreen(
+                            state = libraryState,
+                            onQueryChange = {},
+                            onToggleView = {},
+                            onToggleOptions = {},
+                            onSortSelect = {},
+                            onTypeToggle = {},
+                            onStatusToggle = {},
+                            onDownloadedToggle = {},
+                            onCollectionToggle = {},
+                            onClearFilters = {},
+                            onClearSearchAndFilters = {},
+                            onSync = {},
+                            onRetry = {},
+                            onOpenBook = {},
+                        )
+                    } else {
+                        BookScreen(
+                            state = bookState,
+                            onBack = {},
+                            onRetry = {},
+                            onDownload = {},
+                            onRead = {},
+                            onOpenBook = {},
+                        )
+                    }
                 }
             }
         }
@@ -273,6 +279,37 @@ class LibraryScreenshotsTest {
         }
         capture("library-editions-list-light.png", ThemeMode.Light)
         capture("library-editions-list-dark.png", ThemeMode.Dark)
+    }
+
+    /** Every other book has no cover of its own, and Middlemarch borrows its audiobook's. */
+    @Test
+    fun generatedCoverScreenshots() {
+        val bare =
+            SampleData.summaries
+                .filter { it.id != SampleData.MIDDLEMARCH_AUDIO_ID }
+                .mapIndexed { index, book ->
+                    if (index % 2 == 0) book.copy(coverVersion = null) else book
+                }
+        borrowedCovers =
+            mapOf(SampleData.MIDDLEMARCH_ID to CoverSource(SampleData.MIDDLEMARCH_AUDIO_ID, "c-e9588f92"))
+        showLibrary = true
+        setContent()
+        composeRule.runOnIdle { libraryState = sampleLibraryState().copy(books = bare, totalCount = bare.size) }
+        capture("library-generated-covers-light.png", ThemeMode.Light)
+        capture("library-generated-covers-dark.png", ThemeMode.Dark)
+        capture("library-generated-covers-200-light.png", ThemeMode.Light, 2f)
+        composeRule.runOnIdle { libraryState = libraryState.copy(view = LibraryView.List) }
+        capture("library-generated-covers-list-light.png", ThemeMode.Light)
+        capture("library-generated-covers-list-dark.png", ThemeMode.Dark)
+
+        borrowedCovers = emptyMap()
+        val detail = SampleData.mobyDetail
+        composeRule.runOnIdle {
+            showLibrary = false
+            bookState = sampleBookState(detail = detail.copy(book = detail.book.copy(coverVersion = null)))
+        }
+        capture("book-generated-cover-light.png", ThemeMode.Light)
+        capture("book-generated-cover-dark.png", ThemeMode.Dark)
     }
 
     @Test

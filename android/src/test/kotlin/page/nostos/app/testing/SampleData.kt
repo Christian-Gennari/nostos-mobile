@@ -3,6 +3,7 @@ package page.nostos.app.testing
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -561,6 +562,7 @@ class TestCoverImageProvider : CoverImageProvider {
         coverVersion: String,
         widthPx: Int,
         contentDescription: String?,
+        onUnavailable: () -> Unit,
         modifier: Modifier,
     ) {
         val bitmap = remember(bookId, coverVersion) { loadBitmap(bookId) }
@@ -571,6 +573,8 @@ class TestCoverImageProvider : CoverImageProvider {
                 modifier = modifier,
                 contentScale = ContentScale.Crop,
             )
+        } else {
+            LaunchedEffect(bookId) { onUnavailable() }
         }
     }
 
@@ -580,6 +584,7 @@ class TestCoverImageProvider : CoverImageProvider {
         cacheKey: String,
         widthPx: Int,
         contentDescription: String?,
+        onUnavailable: () -> Unit,
         modifier: Modifier,
     ) {
         val bookId = remember(path, cacheKey) { bookIdFromCoverPath(path) }
@@ -591,6 +596,8 @@ class TestCoverImageProvider : CoverImageProvider {
                 modifier = modifier,
                 contentScale = ContentScale.Crop,
             )
+        } else {
+            LaunchedEffect(bookId) { onUnavailable() }
         }
     }
 

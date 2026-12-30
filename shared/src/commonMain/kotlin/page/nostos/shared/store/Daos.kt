@@ -61,6 +61,16 @@ internal interface BookDao {
     )
     fun observeFinishedRows(): Flow<List<BookFinishedRow>>
 
+    @Query(
+        """
+        SELECT id, workId, type, coverVersion FROM books
+        WHERE workId != ''
+          AND workId IN (SELECT workId FROM books WHERE COALESCE(coverVersion, '') = '')
+          AND workId IN (SELECT workId FROM books WHERE COALESCE(coverVersion, '') != '')
+        """,
+    )
+    fun observeCoverLendingRows(): Flow<List<EditionCoverRow>>
+
     @Query("SELECT * FROM books WHERE id = :id")
     suspend fun get(id: String): BookEntity?
 
