@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.sqlite.driver.AndroidSQLiteDriver
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
@@ -76,6 +77,9 @@ class NavigationTest {
     private var seeded = false
 
     @Volatile
+    private var audiobookSeeded = false
+
+    @Volatile
     private var writingsEnabled = false
 
     @Volatile
@@ -117,6 +121,7 @@ class NavigationTest {
 
     @Before
     fun setUp() {
+        audiobookSeeded = false
         writingsEnabled = false
         discoverEnabled = false
         context
@@ -194,7 +199,11 @@ class NavigationTest {
                 "/mobile/v1/library" -> {
                     val books =
                         if (seeded) {
-                            """[{"id":"019b6f3e-4444-7000-8000-000000000002","work_id":"019b6f3e-5555-7000-8000-000000000002","type":"ebook","title":"Middlemarch","author":"George Eliot","series":"The World's Classics","has_file":true,"cover_version":"c-e9588f92","collection_ids":["019b6f3e-9999-7000-8000-000000000001"],"rating":4,"favourite":true,"reading_status":"reading","progress_percent":31,"location":"epubcfi(/6/10!/4/4,/1:0)","last_read_at":"2026-12-22T17:30:00Z","published":"1871","language":"en","format":"epub","description":"<p>A study of provincial life.</p>"}]"""
+                            val ebook =
+                                """{"id":"019b6f3e-4444-7000-8000-000000000002","work_id":"019b6f3e-5555-7000-8000-000000000002","type":"ebook","title":"Middlemarch","author":"George Eliot","series":"The World's Classics","has_file":true,"cover_version":"c-e9588f92","collection_ids":["019b6f3e-9999-7000-8000-000000000001"],"rating":4,"favourite":true,"reading_status":"reading","progress_percent":31,"location":"epubcfi(/6/10!/4/4,/1:0)","last_read_at":"2026-12-22T17:30:00Z","published":"1871","language":"en","format":"epub","description":"<p>A study of provincial life.</p>"}"""
+                            val audiobook =
+                                """{"id":"019b6f3e-4444-7000-8000-000000000003","work_id":"019b6f3e-5555-7000-8000-000000000002","type":"audiobook","title":"Middlemarch, read aloud","author":"George Eliot","has_file":true,"format":"m4b"}"""
+                            if (audiobookSeeded) "[$ebook,$audiobook]" else "[$ebook]"
                         } else {
                             "[]"
                         }
@@ -398,6 +407,63 @@ class NavigationTest {
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_settings)).performClick()
         waitForText(strings.getString(R.string.settings_title))
         seeded = false
+    }
+
+    @Test
+    fun backFromASwitchedEditionLeavesTheBookPageForTheLibrary() {
+        seeded = true
+        audiobookSeeded = true
+        val container =
+            createContainer(
+                FakePairingGateway(),
+                session =
+                    Session(
+                        origin = "https://nostos.test",
+                        deviceName = "Pixel 10",
+                        accountState = AccountState.SignedIn,
+                        accountId = "account-1",
+                    ),
+                token = "tok-1",
+            )
+        runBlocking {
+            container.initialize()
+            container.onAppOpened()
+            withTimeout(10_000) {
+                container.libraryRepository.observeLibrary(limit = 10).first { it.isNotEmpty() }
+            }
+        }
+        var backDispatcher: OnBackPressedDispatcher? = null
+        composeRule.setContent {
+            backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+            NostosApp(container)
+        }
+        waitForText(strings.getString(R.string.home_continue))
+        composeRule.onNodeWithText(strings.getString(R.string.action_open_library)).performClick()
+
+        fun openBookAndSwitchEditionsTwice() {
+            waitForText(strings.getString(R.string.library_filter_on_phone))
+            waitForText("Middlemarch")
+            composeRule.onNodeWithText("Middlemarch").performClick()
+            waitForText("A study of provincial life.")
+            composeRule.onNodeWithText("Middlemarch, read aloud").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodesWithText("A study of provincial life.").fetchSemanticsNodes().isEmpty()
+            }
+            waitForText(strings.getString(R.string.book_other_editions))
+            composeRule.onNodeWithText("Middlemarch").performScrollTo().performClick()
+            waitForText("A study of provincial life.")
+            composeRule.waitForIdle()
+        }
+
+        openBookAndSwitchEditionsTwice()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.action_back)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.library_filter_on_phone)).assertIsDisplayed()
+
+        openBookAndSwitchEditionsTwice()
+        composeRule.runOnIdle { backDispatcher?.onBackPressed() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.library_filter_on_phone)).assertIsDisplayed()
     }
 
     @Test
