@@ -60,4 +60,5 @@ object ReaderSizes {
     val lookupBarCorner = NostosSizes.surfaceCorner
     val lookupBarShadow = 4.dp
     val lookupBarElevation = 0.dp
+    const val LOOKUP_UNDO_MS = 6_000L
 }

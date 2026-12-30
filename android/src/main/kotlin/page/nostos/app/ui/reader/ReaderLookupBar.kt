@@ -12,13 +12,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.delay
 import page.nostos.app.R
 import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.ui.components.NostosButtonStyle
@@ -45,7 +50,8 @@ data class ReaderLookupActions(
 
 /**
  * Persistent lookup bar. It stays visible while reader chrome is hidden and
- * offers the two safe choices: return to the saved place, or move it.
+ * offers the two safe choices: return to the saved place, or move it. After a
+ * move it offers Undo for a few seconds and then goes away by itself.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -58,6 +64,20 @@ fun ReaderLookupBar(
     val moveUndo = lookup.moveUndo
     val colors = NostosTheme.colors
     val shape = RoundedCornerShape(ReaderSizes.lookupBarCorner)
+    val dismissUndo by rememberUpdatedState(actions.onDismissUndo)
+    val accessibility = LocalAccessibilityManager.current
+    // Undo is a short offer. It also runs out behind a new lookup, so an old move never comes back.
+    LaunchedEffect(moveUndo) {
+        if (moveUndo == null) return@LaunchedEffect
+        delay(
+            accessibility?.calculateRecommendedTimeoutMillis(
+                originalTimeoutMillis = ReaderSizes.LOOKUP_UNDO_MS,
+                containsText = true,
+                containsControls = true,
+            ) ?: ReaderSizes.LOOKUP_UNDO_MS,
+        )
+        dismissUndo()
+    }
     when {
         active != null -> {
             Surface(
@@ -161,7 +181,8 @@ fun ReaderLookupBar(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
+                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                     horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

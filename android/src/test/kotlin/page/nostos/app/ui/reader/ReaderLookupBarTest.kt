@@ -206,6 +206,62 @@ class ReaderLookupBarTest {
     }
 
     @Test
+    fun placeMovedGoesAwayByItselfAfterAFewSeconds() {
+        var dismissed = 0
+        var state by mutableStateOf(LookupState(moveUndo = PlaceMovedUndo(LookupPlace("epubcfi(/6/2)", 12.0))))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            TestScreenshotSurface {
+                ReaderLookupBar(
+                    lookup = state,
+                    actions =
+                        ReaderLookupActions(
+                            onDismissUndo = {
+                                dismissed++
+                                state = state.copy(moveUndo = null)
+                            },
+                        ),
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(ReaderSizes.LOOKUP_UNDO_MS - 500L)
+        composeRule.onNodeWithTag("reader-lookup-moved").assertIsDisplayed()
+        assertEquals(0, dismissed)
+
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        composeRule.onNodeWithTag("reader-lookup-moved").assertDoesNotExist()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun anOldMoveRunsOutBehindANewLookup() {
+        val active =
+            ActiveLookup(
+                status = LookupEntryStatus.Started,
+                media = LookupMedia.Epub,
+                savedPlace = LookupPlace("epubcfi(/6/4)", 20.0),
+            )
+        var state by mutableStateOf(LookupState(moveUndo = PlaceMovedUndo(LookupPlace("epubcfi(/6/2)", 12.0))))
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            TestScreenshotSurface {
+                ReaderLookupBar(
+                    lookup = state,
+                    actions = ReaderLookupActions(onDismissUndo = { state = state.copy(moveUndo = null) }),
+                )
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(1_000L)
+        state = state.copy(active = active)
+        composeRule.mainClock.advanceTimeBy(ReaderSizes.LOOKUP_UNDO_MS)
+        composeRule.onNodeWithTag("reader-lookup-bar").assertIsDisplayed()
+
+        state = state.copy(active = null)
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.onNodeWithTag("reader-lookup-moved").assertDoesNotExist()
+    }
+
+    @Test
     fun theBarWaitsWhileTheAudioBarShowsACardOfItsOwn() {
         val listening = ReadAlongUiState(active = true)
         assertFalse(listening.needsRoom())
