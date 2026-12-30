@@ -232,6 +232,8 @@ class DiscoverScreenshotsTest {
         show("discover-book-about", book = page) {
             composeRule.onNodeWithText("You have by John Ruskin").performScrollTo()
         }
+        show("discover-book-older-server", book = page.copy(book = null, notOnServer = true))
+        show("discover-book-offline", book = page.copy(book = null, unavailable = true))
         show(
             "discover-book-saved",
             book = page.copy(ui = page.ui.copy(inToRead = true), copies = DiscoverCopies.NoneFree),

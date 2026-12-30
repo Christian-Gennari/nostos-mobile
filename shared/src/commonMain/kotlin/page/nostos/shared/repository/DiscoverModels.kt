@@ -86,6 +86,17 @@ data class DiscoverBook(
     val sameAuthor: List<DiscoverOwnedBook> = emptyList(),
 )
 
+/** What came of asking the server for a suggested book's page. */
+enum class DiscoverBookFetch {
+    Saved,
+
+    /** The phone could not reach the server, or the server failed. */
+    NoAnswer,
+
+    /** The server is from before suggested books had a page. */
+    NotOnServer,
+}
+
 data class DiscoverOwnedBook(
     val bookId: String,
     val title: String,

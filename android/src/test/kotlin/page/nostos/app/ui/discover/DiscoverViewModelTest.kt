@@ -17,6 +17,7 @@ import org.junit.Test
 import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.DiscoverBook
+import page.nostos.shared.repository.DiscoverBookFetch
 import page.nostos.shared.repository.DiscoverCopy
 import page.nostos.shared.repository.DiscoverPick
 import page.nostos.shared.repository.DiscoverPreferences
@@ -209,7 +210,7 @@ class DiscoverViewModelTest {
     private val savedDrafts = mutableListOf<ReadingListDraft>()
     private val dismissed = mutableListOf<String>()
     private val imported = mutableListOf<DiscoverCopy>()
-    private var pageArrives = true
+    private var pageFetch = DiscoverBookFetch.Saved
     private var copies: List<DiscoverCopy>? = emptyList()
 
     private fun TestScope.bookModel(): DiscoverBookViewModel {
@@ -222,8 +223,10 @@ class DiscoverViewModelTest {
                 observeReadingList = { entries },
                 observeBooks = { books },
                 refreshBook = { _, _ ->
-                    if (pageArrives) bookPage.value = DiscoverBook(pick = pick("Ethics").copy(why = "4 of your books name this one."))
-                    pageArrives
+                    if (pageFetch == DiscoverBookFetch.Saved) {
+                        bookPage.value = DiscoverBook(pick = pick("Ethics").copy(why = "4 of your books name this one."))
+                    }
+                    pageFetch
                 },
                 findCopies = { _, _ -> copies },
                 importCopy = { copy -> imported.add(copy) },
@@ -255,14 +258,28 @@ class DiscoverViewModelTest {
     @Test
     fun aPageThatWasNeverOpenedNeedsAConnection() =
         runTest(mainDispatcherRule.dispatcher) {
-            pageArrives = false
+            pageFetch = DiscoverBookFetch.NoAnswer
             val model = bookModel()
             assertTrue(model.state.value.unavailable)
 
-            pageArrives = true
+            pageFetch = DiscoverBookFetch.Saved
             model.refresh()
             runCurrent()
             assertFalse(model.state.value.unavailable)
+        }
+
+    @Test
+    fun anOlderServerIsNotCalledAMissingConnection() =
+        runTest(mainDispatcherRule.dispatcher) {
+            pageFetch = DiscoverBookFetch.NotOnServer
+            snapshots.value = snapshot().copy(spotlight = pick("Ethics").copy(description = "A short account."))
+            val model = bookModel()
+            assertTrue(model.state.value.notOnServer)
+            assertFalse(model.state.value.unavailable)
+            assertEquals(
+                "A short account.",
+                model.state.value.ui.pick.description,
+            )
         }
 
     @Test
