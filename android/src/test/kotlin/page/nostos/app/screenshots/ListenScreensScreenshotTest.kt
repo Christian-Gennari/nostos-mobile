@@ -4,11 +4,13 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import org.junit.Test
@@ -166,6 +168,14 @@ class ListenScreensScreenshotTest {
         capture("player-light.png", ThemeMode.Light, true)
         capture("player-paper.png", ThemeMode.Sepia, true)
         capture("player-dark.png", ThemeMode.Dark, true)
+        composeRule.onNodeWithTag("player-scrubber").performTouchInput {
+            down(Offset(width * 0.11f, centerY))
+            moveTo(Offset(width * 0.3f, centerY))
+            moveTo(Offset(width * 0.42f, centerY))
+        }
+        capture("player-scrub-dark.png", ThemeMode.Dark, true)
+        capture("player-scrub-light.png", ThemeMode.Light, true)
+        composeRule.onNodeWithTag("player-scrubber").performTouchInput { up() }
         capture("book-listen-light.png", ThemeMode.Light, false)
         capture("book-listen-dark.png", ThemeMode.Dark, false)
     }

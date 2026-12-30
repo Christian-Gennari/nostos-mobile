@@ -1,6 +1,7 @@
 package page.nostos.app.player
 
 import android.app.Application
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.room.useWriterConnection
@@ -77,6 +78,7 @@ class AudioPlayerControllerLookupTest {
         val seekCalls = mutableListOf<Pair<Int, Long>>()
         var pauseCalls = 0
         var playCalls = 0
+        var prepareCalls = 0
         var playWhenReady = false
         var isPlaying = false
         var currentPositionMs = 0L
@@ -181,7 +183,13 @@ class AudioPlayerControllerLookupTest {
                         null
                     }
 
-                    "prepare", "release", "stop", "setPlaybackSpeed", "setWakeMode",
+                    "prepare" -> {
+                        prepareCalls += 1
+                        playbackState = Player.STATE_READY
+                        null
+                    }
+
+                    "release", "stop", "setPlaybackSpeed", "setWakeMode",
                     "setAudioAttributes", "setHandleAudioBecomingNoisy",
                     -> {
                         null
@@ -368,6 +376,26 @@ class AudioPlayerControllerLookupTest {
                     .second,
             )
             assertTrue(h.exo.isPlaying)
+        }
+
+    @Test
+    fun tryAgainAfterALostConnectionPreparesThePlayerAgain() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = createHarness(backgroundScope)
+            h.controller.playBook(BOOK_ID, null)
+            awaitLoaded(h.controller)
+            val prepared = h.exo.prepareCalls
+
+            h.exo.isPlaying = false
+            h.exo.playbackState = Player.STATE_IDLE
+            val lost = PlaybackException("lost", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)
+            h.exo.listeners.forEach { it.onPlayerError(lost) }
+            assertTrue(h.controller.state.value.error)
+
+            h.controller.playBook(BOOK_ID, null)
+            assertEquals(prepared + 1, h.exo.prepareCalls)
+            assertTrue(h.exo.isPlaying)
+            assertFalse(h.controller.state.value.error)
         }
 
     @Test

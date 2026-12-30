@@ -43,7 +43,7 @@ it follows Dark.
 | settings section tabs | `NostosTab` | pill; selected `surface` fill, 1 dp `text` border |
 | `nostos-switch` | `NostosSwitch` | 42 x 24 dp track, 18 dp thumb; on `accentFill`, off `border`; thumb `onAccentFill` |
 | `nostos-check` | `NostosCheckbox` | 18 dp box, 4 dp corner, on `accentFill` |
-| `nostos-range` | player slider | 4 dp track, 14 dp thumb, `accentFill` |
+| `nostos-range` | `PlayerScrubber` | 4 dp track, 14 dp thumb; 8 dp and 20 dp while dragged. `accent`, not `accentFill`, so it shows on dark. A 2 dp gap marks each chapter, and a bubble shows the time and chapter under the finger |
 | `appFormControl`, `nostos-form-field` | `NostosTextField`, `NostosMultilineField` | label above in Medium 500, 1 dp `controlBorder`, focus: `borderFocus` and a 3 dp halo of 28% `focusRing` |
 | `nostos-search-field` | `SearchField` | same field, leading glass, clear action |
 | `nostos-menu` | `NostosMenu`, `NostosMenuItem` | 12 dp corner, 6 dp inset, 8 dp item corner, danger items in `error` |

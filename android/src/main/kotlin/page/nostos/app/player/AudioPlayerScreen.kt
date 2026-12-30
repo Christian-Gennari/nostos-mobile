@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,9 +34,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,7 +63,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
@@ -111,7 +107,6 @@ import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AudioChapter
 import page.nostos.shared.repository.AudioDefaults
 import page.nostos.shared.repository.AudioPlaybackMath
-import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.formatAudioSeconds
@@ -615,81 +610,10 @@ private fun PlayerProgress(
 ) {
     val colors = NostosTheme.colors
     val duration = player.durationSeconds.coerceAtLeast(0.0)
-    val max = if (duration > 0.0) duration.toFloat() else 1f
-    var dragValue by remember(player.bookId, max) { mutableStateOf<Float?>(null) }
-    val position = (dragValue ?: player.positionSeconds.toFloat()).coerceIn(0f, max)
-    val progressDescription = stringResource(R.string.player_progress_description)
-    val fillColor = if (duration > 0.0) colors.accentFill else colors.lightText
+    val scrub = remember(player.bookId) { PlayerScrubState() }
+    val position = scrub.target?.toDouble() ?: player.positionSeconds
     Column(modifier = Modifier.fillMaxWidth()) {
-        key(player.bookId, max) {
-            val sliderState = rememberSliderState(position, 0, 0f..max)
-            LaunchedEffect(sliderState, position, duration) {
-                if (!sliderState.isDragging) {
-                    sliderState.value = position
-                }
-            }
-            Slider(
-                state = sliderState,
-                onValueChange = { value -> dragValue = value },
-                enabled = duration > 0.0,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = NostosSizes.playerSliderHeight)
-                        .semantics { contentDescription = progressDescription },
-                onValueChangeFinished = {
-                    onSeek(sliderState.value.toDouble())
-                    dragValue = null
-                },
-                thumb = {
-                    Box(
-                        modifier = Modifier.size(NostosSizes.playerSliderHeight),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(NostosSizes.playerSliderThumbSize)
-                                    .background(colors.onAccentFill, CircleShape)
-                                    .border(NostosSpacing.hairline, fillColor, CircleShape),
-                        )
-                    }
-                },
-                track = { state ->
-                    val range = state.trackRange.endInclusive - state.trackRange.start
-                    val fraction =
-                        if (range > 0f) {
-                            ((state.value - state.trackRange.start) / range).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(NostosSizes.playerSliderHeight),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(NostosSizes.playerSliderTrackHeight)
-                                    .clip(RoundedCornerShape(percent = 50))
-                                    .background(colors.border),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth(fraction)
-                                        .fillMaxHeight()
-                                        .background(fillColor),
-                            )
-                        }
-                    }
-                },
-            )
-        }
+        PlayerScrubber(player = player, scrub = scrub, onSeek = onSeek)
         if (timeEdit != null) {
             val errorText =
                 if (timeEdit.error) {
@@ -738,7 +662,7 @@ private fun PlayerProgress(
                         .offset(y = -NostosSpacing.medium),
                 verticalAlignment = Alignment.Top,
             ) {
-                val timeLabel = AudioPlaybackMath.formatTime(position.toDouble())
+                val timeLabel = AudioPlaybackMath.formatTime(position)
                 val jumpDescription =
                     stringResource(R.string.player_time_jump, timeLabel)
                 Box(

@@ -363,6 +363,11 @@ class AudioPlayerController(
         if (currentBook == null) return
         stoppingFromLookup = false
         if (exo.playbackState == Player.STATE_ENDED) seekToInternal(0.0, persist = false)
+        if (exo.playbackState == Player.STATE_IDLE) {
+            // An error, such as a lost connection, leaves the player idle until it is prepared again.
+            exo.prepare()
+            mutableState.update { it.copy(error = false) }
+        }
         exo.playWhenReady = true
         exo.play()
         ensureServiceStarted()
