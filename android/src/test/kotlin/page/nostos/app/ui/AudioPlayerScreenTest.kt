@@ -4,7 +4,13 @@ import android.app.Application
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -15,8 +21,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +39,7 @@ import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerUiState
 import page.nostos.app.player.AudioTimeEdit
 import page.nostos.app.player.PlayerUiState
+import page.nostos.app.player.chapterMarks
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.reader.SwitchEditionOutcome
@@ -37,6 +47,7 @@ import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationKind
 import page.nostos.shared.repository.AudioChapter
+import page.nostos.shared.repository.AudioPlaybackMath
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.ReadingStatus
@@ -630,5 +641,118 @@ class AudioPlayerScreenTest {
             .performScrollTo()
             .performClick()
         assertEquals(1, opened)
+    }
+
+    private fun showPlayer(
+        onSeek: (Double) -> Unit,
+        current: () -> AudioPlayerUiState,
+    ) = composeRule.setContent {
+        TestScreenshotSurface(ThemeMode.Dark) {
+            AudioPlayerScreen(
+                state = current(),
+                onBack = {},
+                onRetry = {},
+                onTogglePlay = {},
+                onSeek = onSeek,
+                onSkipBackward = {},
+                onSkipForward = {},
+                onPreviousChapter = {},
+                onNextChapter = {},
+                onChapterSelect = {},
+                onSpeedSelect = {},
+                onSkipBackwardSecondsSelect = {},
+                onSkipForwardSecondsSelect = {},
+                onSleepTimerSelect = {},
+                onSleepAtChapterEnd = {},
+                onPlayClip = {},
+                onEditClip = { _, _, _, _, _ -> },
+                onContinueReading = {},
+            )
+        }
+    }
+
+    private fun clock(time: String) = composeRule.onNodeWithContentDescription(strings.getString(R.string.player_time_jump, time))
+
+    @Test
+    fun draggingTheProgressBarSeeksToWhereTheFingerLetsGo() {
+        val seeks = mutableListOf<Double>()
+        var state by mutableStateOf(state())
+        showPlayer(onSeek = { seeks += it }) { state }
+        val bar = composeRule.onNodeWithTag("player-scrubber")
+
+        fun shown() =
+            bar
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo]
+                .current
+                .toDouble()
+
+        bar.performTouchInput {
+            down(Offset(width * 0.11f, centerY))
+            moveTo(Offset(width * 0.3f, centerY))
+            moveTo(Offset(width * 0.5f, centerY))
+        }
+        composeRule.onNodeWithTag("player-scrub-bubble").assertExists()
+        val forward = shown()
+        // The bar starts to follow after the system's touch slop, so it trails the finger a little.
+        assertTrue("dragged to $forward", forward in 1500.0..1800.0)
+        clock(AudioPlaybackMath.formatTime(forward)).assertExists()
+        // The book plays on under the finger without pulling the bar back.
+        state = state.copy(player = state.player.copy(positionSeconds = 401.0))
+        composeRule.waitForIdle()
+        assertEquals(forward, shown(), 0.001)
+        assertEquals(emptyList<Double>(), seeks)
+
+        bar.performTouchInput { up() }
+        composeRule.onNodeWithTag("player-scrub-bubble").assertDoesNotExist()
+        assertEquals(1, seeks.size)
+        assertEquals(forward, seeks.single(), 0.001)
+        // Until the player answers, the bar stays where it was let go.
+        assertEquals(forward, shown(), 0.001)
+
+        state = state.copy(player = state.player.copy(positionSeconds = 1801.0))
+        composeRule.waitForIdle()
+        clock("30:01").assertExists()
+
+        bar.performTouchInput {
+            down(Offset(width * 0.5f, centerY))
+            moveTo(Offset(width * 0.4f, centerY))
+            moveTo(Offset(width * 0.25f, centerY))
+            up()
+        }
+        assertEquals(2, seeks.size)
+        assertTrue("dragged back to ${seeks.last()}", seeks.last() in 800.0..1200.0)
+    }
+
+    @Test
+    fun tappingTheProgressBarSeeksThere() {
+        val seeks = mutableListOf<Double>()
+        showPlayer(onSeek = { seeks += it }) { state() }
+        composeRule.onNodeWithTag("player-scrubber").performTouchInput { click(center) }
+        assertEquals(1, seeks.size)
+        assertEquals(1800.0, seeks.single(), 5.0)
+    }
+
+    @Test
+    fun screenReadersHearTheTimeAndCanMoveTheProgressBar() {
+        val seeks = mutableListOf<Double>()
+        showPlayer(onSeek = { seeks += it }) { state() }
+        composeRule
+            .onNodeWithTag("player-scrubber")
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    strings.getString(R.string.player_progress_state, "6:40", "1:00:00") + ", Book one",
+                ),
+            ).performSemanticsAction(SemanticsActions.SetProgress) { it(900f) }
+        assertEquals(listOf(900.0), seeks)
+    }
+
+    @Test
+    fun chapterMarksSkipTheStartAndLeaveACrowdedBarPlain() {
+        val chapters = state().player.chapters
+        assertEquals(listOf(600f / 3600f), chapterMarks(chapters, 3600.0, maxMarks = 40))
+        assertEquals(emptyList<Float>(), chapterMarks(chapters, 3600.0, maxMarks = 1))
+        assertEquals(emptyList<Float>(), chapterMarks(chapters, 0.0, maxMarks = 40))
     }
 }

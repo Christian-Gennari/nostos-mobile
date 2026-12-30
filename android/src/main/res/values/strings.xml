@@ -807,6 +807,7 @@
     <string name="player_mini_open">Open player</string>
     <string name="player_mini_close">Close player</string>
     <string name="player_progress_description">Playback position</string>
+    <string name="player_progress_state">%1$s of %2$s</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>
 

@@ -226,7 +226,12 @@ object NostosSizes {
     val playerSliderHeight = 48.dp
     val playerSliderTrackHeight = progressTrack
     val playerSliderThumbSize = rangeThumb
-    val playerSliderStepScale = 1.4f
+    val playerSliderTrackActiveHeight = 8.dp
+    val playerSliderThumbActiveSize = 20.dp
+    val playerChapterGap = 2.dp
+    const val PLAYER_CHAPTER_MARKS_MAX = 40
+    const val PLAYER_SCRUB_ANIMATION_MILLIS = 150
+    val playerScrubBubbleMaxWidth = 240.dp
     val photoButtonStackScale = 1.3f
     val photoButtonMinRowWidth = 352.dp
     val photoButtonHorizontalPadding = 12.dp

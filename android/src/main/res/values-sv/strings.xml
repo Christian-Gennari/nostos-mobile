@@ -807,6 +807,7 @@
     <string name="player_mini_open">Öppna spelaren</string>
     <string name="player_mini_close">Stäng spelaren</string>
     <string name="player_progress_description">Uppspelningsposition</string>
+    <string name="player_progress_state">%1$s av %2$s</string>
     <string name="player_clip_trim_minus">-5 s</string>
     <string name="player_clip_trim_plus">+5 s</string>
 
