@@ -21,6 +21,7 @@
   var PAGE_GAP = 12;
   var PAGE_PAD_TOP = 12;
   var DEFAULT_BOOK_URL = '/book.pdf';
+  var FIRST_PART_BYTES = 65536;
 
   var PDF = null;
   var pdfDoc = null;
@@ -104,6 +105,36 @@
       if (!PDF || typeof PDF.getDocument !== 'function') {
         throw new Error('pdf.js viewer module did not load');
       }
+    });
+  }
+
+  // Reads one part of the book, `end` not included.
+  function fetchPart(bookUrl, begin, end) {
+    return fetch(bookUrl + '?part=' + begin + '-' + end).then(function (response) {
+      if (!response.ok) throw new Error('The PDF part did not load');
+      return response.arrayBuffer().then(function (buffer) {
+        return { bytes: new Uint8Array(buffer), fileLength: Number(response.headers.get('X-File-Length')) };
+      });
+    });
+  }
+
+  // The WebView breaks HTTP Range requests that the app answers, so pdf.js
+  // asks for its parts here instead of over Range.
+  function openBook(bookUrl) {
+    return fetchPart(bookUrl, 0, FIRST_PART_BYTES).then(function (first) {
+      var transport = new PDF.PDFDataRangeTransport(
+        first.fileLength,
+        first.bytes,
+        first.bytes.length >= first.fileLength,
+      );
+      transport.requestDataRange = function (begin, end) {
+        fetchPart(bookUrl, begin, end)
+          .then(function (part) {
+            transport.onDataRange(begin, part.bytes);
+          })
+          .catch(reportError);
+      };
+      return transport;
     });
   }
 
@@ -1236,8 +1267,11 @@
     return loadScriptModule()
       .then(function () {
         startWorker();
+        return openBook(new URL(bookUrl, location.href).href);
+      })
+      .then(function (transport) {
         var params = {
-          url: new URL(bookUrl, location.href).href,
+          range: transport,
           worker: pdfWorker,
           cMapUrl: new URL('cmaps/', BASE).href,
           cMapPacked: true,

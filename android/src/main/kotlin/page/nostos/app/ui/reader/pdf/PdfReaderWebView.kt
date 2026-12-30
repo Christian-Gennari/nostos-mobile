@@ -154,7 +154,7 @@ private class PdfReaderWebViewClient(
     override fun shouldInterceptRequest(
         view: WebView,
         request: WebResourceRequest,
-    ): WebResourceResponse = server.respond(request.url, request.requestHeaders)
+    ): WebResourceResponse = server.respond(request.url)
 
     override fun shouldOverrideUrlLoading(
         view: WebView,
