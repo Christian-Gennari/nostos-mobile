@@ -1,14 +1,14 @@
 package page.nostos.app.ui
 
 import android.app.Application
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,10 +69,9 @@ class ListenSurfacesTest {
         )
 
     @Test
-    fun audiobookBookPageKeepsReadLeftAndListenRightWithIntentChoosers() {
+    fun audiobookPageWithAnEbookEditionOnlyOffersListen() {
         var listened: String? = null
-        var handoff: String? = null
-        var readAlongPair: Pair<String, String>? = null
+        var opened: String? = null
         val ebookEdition = SampleData.summaries.first { it.id == SampleData.MIDDLEMARCH_ID }
         val detail =
             SampleData.meditationsDetail.copy(
@@ -102,43 +101,23 @@ class ListenSurfacesTest {
                     onRetry = {},
                     onDownload = {},
                     onRead = {},
-                    onOpenBook = {},
+                    onOpenBook = { opened = it },
                     onListen = { listened = it },
-                    onHandoff = { handoff = it },
-                    onReadAlong = { ebookId, audioId -> readAlongPair = ebookId to audioId },
                     onPlayClip = { played -> assertNotNull(played.clipStartSeconds) },
                 )
             }
         }
-        val readBounds =
-            composeRule
-                .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val listenBounds =
-            composeRule
-                .onNodeWithText(strings.getString(R.string.book_action_listen))
-                .fetchSemanticsNode()
-                .boundsInRoot
-        assertTrue(
-            "Expected Read (${readBounds.left}) to stay left of Listen (${listenBounds.left}) on audiobook page",
-            readBounds.left < listenBounds.left,
-        )
+        composeRule.onAllNodesWithText(strings.getString(R.string.book_action_read)).assertCountEquals(0)
 
+        // No chooser in between: Listen opens this audiobook's player.
         composeRule.onNodeWithText(strings.getString(R.string.book_action_listen)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_full_player_title)).performClick()
         assertEquals(SampleData.MEDITATIONS_ID, listened)
 
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_reading))
+            .onNodeWithText(strings.getString(R.string.book_type_ebook))
             .performScrollTo()
             .performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.player_switch_ebook_title)).performClick()
-        assertEquals(SampleData.MIDDLEMARCH_ID, handoff)
-
-        composeRule.onNodeWithText(strings.getString(R.string.book_action_listen)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_paired_audiobook_title)).performClick()
-        assertEquals(SampleData.MIDDLEMARCH_ID to SampleData.MEDITATIONS_ID, readAlongPair)
+        assertEquals(SampleData.MIDDLEMARCH_ID, opened)
 
         composeRule
             .onNodeWithText(strings.getString(R.string.player_clip_play))
@@ -147,9 +126,9 @@ class ListenSurfacesTest {
     }
 
     @Test
-    fun ebookBookPageKeepsReadLeftAndListenRightWithListenChooser() {
-        var handoff: String? = null
-        var readAlongPair: Pair<String, String>? = null
+    fun ebookPageWithAnAudiobookEditionOnlyOffersRead() {
+        var reads = 0
+        var opened: String? = null
         val detail = SampleData.middlemarchDetail
         val state =
             BookUiState(
@@ -166,41 +145,22 @@ class ListenSurfacesTest {
                     onBack = {},
                     onRetry = {},
                     onDownload = {},
-                    onRead = {},
-                    onOpenBook = {},
-                    onHandoff = { handoff = it },
-                    onReadAlong = { ebookId, audioId -> readAlongPair = ebookId to audioId },
+                    onRead = { reads++ },
+                    onOpenBook = { opened = it },
                 )
             }
         }
-        val readBounds =
-            composeRule
-                .onNodeWithText(strings.getString(R.string.book_action_read))
-                .fetchSemanticsNode()
-                .boundsInRoot
-        val listenBounds =
-            composeRule
-                .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
-                .fetchSemanticsNode()
-                .boundsInRoot
-        assertTrue(
-            "Expected Read (${readBounds.left}) to stay left of Listen (${listenBounds.left}) on ebook page",
-            readBounds.left < listenBounds.left,
-        )
+        composeRule.onAllNodesWithText(strings.getString(R.string.book_action_listen)).assertCountEquals(0)
+        composeRule.onAllNodesWithText(strings.getString(R.string.book_action_continue_listening)).assertCountEquals(0)
+
+        composeRule.onNodeWithText(strings.getString(R.string.book_action_read)).performClick()
+        assertEquals(1, reads)
 
         composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
+            .onNodeWithText(strings.getString(R.string.book_type_audiobook))
             .performScrollTo()
             .performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_full_player_title)).performClick()
-        assertEquals(SampleData.MIDDLEMARCH_AUDIO_ID, handoff)
-
-        composeRule
-            .onNodeWithContentDescription(strings.getString(R.string.book_action_continue_listening))
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.listen_sheet_paired_audiobook_title)).performClick()
-        assertEquals(SampleData.MIDDLEMARCH_ID to SampleData.MIDDLEMARCH_AUDIO_ID, readAlongPair)
+        assertEquals(SampleData.MIDDLEMARCH_AUDIO_ID, opened)
     }
 
     @Test

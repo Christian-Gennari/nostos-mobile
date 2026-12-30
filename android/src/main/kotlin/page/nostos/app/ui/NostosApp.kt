@@ -1816,61 +1816,6 @@ private fun BookDestination(
             onListen = { id ->
                 navController.navigate(PlayerRoute(id))
             },
-            onHandoff = { targetId ->
-                val sourceId = state.detail?.book?.id
-                if (sourceId != null) {
-                    scope.launch {
-                        val handoff = container.continueInEdition(sourceId, targetId)
-                        if (handoff != null) {
-                            if (handoff.targetType == BookType.Audiobook) {
-                                navController.navigate(
-                                    PlayerRoute(
-                                        bookId = handoff.targetBookId,
-                                        startSeconds = handoff.positionSeconds,
-                                    ),
-                                )
-                            } else {
-                                val target = container.libraryRepository.book(handoff.targetBookId)
-                                val local = container.libraryRepository.localFile(handoff.targetBookId)
-                                if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
-                                    target != null &&
-                                    ReaderLauncher.isSupportedFormat(target.format)
-                                ) {
-                                    ReaderLauncher.open(
-                                        context,
-                                        handoff.targetBookId,
-                                        format = target.format,
-                                    )
-                                } else {
-                                    onOpenBook(handoff.targetBookId)
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            onReadAlong = { ebookId, audioBookId ->
-                val sourceId = state.detail?.book?.id
-                scope.launch {
-                    val target = container.libraryRepository.book(ebookId)
-                    val local = container.libraryRepository.localFile(ebookId)
-                    if (local?.state == page.nostos.shared.repository.LocalFileState.Done &&
-                        target != null &&
-                        ReaderLauncher.isSupportedFormat(target.format)
-                    ) {
-                        if (sourceId == audioBookId) {
-                            container.openPairedEbookFromPlayer(audioBookId, ebookId)
-                        }
-                        container.requestReadAlongAttach(audioBookId)
-                        if (!ReaderLauncher.open(context, ebookId, format = target.format)) {
-                            container.consumePendingReadAlongAudio()
-                            onOpenBook(ebookId)
-                        }
-                    } else {
-                        onOpenBook(ebookId)
-                    }
-                }
-            },
             onPlayClip = { annotation ->
                 container.playerController.pause()
                 container.clipPlayerController.play(annotation.bookId, annotation)

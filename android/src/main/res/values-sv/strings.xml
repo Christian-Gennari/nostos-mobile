@@ -748,7 +748,6 @@
     <string name="player_chapter_number">%1$d. %2$s</string>
     <string name="book_action_listen">Lyssna</string>
     <string name="book_action_continue_listening">Fortsätt lyssna</string>
-    <string name="book_action_continue_reading">Fortsätt läsa</string>
     <string name="book_listen_progress">%1$d %% lyssnat</string>
     <string name="player_title">Spelar nu</string>
     <string name="player_open_paired_ebook">Läs e-boken</string>

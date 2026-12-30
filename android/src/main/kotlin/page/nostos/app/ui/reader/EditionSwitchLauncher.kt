@@ -10,7 +10,7 @@ import page.nostos.shared.repository.LocalFileState
 
 /**
  * Opens another edition from a reader Activity after a switch-edition choice.
- * Reuses the book page's handoff ([AppContainer.continueInEdition]) and the
+ * Uses the shared edition handoff ([AppContainer.continueInEdition]) and the
  * app's reader, player and book-page entry points.
  */
 object EditionSwitchLauncher {

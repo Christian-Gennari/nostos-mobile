@@ -748,7 +748,6 @@
     <string name="player_chapter_number">%1$d. %2$s</string>
     <string name="book_action_listen">Listen</string>
     <string name="book_action_continue_listening">Continue listening</string>
-    <string name="book_action_continue_reading">Continue reading</string>
     <string name="book_listen_progress">%1$d%% listened</string>
     <string name="player_title">Now playing</string>
     <string name="player_more_actions">More player options</string>
