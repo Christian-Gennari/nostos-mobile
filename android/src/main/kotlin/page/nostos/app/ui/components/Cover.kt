@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -243,8 +244,8 @@ private fun GeneratedCover(
         if (maxWidth < NostosSizes.coverMonogramMaxWidth) {
             Text(
                 text = coverMonogram(title),
-                modifier = Modifier.align(Alignment.Center).padding(start = maxWidth * SPINE),
-                style = NostosType.coverTitle.copy(fontSize = size(0.56f), lineHeight = size(0.56f)),
+                modifier = Modifier.align(Alignment.Center).offset(y = maxWidth * MONOGRAM * CAPITAL_RISE),
+                style = NostosType.coverTitle.copy(fontSize = size(MONOGRAM), lineHeight = size(MONOGRAM)),
                 color = ink,
                 maxLines = 1,
                 softWrap = false,
@@ -292,6 +293,10 @@ private fun GeneratedCover(
 }
 
 private const val SPINE = 0.05f
+private const val MONOGRAM = 0.56f
+
+/** How far, in em, Newsreader's capitals sit above the middle of their line. */
+private const val CAPITAL_RISE = 0.1f
 
 /** Content description for a cover that is announced as one image. */
 @Composable
