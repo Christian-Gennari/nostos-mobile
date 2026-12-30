@@ -1412,7 +1412,7 @@
     <string name="read_along_sync_hint_config">Kräver tal till text på din server</string>
     <string name="read_along_sync_hint_stale">Utgåvornas filer har ändrats sedan förra synken</string>
     <string name="read_along_sync_hint_partial">Ungefär %1$d %% av texten kan markeras</string>
-    <string name="read_along_sync_hint_progress">Förbereder texten · %1$d av %2$d delar</string>
+    <string name="read_along_sync_hint_progress">Förbereder texten · %1$d av %2$d</string>
     <string name="read_along_sync_hint_preparing">Förbereder texten</string>
     <string name="read_along_sync_hint_waiting">Tjänsten är upptagen. Nostos försöker igen av sig själv.</string>
     <string name="read_along_notice_preparing">Förbereder texten. Markeringen börjar när den är klar.</string>

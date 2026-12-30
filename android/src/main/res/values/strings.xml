@@ -1412,7 +1412,7 @@
     <string name="read_along_sync_hint_config">Needs speech-to-text on your server</string>
     <string name="read_along_sync_hint_stale">Edition files changed since last sync</string>
     <string name="read_along_sync_hint_partial">About %1$d%% of the text can be highlighted</string>
-    <string name="read_along_sync_hint_progress">Preparing the text · %1$d of %2$d parts</string>
+    <string name="read_along_sync_hint_progress">Preparing the text · %1$d of %2$d</string>
     <string name="read_along_sync_hint_preparing">Preparing the text</string>
     <string name="read_along_sync_hint_waiting">The service is busy. Nostos tries again by itself.</string>
     <string name="read_along_notice_preparing">Preparing the text. Highlighting starts when it is ready.</string>
