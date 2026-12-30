@@ -31,12 +31,17 @@ import page.nostos.shared.protocol.CreateBookResponse
 import page.nostos.shared.protocol.CreateCollectionRequest
 import page.nostos.shared.protocol.CreateTopicKindRequest
 import page.nostos.shared.protocol.CreateWritingRequest
+import page.nostos.shared.protocol.DiscoverBookDto
 import page.nostos.shared.protocol.DiscoverCollectionOptionDto
+import page.nostos.shared.protocol.DiscoverCopiesDto
+import page.nostos.shared.protocol.DiscoverCopyDto
 import page.nostos.shared.protocol.DiscoverDismissRequest
+import page.nostos.shared.protocol.DiscoverImportRequest
 import page.nostos.shared.protocol.DiscoverPickDto
 import page.nostos.shared.protocol.DiscoverPreferencesDto
+import page.nostos.shared.protocol.DiscoverProgressDto
 import page.nostos.shared.protocol.DiscoverResponseDto
-import page.nostos.shared.protocol.DiscoverShelfPickDto
+import page.nostos.shared.protocol.DiscoverSectionDto
 import page.nostos.shared.protocol.IsbnLookupResponse
 import page.nostos.shared.protocol.LibraryBookDto
 import page.nostos.shared.protocol.LibraryPageResponse
@@ -372,7 +377,7 @@ class FakeNostosServer(
     val discoverDismissedKeys: MutableList<String> = mutableListOf()
 
     /** Optional complete answer override for `GET /mobile/v1/discover`. */
-    var discoverOverride: ((String, Int) -> DiscoverResponseDto?)? = null
+    var discoverOverride: ((Int) -> DiscoverResponseDto?)? = null
 
     /** The Discover pick the next `GET /mobile/v1/discover` returns as spotlight. */
     var discoverSpotlight: DiscoverPickDto? = null
@@ -380,8 +385,18 @@ class FakeNostosServer(
     /** The Discover picks the next `GET /mobile/v1/discover` returns in its table. */
     var discoverTable: List<DiscoverPickDto> = emptyList()
 
-    /** The waiting-on-shelves picks the next `GET /mobile/v1/discover` returns. */
-    var discoverWaitingOnShelves: List<DiscoverShelfPickDto> = emptyList()
+    /** The sections and progress of the next answer; a null progress is a server from before them. */
+    var discoverSections: List<DiscoverSectionDto> = emptyList()
+    var discoverProgress: DiscoverProgressDto? = null
+
+    /** Suggested book pages by title; any other title answers 404. */
+    val discoverBooks: MutableMap<String, DiscoverBookDto> = mutableMapOf()
+
+    /** The free editions every book has. */
+    var discoverCopies: List<DiscoverCopyDto> = emptyList()
+
+    /** The free editions a phone asked the server to import. */
+    val discoverImports: MutableList<DiscoverImportRequest> = mutableListOf()
 
     /** The collection options the next `GET /mobile/v1/discover` returns. */
     var discoverCollections: List<DiscoverCollectionOptionDto> = emptyList()
@@ -539,7 +554,11 @@ class FakeNostosServer(
         discoverOverride = null
         discoverSpotlight = null
         discoverTable = emptyList()
-        discoverWaitingOnShelves = emptyList()
+        discoverSections = emptyList()
+        discoverProgress = null
+        discoverBooks.clear()
+        discoverCopies = emptyList()
+        discoverImports.clear()
         discoverCollections = emptyList()
         discoverLibraryBookCount = 0
         discoverUsingLibrarySignals = true
@@ -986,6 +1005,26 @@ class FakeNostosServer(
                 discoverGet(request)
             }
 
+            method == "GET" && path == "/mobile/v1/discover/book" -> {
+                discoverBooks[request.query["title"]]
+                    ?.let { json(200, it, DiscoverBookDto.serializer()) }
+                    ?: FakeResponse(404)
+            }
+
+            method == "GET" && path == "/mobile/v1/discover/copies" -> {
+                json(200, DiscoverCopiesDto(discoverCopies), DiscoverCopiesDto.serializer())
+            }
+
+            method == "POST" && path == "/mobile/v1/discover/copies/import" -> {
+                decode(request, DiscoverImportRequest.serializer())?.let { discoverImports += it }
+                FakeResponse(202)
+            }
+
+            method == "POST" && path == "/mobile/v1/discover/restore" -> {
+                decode(request, DiscoverDismissRequest.serializer())?.let { discoverDismissedKeys -= it.key }
+                FakeResponse(204)
+            }
+
             method == "PUT" && path == "/mobile/v1/discover/preferences" -> {
                 discoverUpdatePreferences(request)
             }
@@ -1115,9 +1154,8 @@ class FakeNostosServer(
     // ---- discover ----------------------------------------------------------
 
     private fun discoverGet(request: FakeRequest): FakeResponse {
-        val mood = request.query["mood"]?.takeIf { it.isNotBlank() } ?: "all"
         val seed = request.query["seed"]?.toIntOrNull() ?: 0
-        val override = discoverOverride?.invoke(mood, seed)
+        val override = discoverOverride?.invoke(seed)
         if (override != null) {
             return json(200, override, DiscoverResponseDto.serializer())
         }
@@ -1127,13 +1165,17 @@ class FakeNostosServer(
         val response =
             DiscoverResponseDto(
                 preferences = discoverPreferences,
-                mood = mood,
+                mood = "all",
                 libraryBookCount = discoverLibraryBookCount,
                 usingLibrarySignals = discoverUsingLibrarySignals,
                 spotlight = spotlight,
                 table = table,
-                waitingOnShelves = discoverWaitingOnShelves,
                 collections = discoverCollections,
+                sections =
+                    discoverSections.map { section ->
+                        section.copy(picks = section.picks.filter { it.key !in dismissed })
+                    },
+                progress = discoverProgress,
             )
         return json(200, response, DiscoverResponseDto.serializer())
     }
@@ -1335,6 +1377,8 @@ class FakeNostosServer(
                         path == "/mobile/v1/collections" ||
                         path == "/mobile/v1/reading-list" ||
                         path == "/mobile/v1/discover" ||
+                        path == "/mobile/v1/discover/book" ||
+                        path == "/mobile/v1/discover/copies" ||
                         path == "/mobile/v1/writings" ||
                         path.matches(Regex("/mobile/v1/writings/[^/]+")) ||
                         path.matches(Regex("/mobile/v1/writings/[^/]+/notes")) ||
@@ -1366,6 +1410,8 @@ class FakeNostosServer(
                             path.matches(Regex("/mobile/v1/books/[^/]+/alignment/locate-text")) ||
                             path == "/mobile/v1/reading-list" ||
                             path == "/mobile/v1/discover/dismiss" ||
+                            path == "/mobile/v1/discover/restore" ||
+                            path == "/mobile/v1/discover/copies/import" ||
                             path == "/mobile/v1/discover/reset" ||
                             path == "/mobile/v1/books" ||
                             path == "/mobile/v1/collections" ||

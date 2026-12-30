@@ -26,10 +26,11 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
         WritingOutboxEntity::class,
         WritingFailureEntity::class,
         DiscoverSnapshotEntity::class,
+        DiscoverBookEntity::class,
         DiscoverPreferencesEntity::class,
         DiscoverOutboxEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @ConstructedBy(CaptureDatabaseConstructor::class)
@@ -54,12 +55,14 @@ abstract class CaptureDatabase : RoomDatabase() {
 
     internal abstract fun discoverSnapshotDao(): DiscoverSnapshotDao
 
+    internal abstract fun discoverBookDao(): DiscoverBookDao
+
     internal abstract fun discoverPreferencesDao(): DiscoverPreferencesDao
 
     internal abstract fun discoverOutboxDao(): DiscoverOutboxDao
 
     companion object {
-        const val VERSION: Int = 5
+        const val VERSION: Int = 6
         const val DATABASE_NAME: String = "nostos-capture.db"
 
         /** Adds stored reading-list suggestions, local dismissals and write refusals. */
@@ -155,8 +158,21 @@ abstract class CaptureDatabase : RoomDatabase() {
                 }
             }
 
+        /** Adds the cached pages of suggested books. */
+        val MIGRATION_5_6: Migration =
+            object : Migration(5, 6) {
+                override fun migrate(connection: androidx.sqlite.SQLiteConnection) {
+                    connection
+                        .prepare(
+                            "CREATE TABLE IF NOT EXISTS `discover_books` (" +
+                                "`address` TEXT NOT NULL, `payloadJson` TEXT NOT NULL, " +
+                                "`fetchedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`address`))",
+                        ).use { statement -> statement.step() }
+                }
+            }
+
         val MIGRATIONS: Array<Migration> =
-            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     }
 }
 

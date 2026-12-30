@@ -8,7 +8,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
@@ -17,19 +19,21 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
-import page.nostos.app.ui.discover.DiscoverPickTier
+import page.nostos.app.ui.discover.DiscoverBookScreen
+import page.nostos.app.ui.discover.DiscoverBookUiState
+import page.nostos.app.ui.discover.DiscoverCopies
 import page.nostos.app.ui.discover.DiscoverPickUi
 import page.nostos.app.ui.discover.DiscoverScreen
-import page.nostos.app.ui.discover.DiscoverShelfUi
 import page.nostos.app.ui.discover.DiscoverUiState
 import page.nostos.app.ui.theme.ThemeMode
+import page.nostos.shared.repository.DiscoverBook
 import page.nostos.shared.repository.DiscoverCollectionOption
-import page.nostos.shared.repository.DiscoverMood
+import page.nostos.shared.repository.DiscoverCopy
+import page.nostos.shared.repository.DiscoverMention
+import page.nostos.shared.repository.DiscoverOwnedBook
 import page.nostos.shared.repository.DiscoverPick
-import page.nostos.shared.repository.DiscoverPreferences
-import page.nostos.shared.repository.DiscoverShelfPick
+import page.nostos.shared.repository.DiscoverSection
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,258 +42,212 @@ class DiscoverScreenshotsTest {
     @get:Rule
     val composeRule = createComposeRule()
 
-    private enum class Preview {
-        Main,
-        Tune,
-        Offline,
-        Empty,
-    }
-
-    private var preview by mutableStateOf(Preview.Main)
+    private var list by mutableStateOf<DiscoverUiState?>(null)
+    private var book by mutableStateOf<DiscoverBookUiState?>(null)
     private var theme by mutableStateOf(ThemeMode.Light)
     private var fontScale by mutableFloatStateOf(1f)
 
-    private val spotlightPick =
-        DiscoverPick(
-            key = "editorial:room",
-            title = "A Room of One's Own",
-            author = "Virginia Woolf",
-            isbn = "9780141018980",
-            publishedDate = "1929",
-            lengthLabel = "~4 h · 172 pages",
-            formatLabel = "Ebook",
-            mediaKind = "ebook",
-            sourceLabel = "Standard Ebooks",
-            why = "A sharp, generous essay on what a woman needs to write: money, space, and a room of her own.",
-            signal = "Beside The Rings of Saturn on your shelf",
-            recommendedBy = "Nostos editors",
-            isInstantDownload = true,
-            coverUrl = null,
-            readingListTier = null,
+    private fun pick(
+        title: String,
+        author: String,
+        year: String,
+        pages: Int,
+        why: String,
+        description: String,
+    ) = DiscoverPick(
+        key = "$author|$title",
+        title = title,
+        author = author,
+        publishedDate = year,
+        lengthLabel = "$pages pages",
+        why = why,
+        description = description,
+    )
+
+    private val lead =
+        pick(
+            "The Stones of Venice",
+            "John Ruskin",
+            "1851",
+            512,
+            "Cited in 4 of your books, among them Hopes and Fears for Art and The Craft of Building.",
+            "A study of Venetian architecture that becomes an argument about work: the marks of the maker " +
+                "matter more than a perfect finish.",
+        ).copy(
+            quote =
+                "Everything we know about pleasure in labour, we learned first from Ruskin and his chapter on the Gothic.",
+            quoteFrom = "Hopes and Fears for Art",
         )
 
-    private val tablePickOne =
-        DiscoverPick(
-            key = "editorial:saturn",
-            title = "The Rings of Saturn",
-            author = "W. G. Sebald",
-            lengthLabel = "~9 h",
-            formatLabel = "Ebook",
-            mediaKind = "ebook",
-            sourceLabel = "Editorial shelf",
-            why = "A walking tour through decay, memory and the quiet edges of England.",
-            signal = "While you read Middlemarch",
-            recommendedBy = "Nostos editors",
-            isInstantDownload = false,
-        )
-
-    private val tablePickTwo =
-        DiscoverPick(
-            key = "editorial:meditations",
-            title = "Meditations",
-            author = "Marcus Aurelius",
-            lengthLabel = "~5 h",
-            formatLabel = "Audiobook",
-            mediaKind = "audiobook",
-            sourceLabel = "LibriVox",
-            why = "Essays on attention, craft and the patience of the natural world.",
-            signal = "Because you kept a note about attention",
-            recommendedBy = "Nostos editors",
-            isInstantDownload = true,
-            coverUrl = "/mobile/v1/books/${SampleData.MEDITATIONS_ID}/cover",
-            readingListTier = "someday",
-        )
-
-    private val tablePickThree =
-        DiscoverPick(
-            key = "editorial:dalloway",
-            title = "Mrs Dalloway",
-            author = "Virginia Woolf",
-            lengthLabel = "~5 h · 194 pages",
-            formatLabel = "Ebook",
-            mediaKind = "ebook",
-            sourceLabel = "Editorial shelf",
-            why = "One London day and the whole weather of a life.",
-            signal = "Because you finished Nausea",
-            recommendedBy = "Nostos editors",
-            isInstantDownload = false,
-            coverUrl = null,
-        )
-
-    private val mainState =
+    private val main =
         DiscoverUiState(
-            selectedMood = DiscoverMood.All,
             loaded = true,
-            preferences =
-                DiscoverPreferences(
-                    useLibrary = true,
-                    useNotes = true,
-                    includeShelves = true,
-                    instantOnly = false,
-                    includeAudio = true,
-                    excludedCollectionIds = emptyList(),
-                    dismissedCount = 1,
-                ),
-            libraryBookCount = 24,
-            usingLibrarySignals = true,
-            spotlight =
-                DiscoverPickUi(
-                    pick = spotlightPick,
-                    tier = DiscoverPickTier.None,
-                ),
-            table =
+            spotlight = DiscoverPickUi(lead),
+            sections =
                 listOf(
-                    DiscoverPickUi(
-                        pick = tablePickOne,
-                        tier = DiscoverPickTier.NextUp,
-                        localEntryId = "entry-next",
-                    ),
-                    DiscoverPickUi(
-                        pick = tablePickTwo,
-                        tier = DiscoverPickTier.Someday,
-                        localEntryId = "entry-someday",
-                    ),
-                    DiscoverPickUi(
-                        pick = tablePickThree,
-                        tier = DiscoverPickTier.None,
-                    ),
-                ),
-            waitingOnShelves =
-                listOf(
-                    DiscoverShelfUi(
-                        pick =
-                            DiscoverShelfPick(
-                                kind = "library",
-                                title = "Middlemarch",
-                                author = "George Eliot",
-                                why = "Unread on your shelf",
-                                originLabel = "Unread",
-                                bookId = SampleData.MIDDLEMARCH_ID,
-                                coverUrl = "/mobile/v1/books/${SampleData.MIDDLEMARCH_ID}/cover",
-                                coverVersion = "c-e9588f92",
-                                format = "ebook",
+                    DiscoverSection(
+                        id = "cited",
+                        title = "",
+                        picks =
+                            listOf(
+                                pick(
+                                    "Walden",
+                                    "Henry David Thoreau",
+                                    "1854",
+                                    352,
+                                    "Cited in 3 of your books, among them News from Nowhere and Nature.",
+                                    "Two years in a cabin by a pond, written as an experiment in how little a life needs.",
+                                ),
+                                pick(
+                                    "Past and Present",
+                                    "Thomas Carlyle",
+                                    "1843",
+                                    320,
+                                    "Cited in Hopes and Fears for Art and Unto This Last.",
+                                    "A medieval monastery held up against the industrial England of its own day.",
+                                ),
                             ),
-                        bookId = SampleData.MIDDLEMARCH_ID,
                     ),
-                    DiscoverShelfUi(
-                        pick =
-                            DiscoverShelfPick(
-                                kind = "reading-list",
-                                title = "Invisible Cities",
-                                author = "Italo Calvino",
-                                why = "On your Someday list",
-                                originLabel = "To read",
-                                readingListEntryId = "list-entry-1",
-                                format = "ebook",
+                    DiscoverSection(
+                        id = "topic:Craft",
+                        title = "",
+                        picks =
+                            listOf(
+                                pick(
+                                    "The Nature of Gothic",
+                                    "John Ruskin",
+                                    "1853",
+                                    96,
+                                    "Cited in The Craft of Building.",
+                                    "The chapter that William Morris printed on its own.",
+                                ),
                             ),
-                        entryId = "list-entry-1",
+                    ),
+                    DiscoverSection(
+                        id = "authors",
+                        title = "",
+                        picks =
+                            listOf(
+                                pick(
+                                    "Cranford",
+                                    "Elizabeth Gaskell",
+                                    "1853",
+                                    192,
+                                    "You finished North and South.",
+                                    "Small economies and large loyalties in a country town run by women.",
+                                ),
+                            ),
                     ),
                 ),
             collections =
                 listOf(
-                    DiscoverCollectionOption(id = "classics", name = "Classics", bookCount = 8),
-                    DiscoverCollectionOption(id = "victorian", name = "Victorian", bookCount = 5),
-                    DiscoverCollectionOption(id = "work", name = "Work", bookCount = 12),
+                    DiscoverCollectionOption(id = "craft", name = "Craft", bookCount = 9),
+                    DiscoverCollectionOption(id = "novels", name = "Novels", bookCount = 20),
+                    DiscoverCollectionOption(id = "textbooks", name = "Textbooks", bookCount = 6),
                 ),
-            fetchedAtMillis = SampleData.NOW_MILLIS,
+            excludedCollectionIds = listOf("textbooks"),
+            dismissedCount = 2,
         )
 
-    private val offlineState =
-        DiscoverUiState(
-            loaded = false,
-            stale = true,
-            preferences = DiscoverPreferences.Default,
+    private val page =
+        DiscoverBookUiState(
+            title = lead.title,
+            author = lead.author,
+            ui = DiscoverPickUi(lead),
+            book =
+                DiscoverBook(
+                    pick = lead,
+                    description =
+                        "A study of Venetian architecture in three volumes. Ruskin follows the city from its Byzantine " +
+                            "beginnings to the Renaissance and judges each age by how it treated the people who built it.",
+                    descriptionSource = "Wikipedia",
+                    sourceUrl = "https://en.wikipedia.org/wiki/The_Stones_of_Venice_(book)",
+                    notes =
+                        listOf(
+                            DiscoverMention(
+                                bookId = "b1",
+                                bookTitle = "The Craft of Building",
+                                text = "Read Ruskin on Gothic next. An honest mistake is worth more than a copied perfection.",
+                                noteId = "n1",
+                            ),
+                        ),
+                    passages =
+                        listOf(
+                            DiscoverMention(
+                                bookId = "b2",
+                                bookTitle = "Hopes and Fears for Art",
+                                text = lead.quote.orEmpty(),
+                                location = "p. 41",
+                            ),
+                        ),
+                    citedIn = listOf(DiscoverMention("b3", "Unto This Last", "", "p. 212")),
+                    sameAuthor = listOf(DiscoverOwnedBook("b3", "Unto This Last")),
+                ),
         )
 
-    private val emptyState =
-        mainState.copy(
-            spotlight = null,
-            table = emptyList(),
-            waitingOnShelves = emptyList(),
-            preferences = mainState.preferences.copy(dismissedCount = 6),
-        )
-
-    private fun currentState(): DiscoverUiState =
-        when (preview) {
-            Preview.Main -> mainState
-            Preview.Tune -> mainState.copy(tuneOpen = true)
-            Preview.Offline -> offlineState
-            Preview.Empty -> emptyState
-        }
-
-    private fun capture(
+    private fun show(
         name: String,
-        previewValue: Preview,
-        themeMode: ThemeMode,
+        list: DiscoverUiState? = null,
+        book: DiscoverBookUiState? = null,
         scale: Float = 1f,
+        themes: List<ThemeMode> = listOf(ThemeMode.Light, ThemeMode.Dark),
+        scroll: () -> Unit = {},
     ) {
-        composeRule.runOnIdle {
-            preview = previewValue
-            theme = themeMode
-            fontScale = scale
+        themes.forEach { mode ->
+            composeRule.runOnIdle {
+                this.list = list
+                this.book = book
+                theme = mode
+                fontScale = scale
+            }
+            composeRule.waitForIdle()
+            scroll()
+            composeRule.waitForIdle()
+            composeRule.onRoot().captureRoboImage("screenshots/$name-${mode.name.lowercase()}.png")
         }
-        composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("screenshots/$name")
     }
 
     @Test
     fun discoverScreenshots() {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
-                DiscoverScreen(
-                    state = currentState(),
-                    onBack = {},
-                    onSelectMood = {},
-                    onRefresh = {},
-                    onOpenTune = {},
-                    onCloseTune = {},
-                    onSetUseLibrary = {},
-                    onSetUseNotes = {},
-                    onSetIncludeShelves = {},
-                    onSetInstantOnly = {},
-                    onSetIncludeAudio = {},
-                    onToggleCollectionExcluded = {},
-                    onResetPreferences = {},
-                    onSavePick = { _, _ -> },
-                    onDismissPick = {},
-                    onOpenBook = {},
-                    onOpenToRead = {},
-                )
+                list?.let { DiscoverScreen(it, {}, {}, {}, {}, {}, {}, {}, {}) }
+                book?.let { DiscoverBookScreen(it, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}) }
             }
         }
+        val light = listOf(ThemeMode.Light)
 
-        capture("discover-light.png", Preview.Main, ThemeMode.Light)
-        capture("discover-dark.png", Preview.Main, ThemeMode.Dark)
-        capture("discover-200-light.png", Preview.Main, ThemeMode.Light, scale = 2f)
-
-        capture("discover-tune-light.png", Preview.Tune, ThemeMode.Light)
-        capture("discover-tune-dark.png", Preview.Tune, ThemeMode.Dark)
-
-        capture("discover-offline-light.png", Preview.Offline, ThemeMode.Light)
-        capture("discover-offline-dark.png", Preview.Offline, ThemeMode.Dark)
-        capture("discover-empty-light.png", Preview.Empty, ThemeMode.Light)
-        capture("discover-empty-dark.png", Preview.Empty, ThemeMode.Dark)
-
-        captureScrolled("discover-table-dark.png", ThemeMode.Dark, "Mrs Dalloway")
-        captureScrolled("discover-waiting-light.png", ThemeMode.Light, "Invisible Cities")
-        captureScrolled("discover-waiting-dark.png", ThemeMode.Dark, "Invisible Cities")
-        captureScrolled("discover-more-200-light.png", ThemeMode.Light, "More on the table", scale = 2f)
-    }
-
-    private fun captureScrolled(
-        name: String,
-        themeMode: ThemeMode,
-        text: String,
-        scale: Float = 1f,
-    ) {
-        composeRule.runOnIdle {
-            preview = Preview.Main
-            theme = themeMode
-            fontScale = scale
+        show("discover", main)
+        show("discover-200", main, scale = 2f, themes = light)
+        show("discover-reading", DiscoverUiState(refreshing = true, booksRead = 24, booksTotal = 62))
+        show("discover-offline", DiscoverUiState(stale = true))
+        show("discover-empty", main.copy(spotlight = null, sections = emptyList()))
+        show("discover-end", main) {
+            composeRule.onNodeWithTag("discover-list").performScrollToNode(hasText("Show other books"))
         }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("discover-list").performScrollToNode(hasText(text))
-        composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("screenshots/$name")
+        show("discover-collections", main.copy(collectionsOpen = true))
+
+        show("discover-book", book = page)
+        show("discover-book-200", book = page, scale = 2f, themes = light)
+        show("discover-book-about", book = page) {
+            composeRule.onNodeWithText("You have by John Ruskin").performScrollTo()
+        }
+        show(
+            "discover-book-saved",
+            book = page.copy(ui = page.ui.copy(inToRead = true), copies = DiscoverCopies.NoneFree),
+        )
+        show(
+            "discover-book-copies",
+            book =
+                page.copy(
+                    copies =
+                        DiscoverCopies.Found(
+                            listOf(
+                                DiscoverCopy("gutenberg", "Project Gutenberg", "1", lead.title, false, "EPUB"),
+                                DiscoverCopy("librivox", "LibriVox", "2", lead.title, true, "Audiobook · 11 h"),
+                            ),
+                        ),
+                ),
+        )
     }
 }

@@ -25,6 +25,22 @@ internal interface DiscoverSnapshotDao {
 }
 
 @Dao
+internal interface DiscoverBookDao {
+    @Query("SELECT * FROM discover_books WHERE address = :address")
+    fun observe(address: String): Flow<DiscoverBookEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(book: DiscoverBookEntity)
+
+    /** Keeps the pages opened last. */
+    @Query(
+        "DELETE FROM discover_books WHERE address NOT IN " +
+            "(SELECT address FROM discover_books ORDER BY fetchedAtMillis DESC LIMIT :keep)",
+    )
+    suspend fun prune(keep: Int)
+}
+
+@Dao
 internal interface DiscoverPreferencesDao {
     @Query("SELECT * FROM discover_preferences WHERE id = 1")
     fun observe(): Flow<DiscoverPreferencesEntity?>

@@ -106,8 +106,9 @@ import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
 import page.nostos.shared.repository.CoverSource
-import page.nostos.shared.repository.DiscoverMood
+import page.nostos.shared.repository.DiscoverCopy
 import page.nostos.shared.repository.DiscoverRepository
+import page.nostos.shared.repository.DiscoverSnapshot
 import page.nostos.shared.repository.EditionHandoff
 import page.nostos.shared.repository.EditionHandoffTarget
 import page.nostos.shared.repository.LibraryRepository
@@ -919,28 +920,45 @@ class AppContainer(
     }
 
     /**
-     * Pushes queued Discover writes, then fetches fresh picks for [mood] and
-     * [seed] into the local database. False when offline or not paired.
+     * Pushes queued Discover writes, then fetches one page of suggestions into
+     * the local database. Null when offline or not paired.
      */
-    suspend fun refreshDiscover(
-        mood: DiscoverMood,
-        seed: Int,
-    ): Boolean {
-        initialize()
-        val home = mutableLaunchState.value as? LaunchState.Home ?: return false
-        if (home.reconnect != null) return false
-        val currentApi = api ?: return false
-        return captureSyncMutex.withLock {
-            try {
+    suspend fun refreshDiscover(seed: Int): DiscoverSnapshot? =
+        withDiscoverApi { currentApi ->
+            captureSyncMutex.withLock {
                 discoverRepository.pushPending(currentApi)
-                discoverRepository.refresh(currentApi, mood, seed)
-                true
-            } catch (cancellation: CancellationException) {
-                currentCoroutineContext().ensureActive()
-                false
-            } catch (_: Throwable) {
-                false
+                discoverRepository.refresh(currentApi, seed)
             }
+        }
+
+    /** Fetches one suggested book's page into the local database. */
+    suspend fun refreshDiscoverBook(
+        title: String,
+        author: String,
+    ): Boolean = withDiscoverApi { discoverRepository.refreshBook(it, title, author) } != null
+
+    /** Free editions of one book the server can import, or null when it did not answer. */
+    suspend fun findDiscoverCopies(
+        title: String,
+        author: String,
+    ): List<DiscoverCopy>? = withDiscoverApi { discoverRepository.copies(it, title, author) }
+
+    /** Asks the server to import a free edition. */
+    suspend fun importDiscoverCopy(copy: DiscoverCopy): Boolean =
+        withDiscoverApi { it.importDiscoverCopy(copy.providerId, copy.externalId) } != null
+
+    private suspend fun <T> withDiscoverApi(block: suspend (NostosApi) -> T): T? {
+        initialize()
+        val home = mutableLaunchState.value as? LaunchState.Home ?: return null
+        if (home.reconnect != null) return null
+        val currentApi = api ?: return null
+        return try {
+            block(currentApi)
+        } catch (cancellation: CancellationException) {
+            currentCoroutineContext().ensureActive()
+            null
+        } catch (_: Throwable) {
+            null
         }
     }
 

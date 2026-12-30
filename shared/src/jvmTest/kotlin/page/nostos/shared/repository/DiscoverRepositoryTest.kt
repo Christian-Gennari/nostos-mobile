@@ -8,10 +8,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import page.nostos.shared.protocol.DiscoverBookDto
 import page.nostos.shared.protocol.DiscoverCollectionOptionDto
+import page.nostos.shared.protocol.DiscoverCopyDto
+import page.nostos.shared.protocol.DiscoverNoteDto
+import page.nostos.shared.protocol.DiscoverPassageDto
 import page.nostos.shared.protocol.DiscoverPickDto
 import page.nostos.shared.protocol.DiscoverPreferencesDto
-import page.nostos.shared.protocol.DiscoverShelfPickDto
+import page.nostos.shared.protocol.DiscoverProgressDto
+import page.nostos.shared.protocol.DiscoverSectionDto
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.store.CaptureDatabase
 import page.nostos.shared.store.DiscoverOutboxEntity
@@ -136,19 +141,6 @@ class DiscoverRepositoryTest {
     private fun seedDiscover(server: FakeNostosServer) {
         server.discoverSpotlight = spotlight
         server.discoverTable = listOf(tablePick)
-        server.discoverWaitingOnShelves =
-            listOf(
-                DiscoverShelfPickDto(
-                    kind = "library",
-                    title = "Middlemarch",
-                    author = "George Eliot",
-                    why = "Unread on your shelf",
-                    originLabel = "Unread",
-                    bookId = "book-1",
-                    coverUrl = "/mobile/v1/books/book-1/cover",
-                    coverVersion = "c-1",
-                ),
-            )
         server.discoverCollections =
             listOf(DiscoverCollectionOptionDto(id = "collection-1", name = "Classics", bookCount = 9))
         server.discoverPreferences =
@@ -170,20 +162,21 @@ class DiscoverRepositoryTest {
             val harness = Harness()
             try {
                 seedDiscover(harness.server)
-                val snapshot = harness.repository.refresh(harness.device.api, DiscoverMood.Atmospheric, 2)
-                assertEquals(DiscoverMood.Atmospheric, snapshot.mood)
+                val snapshot = harness.repository.refresh(harness.device.api, 2)
                 assertEquals(2, snapshot.seed)
                 assertEquals("A Room of One's Own", snapshot.spotlight?.title)
                 assertEquals("/mobile/v1/books/book-1/cover", snapshot.spotlight?.coverUrl)
-                assertEquals(1, snapshot.table.size)
-                assertEquals("Middlemarch", snapshot.waitingOnShelves.single().title)
+                assertEquals(
+                    1,
+                    snapshot.sections
+                        .single()
+                        .picks.size,
+                )
                 assertEquals("Classics", snapshot.collections.single().name)
-                assertEquals(24, snapshot.libraryBookCount)
 
-                val cached = assertNotNull(harness.repository.observeSnapshot(DiscoverMood.Atmospheric).first())
+                val cached = assertNotNull(harness.repository.observeSnapshot().first())
                 assertEquals("A Room of One's Own", cached.spotlight?.title)
                 assertEquals(harness.clock.nowMillis(), cached.fetchedAtMillis)
-                assertNull(harness.repository.observeSnapshot(DiscoverMood.All).first())
 
                 val preferences = assertNotNull(harness.repository.observePreferences().first())
                 assertEquals(false, preferences.includeAudio)
@@ -193,15 +186,13 @@ class DiscoverRepositoryTest {
                 val request = harness.server.requestLog.last()
                 assertEquals("GET", request.method)
                 assertEquals("/mobile/v1/discover", request.path)
-                assertEquals("atmospheric", request.query["mood"])
                 assertEquals("2", request.query["seed"])
 
                 harness.server.forcedError = { FakeResponse(503) }
                 assertFailsWith<NostosError.ServerError> {
-                    harness.repository.refresh(harness.device.api, DiscoverMood.All, 0)
+                    harness.repository.refresh(harness.device.api, 0)
                 }
-                assertNotNull(harness.repository.observeSnapshot(DiscoverMood.Atmospheric).first())
-                assertNull(harness.repository.observeSnapshot(DiscoverMood.All).first())
+                assertNotNull(harness.repository.observeSnapshot().first())
             } finally {
                 harness.close()
             }
@@ -216,14 +207,14 @@ class DiscoverRepositoryTest {
                 harness.repository.updatePreferences(
                     DiscoverPreferencesPatch(useNotes = false, excludedCollectionIds = listOf("c-local")),
                 )
-                val snapshot = harness.repository.refresh(harness.device.api, DiscoverMood.All, 0)
+                val snapshot = harness.repository.refresh(harness.device.api, 0)
                 assertEquals(true, snapshot.preferences.useNotes)
                 val local = assertNotNull(harness.repository.observePreferences().first())
                 assertFalse(local.useNotes)
                 assertEquals(listOf("c-local"), local.excludedCollectionIds)
-                val cached = assertNotNull(harness.repository.observeSnapshot(DiscoverMood.All).first())
+                val cached = assertNotNull(harness.repository.observeSnapshot().first())
                 assertEquals(true, cached.preferences.useNotes)
-                assertTrue(cached.table.isNotEmpty())
+                assertTrue(cached.sections.isNotEmpty())
             } finally {
                 harness.close()
             }
@@ -279,15 +270,25 @@ class DiscoverRepositoryTest {
             val harness = Harness()
             try {
                 seedDiscover(harness.server)
-                harness.repository.refresh(harness.device.api, DiscoverMood.All, 0)
-                val before = assertNotNull(harness.repository.observeSnapshot(DiscoverMood.All).first())
+                harness.repository.refresh(harness.device.api, 0)
+                val before = assertNotNull(harness.repository.observeSnapshot().first())
                 assertNotNull(before.spotlight)
-                assertEquals(1, before.table.size)
+                assertEquals(
+                    1,
+                    before.sections
+                        .single()
+                        .picks.size,
+                )
                 harness.repository.dismiss(spotlight.key)
 
-                val after = assertNotNull(harness.repository.observeSnapshot(DiscoverMood.All).first())
+                val after = assertNotNull(harness.repository.observeSnapshot().first())
                 assertNull(after.spotlight)
-                assertEquals(1, after.table.size)
+                assertEquals(
+                    1,
+                    after.sections
+                        .single()
+                        .picks.size,
+                )
                 assertEquals(setOf(spotlight.key), harness.repository.observePendingDismissKeys().first())
                 val preferences = assertNotNull(harness.repository.observePreferences().first())
                 assertEquals(2, preferences.dismissedCount)
@@ -301,9 +302,14 @@ class DiscoverRepositoryTest {
                         .first()
                         .isEmpty(),
                 )
-                val stillGone = assertNotNull(harness.repository.observeSnapshot(DiscoverMood.All).first())
+                val stillGone = assertNotNull(harness.repository.observeSnapshot().first())
                 assertNull(stillGone.spotlight)
-                assertEquals(1, stillGone.table.size)
+                assertEquals(
+                    1,
+                    stillGone.sections
+                        .single()
+                        .picks.size,
+                )
 
                 val request = harness.server.requestLog.last()
                 assertEquals("POST", request.method)
@@ -325,6 +331,142 @@ class DiscoverRepositoryTest {
                 val preferences = assertNotNull(harness.repository.observePreferences().first())
                 assertEquals(1, preferences.dismissedCount)
                 assertEquals(setOf(spotlight.key), harness.repository.observePendingDismissKeys().first())
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun anOlderServerKeepsItsListAndReason(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                seedDiscover(harness.server)
+                val snapshot = harness.repository.refresh(harness.device.api, 0)
+                val pick =
+                    snapshot.sections
+                        .single()
+                        .picks
+                        .single()
+                assertEquals("While you read Middlemarch", pick.why)
+                assertEquals("Because you kept a note about attention.", pick.description)
+                assertFalse(snapshot.stillReading)
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun sectionsProgressAndDismissalsFollowTheServer(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                val cited =
+                    DiscoverPickDto(
+                        key = "book:mackie|ethics",
+                        title = "Ethics",
+                        author = "J. L. Mackie",
+                        why = "Cited in 4 of your books.",
+                    )
+                val lead =
+                    cited.copy(
+                        key = "book:parfit|reasons and persons",
+                        quote = "Parfit changed the question.",
+                        quoteFrom = "After Virtue",
+                    )
+                harness.server.discoverSpotlight = lead
+                harness.server.discoverSections =
+                    listOf(DiscoverSectionDto(id = "cited", title = "Your books point to these", picks = listOf(cited)))
+                harness.server.discoverProgress = DiscoverProgressDto(booksRead = 3, booksTotal = 9, detailsPending = true)
+
+                val snapshot = harness.repository.refresh(harness.device.api, 0)
+                assertTrue(snapshot.stillReading)
+                assertTrue(snapshot.detailsPending)
+                assertEquals("After Virtue", snapshot.spotlight?.quoteFrom)
+                assertEquals(
+                    "Cited in 4 of your books.",
+                    snapshot.sections
+                        .single()
+                        .picks
+                        .single()
+                        .why,
+                )
+
+                harness.repository.dismiss(cited.key)
+                assertTrue(assertNotNull(harness.repository.observeSnapshot().first()).sections.isEmpty())
+                harness.repository.pushPending(harness.device.api)
+                assertEquals(listOf(cited.key), harness.server.discoverDismissedKeys)
+
+                harness.repository.restore(cited.key)
+                assertTrue(
+                    harness.repository
+                        .observePendingDismissKeys()
+                        .first()
+                        .isEmpty(),
+                )
+                assertEquals(1, harness.repository.pushPending(harness.device.api))
+                assertTrue(harness.server.discoverDismissedKeys.isEmpty())
+                assertEquals(
+                    1,
+                    harness.repository
+                        .refresh(harness.device.api, 0)
+                        .sections.size,
+                )
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun aSuggestedBookStaysOnThePhoneOnceOpened(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.server.discoverBooks["Emma"] =
+                    DiscoverBookDto(
+                        book = DiscoverPickDto(key = "book:austen|emma", title = "Emma", author = "Jane Austen"),
+                        description = "A young woman arranges other people's lives.",
+                        descriptionUrl = "https://en.wikipedia.org/wiki/Emma_(novel)",
+                        notes =
+                            listOf(
+                                DiscoverNoteDto(noteId = "n1", bookId = "b1", bookTitle = "Persuasion", kind = "highlight", text = "Emma"),
+                            ),
+                        passages =
+                            listOf(
+                                DiscoverPassageDto(bookId = "b1", bookTitle = "Sources", text = "Emma learns to see.", location = "p. 4"),
+                                DiscoverPassageDto(bookId = "b2", bookTitle = "Notes", text = "Austen, Emma.", isReference = true),
+                            ),
+                    )
+                assertNull(harness.repository.observeBook("Emma", "Jane Austen").first())
+                harness.repository.refreshBook(harness.device.api, "Emma", "Jane Austen")
+                harness.server.forcedError = { FakeResponse(503) }
+
+                val book = assertNotNull(harness.repository.observeBook("Emma", "Jane Austen").first())
+                assertEquals("A young woman arranges other people's lives.", book.description)
+                assertTrue(book.notes.single().isHighlight)
+                assertEquals("p. 4", book.passages.single().location)
+                assertEquals("Notes", book.citedIn.single().bookTitle)
+            } finally {
+                harness.close()
+            }
+        }
+
+    @Test
+    fun freeCopiesAreFoundAndImported(): Unit =
+        runBlocking {
+            val harness = Harness()
+            try {
+                harness.server.discoverCopies =
+                    listOf(DiscoverCopyDto(providerId = "librivox", providerName = "LibriVox", externalId = "42", mediaKind = "Audiobook"))
+                val copy = harness.repository.copies(harness.device.api, "Emma", "Jane Austen").single()
+                assertTrue(copy.isAudiobook)
+                harness.device.api.importDiscoverCopy(copy.providerId, copy.externalId)
+                assertEquals(
+                    "42",
+                    harness.server.discoverImports
+                        .single()
+                        .externalId,
+                )
             } finally {
                 harness.close()
             }
@@ -450,7 +592,7 @@ class DiscoverRepositoryTest {
         }
 
     @Test
-    fun captureMigrationFromVersion4To5KeepsReadingListRowsAndAddsDiscoverTables(): Unit =
+    fun captureMigrationsFromVersion4KeepReadingListRowsAndAddDiscoverTables(): Unit =
         runBlocking {
             val directory =
                 kotlin.io.path
@@ -481,7 +623,7 @@ class DiscoverRepositoryTest {
                     .addMigrations(*CaptureDatabase.MIGRATIONS)
                     .build()
             try {
-                assertEquals(5, CaptureDatabase.VERSION)
+                assertEquals(6, CaptureDatabase.VERSION)
                 val item = assertNotNull(migrated.readingListDao().get("local-1"))
                 assertEquals("Old Wish", item.title)
                 assertEquals("Ada Author", item.author)
@@ -535,6 +677,7 @@ class DiscoverRepositoryTest {
                 assertEquals("[]", migrated.discoverPreferencesDao().get()?.excludedCollectionIdsJson)
                 assertEquals("all", migrated.discoverSnapshotDao().get("all")?.mood)
                 assertEquals(1, migrated.discoverOutboxDao().count())
+                assertNull(migrated.discoverBookDao().observe("nobody|nothing").first())
             } finally {
                 migrated.close()
                 directory.deleteRecursively()

@@ -6,6 +6,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import page.nostos.app.AppContainer
@@ -15,8 +17,10 @@ import page.nostos.app.data.displayNameOf
 import page.nostos.app.data.localCoverFile
 import page.nostos.app.data.stageSharedFile
 import page.nostos.app.navigation.BookRoute
+import page.nostos.app.navigation.DiscoverBookRoute
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
+import page.nostos.app.ui.discover.DiscoverBookViewModel
 import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
 import page.nostos.app.ui.screens.book.BookViewModel
@@ -558,40 +562,18 @@ class AppViewModelFactory(
 
                 modelClass.isAssignableFrom(DiscoverViewModel::class.java) -> {
                     DiscoverViewModel(
-                        observeSnapshot = { mood -> container.discoverRepository.observeSnapshot(mood) },
+                        observeSnapshot = { container.discoverRepository.observeSnapshot() },
                         observePreferences = { container.discoverRepository.observePreferences() },
                         observePendingDismissKeys = { container.discoverRepository.observePendingDismissKeys() },
-                        observePendingCount = { container.discoverRepository.observePendingCount() },
                         observeReadingList = { container.readingListRepository.observeAll() },
                         observeBooks = { container.libraryRepository.observeLibrary() },
                         writePreferences = { patch ->
-                            container.runInAppScope {
-                                container.discoverRepository.updatePreferences(patch)
-                            }
-                        },
-                        dismissPickLocally = { key ->
-                            container.runInAppScope {
-                                container.discoverRepository.dismiss(key)
-                            }
+                            container.runInAppScope { container.discoverRepository.updatePreferences(patch) }
                         },
                         resetPreferencesLocally = {
-                            container.runInAppScope {
-                                container.discoverRepository.reset()
-                            }
+                            container.runInAppScope { container.discoverRepository.reset() }
                         },
-                        refreshRemote = { mood, seed -> container.refreshDiscover(mood, seed) },
-                        saveReadingListEntry = { draft ->
-                            runCatching {
-                                container.runInAppScope {
-                                    container.readingListRepository.save(draft)
-                                }
-                            }.getOrNull()
-                        },
-                        setNextUp = { id, nextUp ->
-                            container.runInAppScope {
-                                container.readingListRepository.setNextUp(id, nextUp)
-                            }
-                        },
+                        refreshRemote = { seed -> container.refreshDiscover(seed) },
                         onPendingChange = { container.requestCaptureSync() },
                         isOnline = { NetworkStatus.isOnline(container.applicationContext) },
                     )
@@ -766,3 +748,31 @@ class AppViewModelFactory(
         return true
     }
 }
+
+/** The page of one suggested book, addressed by the route's title and author. */
+fun discoverBookViewModelFactory(
+    container: AppContainer,
+    route: DiscoverBookRoute,
+): ViewModelProvider.Factory =
+    viewModelFactory {
+        initializer {
+            DiscoverBookViewModel(
+                title = route.title,
+                author = route.author,
+                observeBook = container.discoverRepository::observeBook,
+                observeSnapshot = container.discoverRepository::observeSnapshot,
+                observeReadingList = { container.readingListRepository.observeAll() },
+                observeBooks = { container.libraryRepository.observeLibrary() },
+                refreshBook = container::refreshDiscoverBook,
+                findCopies = container::findDiscoverCopies,
+                importCopy = container::importDiscoverCopy,
+                saveReadingListEntry = { draft ->
+                    container.runInAppScope { container.readingListRepository.save(draft) }
+                },
+                dismissPick = { key ->
+                    container.runInAppScope { container.discoverRepository.dismiss(key) }
+                },
+                onPendingChange = { container.requestCaptureSync() },
+            )
+        }
+    }

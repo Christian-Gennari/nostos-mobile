@@ -100,11 +100,12 @@ asks for it.
    book id travel with the note when it syncs. An offline paper book is an
    optimistic local book until `POST /mobile/v1/books` returns the server id,
    then its notes and list links move to that id before they sync. Discover
-   snapshots per mood, tuning preferences and a small outbox (`PREFERENCES`,
-   `DISMISS`, `RESET`) also live in `CaptureDatabase`. The screen reads cached
-   snapshots and the local To read list; a refresh stores the snapshot and
-   server preferences in one transaction, keeps pending local tuning ahead of
-   the server copy, and sync drains reset, then preference updates, then
+   pages, opened Discover books, preferences and a small outbox
+   (`PREFERENCES`, `DISMISS`, `RESTORE`, `RESET`) also live in
+   `CaptureDatabase`. The screens read the cached page and the local To read
+   list; a refresh stores the page and server preferences in one transaction,
+   keeps pending local preferences ahead of the server copy, and sync drains a
+   reset first, then preference updates, then restores and
    dismissals. A 404/405 for a Discover route drops the queued row instead of
    blocking the queue. Each sync round also refreshes the stored
    `server_account.features` and `serverVersion` from

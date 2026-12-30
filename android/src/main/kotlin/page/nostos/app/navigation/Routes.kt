@@ -49,6 +49,13 @@ data object ToReadRoute
 @Serializable
 data object DiscoverRoute
 
+/** A suggested book is not in the library: its title and author are its address. */
+@Serializable
+data class DiscoverBookRoute(
+    val title: String,
+    val author: String,
+)
+
 @Serializable
 data class CaptureRoute(
     val initialText: String? = null,
