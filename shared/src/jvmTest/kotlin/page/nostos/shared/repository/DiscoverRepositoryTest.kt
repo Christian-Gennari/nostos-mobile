@@ -438,7 +438,15 @@ class DiscoverRepositoryTest {
                             ),
                     )
                 assertNull(harness.repository.observeBook("Emma", "Jane Austen").first())
-                harness.repository.refreshBook(harness.device.api, "Emma", "Jane Austen")
+                assertEquals(
+                    DiscoverBookFetch.Saved,
+                    harness.repository.refreshBook(harness.device.api, "Emma", "Jane Austen"),
+                )
+                harness.server.forcedError = { FakeResponse(404) }
+                assertEquals(
+                    DiscoverBookFetch.NotOnServer,
+                    harness.repository.refreshBook(harness.device.api, "Emma", "Jane Austen"),
+                )
                 harness.server.forcedError = { FakeResponse(503) }
 
                 val book = assertNotNull(harness.repository.observeBook("Emma", "Jane Austen").first())

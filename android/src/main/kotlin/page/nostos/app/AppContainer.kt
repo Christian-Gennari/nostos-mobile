@@ -106,6 +106,7 @@ import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
 import page.nostos.shared.repository.CoverSource
+import page.nostos.shared.repository.DiscoverBookFetch
 import page.nostos.shared.repository.DiscoverCopy
 import page.nostos.shared.repository.DiscoverRepository
 import page.nostos.shared.repository.DiscoverSnapshot
@@ -935,7 +936,7 @@ class AppContainer(
     suspend fun refreshDiscoverBook(
         title: String,
         author: String,
-    ): Boolean = withDiscoverApi { discoverRepository.refreshBook(it, title, author) } != null
+    ): DiscoverBookFetch = withDiscoverApi { discoverRepository.refreshBook(it, title, author) } ?: DiscoverBookFetch.NoAnswer
 
     /** Free editions of one book the server can import, or null when it did not answer. */
     suspend fun findDiscoverCopies(

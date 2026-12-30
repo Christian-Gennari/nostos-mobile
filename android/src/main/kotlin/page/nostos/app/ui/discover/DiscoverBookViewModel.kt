@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.DiscoverBook
+import page.nostos.shared.repository.DiscoverBookFetch
 import page.nostos.shared.repository.DiscoverCopy
 import page.nostos.shared.repository.DiscoverPick
 import page.nostos.shared.repository.DiscoverSnapshot
@@ -45,6 +46,8 @@ data class DiscoverBookUiState(
     val loading: Boolean = false,
     /** True when the page could not be fetched and was never opened before. */
     val unavailable: Boolean = false,
+    /** True when the server is too old to have a page, or free copies, for a suggested book. */
+    val notOnServer: Boolean = false,
     val copies: DiscoverCopies = DiscoverCopies.Idle,
     val saveFailed: Boolean = false,
 )
@@ -57,7 +60,7 @@ class DiscoverBookViewModel(
     observeSnapshot: () -> Flow<DiscoverSnapshot?>,
     observeReadingList: () -> Flow<List<ReadingListEntry>>,
     observeBooks: () -> Flow<List<BookSummary>>,
-    private val refreshBook: suspend (String, String) -> Boolean,
+    private val refreshBook: suspend (String, String) -> DiscoverBookFetch,
     private val findCopies: suspend (String, String) -> List<DiscoverCopy>?,
     private val importCopy: suspend (DiscoverCopy) -> Boolean,
     private val saveReadingListEntry: suspend (ReadingListDraft) -> String?,
@@ -66,7 +69,7 @@ class DiscoverBookViewModel(
 ) : ViewModel() {
     private data class Flags(
         val loading: Boolean = true,
-        val failed: Boolean = false,
+        val fetch: DiscoverBookFetch? = null,
         val copies: DiscoverCopies = DiscoverCopies.Idle,
         val saveFailed: Boolean = false,
     )
@@ -96,7 +99,8 @@ class DiscoverBookViewModel(
                 ui = toPickUi(pick, readingList, books.associateBy { it.id }),
                 book = book,
                 loading = flags.loading && book == null,
-                unavailable = flags.failed && book == null,
+                unavailable = flags.fetch == DiscoverBookFetch.NoAnswer && book == null,
+                notOnServer = flags.fetch == DiscoverBookFetch.NotOnServer,
                 copies = flags.copies,
                 saveFailed = flags.saveFailed,
             )
@@ -117,10 +121,10 @@ class DiscoverBookViewModel(
     }
 
     fun refresh() {
-        flags.value = flags.value.copy(loading = true, failed = false)
+        flags.value = flags.value.copy(loading = true, fetch = null)
         viewModelScope.launch {
-            val ok = attempt { refreshBook(title, author) } ?: false
-            flags.value = flags.value.copy(loading = false, failed = !ok)
+            val fetch = attempt { refreshBook(title, author) } ?: DiscoverBookFetch.NoAnswer
+            flags.value = flags.value.copy(loading = false, fetch = fetch)
         }
     }
 

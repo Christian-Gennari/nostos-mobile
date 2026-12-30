@@ -93,20 +93,13 @@ fun DiscoverBookScreen(
                     BookBody(state.author, state.book, onOpenBook, onOpenSource)
                 }
 
-                state.unavailable -> {
-                    EmptyState(
-                        title = stringResource(R.string.discover_book_offline_title),
-                        body = stringResource(R.string.discover_book_offline_body),
-                    ) {
-                        NostosButton(
-                            text = stringResource(R.string.action_try_again),
-                            onClick = onRetry,
-                            style = NostosButtonStyle.Outline,
-                        )
-                    }
+                state.unavailable || state.notOnServer -> {
+                    ListedDescription(state.ui.pick.description)
+                    MissingPage(notOnServer = state.notOnServer, onRetry = onRetry)
                 }
 
                 else -> {
+                    ListedDescription(state.ui.pick.description)
                     Text(
                         text = stringResource(R.string.discover_book_loading),
                         modifier = Modifier.padding(top = NostosSpacing.xLarge),
@@ -119,6 +112,38 @@ fun DiscoverBookScreen(
         (state.copies as? DiscoverCopies.Found)?.let { found ->
             CopiesSheet(copies = found.copies, onClose = onCloseCopies, onGetCopy = onGetCopy)
         }
+    }
+}
+
+/** The short description that came with the list, until the full page is here. */
+@Composable
+private fun ListedDescription(description: String?) {
+    if (description.isNullOrBlank()) return
+    SectionHeading(text = stringResource(R.string.discover_about_the_book))
+    Text(text = description, style = NostosType.readingBody, color = NostosTheme.colors.text)
+}
+
+@Composable
+private fun MissingPage(
+    notOnServer: Boolean,
+    onRetry: () -> Unit,
+) {
+    if (notOnServer) {
+        QuietNotice(
+            text = stringResource(R.string.discover_book_not_on_server),
+            modifier = Modifier.padding(top = NostosSpacing.xLarge).testTag("discover-not-on-server"),
+        )
+        return
+    }
+    EmptyState(
+        title = stringResource(R.string.discover_book_offline_title),
+        body = stringResource(R.string.discover_book_offline_body),
+    ) {
+        NostosButton(
+            text = stringResource(R.string.action_try_again),
+            onClick = onRetry,
+            style = NostosButtonStyle.Outline,
+        )
     }
 }
 
@@ -196,13 +221,15 @@ private fun BookActions(
                 modifier = Modifier.testTag("discover-save"),
             )
         }
-        NostosButton(
-            text = stringResource(R.string.discover_find_copy),
-            onClick = onFindCopy,
-            modifier = Modifier.testTag("discover-find-copy"),
-            enabled = state.copies != DiscoverCopies.Searching,
-            style = NostosButtonStyle.Outline,
-        )
+        if (!state.notOnServer) {
+            NostosButton(
+                text = stringResource(R.string.discover_find_copy),
+                onClick = onFindCopy,
+                modifier = Modifier.testTag("discover-find-copy"),
+                enabled = state.copies != DiscoverCopies.Searching,
+                style = NostosButtonStyle.Outline,
+            )
+        }
     }
     val notice =
         when {

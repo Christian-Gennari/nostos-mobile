@@ -58,8 +58,14 @@ class DiscoverRepository(
         api: NostosApi,
         title: String,
         author: String,
-    ) {
-        val book = api.discoverBook(title, author)
+    ): DiscoverBookFetch {
+        val book =
+            try {
+                api.discoverBook(title, author)
+            } catch (error: NostosError) {
+                if (!error.isMissingDiscoverRoute()) throw error
+                return DiscoverBookFetch.NotOnServer
+            }
         db.writeTransaction {
             db.discoverBookDao().upsert(
                 DiscoverBookEntity(
@@ -70,6 +76,7 @@ class DiscoverRepository(
             )
             db.discoverBookDao().prune(KEPT_BOOKS)
         }
+        return DiscoverBookFetch.Saved
     }
 
     /** Free editions of exactly this book that the server can import. */
