@@ -29,6 +29,7 @@ import page.nostos.shared.repository.AudioRepository
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
+import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.store.NostosDatabase
 import page.nostos.shared.store.openNostosDatabase
 import page.nostos.shared.util.LocalClock
@@ -170,6 +171,14 @@ class AudioPlayerControllerLookupTest {
 
                     "getPlaybackState" -> {
                         playbackState
+                    }
+
+                    "clearMediaItems" -> {
+                        // ExoPlayer reports the end of an emptied playlist.
+                        mediaItemCount = 0
+                        currentPositionMs = 0L
+                        listeners.forEach { it.onPlaybackStateChanged(Player.STATE_ENDED) }
+                        null
                     }
 
                     "prepare", "release", "stop", "setPlaybackSpeed", "setWakeMode",
@@ -483,6 +492,48 @@ class AudioPlayerControllerLookupTest {
             h.controller.seekTo(240.0)
             awaitUntil { (h.progress.get(BOOK_ID)?.positionSeconds ?: 0.0) == 240.0 }
             assertEquals(240.0, h.progress.get(BOOK_ID)?.positionSeconds ?: 0.0, 0.001)
+        }
+
+    @Test
+    fun closeSavesThePlaceAndUnloadsTheBook() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = createHarness(backgroundScope)
+            h.controller.playBook(BOOK_ID, null)
+            awaitLoaded(h.controller)
+            assertTrue(h.progress.openBooks.isOpen(BOOK_ID))
+
+            h.exo.currentPositionMs = 300_000L
+            h.controller.close()
+            assertFalse(h.exo.isPlaying)
+            assertEquals(0, h.exo.mediaItemCount)
+            assertEquals(null, h.controller.state.value.bookId)
+            assertFalse(h.controller.state.value.loaded)
+            assertFalse(h.progress.openBooks.isOpen(BOOK_ID))
+
+            awaitUntil { h.progress.get(BOOK_ID)?.positionSeconds == 300.0 }
+            runCurrent()
+            assertEquals(ReadingStatus.Reading, h.progress.get(BOOK_ID)?.readingStatus)
+
+            // Listen on the book page continues from the saved place.
+            h.controller.playBook(BOOK_ID, null)
+            awaitLoaded(h.controller)
+            assertEquals(300_000L, h.exo.currentPositionMs)
+            assertTrue(h.exo.isPlaying)
+        }
+
+    @Test
+    fun closeDuringLookupKeepsTheSavedPlace() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = createHarness(backgroundScope)
+            h.controller.openBook(BOOK_ID, 420.0, LookupIntent.Lookup)
+            awaitLoaded(h.controller)
+
+            h.controller.close()
+            runCurrent()
+
+            assertEquals(null, h.controller.state.value.bookId)
+            assertEquals("audio:120", h.progress.get(BOOK_ID)!!.locator)
+            assertEquals(0L, progressOutboxCount(h.db, BOOK_ID))
         }
 
     companion object {

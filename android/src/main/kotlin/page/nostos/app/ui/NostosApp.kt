@@ -534,6 +534,10 @@ private fun AppNavHost(
         }
     }
     val togglePlay = { container.playerController.togglePlayPause() }
+    val closeMiniPlayer = {
+        container.readAlongSession.stop()
+        container.playerController.close()
+    }
     val openAccountMenu: () -> Unit = {
         askOpen = false
         accountMenuOpen = true
@@ -569,6 +573,7 @@ private fun AppNavHost(
                                 state = playerState,
                                 onOpen = openPlayer,
                                 onTogglePlay = togglePlay,
+                                onClose = closeMiniPlayer,
                             )
                         }
                         AnimatedVisibility(
@@ -1084,6 +1089,11 @@ private fun AppNavHost(
                                 val viewModel: AudioPlayerViewModel = viewModel(factory = factory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
                                 LaunchedEffect(route.bookId, route.startSeconds, route.openIntent) {
+                                    // Going back to a closed player must not start the book again.
+                                    if (viewModel.wasClosed()) {
+                                        navController.popBackStack()
+                                        return@LaunchedEffect
+                                    }
                                     viewModel.open(
                                         route.bookId,
                                         route.startSeconds,
@@ -1564,6 +1574,7 @@ private fun AppNavHost(
                                 state = playerState,
                                 onOpen = openPlayer,
                                 onTogglePlay = togglePlay,
+                                onClose = closeMiniPlayer,
                             )
                         }
                     }

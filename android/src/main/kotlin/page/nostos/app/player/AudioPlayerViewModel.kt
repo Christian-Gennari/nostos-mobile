@@ -235,6 +235,11 @@ class AudioPlayerViewModel(
             initialValue = AudioPlayerUiState(player = player.state.value),
         )
 
+    private var opened = false
+
+    /** Whether the book this screen opened was closed from the mini player since. */
+    fun wasClosed(): Boolean = opened && player.state.value.bookId == null
+
     /** Loads the requested book, or shows the current player state when [bookId] is null. */
     fun open(
         bookId: String?,
@@ -242,6 +247,7 @@ class AudioPlayerViewModel(
         lookupIntent: LookupIntent = LookupIntent.Continue,
     ) {
         if (bookId == null) return
+        opened = true
         val current = player.state.value
         if (current.bookId == bookId && startSeconds == null && current.loaded &&
             lookupIntent == LookupIntent.Continue
