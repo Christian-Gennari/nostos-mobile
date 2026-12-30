@@ -69,8 +69,13 @@ and **You**.
   paired server.
 - **You** opens account, search, downloads and settings.
 
-One capture button saves a thought, a quote or a photographed page. A mini
-player sits above the bottom bar while a book plays.
+On Home the current book is the title of the page. The greeting above it is a
+small muted label, never a second title.
+
+Capture saves a thought, a quote or a photographed page. It opens from the **+**
+in Brain and from a book's own page, where the note already has its book. Home
+has no floating button: it covered the last rows of the desk. A mini player sits
+above the bottom bar while a book plays.
 
 ## Look
 

@@ -370,7 +370,7 @@ class AccessibilityAndAdaptiveTest {
         composeRule.onNodeWithText("Tuesday evening").assert(headingMatcher())
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.home_quick_capture))
-            .assert(buttonMatcher())
+            .assertDoesNotExist()
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.home_to_read))
             .assert(buttonMatcher())

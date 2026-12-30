@@ -2,7 +2,6 @@ package page.nostos.app.ui.screens.home
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -28,13 +26,12 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
@@ -52,7 +49,6 @@ import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.QuoteBlock
-import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
@@ -80,7 +76,6 @@ fun HomeScreen(
     onRetry: () -> Unit = onRefresh,
     onForeground: () -> Unit = {},
     onContinue: (BookSummary) -> Unit = {},
-    onOpenCapture: () -> Unit = {},
     onOpenToRead: () -> Unit = {},
     discoverSupported: Boolean = false,
     onOpenDiscover: () -> Unit = {},
@@ -96,238 +91,172 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            BoxWithConstraints(
+            Column(
                 modifier =
                     Modifier
                         .widthIn(max = adaptiveContentMaxWidth())
-                        .fillMaxSize(),
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = NostosSpacing.screen)
+                        .padding(top = NostosSpacing.xLarge, bottom = NostosSpacing.xScreen),
             ) {
-                val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
-                val topBarCapture = largeText && maxWidth < NostosSizes.narrowCaptureTopBarWidth
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = NostosSpacing.screen)
-                            .padding(
-                                top = NostosSpacing.xLarge,
-                                bottom =
-                                    if (topBarCapture) {
-                                        NostosSpacing.xScreen
-                                    } else {
-                                        NostosSpacing.xScreen + NostosSizes.fabSize
-                                    },
-                            ),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (topBarCapture) {
-                        ScreenTitle(text = greetingText(state.greetingDay, state.greetingPart))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
+                    HomeGreeting(
+                        text = greetingText(state.greetingDay, state.greetingPart),
+                        modifier = Modifier.weight(1f),
+                    )
+                    NostosTopBarIconButton(
+                        painter = painterResource(R.drawable.ic_bookmark),
+                        contentDescription = stringResource(R.string.home_to_read),
+                        onClick = onOpenToRead,
+                    )
+                }
+                Spacer(Modifier.height(NostosSpacing.xSmall))
+                val syncLineHeight =
+                    with(LocalDensity.current) {
+                        MaterialTheme.typography.bodyMedium
+                            .lineHeight
+                            .toDp()
+                    }
+                Box(modifier = Modifier.height(syncLineHeight)) {
+                    if (state.syncing) {
+                        Text(
+                            text = stringResource(R.string.sync_running),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.muted,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(NostosSpacing.xSmall))
+                state.reconnect?.let { reason ->
+                    QuietNotice(
+                        text =
+                            stringResource(
+                                when (reason) {
+                                    ReconnectReason.SignedOutByServer -> R.string.home_signed_out_notice
+                                    ReconnectReason.KeyUnavailable -> R.string.home_key_lost_notice
+                                },
+                            ),
+                    )
+                    Spacer(Modifier.height(NostosSpacing.medium))
+                    NostosButton(
+                        text = stringResource(R.string.action_connect_again),
+                        onClick = onConnectAgain,
+                        style = NostosButtonStyle.Outline,
+                    )
+                    Spacer(Modifier.height(NostosSpacing.medium))
+                }
+                when {
+                    state.error -> {
+                        Spacer(Modifier.height(NostosSpacing.large))
+                        HelpTextNotice(
+                            help =
+                                HelpText(
+                                    R.string.error_local_title,
+                                    R.string.error_local_body,
+                                ),
+                            danger = true,
                         ) {
-                            NostosTopBarIconButton(
-                                painter = painterResource(R.drawable.ic_bookmark),
-                                contentDescription = stringResource(R.string.home_to_read),
-                                onClick = onOpenToRead,
-                            )
-                            NostosTopBarIconButton(
-                                painter = painterResource(R.drawable.ic_plus),
-                                contentDescription = stringResource(R.string.home_quick_capture),
-                                onClick = onOpenCapture,
-                                modifier = Modifier.testTag("home-capture"),
-                            )
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            ScreenTitle(
-                                text = greetingText(state.greetingDay, state.greetingPart),
-                                modifier = Modifier.weight(1f),
-                            )
-                            NostosTopBarIconButton(
-                                painter = painterResource(R.drawable.ic_bookmark),
-                                contentDescription = stringResource(R.string.home_to_read),
-                                onClick = onOpenToRead,
+                            NostosButton(
+                                text = stringResource(R.string.action_try_again),
+                                onClick = onRetry,
+                                style = NostosButtonStyle.Outline,
                             )
                         }
                     }
-                    Spacer(Modifier.height(NostosSpacing.xSmall))
-                    val syncLineHeight =
-                        with(LocalDensity.current) {
-                            MaterialTheme.typography.bodyMedium
-                                .lineHeight
-                                .toDp()
-                        }
-                    Box(modifier = Modifier.height(syncLineHeight)) {
-                        if (state.syncing) {
+
+                    !state.loaded -> {
+                        if (state.loading) {
+                            Spacer(Modifier.height(NostosSpacing.xLarge))
                             Text(
-                                text = stringResource(R.string.sync_running),
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = stringResource(R.string.home_loading),
+                                style = MaterialTheme.typography.bodyLarge,
                                 color = colors.muted,
                             )
                         }
                     }
-                    Spacer(Modifier.height(NostosSpacing.xSmall))
-                    state.reconnect?.let { reason ->
-                        QuietNotice(
-                            text =
+
+                    state.current == null -> {
+                        HomeEmptyState(
+                            title =
                                 stringResource(
-                                    when (reason) {
-                                        ReconnectReason.SignedOutByServer -> R.string.home_signed_out_notice
-                                        ReconnectReason.KeyUnavailable -> R.string.home_key_lost_notice
+                                    if (state.hasAnyBooks) {
+                                        R.string.home_nothing_open_title
+                                    } else {
+                                        R.string.home_first_run_title
                                     },
                                 ),
+                            body =
+                                stringResource(
+                                    if (state.hasAnyBooks) {
+                                        R.string.home_nothing_open_body
+                                    } else {
+                                        R.string.home_first_run_body
+                                    },
+                                ),
+                            onOpenLibrary = onOpenLibrary,
+                            onOpenToRead = onOpenToRead,
+                            discoverSupported = discoverSupported,
+                            onOpenDiscover = onOpenDiscover,
                         )
-                        Spacer(Modifier.height(NostosSpacing.medium))
-                        NostosButton(
-                            text = stringResource(R.string.action_connect_again),
-                            onClick = onConnectAgain,
-                            style = NostosButtonStyle.Outline,
+                        HomeHighlightSection(
+                            highlight = state.highlight,
+                            onOpen = { highlight ->
+                                onOpenBook(highlight.bookId, highlight.annotationId)
+                            },
                         )
-                        Spacer(Modifier.height(NostosSpacing.medium))
                     }
-                    when {
-                        state.error -> {
-                            Spacer(Modifier.height(NostosSpacing.large))
-                            HelpTextNotice(
-                                help =
-                                    HelpText(
-                                        R.string.error_local_title,
-                                        R.string.error_local_body,
-                                    ),
-                                danger = true,
-                            ) {
-                                NostosButton(
-                                    text = stringResource(R.string.action_try_again),
-                                    onClick = onRetry,
-                                    style = NostosButtonStyle.Outline,
-                                )
-                            }
-                        }
 
-                        !state.loaded -> {
-                            if (state.loading) {
-                                Spacer(Modifier.height(NostosSpacing.xLarge))
-                                Text(
-                                    text = stringResource(R.string.home_loading),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.muted,
-                                )
-                            }
-                        }
-
-                        state.current == null -> {
-                            HomeEmptyState(
-                                title =
-                                    stringResource(
-                                        if (state.hasAnyBooks) {
-                                            R.string.home_nothing_open_title
-                                        } else {
-                                            R.string.home_first_run_title
-                                        },
-                                    ),
-                                body =
-                                    stringResource(
-                                        if (state.hasAnyBooks) {
-                                            R.string.home_nothing_open_body
-                                        } else {
-                                            R.string.home_first_run_body
-                                        },
-                                    ),
-                                onOpenLibrary = onOpenLibrary,
-                                onOpenToRead = onOpenToRead,
-                                discoverSupported = discoverSupported,
-                                onOpenDiscover = onOpenDiscover,
-                            )
-                            HomeHighlightSection(
-                                highlight = state.highlight,
-                                onOpen = { highlight ->
-                                    onOpenBook(highlight.bookId, highlight.annotationId)
-                                },
+                    else -> {
+                        CurrentBook(
+                            book = state.current,
+                            onOpen = { onOpenBook(state.current.id, null) },
+                            onContinue = { onContinue(state.current) },
+                        )
+                        Spacer(Modifier.height(NostosSpacing.large))
+                        LineDivider()
+                        state.openBooks.forEachIndexed { index, book ->
+                            if (index > 0) LineDivider()
+                            OpenBookRow(
+                                book = book,
+                                onClick = { onOpenBook(book.id, null) },
                             )
                         }
-
-                        else -> {
-                            CurrentBook(
-                                book = state.current,
-                                onOpen = { onOpenBook(state.current.id, null) },
-                                onContinue = { onContinue(state.current) },
-                            )
-                            Spacer(Modifier.height(NostosSpacing.large))
+                        if (state.openBooks.isNotEmpty()) {
                             LineDivider()
-                            state.openBooks.forEachIndexed { index, book ->
-                                if (index > 0) LineDivider()
-                                OpenBookRow(
-                                    book = book,
-                                    onClick = { onOpenBook(book.id, null) },
-                                )
-                            }
-                            if (state.openBooks.isNotEmpty()) {
-                                LineDivider()
-                            }
-                            OpenLibraryRow(onClick = onOpenLibrary)
-                            if (discoverSupported) {
-                                DiscoverRow(onClick = onOpenDiscover)
-                            }
-                            HomeHighlightSection(
-                                highlight = state.highlight,
-                                onOpen = { highlight ->
-                                    onOpenBook(highlight.bookId, highlight.annotationId)
-                                },
-                            )
                         }
+                        OpenLibraryRow(onClick = onOpenLibrary)
+                        if (discoverSupported) {
+                            DiscoverRow(onClick = onOpenDiscover)
+                        }
+                        HomeHighlightSection(
+                            highlight = state.highlight,
+                            onOpen = { highlight ->
+                                onOpenBook(highlight.bookId, highlight.annotationId)
+                            },
+                        )
                     }
-                }
-                if (!topBarCapture) {
-                    CaptureFab(
-                        onClick = onOpenCapture,
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = NostosSpacing.xLarge, bottom = NostosSpacing.xLarge),
-                    )
                 }
             }
         }
     }
 }
 
+/** The time of day, kept quiet so the current book is the title of the page. */
 @Composable
-private fun CaptureFab(
-    onClick: () -> Unit,
+private fun HomeGreeting(
+    text: String,
     modifier: Modifier = Modifier,
 ) {
-    val colors = NostosTheme.colors
-    val label = stringResource(R.string.home_quick_capture)
-    val shape = RoundedCornerShape(NostosSizes.fabCorner)
-    Box(
-        modifier =
-            modifier
-                .testTag("home-capture")
-                .size(NostosSizes.fabSize)
-                .clip(shape)
-                .background(colors.primary)
-                .clickable(
-                    onClickLabel = label,
-                    role = Role.Button,
-                    onClick = onClick,
-                ).semantics {
-                    role = Role.Button
-                    contentDescription = label
-                },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_plus),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconMedium),
-            tint = colors.onPrimary,
-        )
-    }
+    Text(
+        text = text,
+        modifier = modifier.semantics { heading() },
+        style = MaterialTheme.typography.labelLarge,
+        color = NostosTheme.colors.muted,
+    )
 }
 
 @Composable
