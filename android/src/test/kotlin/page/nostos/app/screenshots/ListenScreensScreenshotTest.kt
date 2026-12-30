@@ -157,7 +157,6 @@ class ListenScreensScreenshotTest {
                         onRead = {},
                         onOpenBook = {},
                         onListen = {},
-                        onHandoff = {},
                         onPlayClip = {},
                     )
                 }
@@ -189,6 +188,31 @@ class ListenScreensScreenshotTest {
             rating = 0,
             format = "epub",
         )
+
+    @Test
+    fun capturePairedEditionPages() {
+        val ebookState =
+            BookUiState(
+                loaded = true,
+                detail = SampleData.middlemarchDetail,
+                description = simpleHtmlToText(SampleData.middlemarchDetail.book.description),
+                primaryAction = BookPrimaryAction.Read,
+                downloaded = true,
+            )
+        val audioState =
+            bookState.copy(detail = SampleData.meditationsDetail.copy(editions = listOf(pairedEbook)))
+        var state by mutableStateOf(ebookState)
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme) {
+                BookScreen(state = state, onBack = {}, onRetry = {}, onDownload = {}, onRead = {}, onOpenBook = {})
+            }
+        }
+        for ((name, pageState) in listOf("ebook" to ebookState, "audiobook" to audioState)) {
+            composeRule.runOnIdle { state = pageState }
+            capture("book-paired-$name-light.png", ThemeMode.Light, false)
+            capture("book-paired-$name-dark.png", ThemeMode.Dark, false)
+        }
+    }
 
     @Test
     fun captureAudioReadBookSheet() {

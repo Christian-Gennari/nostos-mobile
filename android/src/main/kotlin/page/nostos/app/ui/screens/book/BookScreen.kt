@@ -66,7 +66,6 @@ import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
-import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosMenu
 import page.nostos.app.ui.components.NostosMenuItem
@@ -121,8 +120,6 @@ fun BookScreen(
     onDownloadOnMobileData: () -> Unit = {},
     onOpenDownloads: () -> Unit = {},
     onListen: (String) -> Unit = {},
-    onHandoff: (String) -> Unit = {},
-    onReadAlong: (ebookId: String, audioBookId: String) -> Unit = { _, _ -> },
     onPlayClip: (Annotation) -> Unit = {},
     onRepin: (Annotation) -> Unit = {},
     showBack: Boolean = true,
@@ -239,8 +236,6 @@ fun BookScreen(
                         ),
                     onRead = onRead,
                     onListen = onListen,
-                    onHandoff = onHandoff,
-                    onReadAlong = onReadAlong,
                     onPlayClip = onPlayClip,
                     onRepin = onRepin,
                     onOpenBook = onOpenBook,
@@ -533,8 +528,6 @@ private fun BookContent(
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
     onListen: (String) -> Unit,
-    onHandoff: (String) -> Unit,
-    onReadAlong: (ebookId: String, audioBookId: String) -> Unit,
     onPlayClip: (Annotation) -> Unit,
     onRepin: (Annotation) -> Unit,
     onOpenBook: (String) -> Unit,
@@ -615,8 +608,6 @@ private fun BookContent(
                 downloadActions = downloadActions,
                 onRead = onRead,
                 onListen = onListen,
-                onHandoff = onHandoff,
-                onReadAlong = onReadAlong,
                 onOpenBook = onOpenBook,
                 actions = actions,
             )
@@ -677,8 +668,6 @@ private fun BookHeader(
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
     onListen: (String) -> Unit,
-    onHandoff: (String) -> Unit,
-    onReadAlong: (ebookId: String, audioBookId: String) -> Unit,
     onOpenBook: (String) -> Unit,
     actions: BookPageUiActions,
 ) {
@@ -727,12 +716,10 @@ private fun BookHeader(
         }
         BookAction(
             state = state,
-            detail = detail,
+            book = book,
             downloadActions = downloadActions,
             onRead = onRead,
             onListen = onListen,
-            onHandoff = onHandoff,
-            onReadAlong = onReadAlong,
         )
         BookFileUploadBlock(
             upload = state.fileUpload,
@@ -749,71 +736,6 @@ private fun BookHeader(
             onOpenBook = onOpenBook,
             actions = actions,
         )
-    }
-}
-
-/** The same work in its other form: the audiobook of an ebook, or the ebook of an audiobook. */
-private fun handoffTarget(detail: BookDetail): BookSummary? =
-    when (detail.book.type) {
-        BookType.Ebook -> detail.editions.firstOrNull { it.type == BookType.Audiobook }
-        BookType.Audiobook -> detail.editions.firstOrNull { it.type == BookType.Ebook }
-        BookType.Physical -> null
-    }
-
-/**
- * Read and Listen side by side in a FIXED spatial order (Read always left,
- * Listen always right) so switching between a work's ebook and audiobook
- * editions never swaps button positions. With one form only, one full-width button.
- */
-@Composable
-private fun PrimaryActionRow(
-    detail: BookDetail,
-    onOtherFormClick: (BookSummary) -> Unit,
-    primary: @Composable (Modifier, Boolean) -> Unit,
-) {
-    val target = handoffTarget(detail)
-    if (target == null) {
-        primary(Modifier, false)
-        return
-    }
-    val toText = target.type == BookType.Ebook
-    val secondary: @Composable (Modifier) -> Unit = { modifier ->
-        NostosButton(
-            text = stringResource(if (toText) R.string.book_action_read else R.string.book_action_listen),
-            onClick = { onOtherFormClick(target) },
-            modifier = modifier.testTag("book-handoff"),
-            style = NostosButtonStyle.Outline,
-            leadingIcon = painterResource(if (toText) R.drawable.ic_book else R.drawable.ic_headphones),
-            contentDescription =
-                stringResource(
-                    if (toText) R.string.book_action_continue_reading else R.string.book_action_continue_listening,
-                ),
-        )
-    }
-    // Keep Reading on the left/top and Listening on the right/bottom on both editions.
-    val primaryIsLeft = detail.book.type != BookType.Audiobook
-    val first: @Composable (Modifier) -> Unit =
-        if (primaryIsLeft) {
-            { mod -> primary(mod, true) }
-        } else {
-            secondary
-        }
-    val second: @Composable (Modifier) -> Unit =
-        if (primaryIsLeft) {
-            secondary
-        } else {
-            { mod -> primary(mod, true) }
-        }
-    if (LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE) {
-        Column(verticalArrangement = Arrangement.spacedBy(NostosSpacing.small)) {
-            first(Modifier)
-            second(Modifier)
-        }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(NostosSpacing.medium)) {
-            first(Modifier.weight(1f))
-            second(Modifier.weight(1f))
-        }
     }
 }
 
@@ -859,36 +781,19 @@ private fun BookHeroInfo(
     }
 }
 
+/** This edition's own action only. Its other forms are under Other editions, and switched to from the reader or player. */
 @Composable
 private fun BookAction(
     state: BookUiState,
-    detail: BookDetail,
+    book: Book,
     downloadActions: BookDownloadActions,
     onRead: () -> Unit,
     onListen: (String) -> Unit,
-    onHandoff: (String) -> Unit,
-    onReadAlong: (ebookId: String, audioBookId: String) -> Unit,
 ) {
     val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
-    val book = detail.book
     // A paper book has no file to read, so the page stepper is its only action.
     if (book.type == BookType.Physical && state.primaryAction == BookPrimaryAction.None) return
-    val paired = handoffTarget(detail)
-    val pairedEbookId =
-        when {
-            book.type == BookType.Ebook -> book.id
-            paired?.type == BookType.Ebook -> paired.id
-            else -> null
-        }
-    val pairedAudioId =
-        when {
-            book.type == BookType.Audiobook -> book.id
-            paired?.type == BookType.Audiobook -> paired.id
-            else -> null
-        }
-    var listenSheetOpen by rememberSaveable(book.id) { mutableStateOf(false) }
-    var readSheetOpen by rememberSaveable(book.id) { mutableStateOf(false) }
     val startDownload = {
         haptics.confirmAction()
         downloadActions.onDownload()
@@ -896,62 +801,30 @@ private fun BookAction(
     Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.xLarge)) {
         when (state.primaryAction) {
             BookPrimaryAction.Read -> {
-                PrimaryActionRow(
-                    detail = detail,
-                    onOtherFormClick = { target ->
-                        if (target.type == BookType.Audiobook) {
-                            listenSheetOpen = true
-                        } else {
-                            onHandoff(target.id)
-                        }
-                    },
-                ) { modifier, _ ->
-                    NostosButton(
-                        text = stringResource(R.string.book_action_read),
-                        onClick = onRead,
-                        modifier = modifier,
-                        leadingIcon =
-                            painterResource(
-                                if (book.format.equals("pdf", ignoreCase = true)) {
-                                    R.drawable.ic_file_text
-                                } else {
-                                    R.drawable.ic_book
-                                },
-                            ),
-                    )
-                }
+                NostosButton(
+                    text = stringResource(R.string.book_action_read),
+                    onClick = onRead,
+                    leadingIcon =
+                        painterResource(
+                            if (book.format.equals("pdf", ignoreCase = true)) {
+                                R.drawable.ic_file_text
+                            } else {
+                                R.drawable.ic_book
+                            },
+                        ),
+                )
             }
 
             BookPrimaryAction.Listen -> {
                 val started = book.readingStatus != ReadingStatus.Unread || book.progressPercent > 0.0
-                PrimaryActionRow(
-                    detail = detail,
-                    onOtherFormClick = { target ->
-                        if (target.type == BookType.Ebook) {
-                            readSheetOpen = true
-                        } else {
-                            onHandoff(target.id)
-                        }
-                    },
-                ) { modifier, shared ->
-                    val full =
+                NostosButton(
+                    text =
                         stringResource(
                             if (started) R.string.book_action_continue_listening else R.string.book_action_listen,
-                        )
-                    NostosButton(
-                        text = if (shared) stringResource(R.string.book_action_listen) else full,
-                        onClick = {
-                            if (pairedEbookId != null) {
-                                listenSheetOpen = true
-                            } else {
-                                onListen(book.id)
-                            }
-                        },
-                        modifier = modifier,
-                        leadingIcon = painterResource(R.drawable.ic_headphones),
-                        contentDescription = full,
-                    )
-                }
+                        ),
+                    onClick = { onListen(book.id) },
+                    leadingIcon = painterResource(R.drawable.ic_headphones),
+                )
                 if (book.hasFile && !state.downloaded) {
                     if (state.isDownloadIdle()) {
                         NostosListAction(
@@ -969,36 +842,13 @@ private fun BookAction(
 
             BookPrimaryAction.Download -> {
                 if (state.isDownloadIdle()) {
-                    PrimaryActionRow(
-                        detail = detail,
-                        onOtherFormClick = { target -> onHandoff(target.id) },
-                    ) { modifier, _ ->
-                        NostosButton(
-                            text = stringResource(R.string.book_action_download),
-                            onClick = startDownload,
-                            modifier = modifier,
-                            leadingIcon = painterResource(R.drawable.ic_download),
-                        )
-                    }
+                    NostosButton(
+                        text = stringResource(R.string.book_action_download),
+                        onClick = startDownload,
+                        leadingIcon = painterResource(R.drawable.ic_download),
+                    )
                 } else {
                     BookDownloadBlock(state = state, downloadActions = downloadActions, haptics = haptics)
-                    handoffTarget(detail)?.let { target ->
-                        NostosListAction(
-                            text =
-                                stringResource(
-                                    if (target.type == BookType.Ebook) {
-                                        R.string.book_action_continue_reading
-                                    } else {
-                                        R.string.book_action_continue_listening
-                                    },
-                                ),
-                            painter =
-                                painterResource(
-                                    if (target.type == BookType.Ebook) R.drawable.ic_book else R.drawable.ic_headphones,
-                                ),
-                            onClick = { onHandoff(target.id) },
-                        )
-                    }
                 }
             }
 
@@ -1011,7 +861,6 @@ private fun BookAction(
                     style = MaterialTheme.typography.bodyLarge,
                     color = colors.muted,
                 )
-                handoffTarget(detail)?.let { PrimaryHandoff(it, onHandoff) }
             }
         }
         if (state.readNotice) {
@@ -1026,44 +875,6 @@ private fun BookAction(
             OnThisPhoneLine(bytes = state.downloadedBytes)
         }
     }
-    if (listenSheetOpen && pairedEbookId != null && pairedAudioId != null) {
-        BookListenSheet(
-            onReadAlong = { onReadAlong(pairedEbookId, pairedAudioId) },
-            onOpenFullPlayer = {
-                if (book.type == BookType.Audiobook) {
-                    onListen(pairedAudioId)
-                } else {
-                    onHandoff(pairedAudioId)
-                }
-            },
-            onDismiss = { listenSheetOpen = false },
-        )
-    }
-    if (readSheetOpen && pairedEbookId != null && pairedAudioId != null) {
-        BookReadSheet(
-            onReadAlong = { onReadAlong(pairedEbookId, pairedAudioId) },
-            onSwitchToEbook = { onHandoff(pairedEbookId) },
-            onDismiss = { readSheetOpen = false },
-        )
-    }
-}
-
-/** The only thing to do with a book whose own file is missing: go to its other form. */
-@Composable
-private fun PrimaryHandoff(
-    target: BookSummary,
-    onHandoff: (String) -> Unit,
-) {
-    val toText = target.type == BookType.Ebook
-    NostosButton(
-        text =
-            stringResource(
-                if (toText) R.string.book_action_continue_reading else R.string.book_action_continue_listening,
-            ),
-        onClick = { onHandoff(target.id) },
-        modifier = Modifier.padding(top = NostosSpacing.medium),
-        leadingIcon = painterResource(if (toText) R.drawable.ic_book else R.drawable.ic_headphones),
-    )
 }
 
 /** A small mark that the book is on the phone; removing it lives in the page menu. */
