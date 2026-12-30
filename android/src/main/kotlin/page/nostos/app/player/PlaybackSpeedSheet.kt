@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -27,7 +28,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosSegmented
@@ -128,7 +128,8 @@ private fun SpeedPresets(
     onSelect: (Float) -> Unit,
 ) {
     val presets = AudioDefaults.SPEED_PRESETS
-    val narrow = LocalConfiguration.current.screenWidthDp.dp < NostosSizes.minThreeColumnWidth
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val narrow = windowWidth < NostosSizes.minThreeColumnWidth
     val perRow =
         if (narrow || LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE) {
             NostosSizes.SPEED_PRESETS_PER_LARGE_ROW
