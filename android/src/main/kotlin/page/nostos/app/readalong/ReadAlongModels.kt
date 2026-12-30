@@ -14,8 +14,11 @@ val READ_ALONG_RATES: List<Double> = listOf(0.75, 1.0, 1.25, 1.5, 2.0)
 /** How far the companion bar's skip buttons move the audio. */
 const val READ_ALONG_SKIP_SECONDS = 15.0
 
-/** How often to poll sync-map status while Queued, Processing or Partial. */
+/** The first sync-map status poll delay while Queued, Processing or Partial. */
 const val READ_ALONG_SYNC_POLL_MS = 2_500L
+
+/** The longest poll delay; a long transcription is asked about less and less often. */
+const val READ_ALONG_SYNC_POLL_MAX_MS = 30_000L
 
 /** Whether the text viewport follows the spoken cue or the person browses freely. */
 enum class ReadAlongFollowState {
@@ -74,15 +77,17 @@ sealed interface ReadAlongNotice {
     /** "Text synced with partial coverage. Some passages may not highlight." */
     data object PartialCoverage : ReadAlongNotice
 
-    /** "Could not sync text for this edition." with the server's message when it sent one. */
-    data class SyncFailed(
-        val serverMessage: String?,
-    ) : ReadAlongNotice
+    /** "Preparing the text. Highlighting starts when it is ready." Shown once and goes away by itself. */
+    data object TextPreparing : ReadAlongNotice
 
-    /** The server refused the sync request; the server's message is safe to show. */
-    data class SyncRefused(
-        val serverMessage: String?,
-    ) : ReadAlongNotice
+    /** The person asked for a sync, but the service is busy; the session tries again by itself. */
+    data object SyncWaiting : ReadAlongNotice
+
+    /** "Could not sync text for this edition." */
+    data object SyncFailed : ReadAlongNotice
+
+    /** The server refused the sync request. */
+    data object SyncRefused : ReadAlongNotice
 
     /** "Live text sync needs speech-to-text configured in Settings." */
     data object SyncTranscriptionUnavailable : ReadAlongNotice
@@ -107,6 +112,8 @@ data class ReadAlongUiState(
     val syncStatus: BookSyncStatusDto? = null,
     val hasSyncCues: Boolean = false,
     val syncPreparing: Boolean = false,
+    /** True while a sync that could not run now waits for its next automatic try. */
+    val syncWaiting: Boolean = false,
     /** True when the person moved away while sync cues are active. */
     val detached: Boolean = false,
     /** False when the person browses freely with the audio playing in the background. */

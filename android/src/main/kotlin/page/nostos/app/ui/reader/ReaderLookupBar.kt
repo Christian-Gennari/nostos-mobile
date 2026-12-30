@@ -2,7 +2,8 @@ package page.nostos.app.ui.reader
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,6 +46,7 @@ data class ReaderLookupActions(
  * Persistent lookup bar. It stays visible while reader chrome is hidden and
  * offers the two safe choices: return to the saved place, or move it.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ReaderLookupBar(
     lookup: LookupState,
@@ -70,13 +72,15 @@ fun ReaderLookupBar(
                 shadowElevation = ReaderSizes.lookupBarShadow,
                 border = BorderStroke(NostosSpacing.hairline, colors.border),
             ) {
-                Column(
+                FlowRow(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small)
+                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall)
                             .semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.Center,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text =
@@ -91,7 +95,6 @@ fun ReaderLookupBar(
                         color = colors.muted,
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -157,7 +160,7 @@ fun ReaderLookupBar(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
+                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall),
                     horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -191,13 +194,15 @@ fun ReaderLookupBar(
                 shadowElevation = ReaderSizes.lookupBarShadow,
                 border = BorderStroke(NostosSpacing.hairline, colors.border),
             ) {
-                Column(
+                FlowRow(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small)
+                            .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.xSmall)
                             .semantics { liveRegion = LiveRegionMode.Polite },
-                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.Center,
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = stringResource(R.string.reader_lookup_resume_offer),
@@ -205,7 +210,6 @@ fun ReaderLookupBar(
                         color = colors.text,
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -246,3 +250,17 @@ fun ReaderReadAgainDialog(
         modifier = Modifier.testTag("reader-lookup-read-again-dialog"),
     )
 }
+
+/**
+ * Whether the bar has something to say now. Looking something up guards the
+ * saved place, so it always shows; a finished or unread book has no place to
+ * guard and only offers its action together with the reader controls.
+ */
+internal fun LookupState.showsBar(controlsVisible: Boolean): Boolean =
+    moveUndo != null ||
+        resumeOfferVisible ||
+        when (active?.status) {
+            LookupEntryStatus.Started -> true
+            LookupEntryStatus.Finished, LookupEntryStatus.NotStarted -> controlsVisible
+            null -> false
+        }

@@ -128,20 +128,17 @@
     <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_section_account">Account</string>
-    <string name="settings_server">Server</string>
-    <string name="settings_device_name">Phone name</string>
-    <string name="settings_account_state">Account</string>
     <string name="settings_signed_out">Signed out by the server</string>
     <string name="settings_last_sync">Last sync</string>
     <string name="settings_never">Never</string>
     <string name="settings_today_at">Today at %1$s</string>
-    <string name="settings_waiting">Waiting to sync</string>
-    <plurals name="settings_pending_changes">
-        <item quantity="one">%1$d change</item>
-        <item quantity="other">%1$d changes</item>
+    <string name="settings_section_more">More</string>
+    <plurals name="settings_changes_waiting">
+        <item quantity="one">%1$d change waiting</item>
+        <item quantity="other">%1$d changes waiting</item>
     </plurals>
+    <string name="settings_web_sheet_body">These open in your browser.</string>
     <string name="settings_not_connected">Not connected</string>
-    <string name="settings_not_set">Not set</string>
     <string name="settings_sync_now">Sync now</string>
     <string name="settings_syncing">Syncing…</string>
     <string name="settings_section_appearance">Appearance</string>
@@ -156,19 +153,19 @@
     <string name="settings_language_english">English</string>
     <string name="settings_language_swedish">Svenska</string>
     <string name="settings_selected">Selected</string>
-    <string name="settings_unpair">Unpair this phone</string>
-    <string name="settings_unpair_confirm_title">Unpair this phone?</string>
-    <string name="settings_unpair_confirm_body">This removes the books, notes, changes, token and keys stored on this phone. Your data on the server is not changed.</string>
-    <string name="settings_unpair_action">Unpair</string>
+    <string name="settings_unpair">Sign out of this phone</string>
+    <string name="settings_unpair_confirm_title">Sign out of this phone?</string>
+    <string name="settings_unpair_confirm_body">Books and notes stored on this phone are removed. Your library stays on the server.</string>
+    <string name="settings_unpair_action">Sign out</string>
     <string name="settings_unpair_sync_title">Some changes are not synced yet</string>
     <plurals name="settings_unpair_sync_body">
-        <item quantity="one">%1$d change is still waiting to sync. Sync it first, or unpair and lose it from this phone.</item>
-        <item quantity="other">%1$d changes are still waiting to sync. Sync them first, or unpair and lose them from this phone.</item>
+        <item quantity="one">%1$d change is still waiting to sync. Sync it first, or sign out and lose it from this phone.</item>
+        <item quantity="other">%1$d changes are still waiting to sync. Sync them first, or sign out and lose them from this phone.</item>
     </plurals>
     <string name="settings_sync_first">Sync first</string>
-    <string name="settings_unpair_anyway">Unpair anyway</string>
-    <string name="settings_unpair_syncing">Syncing before unpairing…</string>
-    <string name="settings_unpairing">Unpairing…</string>
+    <string name="settings_unpair_anyway">Sign out and lose them</string>
+    <string name="settings_unpair_syncing">Syncing before signing out…</string>
+    <string name="settings_unpairing">Signing out…</string>
     <string name="settings_unpair_sync_failed">Your changes are still on this phone.</string>
     <string name="settings_sentence_join">%1$s %2$s</string>
     <string name="settings_section_web">More settings on the web</string>
@@ -582,7 +579,7 @@
     <string name="reader_close">Close</string>
 
     <!-- Downloads and storage -->
-    <string name="settings_section_storage">Storage</string>
+    <string name="settings_section_storage">Downloads</string>
     <string name="settings_downloads_and_storage">Downloads and storage</string>
     <string name="downloads_title">Downloads and storage</string>
     <string name="downloads_wifi_only">Download on Wi-Fi only</string>
@@ -1191,28 +1188,27 @@
     <string name="account_menu_update_available">Update available · %1$s</string>
 
     <!-- In-app updates -->
-    <string name="settings_section_updates">App updates</string>
     <string name="settings_update_app_label">Nostos for Android</string>
-    <string name="settings_update_up_to_date">You are up to date</string>
-    <string name="settings_update_check">Check now</string>
+    <string name="settings_update_up_to_date">You have the latest version</string>
+    <string name="settings_update_check">Check</string>
     <string name="settings_update_checking">Checking for updates…</string>
-    <string name="settings_update_available_title">Nostos %1$s is ready</string>
-    <string name="settings_update_available_body">Version %1$s can be downloaded and installed from GitHub Releases.</string>
-    <string name="settings_update_available_body_size">Version %1$s (%2$s) can be downloaded and installed from GitHub Releases.</string>
+    <string name="settings_update_available_title">Nostos %1$s</string>
+    <string name="settings_update_available_body">A new version is available.</string>
+    <string name="settings_update_available_body_size">A new version is available. The download is %2$s.</string>
     <string name="settings_update_download">Download update</string>
     <string name="settings_update_release_notes">Release notes</string>
     <string name="settings_update_downloading">Downloading Nostos %1$s…</string>
     <string name="settings_update_downloading_progress">%1$s of %2$s</string>
-    <string name="settings_update_verifying">Verifying download checksum…</string>
-    <string name="settings_update_ready_title">Ready to install %1$s</string>
-    <string name="settings_update_ready_body">The download passed SHA-256 verification. Tap below to update Nostos.</string>
+    <string name="settings_update_verifying">Checking the download…</string>
+    <string name="settings_update_ready_title">Nostos %1$s is ready</string>
+    <string name="settings_update_ready_body">The download is complete and safe to install.</string>
     <string name="settings_update_permission_hint">Allow Nostos to install app updates in Android settings once, then return here to install.</string>
     <string name="settings_update_allow_install">Allow updates in Settings</string>
     <string name="settings_update_install">Install update</string>
     <string name="settings_update_error_offline">Could not check for updates while offline.</string>
     <string name="settings_update_error_check">Could not check for updates right now.</string>
     <string name="settings_update_error_download">Could not download the update.</string>
-    <string name="settings_update_error_checksum">Could not verify the update checksum. The file was removed.</string>
+    <string name="settings_update_error_checksum">The download was damaged, so it was removed.</string>
     <string name="settings_update_error_install">Could not open the Android installer.</string>
 
     <!-- App-wide polish audit -->
@@ -1392,7 +1388,7 @@
     <string name="listen_sheet_paired_audiobook_title">Read along with audiobook</string>
     <string name="listen_sheet_paired_audiobook_marks">Plays alongside and marks the sentence it reads</string>
     <string name="listen_sheet_paired_audiobook_page">Plays alongside the page</string>
-    <string name="listen_sheet_audiobook_separator">" • "</string>
+    <string name="listen_sheet_audiobook_separator">" · "</string>
     <string name="listen_sheet_full_player_title">Open full audiobook player</string>
     <string name="listen_sheet_full_player_sub">Leave the text and listen in the full player</string>
     <string name="listen_sheet_read_aloud_title">Read aloud</string>
@@ -1414,14 +1410,17 @@
     <string name="read_along_matching">Finding place…</string>
     <string name="read_along_resync_text">Re-sync text</string>
     <string name="read_along_retry_sync">Retry text sync</string>
-    <string name="read_along_sync_hint">Highlight sentences and turn pages with audio</string>
-    <string name="read_along_sync_hint_aligned">Highlighting updates as audio is aligned</string>
-    <string name="read_along_sync_hint_config">Configure speech-to-text in Settings</string>
+    <string name="read_along_sync_hint_config">Needs speech-to-text on your server</string>
     <string name="read_along_sync_hint_stale">Edition files changed since last sync</string>
-    <string name="read_along_sync_hint_partial">Text synced · %1$d%% matched (partial coverage)</string>
-    <string name="read_along_sync_hint_matched">Text synced · %1$d%% matched</string>
-    <string name="read_along_sync_hint_synced">Text synced</string>
-    <string name="read_along_sync_failed_previous">Previous sync attempt failed</string>
+    <string name="read_along_sync_hint_partial">About %1$d%% of the text can be highlighted</string>
+    <string name="read_along_sync_hint_progress">Preparing the text · %1$d of %2$d parts</string>
+    <string name="read_along_sync_hint_preparing">Preparing the text</string>
+    <string name="read_along_sync_hint_waiting">The service is busy. Nostos tries again by itself.</string>
+    <string name="read_along_notice_preparing">Preparing the text. Highlighting starts when it is ready.</string>
+    <string name="read_along_notice_waiting">Text sync is busy right now. Nostos tries again by itself.</string>
+    <string name="audiobook_length_minutes">%1$d min</string>
+    <string name="audiobook_length_hours">%1$d h</string>
+    <string name="audiobook_length_hours_minutes">%1$d h %2$d min</string>
     <string name="read_along_edition_heading">Audiobook edition</string>
     <string name="read_along_edition_label">Audiobook</string>
     <string name="read_along_edition_label_parts">Audiobook · %1$s</string>
@@ -1435,10 +1434,10 @@
     <string name="read_along_notice_audio_ahead">Audiobook is at %1$s.</string>
     <string name="read_along_jump_to_audio">Jump to audio</string>
     <string name="read_along_notice_no_page">Could not find this page in the audiobook.</string>
-    <string name="read_along_notice_partial">Text synced with partial coverage. Some passages may not highlight.</string>
+    <string name="read_along_notice_partial">Text synced. Some passages may not be highlighted.</string>
     <string name="read_along_notice_sync_failed">Could not sync text for this edition.</string>
     <string name="read_along_notice_sync_start_failed">Could not start text sync right now.</string>
-    <string name="read_along_notice_stt_unavailable">Live text sync needs speech-to-text configured in Settings.</string>
+    <string name="read_along_notice_stt_unavailable">Highlighting needs speech-to-text on your server.</string>
     <string name="reader_more_actions">More reading tools</string>
     <string name="reader_topbar_listen">Listen with audio</string>
     <string name="reader_topbar_stop_listening">Stop listening</string>

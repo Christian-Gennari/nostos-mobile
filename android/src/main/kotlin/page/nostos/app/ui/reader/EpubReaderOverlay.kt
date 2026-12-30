@@ -6,16 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -208,11 +205,10 @@ fun EpubReaderOverlay(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val hasLookupUi =
-                        state.lookup.isActive ||
-                            state.lookup.moveUndo != null ||
-                            state.lookup.resumeOfferVisible
-                    if (hasLookupUi && !(readAlongState.active && readAlongState.detached)) {
+                    val listening = readAlongState.active || readAloudState.active
+                    if (state.lookup.showsBar(controlsVisible = showChrome && !listening) &&
+                        !(readAlongState.active && readAlongState.detached)
+                    ) {
                         ReaderLookupBar(
                             lookup = state.lookup,
                             actions = actions.lookupActions,
@@ -222,7 +218,14 @@ fun EpubReaderOverlay(
                                         start = NostosSpacing.small,
                                         end = NostosSpacing.small,
                                         top = NostosSpacing.xSmall,
-                                    ).windowInsetsPadding(WindowInsets.navigationBars),
+                                    ).then(
+                                        // Below it, the footer or the audio bar already clears the system bar.
+                                        if (showChrome || listening) {
+                                            Modifier
+                                        } else {
+                                            Modifier.navigationBarsPadding()
+                                        },
+                                    ),
                         )
                     }
                     val barModifier =

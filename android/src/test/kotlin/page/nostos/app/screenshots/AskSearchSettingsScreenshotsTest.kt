@@ -1,10 +1,12 @@
 package page.nostos.app.screenshots
 
 import android.app.Application
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,8 +35,10 @@ import page.nostos.app.ui.screens.search.SearchScreen
 import page.nostos.app.ui.screens.search.SearchUiState
 import page.nostos.app.ui.screens.settings.SettingsScreen
 import page.nostos.app.ui.screens.settings.SettingsUiState
+import page.nostos.app.ui.screens.settings.WebSettingsSheetContent
 import page.nostos.app.ui.screens.settings.feedbackUrl
 import page.nostos.app.ui.screens.settings.webSettingsLinks
+import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.AssistantSuggestionWire
@@ -353,10 +357,16 @@ class AskSearchSettingsScreenshotsTest {
 
     @Test
     fun settingsWebLinkScreenshots() {
-        showSettings()
-        composeRule.runOnIdle { settingsState = settingsStateFor("https://app.nostos.page") }
-        composeRule.waitForIdle()
-        scrollSettingsToBottom()
+        var links by mutableStateOf(webSettingsLinks("https://app.nostos.page"))
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme, fontScale = fontScale) {
+                WebSettingsSheetContent(
+                    links = links,
+                    onOpenUrl = {},
+                    modifier = Modifier.padding(top = NostosSpacing.large),
+                )
+            }
+        }
         capture("settings-web-cloud-light.png", ThemeMode.Light)
         capture("settings-web-cloud-dark.png", ThemeMode.Dark)
         composeRule.runOnIdle {
@@ -364,16 +374,28 @@ class AskSearchSettingsScreenshotsTest {
             fontScale = 2f
         }
         composeRule.waitForIdle()
-        scrollSettingsToBottom()
         composeRule.onRoot().captureRoboImage("screenshots/settings-web-cloud-200-light.png")
 
         composeRule.runOnIdle {
             fontScale = 1f
-            settingsState = settingsStateFor("https://nostos.example.com")
+            links = webSettingsLinks("https://nostos.example.com")
         }
         composeRule.waitForIdle()
-        scrollSettingsToBottom()
         capture("settings-web-selfhosted-light.png", ThemeMode.Light)
         capture("settings-web-selfhosted-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun settingsSelfHostedScreenshots() {
+        showSettings()
+        composeRule.runOnIdle {
+            settingsState = settingsStateFor("https://nostos.example.com").copy(pendingChanges = 3)
+        }
+        composeRule.waitForIdle()
+        capture("settings-selfhosted-light.png", ThemeMode.Light)
+        capture("settings-selfhosted-dark.png", ThemeMode.Dark)
+        scrollSettingsToBottom()
+        capture("settings-selfhosted-bottom-light.png", ThemeMode.Light)
+        capture("settings-selfhosted-bottom-dark.png", ThemeMode.Dark)
     }
 }

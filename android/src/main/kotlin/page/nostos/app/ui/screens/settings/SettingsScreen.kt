@@ -2,18 +2,14 @@ package page.nostos.app.ui.screens.settings
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -29,29 +25,27 @@ import page.nostos.app.data.formatOriginHost
 import page.nostos.app.data.isNostosCloudOrigin
 import page.nostos.app.ui.components.AppThemeSwatchPicker
 import page.nostos.app.ui.components.BackButton
-import page.nostos.app.ui.components.DetailRow
-import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpTextNotice
+import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
-import page.nostos.app.ui.components.NostosListAction
+import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosMenuItem
 import page.nostos.app.ui.components.NostosProgressBar
 import page.nostos.app.ui.components.NostosScreen
+import page.nostos.app.ui.components.NostosSettingRow
 import page.nostos.app.ui.components.NostosSwitch
 import page.nostos.app.ui.components.NostosValueRow
 import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
+import page.nostos.app.ui.components.SettingRowMark
 import page.nostos.app.ui.components.errorHelp
 import page.nostos.app.ui.components.helpBodyText
 import page.nostos.app.ui.components.helpTitleText
 import page.nostos.app.ui.components.rememberNostosHaptics
-import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
-import page.nostos.app.ui.theme.NostosTheme
-import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.update.AppReleaseInfo
 import page.nostos.shared.auth.AccountState
@@ -82,7 +76,6 @@ fun SettingsScreen(
     onCancelUpdateDownload: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
 ) {
-    val colors = NostosTheme.colors
     val haptics = rememberNostosHaptics()
     val context = LocalContext.current
     val appVersion =
@@ -133,144 +126,10 @@ fun SettingsScreen(
             }
         }
 
-        SectionHeading(text = stringResource(R.string.settings_section_account))
-        val account = state.account
-        val isCloud = isNostosCloudOrigin(account?.origin)
-        val unknown = stringResource(R.string.settings_not_connected)
-        val serverDisplay =
-            when {
-                isCloud -> stringResource(R.string.account_menu_cloud_name)
-                account?.origin != null -> formatOriginHost(account.origin) ?: account.origin
-                else -> unknown
-            }
-        DetailRow(
-            label = stringResource(R.string.settings_server),
-            value = serverDisplay,
-        )
-        DetailRow(
-            label = stringResource(R.string.settings_device_name),
-            value = account?.deviceName ?: stringResource(R.string.settings_not_set),
-        )
-        val signedOut =
-            state.reconnect == ReconnectReason.SignedOutByServer ||
-                account?.state == AccountState.SignedOutByServer
-        if (signedOut) {
-            DetailRow(
-                label = stringResource(R.string.settings_account_state),
-                value = stringResource(R.string.settings_signed_out),
-            )
-        }
-        SyncRow(
-            lastSync = lastSyncText(account?.lastSyncAtMillis),
-            syncing = state.syncing,
-            enabled = !state.syncing && state.reconnect == null,
-            onSyncNow = onSyncNow,
-        )
-        if (state.pendingChanges > 0) {
-            DetailRow(
-                label = stringResource(R.string.settings_waiting),
-                value =
-                    pluralStringResource(
-                        R.plurals.settings_pending_changes,
-                        state.pendingChanges,
-                        state.pendingChanges,
-                    ),
-            )
-        }
-        if (isCloud && onOpenBilling != null) {
-            NostosListAction(
-                text = stringResource(R.string.account_menu_billing),
-                onClick = onOpenBilling,
-                trailing = painterResource(R.drawable.ic_caret_right),
-            )
-        }
-
-        SectionHeading(text = stringResource(R.string.settings_section_storage))
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = NostosSizes.touchTarget)
-                    .toggleable(
-                        value = state.wifiOnlyDownloads,
-                        role = Role.Switch,
-                        onValueChange = {
-                            haptics.tapSelection()
-                            onWifiOnlyChange(it)
-                        },
-                    ).padding(vertical = NostosSpacing.small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = NostosSpacing.medium)) {
-                Text(
-                    text = stringResource(R.string.downloads_wifi_only),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.text,
-                )
-                Text(
-                    text = stringResource(R.string.downloads_wifi_only_hint),
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
-            }
-            NostosSwitch(
-                checked = state.wifiOnlyDownloads,
-                onCheckedChange = null,
-            )
-        }
-        NostosListAction(
-            text = stringResource(R.string.settings_downloads_and_storage),
-            onClick = onOpenDownloads,
-            trailing = painterResource(R.drawable.ic_caret_right),
-        )
-
-        SectionHeading(text = stringResource(R.string.settings_section_appearance))
-        AppThemeSwatchPicker(
-            selected = state.theme,
-            onSelect = { mode ->
-                haptics.tapSelection()
-                onThemeSelect(mode)
-            },
-            modifier = Modifier.padding(vertical = NostosSpacing.xSmall),
-        )
-        NostosValueRow(
-            label = stringResource(R.string.settings_section_language),
-            value = stringResource(languageLabel(state.language)),
-            modifier = Modifier.testTag("settings-language"),
-        ) { close ->
-            AppLanguage.entries.forEach { language ->
-                NostosMenuItem(
-                    text = stringResource(languageLabel(language)),
-                    onClick = {
-                        close()
-                        if (state.language != language) {
-                            haptics.tapSelection()
-                            onLanguageSelect(language)
-                        }
-                    },
-                    selected = state.language == language,
-                )
-            }
-        }
-
-        WebSettingsSectionView(
-            links = state.webSettings,
-            feedbackUrl = state.feedbackUrl,
-            onOpenUrl = { url ->
-                haptics.tapSelection()
-                onOpenWebSettings(url)
-            },
-        )
-
-        if (state.showUpdates) {
-            SettingsUpdateSection(
+        if (state.showUpdates && state.updateState.needsAttention()) {
+            Spacer(Modifier.height(NostosSpacing.large))
+            SettingsUpdateNotice(
                 updateState = state.updateState,
-                appVersion = appVersion,
-                onCheckForUpdates = {
-                    haptics.tapSelection()
-                    onCheckForUpdates()
-                },
                 onDownloadUpdate = { release ->
                     haptics.confirmAction()
                     onDownloadUpdate(release)
@@ -290,165 +149,272 @@ fun SettingsScreen(
             )
         }
 
-        Spacer(Modifier.height(NostosSpacing.xLarge))
-        when (val prompt = state.prompt) {
-            null -> {
-                NostosListAction(
-                    text = stringResource(R.string.settings_unpair),
-                    onClick = onUnpairClicked,
-                    danger = true,
-                )
-            }
+        SectionHeading(text = stringResource(R.string.settings_section_account))
+        AccountRows(state = state, onSyncNow = onSyncNow, onOpenBilling = onOpenBilling)
 
-            UnpairPrompt.Confirm -> {
-                HelpNotice(
-                    title = stringResource(R.string.settings_unpair_confirm_title),
-                    body = stringResource(R.string.settings_unpair_confirm_body),
-                ) {
-                    NostosButton(
-                        text = stringResource(R.string.settings_unpair_action),
-                        onClick = onUnpairAnyway,
-                        style = NostosButtonStyle.Danger,
+        SettingsGroup(title = stringResource(R.string.settings_section_appearance)) {
+            AppThemeSwatchPicker(
+                selected = state.theme,
+                onSelect = { mode ->
+                    haptics.tapSelection()
+                    onThemeSelect(mode)
+                },
+                modifier = Modifier.padding(bottom = NostosSpacing.small),
+            )
+            NostosValueRow(
+                label = stringResource(R.string.settings_section_language),
+                value = stringResource(languageLabel(state.language)),
+                painter = painterResource(R.drawable.ic_globe),
+                modifier = Modifier.testTag("settings-language"),
+            ) { close ->
+                AppLanguage.entries.forEach { language ->
+                    NostosMenuItem(
+                        text = stringResource(languageLabel(language)),
+                        onClick = {
+                            close()
+                            if (state.language != language) {
+                                haptics.tapSelection()
+                                onLanguageSelect(language)
+                            }
+                        },
+                        selected = state.language == language,
                     )
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = onCancelUnpair,
-                        style = NostosButtonStyle.Quiet,
-                    )
-                }
-            }
-
-            is UnpairPrompt.PendingChanges -> {
-                HelpNotice(
-                    title = stringResource(R.string.settings_unpair_sync_title),
-                    body =
-                        pluralStringResource(
-                            R.plurals.settings_unpair_sync_body,
-                            prompt.count,
-                            prompt.count,
-                        ),
-                ) {
-                    NostosButton(
-                        text = stringResource(R.string.settings_sync_first),
-                        onClick = onSyncFirst,
-                    )
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.settings_unpair_anyway),
-                        onClick = onUnpairAnyway,
-                        style = NostosButtonStyle.Danger,
-                    )
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = onCancelUnpair,
-                        style = NostosButtonStyle.Quiet,
-                    )
-                }
-            }
-
-            UnpairPrompt.Syncing -> {
-                HelpNotice(
-                    title = stringResource(R.string.settings_unpair_sync_title),
-                    body = stringResource(R.string.settings_unpair_syncing),
-                ) {
-                    SyncProgressLine()
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = onCancelUnpair,
-                        style = NostosButtonStyle.Quiet,
-                    )
-                }
-            }
-
-            is UnpairPrompt.SyncFailed -> {
-                val help = errorHelp(prompt.error)
-                val title = helpTitleText(help)
-                val errorBody = helpBodyText(help)
-                HelpNotice(
-                    title = title,
-                    body = stringResource(R.string.settings_sentence_join, errorBody, stringResource(R.string.settings_unpair_sync_failed)),
-                    danger = true,
-                ) {
-                    NostosButton(
-                        text = stringResource(R.string.settings_sync_first),
-                        onClick = onSyncFirst,
-                    )
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.settings_unpair_anyway),
-                        onClick = onUnpairAnyway,
-                        style = NostosButtonStyle.Danger,
-                    )
-                    Spacer(Modifier.height(NostosSpacing.small))
-                    NostosButton(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = onCancelUnpair,
-                        style = NostosButtonStyle.Quiet,
-                    )
-                }
-            }
-
-            UnpairPrompt.Unpairing -> {
-                HelpNotice(
-                    title = stringResource(R.string.settings_unpair),
-                    body = stringResource(R.string.settings_unpairing),
-                ) {
-                    SyncProgressLine()
                 }
             }
         }
-        if (appVersion != null) {
-            Text(
-                text = stringResource(R.string.settings_version_line, appVersion),
-                modifier = Modifier.padding(top = NostosSpacing.large),
-                style = NostosType.detailMuted,
-                color = colors.lightText,
+
+        SettingsGroup(title = stringResource(R.string.settings_section_storage)) {
+            NostosSettingRow(
+                title = stringResource(R.string.downloads_wifi_only),
+                supporting = stringResource(R.string.downloads_wifi_only_hint),
+                painter = painterResource(R.drawable.ic_wifi),
+                modifier =
+                    Modifier.toggleable(
+                        value = state.wifiOnlyDownloads,
+                        role = Role.Switch,
+                        onValueChange = {
+                            haptics.tapSelection()
+                            onWifiOnlyChange(it)
+                        },
+                    ),
+            ) {
+                NostosSwitch(checked = state.wifiOnlyDownloads, onCheckedChange = null)
+            }
+            NostosSettingRow(
+                title = stringResource(R.string.settings_downloads_and_storage),
+                painter = painterResource(R.drawable.ic_download),
+                onClick = onOpenDownloads,
+            ) {
+                SettingRowMark(painterResource(R.drawable.ic_caret_right))
+            }
+        }
+
+        SettingsGroup(title = stringResource(R.string.settings_section_more)) {
+            WebSettingsRows(
+                links = state.webSettings,
+                feedbackUrl = state.feedbackUrl,
+                onOpenUrl = { url ->
+                    haptics.tapSelection()
+                    onOpenWebSettings(url)
+                },
+            )
+            if (appVersion != null || state.showUpdates) {
+                SettingsVersionRow(
+                    updateState = state.updateState.takeIf { state.showUpdates },
+                    appVersion = appVersion,
+                    onCheckForUpdates = {
+                        haptics.tapSelection()
+                        onCheckForUpdates()
+                    },
+                )
+            }
+            NostosSettingRow(
+                title = stringResource(R.string.settings_unpair),
+                painter = painterResource(R.drawable.ic_sign_out),
+                danger = true,
+                onClick = onUnpairClicked,
+                modifier = Modifier.testTag("settings-sign-out"),
             )
         }
     }
+    state.prompt?.let { prompt ->
+        UnpairDialog(
+            prompt = prompt,
+            onCancel = onCancelUnpair,
+            onSyncFirst = onSyncFirst,
+            onUnpairAnyway = onUnpairAnyway,
+        )
+    }
 }
 
-/** When the phone last synced, and the way to do it now, on one line. */
+/** One group of settings: a hairline, its name and its rows. */
 @Composable
-private fun SyncRow(
-    lastSync: String,
-    syncing: Boolean,
-    enabled: Boolean,
-    onSyncNow: () -> Unit,
+private fun SettingsGroup(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = NostosTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = NostosSizes.touchTarget),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.settings_last_sync),
-                style = NostosType.detailMuted,
-                color = colors.muted,
-            )
-            Text(
-                text = lastSync,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.text,
-            )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        LineDivider(modifier = Modifier.padding(top = NostosSpacing.medium))
+        SectionHeading(text = title)
+        content()
+    }
+}
+
+/** Which library this phone uses, when it last synced, and the plan. */
+@Composable
+private fun AccountRows(
+    state: SettingsUiState,
+    onSyncNow: () -> Unit,
+    onOpenBilling: (() -> Unit)?,
+) {
+    val account = state.account
+    val isCloud = isNostosCloudOrigin(account?.origin)
+    val signedOut =
+        state.reconnect == ReconnectReason.SignedOutByServer ||
+            account?.state == AccountState.SignedOutByServer
+    NostosSettingRow(
+        title =
+            when {
+                isCloud -> stringResource(R.string.account_menu_cloud_name)
+                account?.origin != null -> formatOriginHost(account.origin) ?: account.origin
+                else -> stringResource(R.string.settings_not_connected)
+            },
+        supporting = if (signedOut) stringResource(R.string.settings_signed_out) else account?.deviceName,
+        painter = painterResource(if (isCloud) R.drawable.ic_cloud else R.drawable.ic_hard_drives),
+    )
+    val lastSync = lastSyncText(account?.lastSyncAtMillis)
+    val waiting =
+        if (state.pendingChanges > 0) {
+            pluralStringResource(R.plurals.settings_changes_waiting, state.pendingChanges, state.pendingChanges)
+        } else {
+            null
         }
+    NostosSettingRow(
+        title = stringResource(R.string.settings_last_sync),
+        supporting =
+            when {
+                state.syncing -> stringResource(R.string.settings_syncing)
+                waiting != null -> "$lastSync\n$waiting"
+                else -> lastSync
+            },
+        painter = painterResource(R.drawable.ic_refresh),
+        stackTrailing = true,
+    ) {
         NostosCompactButton(
-            text = stringResource(if (syncing) R.string.settings_syncing else R.string.settings_sync_now),
+            text = stringResource(R.string.settings_sync_now),
             onClick = onSyncNow,
-            enabled = enabled,
+            enabled = !state.syncing && state.reconnect == null,
             style = NostosButtonStyle.Outline,
         )
     }
-    if (syncing) SyncProgressLine()
+    if (isCloud && onOpenBilling != null) {
+        NostosSettingRow(
+            title = stringResource(R.string.account_menu_billing),
+            painter = painterResource(R.drawable.ic_credit_card),
+            onClick = onOpenBilling,
+        ) {
+            SettingRowMark(painterResource(R.drawable.ic_arrow_up_right))
+        }
+    }
+}
+
+/** Every step of signing out, in one dialog above the settings. */
+@Composable
+private fun UnpairDialog(
+    prompt: UnpairPrompt,
+    onCancel: () -> Unit,
+    onSyncFirst: () -> Unit,
+    onUnpairAnyway: () -> Unit,
+) {
+    when (prompt) {
+        UnpairPrompt.Confirm -> {
+            NostosDialog(
+                title = stringResource(R.string.settings_unpair_confirm_title),
+                body = stringResource(R.string.settings_unpair_confirm_body),
+                confirmText = stringResource(R.string.settings_unpair_action),
+                onConfirm = onUnpairAnyway,
+                onDismiss = onCancel,
+                danger = true,
+            )
+        }
+
+        is UnpairPrompt.PendingChanges -> {
+            SyncFirstDialog(
+                title = stringResource(R.string.settings_unpair_sync_title),
+                body = pluralStringResource(R.plurals.settings_unpair_sync_body, prompt.count, prompt.count),
+                onCancel = onCancel,
+                onSyncFirst = onSyncFirst,
+                onUnpairAnyway = onUnpairAnyway,
+            )
+        }
+
+        is UnpairPrompt.SyncFailed -> {
+            val help = errorHelp(prompt.error)
+            SyncFirstDialog(
+                title = helpTitleText(help),
+                body =
+                    stringResource(
+                        R.string.settings_sentence_join,
+                        helpBodyText(help),
+                        stringResource(R.string.settings_unpair_sync_failed),
+                    ),
+                onCancel = onCancel,
+                onSyncFirst = onSyncFirst,
+                onUnpairAnyway = onUnpairAnyway,
+            )
+        }
+
+        UnpairPrompt.Syncing -> {
+            NostosDialog(
+                title = stringResource(R.string.settings_unpair_sync_title),
+                body = stringResource(R.string.settings_unpair_syncing),
+                confirmText = stringResource(R.string.settings_unpair_action),
+                onConfirm = {},
+                onDismiss = onCancel,
+                danger = true,
+                confirmEnabled = false,
+            ) {
+                NostosProgressBar()
+            }
+        }
+
+        UnpairPrompt.Unpairing -> {
+            NostosDialog(
+                title = stringResource(R.string.settings_unpair_confirm_title),
+                body = stringResource(R.string.settings_unpairing),
+                confirmText = stringResource(R.string.settings_unpair_action),
+                onConfirm = {},
+                onDismiss = {},
+                danger = true,
+                busy = true,
+            ) {
+                NostosProgressBar()
+            }
+        }
+    }
 }
 
 @Composable
-private fun SyncProgressLine() {
-    NostosProgressBar()
+private fun SyncFirstDialog(
+    title: String,
+    body: String,
+    onCancel: () -> Unit,
+    onSyncFirst: () -> Unit,
+    onUnpairAnyway: () -> Unit,
+) {
+    NostosDialog(
+        title = title,
+        body = body,
+        confirmText = stringResource(R.string.settings_sync_first),
+        onConfirm = onSyncFirst,
+        onDismiss = onCancel,
+    ) {
+        NostosButton(
+            text = stringResource(R.string.settings_unpair_anyway),
+            onClick = onUnpairAnyway,
+            style = NostosButtonStyle.Danger,
+        )
+    }
 }
 
 @StringRes

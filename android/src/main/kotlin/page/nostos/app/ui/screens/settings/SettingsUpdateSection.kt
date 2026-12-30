@@ -1,17 +1,9 @@
 package page.nostos.app.ui.screens.settings
 
 import android.text.format.Formatter
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -22,89 +14,84 @@ import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
-import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosProgressBar
-import page.nostos.app.ui.components.QuietNotice
-import page.nostos.app.ui.components.SectionHeading
-import page.nostos.app.ui.theme.NostosSizes
+import page.nostos.app.ui.components.NostosSettingRow
 import page.nostos.app.ui.theme.NostosSpacing
-import page.nostos.app.ui.theme.NostosTheme
-import page.nostos.app.ui.theme.NostosType
 import page.nostos.app.update.AppReleaseInfo
 import page.nostos.app.update.AppUpdateError
 import page.nostos.app.update.AppUpdateState
 
-/**
- * Settings section for checking, downloading, verifying, and installing
- * signed Nostos APK updates from GitHub Releases.
- */
+/** True while an update waits for the person or runs; plain checks stay in the version row. */
+internal fun AppUpdateState.needsAttention(): Boolean =
+    when (this) {
+        AppUpdateState.Idle, AppUpdateState.UpToDate, AppUpdateState.Checking -> false
+
+        is AppUpdateState.Failed -> release != null && reason != AppUpdateError.CheckFailed
+
+        is AppUpdateState.Available,
+        is AppUpdateState.Downloading,
+        is AppUpdateState.Verifying,
+        is AppUpdateState.ReadyToInstall,
+        -> true
+    }
+
+/** The installed version and, for direct installs, the way to look for a newer one. */
 @Composable
-internal fun SettingsUpdateSection(
-    updateState: AppUpdateState,
+internal fun SettingsVersionRow(
+    updateState: AppUpdateState?,
     appVersion: String?,
     onCheckForUpdates: () -> Unit,
+) {
+    NostosSettingRow(
+        title =
+            if (appVersion != null) {
+                stringResource(R.string.settings_version_line, appVersion)
+            } else {
+                stringResource(R.string.settings_update_app_label)
+            },
+        supporting =
+            when (updateState) {
+                AppUpdateState.UpToDate -> stringResource(R.string.settings_update_up_to_date)
+                AppUpdateState.Checking -> stringResource(R.string.settings_update_checking)
+                is AppUpdateState.Failed -> updateErrorText(updateState.reason)
+                else -> null
+            },
+        painter = painterResource(R.drawable.ic_info),
+        stackTrailing = true,
+        modifier = Modifier.testTag("settings-update-row"),
+        trailing =
+            if (updateState != null && !updateState.needsAttention()) {
+                {
+                    NostosCompactButton(
+                        text = stringResource(R.string.settings_update_check),
+                        onClick = onCheckForUpdates,
+                        enabled = updateState != AppUpdateState.Checking,
+                        style = NostosButtonStyle.Outline,
+                        modifier = Modifier.testTag("settings-update-check"),
+                    )
+                }
+            } else {
+                null
+            },
+    )
+}
+
+/**
+ * The app update as one notice at the top of Settings, from "available" to
+ * "ready to install". Updates are signed APKs from GitHub Releases.
+ */
+@Composable
+internal fun SettingsUpdateNotice(
+    updateState: AppUpdateState,
     onDownloadUpdate: (AppReleaseInfo) -> Unit,
     onCancelUpdateDownload: () -> Unit,
     onInstallUpdate: () -> Unit,
     onOpenReleaseNotes: (String) -> Unit,
 ) {
-    val colors = NostosTheme.colors
     val context = LocalContext.current
-    SectionHeading(text = stringResource(R.string.settings_section_updates))
     when (updateState) {
-        AppUpdateState.Idle, AppUpdateState.UpToDate -> {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = NostosSizes.touchTarget)
-                        .testTag("settings-update-row"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = NostosSpacing.medium)) {
-                    Text(
-                        text =
-                            if (updateState == AppUpdateState.UpToDate) {
-                                stringResource(R.string.settings_update_up_to_date)
-                            } else {
-                                stringResource(R.string.settings_update_app_label)
-                            },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = colors.text,
-                    )
-                    if (appVersion != null) {
-                        Text(
-                            text = stringResource(R.string.settings_version_line, appVersion),
-                            style = NostosType.detailMuted,
-                            color = colors.muted,
-                        )
-                    }
-                }
-                NostosCompactButton(
-                    text = stringResource(R.string.settings_update_check),
-                    onClick = onCheckForUpdates,
-                    style = NostosButtonStyle.Outline,
-                    modifier = Modifier.testTag("settings-update-check"),
-                )
-            }
-        }
-
-        AppUpdateState.Checking -> {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = NostosSpacing.small)
-                        .testTag("settings-update-checking"),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_update_checking),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.height(NostosSpacing.small))
-                NostosProgressBar()
-            }
+        AppUpdateState.Idle, AppUpdateState.UpToDate, AppUpdateState.Checking -> {
+            Unit
         }
 
         is AppUpdateState.Available -> {
@@ -139,10 +126,10 @@ internal fun SettingsUpdateSection(
                     leadingIcon = painterResource(R.drawable.ic_download),
                 )
                 Spacer(Modifier.height(NostosSpacing.small))
-                NostosListAction(
+                NostosButton(
                     text = stringResource(R.string.settings_update_release_notes),
                     onClick = { onOpenReleaseNotes(updateState.release.releaseUrl) },
-                    trailing = painterResource(R.drawable.ic_arrow_up_right),
+                    style = NostosButtonStyle.Quiet,
                     modifier = Modifier.testTag("settings-update-notes"),
                 )
             }
@@ -150,32 +137,20 @@ internal fun SettingsUpdateSection(
 
         is AppUpdateState.Downloading -> {
             val downloaded = Formatter.formatShortFileSize(context, updateState.bytesRead)
-            val detail =
-                if (updateState.totalBytes > 0L) {
-                    val total = Formatter.formatShortFileSize(context, updateState.totalBytes)
-                    stringResource(R.string.settings_update_downloading_progress, downloaded, total)
-                } else {
-                    stringResource(R.string.settings_update_downloading, updateState.release.versionName)
-                }
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = NostosSpacing.small)
-                        .testTag("settings-update-downloading"),
+            HelpNotice(
+                title = stringResource(R.string.settings_update_downloading, updateState.release.versionName),
+                body =
+                    if (updateState.totalBytes > 0L) {
+                        stringResource(
+                            R.string.settings_update_downloading_progress,
+                            downloaded,
+                            Formatter.formatShortFileSize(context, updateState.totalBytes),
+                        )
+                    } else {
+                        downloaded
+                    },
+                modifier = Modifier.testTag("settings-update-downloading"),
             ) {
-                Text(
-                    text = stringResource(R.string.settings_update_downloading, updateState.release.versionName),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.text,
-                )
-                Text(
-                    text = detail,
-                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
-                    style = NostosType.detailMuted,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.height(NostosSpacing.small))
                 val fraction = updateState.progressFraction
                 if (fraction != null) {
                     NostosProgressBar(progress = fraction)
@@ -193,19 +168,10 @@ internal fun SettingsUpdateSection(
         }
 
         is AppUpdateState.Verifying -> {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = NostosSpacing.small)
-                        .testTag("settings-update-verifying"),
+            HelpNotice(
+                title = stringResource(R.string.settings_update_verifying),
+                modifier = Modifier.testTag("settings-update-verifying"),
             ) {
-                Text(
-                    text = stringResource(R.string.settings_update_verifying),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.muted,
-                )
-                Spacer(Modifier.height(NostosSpacing.small))
                 NostosProgressBar()
             }
         }
@@ -238,29 +204,30 @@ internal fun SettingsUpdateSection(
         }
 
         is AppUpdateState.Failed -> {
-            val message =
-                when (updateState.reason) {
-                    AppUpdateError.Offline -> stringResource(R.string.settings_update_error_offline)
-                    AppUpdateError.CheckFailed -> stringResource(R.string.settings_update_error_check)
-                    AppUpdateError.DownloadFailed -> stringResource(R.string.settings_update_error_download)
-                    AppUpdateError.ChecksumMismatch -> stringResource(R.string.settings_update_error_checksum)
-                    AppUpdateError.InstallFailed -> stringResource(R.string.settings_update_error_install)
-                }
-            QuietNotice(text = message)
-            Spacer(Modifier.height(NostosSpacing.small))
-            NostosButton(
-                text = stringResource(R.string.action_try_again),
-                onClick = {
-                    val release = updateState.release
-                    if (release != null && updateState.reason != AppUpdateError.CheckFailed) {
-                        onDownloadUpdate(release)
-                    } else {
-                        onCheckForUpdates()
-                    }
-                },
-                style = NostosButtonStyle.Outline,
-                modifier = Modifier.testTag("settings-update-retry"),
-            )
+            HelpNotice(
+                title = updateErrorText(updateState.reason),
+                danger = true,
+                modifier = Modifier.testTag("settings-update-failed"),
+            ) {
+                NostosButton(
+                    text = stringResource(R.string.action_try_again),
+                    onClick = { updateState.release?.let(onDownloadUpdate) },
+                    style = NostosButtonStyle.Outline,
+                    modifier = Modifier.testTag("settings-update-retry"),
+                )
+            }
         }
     }
 }
+
+@Composable
+private fun updateErrorText(reason: AppUpdateError): String =
+    stringResource(
+        when (reason) {
+            AppUpdateError.Offline -> R.string.settings_update_error_offline
+            AppUpdateError.CheckFailed -> R.string.settings_update_error_check
+            AppUpdateError.DownloadFailed -> R.string.settings_update_error_download
+            AppUpdateError.ChecksumMismatch -> R.string.settings_update_error_checksum
+            AppUpdateError.InstallFailed -> R.string.settings_update_error_install
+        },
+    )

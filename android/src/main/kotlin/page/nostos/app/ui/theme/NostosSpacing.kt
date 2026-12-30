@@ -92,6 +92,10 @@ object NostosSizes {
     val navPillWidth = 52.dp
     val navPillHeight = 28.dp
     val navIconSize = 20.dp
+    val settingRowHeight = 56.dp
+
+    /** Lets the theme swatches use the side margins, so all of them fit on a 360 dp phone. */
+    val swatchRowBleed = 12.dp
     val navAskIconSize = 19.dp
     val navLabelGap = 3.dp
 

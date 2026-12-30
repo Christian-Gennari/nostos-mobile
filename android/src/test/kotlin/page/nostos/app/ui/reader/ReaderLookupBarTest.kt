@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +53,23 @@ class ReaderLookupBarTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun onlyALookupThatGuardsAPlaceStaysWithoutTheControls() {
+        fun state(status: LookupEntryStatus) =
+            LookupState(
+                active =
+                    ActiveLookup(
+                        status = status,
+                        media = LookupMedia.Epub,
+                        savedPlace = LookupPlace("epubcfi(/6/2)", 12.0),
+                    ),
+            )
+        assertTrue(state(LookupEntryStatus.Started).showsBar(controlsVisible = false))
+        assertFalse(state(LookupEntryStatus.Finished).showsBar(controlsVisible = false))
+        assertTrue(state(LookupEntryStatus.Finished).showsBar(controlsVisible = true))
+        assertFalse(LookupState().showsBar(controlsVisible = true))
     }
 
     @Test

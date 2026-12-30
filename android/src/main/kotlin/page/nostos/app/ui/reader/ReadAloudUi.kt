@@ -651,10 +651,11 @@ fun ListenWhileReadingSheet(
     }
 }
 
+@Composable
 private fun audiobookDetails(
     edition: BookSummary,
     separator: String,
 ): String =
-    listOf(edition.duration, edition.narrator, edition.edition)
+    listOf(audiobookLength(edition.duration), edition.narrator, edition.edition)
         .mapNotNull { it?.trim()?.takeIf { part -> part.isNotEmpty() } }
         .joinToString(separator)
