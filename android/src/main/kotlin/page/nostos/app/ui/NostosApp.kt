@@ -534,6 +534,10 @@ private fun AppNavHost(
         }
     }
     val togglePlay = { container.playerController.togglePlayPause() }
+    val closeMiniPlayer = {
+        container.readAlongSession.stop()
+        container.playerController.close()
+    }
     val openAccountMenu: () -> Unit = {
         askOpen = false
         accountMenuOpen = true
@@ -569,6 +573,7 @@ private fun AppNavHost(
                                 state = playerState,
                                 onOpen = openPlayer,
                                 onTogglePlay = togglePlay,
+                                onClose = closeMiniPlayer,
                             )
                         }
                         AnimatedVisibility(
@@ -845,7 +850,7 @@ private fun AppNavHost(
                                                 bookId = bookId,
                                                 highlightId = null,
                                                 onBack = onBack,
-                                                onOpenBook = openBook,
+                                                onSwitchEdition = openBook,
                                                 useSharedCover = false,
                                                 showBack = false,
                                             )
@@ -1073,7 +1078,12 @@ private fun AppNavHost(
                                     bookId = route.bookId,
                                     highlightId = route.highlightId,
                                     onBack = { navController.popBackStack() },
-                                    onOpenBook = { bookId -> navController.navigate(BookRoute(bookId)) },
+                                    // The book page is one place: switching editions replaces it, so Back leaves the book.
+                                    onSwitchEdition = { editionId ->
+                                        navController.navigate(BookRoute(editionId)) {
+                                            popUpTo<BookRoute> { inclusive = true }
+                                        }
+                                    },
                                 )
                             }
 
@@ -1083,6 +1093,11 @@ private fun AppNavHost(
                                 val viewModel: AudioPlayerViewModel = viewModel(factory = factory)
                                 val state by viewModel.state.collectAsStateWithLifecycle()
                                 LaunchedEffect(route.bookId, route.startSeconds, route.openIntent) {
+                                    // Going back to a closed player must not start the book again.
+                                    if (viewModel.wasClosed()) {
+                                        navController.popBackStack()
+                                        return@LaunchedEffect
+                                    }
                                     viewModel.open(
                                         route.bookId,
                                         route.startSeconds,
@@ -1563,6 +1578,7 @@ private fun AppNavHost(
                                 state = playerState,
                                 onOpen = openPlayer,
                                 onTogglePlay = togglePlay,
+                                onClose = closeMiniPlayer,
                             )
                         }
                     }
@@ -1663,7 +1679,7 @@ private fun BookDestination(
     bookId: String,
     highlightId: String?,
     onBack: () -> Unit,
-    onOpenBook: (String) -> Unit,
+    onSwitchEdition: (String) -> Unit,
     useSharedCover: Boolean = true,
     showBack: Boolean = true,
 ) {
@@ -1803,7 +1819,7 @@ private fun BookDestination(
                     viewModel.read()
                 }
             },
-            onOpenBook = onOpenBook,
+            onOpenBook = onSwitchEdition,
             onOpenTopic = { topicId ->
                 navController.navigate(NotesRoute(topicId)) { launchSingleTop = true }
             },

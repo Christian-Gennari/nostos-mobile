@@ -74,8 +74,10 @@ small muted label, never a second title.
 
 Capture saves a thought, a quote or a photographed page. It opens from the **+**
 in Brain and from a book's own page, where the note already has its book. Home
-has no floating button: it covered the last rows of the desk. A mini player sits
-above the bottom bar while a book plays.
+has no floating button: it covered the last rows of the desk.
+
+A mini player sits above the bottom bar while a book is loaded. Its ✕ saves the
+place, stops playback and removes the bar.
 
 ## Look
 
@@ -136,7 +138,8 @@ Side margin 24 dp. Spacing in steps of 4 dp. Buttons and inputs use 8 dp
 corners (buttons 44 dp high in a 48 dp target). Covers have 6 dp corners and keep a 2:3 shape.
 A book without a cover shows a sibling edition's, or a generated one: title and author
 on a cloth whose colour follows the title, the same colour as in the web app and in
-every theme (`NostosCoverCloth`).
+every theme (`NostosCoverCloth`). A cover too narrow for a title shows the title's first letter
+after a leading article ("The Metamorphosis" shows M), centred on the cover.
 Rows are separated by a line, not put in cards. A highlighted quote is drawn in
 Newsreader beside a 3 dp square rail in its pen colour (or the hairline border
 when no pen is stored), matching the web app.
