@@ -105,7 +105,6 @@ internal fun SettingsUpdateNotice(
                 if (sizeLabel != null) {
                     stringResource(
                         R.string.settings_update_available_body_size,
-                        updateState.release.versionName,
                         sizeLabel,
                     )
                 } else {

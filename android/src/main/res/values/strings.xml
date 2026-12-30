@@ -1193,7 +1193,7 @@
     <string name="settings_update_checking">Checking for updates…</string>
     <string name="settings_update_available_title">Nostos %1$s</string>
     <string name="settings_update_available_body">A new version is available.</string>
-    <string name="settings_update_available_body_size">A new version is available. The download is %2$s.</string>
+    <string name="settings_update_available_body_size">A new version is available. The download is %1$s.</string>
     <string name="settings_update_download">Download update</string>
     <string name="settings_update_release_notes">Release notes</string>
     <string name="settings_update_downloading">Downloading Nostos %1$s…</string>

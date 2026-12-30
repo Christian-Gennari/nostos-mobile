@@ -1193,7 +1193,7 @@
     <string name="settings_update_checking">Söker efter uppdateringar…</string>
     <string name="settings_update_available_title">Nostos %1$s</string>
     <string name="settings_update_available_body">En ny version finns.</string>
-    <string name="settings_update_available_body_size">En ny version finns. Nedladdningen är %2$s.</string>
+    <string name="settings_update_available_body_size">En ny version finns. Nedladdningen är %1$s.</string>
     <string name="settings_update_download">Ladda ned uppdatering</string>
     <string name="settings_update_release_notes">Versionsinformation</string>
     <string name="settings_update_downloading">Laddar ned Nostos %1$s…</string>
