@@ -97,7 +97,6 @@ class SettingsWebLinksSemanticsTest {
         setContent()
         val heading = strings.getString(R.string.settings_section_web)
         composeRule.onNodeWithText(heading).performScrollTo().assertIsDisplayed()
-        openWebSection()
 
         val sections =
             listOf(
@@ -112,6 +111,7 @@ class SettingsWebLinksSemanticsTest {
         val button = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         for ((labelRes, path) in sections) {
             val label = strings.getString(labelRes)
+            openWebSection()
             val node = composeRule.onNode(hasText(label) and hasClickAction())
             node.performScrollTo().assertIsDisplayed().assert(button)
             node.performClick()
@@ -146,6 +146,7 @@ class SettingsWebLinksSemanticsTest {
         composeRule.runOnIdle {
             assertEquals("https://nostos.example.com/settings?section=connections", opened.single())
         }
+        openWebSection()
         composeRule
             .onNodeWithText(strings.getString(R.string.settings_web_external))
             .performScrollTo()

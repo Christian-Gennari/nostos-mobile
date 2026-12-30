@@ -16,8 +16,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -43,11 +44,14 @@ import page.nostos.app.ui.screens.pairing.PairingUiState
 import page.nostos.app.ui.screens.settings.SettingsScreen
 import page.nostos.app.ui.screens.settings.SettingsUiState
 import page.nostos.app.ui.screens.settings.UnpairPrompt
+import page.nostos.app.ui.screens.settings.feedbackUrl
+import page.nostos.app.ui.screens.settings.webSettingsLinks
 import page.nostos.app.ui.screens.sync.SyncProgressScreen
 import page.nostos.app.ui.screens.sync.SyncProgressUiState
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.app.ui.util.DayPart
+import page.nostos.app.update.AppUpdateState
 import page.nostos.shared.auth.AccountState
 import page.nostos.shared.protocol.NostosError
 import page.nostos.shared.repository.AccountInfo
@@ -123,7 +127,8 @@ class ScreenshotTest {
                 }
             composeRule.waitForIdle()
         }
-        composeRule.onRoot().captureRoboImage("screenshots/$name")
+        // A dialog is a window of its own; it is the last root on screen.
+        composeRule.onAllNodes(isRoot()).onLast().captureRoboImage("screenshots/$name")
     }
 
     private fun lightAndDark(
@@ -560,7 +565,12 @@ class ScreenshotTest {
                             account = sampleAccount,
                             pendingChanges = 3,
                             theme = ThemeMode.System,
+                            webSettings = webSettingsLinks(sampleAccount.origin),
+                            feedbackUrl = feedbackUrl(sampleAccount.origin),
+                            showUpdates = true,
+                            updateState = AppUpdateState.UpToDate,
                         ),
+                    onOpenBilling = {},
                     onBack = {},
                     onConnectAgain = {},
                     onSyncNow = {},
@@ -819,13 +829,13 @@ class ScreenshotTest {
         lightAndDark("settings-signed-out", Preview.SettingsSignedOut)
         capture("settings-main-bottom-light.png", Preview.Settings, ThemeMode.Light, scrollToBottom = true)
         capture("settings-main-bottom-dark.png", Preview.Settings, ThemeMode.Dark, scrollToBottom = true)
-        capture("settings-unpair-pending-light.png", Preview.SettingsUnpairPending, ThemeMode.Light, scrollToBottom = true)
-        capture("settings-unpair-pending-dark.png", Preview.SettingsUnpairPending, ThemeMode.Dark, scrollToBottom = true)
-        capture("settings-unpair-confirm-light.png", Preview.SettingsUnpairConfirm, ThemeMode.Light, scrollToBottom = true)
-        capture("settings-unpair-confirm-dark.png", Preview.SettingsUnpairConfirm, ThemeMode.Dark, scrollToBottom = true)
-        capture("settings-unpairing-light.png", Preview.SettingsUnpairing, ThemeMode.Light, scrollToBottom = true)
-        capture("settings-unpairing-dark.png", Preview.SettingsUnpairing, ThemeMode.Dark, scrollToBottom = true)
-        capture("settings-sync-failed-light.png", Preview.SettingsSyncFailed, ThemeMode.Light, scrollToBottom = true)
-        capture("settings-sync-failed-dark.png", Preview.SettingsSyncFailed, ThemeMode.Dark, scrollToBottom = true)
+        capture("settings-unpair-pending-light.png", Preview.SettingsUnpairPending, ThemeMode.Light)
+        capture("settings-unpair-pending-dark.png", Preview.SettingsUnpairPending, ThemeMode.Dark)
+        capture("settings-unpair-confirm-light.png", Preview.SettingsUnpairConfirm, ThemeMode.Light)
+        capture("settings-unpair-confirm-dark.png", Preview.SettingsUnpairConfirm, ThemeMode.Dark)
+        capture("settings-unpairing-light.png", Preview.SettingsUnpairing, ThemeMode.Light)
+        capture("settings-unpairing-dark.png", Preview.SettingsUnpairing, ThemeMode.Dark)
+        capture("settings-sync-failed-light.png", Preview.SettingsSyncFailed, ThemeMode.Light)
+        capture("settings-sync-failed-dark.png", Preview.SettingsSyncFailed, ThemeMode.Dark)
     }
 }

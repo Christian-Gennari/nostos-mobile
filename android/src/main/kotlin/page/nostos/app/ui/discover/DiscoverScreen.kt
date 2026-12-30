@@ -4,11 +4,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,6 +77,7 @@ import page.nostos.app.ui.components.QuietNotice
 import page.nostos.app.ui.components.ScreenTitle
 import page.nostos.app.ui.components.SectionHeading
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
+import page.nostos.app.ui.components.bleedEnd
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.rememberNostosHaptics
 import page.nostos.app.ui.theme.NostosSizes
@@ -319,7 +319,6 @@ fun DiscoverScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DiscoverHeader(
     state: DiscoverUiState,
@@ -398,14 +397,15 @@ private fun DiscoverHeader(
             }
         }
         Spacer(Modifier.height(NostosSpacing.small))
-        val largeText = LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().testTag("discover-moods"),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-            verticalArrangement =
-                Arrangement.spacedBy(
-                    if (largeText) NostosSpacing.small else NostosSpacing.none,
-                ),
+        // One line that scrolls to the screen edge, like the Library filters.
+        Row(
+            modifier =
+                Modifier
+                    .testTag("discover-moods")
+                    .bleedEnd(NostosSpacing.screen)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(end = NostosSpacing.screen),
+            horizontalArrangement = Arrangement.spacedBy(NostosSizes.chipGap),
         ) {
             DiscoverMood.entries.forEach { mood ->
                 NostosChip(

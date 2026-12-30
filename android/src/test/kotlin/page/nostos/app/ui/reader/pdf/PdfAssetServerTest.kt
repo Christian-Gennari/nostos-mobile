@@ -102,92 +102,37 @@ class PdfAssetServerTest {
     }
 
     @Test
-    fun servesWholePdfWhenNoRangeIsAsked() {
+    fun servesWholePdfWhenNoPartIsAsked() {
         val response = server.respond(local("/book.pdf"))
         assertEquals(200, response.statusCode)
         assertEquals("application/pdf", response.mimeType)
         assertNull(response.encoding)
-        assertEquals("bytes", response.responseHeaders?.get("Accept-Ranges"))
         assertEquals("10", response.responseHeaders?.get("Content-Length"))
-        assertNull(response.responseHeaders?.get("Content-Range"))
         assertEquals("0123456789", read(response).decodeToString())
     }
 
     @Test
-    fun servesBoundedRangeForRandomAccessLoading() {
-        val response = server.respond(local("/book.pdf"), mapOf("Range" to "bytes=2-5"))
-        assertEquals(206, response.statusCode)
+    fun servesOnePartWithTheLengthOfTheWholeFile() {
+        val response = server.respond(local("/book.pdf?part=2-6"))
+        assertEquals("a plain 200, so the WebView does not skip into the part again", 200, response.statusCode)
         assertEquals("application/pdf", response.mimeType)
-        assertEquals("bytes 2-5/10", response.responseHeaders?.get("Content-Range"))
         assertEquals("4", response.responseHeaders?.get("Content-Length"))
-        assertEquals("bytes", response.responseHeaders?.get("Accept-Ranges"))
+        assertEquals("10", response.responseHeaders?.get(PdfAssetServer.HEADER_FILE_LENGTH))
         assertEquals("2345", read(response).decodeToString())
+
+        assertEquals("89", read(server.respond(local("/book.pdf?part=8-999"))).decodeToString())
     }
 
     @Test
-    fun servesRangeHeaderCaseInsensitivelyAndOpenEndedOrSuffixRanges() {
-        val openEnded =
-            server.respond(local("/book.pdf"), mapOf("range" to "bytes=6-"))
-        assertEquals(206, openEnded.statusCode)
-        assertEquals("bytes 6-9/10", openEnded.responseHeaders?.get("Content-Range"))
-        assertEquals("6789", read(openEnded).decodeToString())
-
-        val suffix =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=-3"))
-        assertEquals(206, suffix.statusCode)
-        assertEquals("bytes 7-9/10", suffix.responseHeaders?.get("Content-Range"))
-        assertEquals("789", read(suffix).decodeToString())
-
-        val clamped =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=8-999"))
-        assertEquals(206, clamped.statusCode)
-        assertEquals("bytes 8-9/10", clamped.responseHeaders?.get("Content-Range"))
-        assertEquals("89", read(clamped).decodeToString())
-
-        val largeSuffix =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=-50"))
-        assertEquals(206, largeSuffix.statusCode)
-        assertEquals("bytes 0-9/10", largeSuffix.responseHeaders?.get("Content-Range"))
-        assertEquals("0123456789", read(largeSuffix).decodeToString())
-    }
-
-    @Test
-    fun rejectsUnsatisfiableRangesAndIgnoresMalformedOrMultiRanges() {
-        val outside =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=20-"))
-        assertEquals(416, outside.statusCode)
-        assertEquals("bytes */10", outside.responseHeaders?.get("Content-Range"))
-        assertEquals(0, read(outside).size)
-
-        val reversed =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=5-2"))
-        assertEquals(416, reversed.statusCode)
-
-        val multi =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=0-1,3-4"))
-        assertEquals(200, multi.statusCode)
-        assertNull(multi.responseHeaders?.get("Content-Range"))
-        assertEquals("0123456789", read(multi).decodeToString())
-
-        val malformed =
-            server.respond(local("/book.pdf"), mapOf("Range" to "bytes=abc-def"))
-        assertEquals(200, malformed.statusCode)
-        assertEquals("0123456789", read(malformed).decodeToString())
+    fun refusesAPartThatNamesNothing() {
+        for (part in listOf("", "5", "5-", "-3", "5-2", "5-5", "10-20", "abc-def")) {
+            assertEquals(part, 400, server.respond(local("/book.pdf?part=$part")).statusCode)
+        }
     }
 
     @Test
     fun missingPdfIsNotFound() {
         val missing = PdfAssetServer(File(directory, "missing.pdf")) { null }
         assertEquals(404, missing.respond(local("/book.pdf")).statusCode)
-    }
-
-    @Test
-    fun parseRangeDistinguishesShapes() {
-        assertEquals(PdfRangeResult.Full(10L), parseRange(null, 10L))
-        assertEquals(PdfRangeResult.Full(10L), parseRange("bytes=0-1,2-3", 10L))
-        assertEquals(PdfRangeResult.Partial(2L, 5L), parseRange("bytes=2-5", 10L))
-        assertEquals(PdfRangeResult.Partial(7L, 9L), parseRange("bytes=-3", 10L))
-        assertEquals(PdfRangeResult.Unsatisfiable, parseRange("bytes=10-", 10L))
-        assertEquals(PdfRangeResult.Full(10L), parseRange("bytes=-", 10L))
     }
 }

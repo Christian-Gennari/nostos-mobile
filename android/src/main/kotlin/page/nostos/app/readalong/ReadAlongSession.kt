@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
@@ -27,6 +28,7 @@ import page.nostos.shared.protocol.SyncMapFetchResult
 import page.nostos.shared.readaloud.lookupByAudioMs
 import page.nostos.shared.readaloud.lookupNearestSyncCueAtMs
 import page.nostos.shared.readaloud.lookupSyncCueAtMs
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 /** Seconds the saved audiobook spot must be ahead before start keeps the page. */
@@ -42,6 +44,54 @@ private const val LOCATE_AUDIO_TIMEOUT_MS = 2_500L
 private const val PRESENT_RETRY_DELAY_MS = 140L
 private const val PRESENT_MAX_RETRIES = 2
 
+/** How much longer each poll waits when nothing changed on the server. */
+private const val POLL_GROWTH = 1.5
+
+/** Waits before a sync that failed for now is asked for again. */
+private val SYNC_RETRY_DELAYS_MS = listOf(2 * 60_000L, 5 * 60_000L, 15 * 60_000L, 30 * 60_000L)
+
+/** Waits before a map that could not be loaded is asked for again. */
+private val MAP_RETRY_DELAYS_MS = listOf(2_000L, 6_000L, 20_000L, 60_000L)
+
+/** While a start place is only an estimate, how long the audio may still move to the open page. */
+private const val START_REALIGN_WINDOW_SECONDS = 180.0
+
+/** A start this close to the open page is good enough to leave alone. */
+private const val START_REALIGN_MIN_SECONDS = 5.0
+
+/** How long a line that only informs stays before it goes away by itself. */
+private const val PASSING_NOTICE_MS = 7_000L
+
+/** A line that also offers a button stays longer. */
+private const val OFFER_NOTICE_MS = 15_000L
+
+/** A saved audio place this close to the end means the book was heard to its end. */
+private const val AUDIO_END_SECONDS = 2.0
+
+/** Failures of the transcription service that pass by themselves. */
+private val PASSING_SYNC_ERRORS = setOf("stt_rate_limited", "stt_provider_timeout", "stt_provider_error")
+
+/** True when the server has a map to load for this pair, even after a failed run. */
+private val BookSyncStatusDto.hasMap: Boolean
+    get() = status != BookSyncStatus.NOT_STARTED && !stale && cueCount > 0
+
+private val BookSyncStatusDto.failedForNow: Boolean
+    get() = status == BookSyncStatus.FAILED && sttAvailable && errorCode in PASSING_SYNC_ERRORS
+
+/** True when the same request can work a moment later. */
+private fun Throwable.passes(): Boolean =
+    when (this) {
+        is NostosError.Offline,
+        is NostosError.NotFound,
+        is NostosError.Timeout,
+        is NostosError.RateLimited,
+        -> true
+
+        is NostosError.ServerError -> status >= 500
+
+        else -> false
+    }
+
 /**
  * Drives the paired companion audiobook inside an EPUB or PDF reader.
  *
@@ -50,7 +100,9 @@ private const val PRESENT_MAX_RETRIES = 2
  * audio plays from the phone and other books stream as before; starting stops
  * read aloud and the other way round. Sync status is checked without cost on
  * start, a map is loaded when ready and a silent background prepare starts
- * around the current place when the server has speech-to-text.
+ * around the current place when the server has speech-to-text. A busy
+ * transcription service or a lost connection never needs the person: the
+ * session keeps the map it has and tries again by itself.
  */
 class ReadAlongSession(
     private val scope: CoroutineScope,
@@ -89,6 +141,7 @@ class ReadAlongSession(
     private val syncStatus = MutableStateFlow<BookSyncStatusDto?>(null)
     private val syncMap = MutableStateFlow<SyncMapDocumentDto?>(null)
     private val syncPreparing = MutableStateFlow(false)
+    private val syncWaiting = MutableStateFlow(false)
     private val notice = MutableStateFlow<ReadAlongNotice?>(null)
     private val matching = MutableStateFlow(false)
 
@@ -96,6 +149,11 @@ class ReadAlongSession(
     private var syncGeneration = 0
     private var startGeneration = 0
     private var pollJob: Job? = null
+    private var pollDelayMillis = pollIntervalMillis
+    private var mapJob: Job? = null
+    private var mapJobEtag: String? = null
+    private var syncRetries = 0
+    private var preparingNoticeShown = false
     private var presentationJob: Job? = null
     private var prefetchJob: Job? = null
     private var syncUserInitiated = false
@@ -105,6 +163,9 @@ class ReadAlongSession(
     private var pendingStartSeekSeconds: Double? = null
     private var pendingProportionalPercent: Double? = null
     private var aheadAudioSeconds: Double? = null
+
+    /** Where the audio started when that place was only estimated from the open page. */
+    private var estimatedStartSeconds: Double? = null
     private var lookupIntent: LookupIntent = LookupIntent.Continue
 
     /** The last loaded map, kept for instant warm reopen and audio-to-text handoff. */
@@ -124,6 +185,7 @@ class ReadAlongSession(
         val follow: ReadAlongFollowState,
         val matching: Boolean,
         val preparing: Boolean,
+        val waiting: Boolean,
         val followEnabled: Boolean,
     )
 
@@ -132,14 +194,23 @@ class ReadAlongSession(
             FollowSettings(follow, enabled)
         }
 
+    private data class SyncActivity(
+        val preparing: Boolean,
+        val waiting: Boolean,
+    )
+
+    private val syncActivity =
+        combine(syncPreparing, syncWaiting) { preparing, waiting -> SyncActivity(preparing, waiting) }
+
     private val localState =
-        combine(audio.state, activeBookId, followSettings, matching, syncPreparing) { player, bookId, settings, isMatching, preparing ->
+        combine(audio.state, activeBookId, followSettings, matching, syncActivity) { player, bookId, settings, isMatching, sync ->
             LocalState(
                 player = player,
                 bookId = bookId,
                 follow = settings.follow,
                 matching = isMatching,
-                preparing = preparing,
+                preparing = sync.preparing,
+                waiting = sync.waiting,
                 followEnabled = settings.enabled,
             )
         }
@@ -180,6 +251,7 @@ class ReadAlongSession(
                 syncStatus = status,
                 hasSyncCues = hasCues,
                 syncPreparing = local.preparing,
+                syncWaiting = local.waiting,
                 detached = active && local.followEnabled && local.follow == ReadAlongFollowState.Detached,
                 followTextEnabled = local.followEnabled,
             )
@@ -201,6 +273,7 @@ class ReadAlongSession(
     )
 
     init {
+        sessionScope.launch { clearPassingNotices() }
         // If the person starts another audiobook from the library or player,
         // the companion session ends without stopping that other book.
         sessionScope.launch {
@@ -219,7 +292,9 @@ class ReadAlongSession(
                     val proportional = pendingProportionalPercent
                     if (proportional != null && player.durationSeconds > 0.0) {
                         pendingProportionalPercent = null
-                        seekPlayback((proportional.coerceIn(0.0, 100.0) / 100.0) * player.durationSeconds)
+                        val start = (proportional.coerceIn(0.0, 100.0) / 100.0) * player.durationSeconds
+                        estimatedStartSeconds = start
+                        seekPlayback(start)
                     }
                 }
                 if (!waitingForLoad &&
@@ -360,11 +435,7 @@ class ReadAlongSession(
             sessionScope.launch {
                 if (!featureOn()) return@launch
                 val status = safely { readStatus(textBookId, audioBookId) } ?: return@launch
-                val hasArtifact =
-                    (status.status == BookSyncStatus.PARTIAL || status.status == BookSyncStatus.READY) &&
-                        !status.stale &&
-                        status.cueCount > 0
-                if (!hasArtifact) return@launch
+                if (!status.hasMap) return@launch
                 val ifNoneMatch =
                     if (cachedMapTextBookId == textBookId && cachedMapAudioBookId == audioBookId) {
                         cachedMapEtag
@@ -512,9 +583,8 @@ class ReadAlongSession(
 
     private fun stopInternal(stopAudio: Boolean) {
         val bookId = activeBookId.value
-        syncGeneration++
         startGeneration++
-        clearSyncPoll()
+        resetSyncState()
         presentationJob?.cancel()
         presentationJob = null
         attachedReader?.end()
@@ -531,12 +601,6 @@ class ReadAlongSession(
         aheadAudioSeconds = null
         lookupIntent = LookupIntent.Continue
         waitingForLoad = false
-        syncStatus.value = null
-        syncMap.value = null
-        syncEtag = null
-        syncPreparing.value = false
-        syncUserInitiated = false
-        autoPrepareRequested = false
         notice.value = null
         matching.value = false
     }
@@ -557,6 +621,7 @@ class ReadAlongSession(
 
     fun seekTo(seconds: Double) {
         if (activeBookId.value == null) return
+        estimatedStartSeconds = null
         val player = audio.state.value
         val duration = if (player.bookId == activeBookId.value) player.durationSeconds else 0.0
         val target =
@@ -823,6 +888,8 @@ class ReadAlongSession(
                 ?: currentPositionSeconds()
         val generation = ++syncGeneration
         clearSyncPoll()
+        pollDelayMillis = pollIntervalMillis
+        syncWaiting.value = false
         syncPreparing.value = true
         syncUserInitiated = !silent
         if (!silent) notice.value = null
@@ -846,7 +913,23 @@ class ReadAlongSession(
             } catch (error: Throwable) {
                 if (generation != syncGeneration || activeBookId.value != audioId) return@launch
                 syncUserInitiated = false
-                if (!silent) notice.value = syncErrorNotice(error)
+                val serviceMissing = (error as? NostosError.ServerError)?.status == 503
+                when {
+                    // The job itself still runs; only this request failed.
+                    current?.inProgress == true -> {
+                        scheduleSyncPoll(textId, audioId, generation)
+                    }
+
+                    error.passes() && !serviceMissing -> {
+                        if (!silent) notice.value = ReadAlongNotice.SyncWaiting
+                        scheduleSyncRetry(generation, (error as? NostosError.RateLimited)?.retryAfterSeconds)
+                    }
+
+                    !silent -> {
+                        notice.value =
+                            if (serviceMissing) ReadAlongNotice.SyncTranscriptionUnavailable else ReadAlongNotice.SyncRefused
+                    }
+                }
             } finally {
                 if (generation == syncGeneration) syncPreparing.value = false
             }
@@ -899,6 +982,7 @@ class ReadAlongSession(
                     ?.cues
             val visibleCue = safely { reader.cueAtVisiblePage(syncMap.value?.cues ?: cachedCues.orEmpty()) }
             if (!startIsCurrent(generation, audioId)) return@launch
+            var estimated = false
             var target = visibleCue?.startMs?.let { it / 1000.0 }?.takeIf { it.isFinite() && it >= 0.0 }
             if (target == null) {
                 val textId = reader.textBookId().takeIf { it.isNotBlank() }
@@ -914,6 +998,7 @@ class ReadAlongSession(
                     if (exact != null) {
                         target = exact
                     } else {
+                        estimated = true
                         target =
                             response
                                 ?.approximatePositionSeconds
@@ -922,6 +1007,7 @@ class ReadAlongSession(
                 }
             }
             if (target == null && percent != null) {
+                estimated = true
                 val knownDuration =
                     duration
                         ?: audio.state.value
@@ -935,7 +1021,7 @@ class ReadAlongSession(
             }
             if (!startIsCurrent(generation, audioId)) return@launch
             val chosen = target ?: return@launch
-            if (saved != null && duration != null) {
+            if (saved != null && duration != null && saved < duration - AUDIO_END_SECONDS) {
                 val aheadBy = saved - chosen
                 if (aheadBy > START_AHEAD_MIN_SECONDS && aheadBy > duration * START_AHEAD_MIN_FRACTION) {
                     aheadAudioSeconds = saved
@@ -949,6 +1035,7 @@ class ReadAlongSession(
             } else {
                 pendingStartSeekSeconds = chosen
             }
+            estimatedStartSeconds = chosen.takeIf { estimated }
         }
     }
 
@@ -973,6 +1060,7 @@ class ReadAlongSession(
         val textId = reader.textBookId().takeIf { it.isNotBlank() } ?: return
         val generation = ++syncGeneration
         clearSyncPoll()
+        pollDelayMillis = pollIntervalMillis
         sessionScope.launch {
             if (!featureOn()) return@launch
             val status =
@@ -980,7 +1068,8 @@ class ReadAlongSession(
                     readStatus(textId, audioId)
                 } catch (cancellation: CancellationException) {
                     throw cancellation
-                } catch (_: Throwable) {
+                } catch (error: Throwable) {
+                    if (error.passes()) scheduleSyncPoll(textId, audioId, generation)
                     return@launch
                 }
             if (generation != syncGeneration || activeBookId.value != audioId) return@launch
@@ -995,13 +1084,10 @@ class ReadAlongSession(
         generation: Int,
     ) {
         if (generation != syncGeneration || activeBookId.value != audioId) return
+        val previous = syncStatus.value
         syncStatus.value = status
-        val hasArtifact =
-            (status.status == BookSyncStatus.PARTIAL || status.status == BookSyncStatus.READY) &&
-                !status.stale &&
-                status.cueCount > 0
-        if (hasArtifact && (syncMap.value == null || (status.etag != null && status.etag != syncEtag))) {
-            fetchSyncMap(textId, audioId, generation)
+        if (status.hasMap && (syncMap.value == null || (status.etag != null && status.etag != syncEtag))) {
+            fetchSyncMap(textId, audioId, generation, status.etag)
         } else if (status.status == BookSyncStatus.NOT_STARTED || status.stale) {
             syncMap.value = null
             syncEtag = null
@@ -1018,6 +1104,13 @@ class ReadAlongSession(
             return
         }
         if (status.inProgress) {
+            pollDelayMillis =
+                if (previous == null || previous.progressKey() != status.progressKey()) {
+                    pollIntervalMillis
+                } else {
+                    grownPollDelay()
+                }
+            if (!status.hasMap && syncMap.value == null) showPreparingNotice()
             scheduleSyncPoll(textId, audioId, generation)
             return
         }
@@ -1030,35 +1123,135 @@ class ReadAlongSession(
             }
             return
         }
+        if (status.failedForNow) {
+            if (syncUserInitiated) notice.value = ReadAlongNotice.SyncWaiting
+            syncUserInitiated = false
+            if (autoPrepareRequested) {
+                scheduleSyncRetry(generation)
+            } else {
+                // The failure is from an earlier visit; the service had time to recover.
+                autoPrepareRequested = true
+                prepareSync(
+                    priorityAudioSeconds = pendingStartSeekSeconds ?: currentPositionSeconds(),
+                    silent = true,
+                )
+            }
+            return
+        }
         if (status.status == BookSyncStatus.FAILED && syncUserInitiated) {
             syncUserInitiated = false
-            notice.value = ReadAlongNotice.SyncFailed(status.errorMessage?.takeIf { it.isNotBlank() })
+            notice.value = ReadAlongNotice.SyncFailed
         }
+    }
+
+    private fun BookSyncStatusDto.progressKey(): List<Any?> = listOf(status, completedChunks, totalChunks, cueCount, etag)
+
+    private fun grownPollDelay(): Long =
+        (pollDelayMillis * POLL_GROWTH).roundToLong().coerceAtMost(maxOf(READ_ALONG_SYNC_POLL_MAX_MS, pollIntervalMillis))
+
+    /** Says once why no sentence is marked yet, then goes away by itself. */
+    private fun showPreparingNotice() {
+        if (preparingNoticeShown || notice.value != null || !followTextEnabled.value) return
+        preparingNoticeShown = true
+        notice.value = ReadAlongNotice.TextPreparing
+    }
+
+    /** Lines about something that already happened leave the page by themselves. */
+    private suspend fun clearPassingNotices() {
+        notice.collectLatest { shown ->
+            val lifetime =
+                when (shown) {
+                    is ReadAlongNotice.AudioAhead -> OFFER_NOTICE_MS
+
+                    is ReadAlongNotice.MovedAudio,
+                    ReadAlongNotice.TextPreparing,
+                    ReadAlongNotice.PartialCoverage,
+                    -> PASSING_NOTICE_MS
+
+                    else -> return@collectLatest
+                }
+            delay(lifetime)
+            if (notice.compareAndSet(shown, null)) aheadAudioSeconds = null
+        }
+    }
+
+    /** Asks for the sync again later, a few times and further and further apart. */
+    private fun scheduleSyncRetry(
+        generation: Int,
+        retryAfterSeconds: Long? = null,
+    ) {
+        clearSyncPoll()
+        val wait = SYNC_RETRY_DELAYS_MS.getOrNull(syncRetries)
+        if (wait == null) {
+            syncWaiting.value = false
+            return
+        }
+        syncRetries++
+        syncWaiting.value = true
+        pollJob =
+            sessionScope.launch {
+                delay(maxOf(wait, (retryAfterSeconds ?: 0L) * 1_000L))
+                pollJob = null
+                if (generation == syncGeneration) prepareSync(silent = true)
+            }
     }
 
     private fun fetchSyncMap(
         textId: String,
         audioId: String,
         generation: Int,
+        etag: String?,
     ) {
-        sessionScope.launch {
-            val result =
-                try {
-                    fetchMap(textId, audioId, syncEtag)
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Throwable) {
+        // A poll must not restart a slow download of the same map.
+        if (mapJob?.isActive == true && mapJobEtag == etag) return
+        mapJob?.cancel()
+        mapJobEtag = etag
+        mapJob =
+            sessionScope.launch {
+                var attempt = 0
+                while (generation == syncGeneration && activeBookId.value == audioId) {
+                    val result =
+                        try {
+                            fetchMap(textId, audioId, syncEtag)
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Throwable) {
+                            val wait = MAP_RETRY_DELAYS_MS.getOrNull(attempt++)
+                            if (wait == null || !error.passes()) return@launch
+                            delay(wait)
+                            continue
+                        }
+                    if (generation != syncGeneration || activeBookId.value != audioId) return@launch
+                    if (result !is SyncMapFetchResult.Modified) return@launch
+                    realignEstimatedStart(result.map)
+                    if (generation != syncGeneration || activeBookId.value != audioId) return@launch
+                    syncMap.value = result.map
+                    syncEtag = result.etag ?: etag
+                    notice.compareAndSet(ReadAlongNotice.TextPreparing, null)
+                    cachedMap = result.map
+                    cachedMapEtag = syncEtag
+                    cachedMapTextBookId = textId
+                    cachedMapAudioBookId = audioId
                     return@launch
                 }
-            if (generation != syncGeneration || activeBookId.value != audioId) return@launch
-            if (result !is SyncMapFetchResult.Modified) return@launch
-            syncMap.value = result.map
-            syncEtag = result.etag ?: syncStatus.value?.etag
-            cachedMap = result.map
-            cachedMapEtag = syncEtag
-            cachedMapTextBookId = textId
-            cachedMapAudioBookId = audioId
-        }
+            }
+    }
+
+    /**
+     * The person asked to listen from the open page, but the start was only an
+     * estimate. Now that the map is here, the audio goes to the page, so the
+     * page does not jump away to the estimate.
+     */
+    private suspend fun realignEstimatedStart(map: SyncMapDocumentDto) {
+        val started = estimatedStartSeconds ?: return
+        estimatedStartSeconds = null
+        if (followState.value != ReadAlongFollowState.Following) return
+        val played = currentPositionSeconds() - started
+        if (played < 0.0 || played > START_REALIGN_WINDOW_SECONDS) return
+        val cue = attachedReader?.let { reader -> safely { reader.cueAtVisiblePage(map.cues) } } ?: return
+        val target = cue.startMs / 1000.0
+        if (abs(target - currentPositionSeconds()) < START_REALIGN_MIN_SECONDS) return
+        seekPlayback(target)
     }
 
     private fun seedSyncMapFromCache(
@@ -1081,7 +1274,7 @@ class ReadAlongSession(
         clearSyncPoll()
         pollJob =
             sessionScope.launch {
-                delay(pollIntervalMillis)
+                delay(pollDelayMillis)
                 pollJob = null
                 if (generation != syncGeneration || activeBookId.value != audioId) return@launch
                 val status =
@@ -1089,8 +1282,9 @@ class ReadAlongSession(
                         readStatus(textId, audioId)
                     } catch (cancellation: CancellationException) {
                         throw cancellation
-                    } catch (_: Throwable) {
-                        if (generation == syncGeneration && activeBookId.value == audioId) {
+                    } catch (error: Throwable) {
+                        if (error.passes() && generation == syncGeneration && activeBookId.value == audioId) {
+                            pollDelayMillis = grownPollDelay()
                             scheduleSyncPoll(textId, audioId, generation)
                         }
                         return@launch
@@ -1108,6 +1302,13 @@ class ReadAlongSession(
     private fun resetSyncState() {
         syncGeneration++
         clearSyncPoll()
+        mapJob?.cancel()
+        mapJob = null
+        pollDelayMillis = pollIntervalMillis
+        syncRetries = 0
+        estimatedStartSeconds = null
+        preparingNoticeShown = false
+        syncWaiting.value = false
         syncStatus.value = null
         syncMap.value = null
         syncEtag = null
@@ -1154,19 +1355,4 @@ class ReadAlongSession(
                 ?: 0.0
         return duration >= 3600.0
     }
-
-    private fun syncErrorNotice(error: Throwable): ReadAlongNotice =
-        when (error) {
-            is NostosError.ServerError -> {
-                when {
-                    error.status == 503 -> ReadAlongNotice.SyncTranscriptionUnavailable
-                    !error.detail.isNullOrBlank() -> ReadAlongNotice.SyncRefused(error.detail)
-                    else -> ReadAlongNotice.SyncRefused(null)
-                }
-            }
-
-            else -> {
-                ReadAlongNotice.SyncRefused(null)
-            }
-        }
 }

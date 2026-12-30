@@ -101,6 +101,7 @@ import page.nostos.shared.repository.AccountRepository
 import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.AssistantRepository
 import page.nostos.shared.repository.AudioRepository
+import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookEditRepository
 import page.nostos.shared.repository.BookType
 import page.nostos.shared.repository.CaptureRepository
@@ -112,6 +113,7 @@ import page.nostos.shared.repository.EditionHandoffTarget
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
+import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingListRepository
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
@@ -160,6 +162,9 @@ data class PendingPlayer(
     val openIntent: page.nostos.app.ui.reader.ReaderOpenIntent = page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
     val startSeconds: Double? = null,
 )
+
+/** From this percent on an edition counts as read to the end. */
+private const val FINISHED_PERCENT = 99.5
 
 /**
  * The single hand-wired object graph for the app: one application-wide
@@ -1169,6 +1174,10 @@ class AppContainer(
      * audiobook and saves the mapped target position, queued for sync.
      * In [lookupMode] the handoff is computed as a transient target place but
      * the database, outbox and sync are left untouched.
+     *
+     * The edition used last knows the place best: when that is the target, or
+     * when the source is finished and has no place to hand over, the target
+     * opens where it was and nothing is overwritten.
      */
     suspend fun continueInEdition(
         sourceBookId: String,
@@ -1178,6 +1187,9 @@ class AppContainer(
         val source = libraryRepository.book(sourceBookId) ?: return null
         val target = libraryRepository.book(targetBookId) ?: return null
         val sourceProgress = progressRepository.get(sourceBookId)
+        if (!lookupMode) {
+            ownPlaceOf(target, sourceProgress, source.progressPercent)?.let { return it }
+        }
         return when (target.type) {
             BookType.Audiobook -> {
                 val percent = sourceProgress?.percent ?: source.progressPercent
@@ -1279,6 +1291,31 @@ class AppContainer(
                 null
             }
         }
+    }
+
+    /** The target's own saved place, or null when the source's place should be carried over. */
+    private suspend fun ownPlaceOf(
+        target: Book,
+        sourceProgress: ProgressState?,
+        sourcePercent: Double,
+    ): EditionHandoffTarget? {
+        val own = progressRepository.get(target.id)
+        val sourceFinished = (sourceProgress?.percent ?: sourcePercent) >= FINISHED_PERCENT
+        val ownIsNewer = own != null && own.updatedAtMillis > (sourceProgress?.updatedAtMillis ?: 0L)
+        if (!sourceFinished && !ownIsNewer) return null
+        val usable = own?.takeIf { it.percent < FINISHED_PERCENT }
+        return EditionHandoffTarget(
+            targetBookId = target.id,
+            targetType = target.type,
+            percent = usable?.percent ?: 0.0,
+            positionSeconds =
+                if (target.type == BookType.Audiobook) {
+                    usable?.positionSeconds ?: parseAudioSeconds(usable?.locator) ?: 0.0
+                } else {
+                    null
+                },
+            locator = usable?.locator.orEmpty(),
+        )
     }
 
     /**

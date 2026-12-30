@@ -128,20 +128,17 @@
     <!-- Settings -->
     <string name="settings_title">Inställningar</string>
     <string name="settings_section_account">Konto</string>
-    <string name="settings_server">Server</string>
-    <string name="settings_device_name">Telefonens namn</string>
-    <string name="settings_account_state">Konto</string>
     <string name="settings_signed_out">Utloggad av servern</string>
     <string name="settings_last_sync">Senaste synk</string>
     <string name="settings_never">Aldrig</string>
     <string name="settings_today_at">I dag kl. %1$s</string>
-    <string name="settings_waiting">Väntar på synk</string>
-    <plurals name="settings_pending_changes">
-        <item quantity="one">%1$d ändring</item>
-        <item quantity="other">%1$d ändringar</item>
+    <string name="settings_section_more">Mer</string>
+    <plurals name="settings_changes_waiting">
+        <item quantity="one">%1$d ändring väntar</item>
+        <item quantity="other">%1$d ändringar väntar</item>
     </plurals>
+    <string name="settings_web_sheet_body">De öppnas i webbläsaren.</string>
     <string name="settings_not_connected">Inte ansluten</string>
-    <string name="settings_not_set">Inte inställt</string>
     <string name="settings_sync_now">Synka nu</string>
     <string name="settings_syncing">Synkar…</string>
     <string name="settings_section_appearance">Utseende</string>
@@ -156,19 +153,19 @@
     <string name="settings_language_english">English</string>
     <string name="settings_language_swedish">Svenska</string>
     <string name="settings_selected">Vald</string>
-    <string name="settings_unpair">Koppla från den här telefonen</string>
-    <string name="settings_unpair_confirm_title">Koppla från den här telefonen?</string>
-    <string name="settings_unpair_confirm_body">Detta tar bort böcker, anteckningar, ändringar, token och nycklar som sparats på den här telefonen. Dina data på servern ändras inte.</string>
-    <string name="settings_unpair_action">Koppla från</string>
+    <string name="settings_unpair">Logga ut från den här telefonen</string>
+    <string name="settings_unpair_confirm_title">Logga ut från den här telefonen?</string>
+    <string name="settings_unpair_confirm_body">Böcker och anteckningar som sparats på telefonen tas bort. Ditt bibliotek finns kvar på servern.</string>
+    <string name="settings_unpair_action">Logga ut</string>
     <string name="settings_unpair_sync_title">Några ändringar är inte synkade än</string>
     <plurals name="settings_unpair_sync_body">
-        <item quantity="one">%1$d ändring väntar fortfarande på att synkas. Synka den först, eller koppla från och förlora den från den här telefonen.</item>
-        <item quantity="other">%1$d ändringar väntar fortfarande på att synkas. Synka dem först, eller koppla från och förlora dem från den här telefonen.</item>
+        <item quantity="one">%1$d ändring väntar fortfarande på att synkas. Synka den först, eller logga ut och förlora den från den här telefonen.</item>
+        <item quantity="other">%1$d ändringar väntar fortfarande på att synkas. Synka dem först, eller logga ut och förlora dem från den här telefonen.</item>
     </plurals>
     <string name="settings_sync_first">Synka först</string>
-    <string name="settings_unpair_anyway">Koppla från ändå</string>
-    <string name="settings_unpair_syncing">Synkar innan frånkoppling…</string>
-    <string name="settings_unpairing">Kopplar från…</string>
+    <string name="settings_unpair_anyway">Logga ut och förlora dem</string>
+    <string name="settings_unpair_syncing">Synkar före utloggning…</string>
+    <string name="settings_unpairing">Loggar ut…</string>
     <string name="settings_unpair_sync_failed">Dina ändringar finns kvar på den här telefonen.</string>
     <string name="settings_sentence_join">%1$s %2$s</string>
     <string name="settings_section_web">Fler inställningar på webben</string>
@@ -327,7 +324,7 @@
     <string name="library_finish_all_editions">Avsluta alla utgåvor</string>
     <string name="library_finish_only_this">Endast den här utgåvan</string>
     <string name="library_edition_list_last">%1$s och %2$s</string>
-    <string name="library_edition_list_separator">, </string>
+    <string name="library_edition_list_separator">", "</string>
     <string name="library_edition_copy">%1$s %2$d</string>
     <string name="library_edition_detail">%1$s (%2$s)</string>
     <string name="library_format_pdf">PDF</string>
@@ -582,7 +579,7 @@
     <string name="reader_close">Stäng</string>
 
     <!-- Nedladdningar och lagring -->
-    <string name="settings_section_storage">Lagring</string>
+    <string name="settings_section_storage">Nedladdningar</string>
     <string name="settings_downloads_and_storage">Nedladdningar och lagring</string>
     <string name="downloads_title">Nedladdningar och lagring</string>
     <string name="downloads_wifi_only">Ladda ner endast via Wi-Fi</string>
@@ -615,7 +612,6 @@
     <string name="downloads_action_remove_download">Ta bort nedladdning</string>
     <string name="downloads_action_download_anyway">Ladda ner via mobil data</string>
     <string name="downloads_action_update">Uppdatera</string>
-    <string name="downloads_waiting_wifi_notice">Väntar på Wi-Fi. Du kan ladda ner via mobil data i stället.</string>
     <string name="downloads_no_space">Det finns inte tillräckligt med utrymme i telefonen. Frigör utrymme och försök igen.</string>
     <string name="downloads_manage_storage">Hantera lagring</string>
     <string name="downloads_clear_all">Rensa alla nedladdningar</string>
@@ -1191,28 +1187,27 @@
     <string name="account_menu_update_available">Uppdatering tillgänglig · %1$s</string>
 
     <!-- In-app updates -->
-    <string name="settings_section_updates">Appuppdateringar</string>
     <string name="settings_update_app_label">Nostos för Android</string>
     <string name="settings_update_up_to_date">Du har den senaste versionen</string>
-    <string name="settings_update_check">Sök nu</string>
+    <string name="settings_update_check">Sök</string>
     <string name="settings_update_checking">Söker efter uppdateringar…</string>
-    <string name="settings_update_available_title">Nostos %1$s är redo</string>
-    <string name="settings_update_available_body">Version %1$s kan laddas ned och installeras från GitHub Releases.</string>
-    <string name="settings_update_available_body_size">Version %1$s (%2$s) kan laddas ned och installeras från GitHub Releases.</string>
+    <string name="settings_update_available_title">Nostos %1$s</string>
+    <string name="settings_update_available_body">En ny version finns.</string>
+    <string name="settings_update_available_body_size">En ny version finns. Nedladdningen är %1$s.</string>
     <string name="settings_update_download">Ladda ned uppdatering</string>
     <string name="settings_update_release_notes">Versionsinformation</string>
     <string name="settings_update_downloading">Laddar ned Nostos %1$s…</string>
     <string name="settings_update_downloading_progress">%1$s av %2$s</string>
-    <string name="settings_update_verifying">Verifierar kontrollsumman…</string>
-    <string name="settings_update_ready_title">Redo att installera %1$s</string>
-    <string name="settings_update_ready_body">Nedladdningen klarade SHA-256-verifieringen. Tryck nedan för att uppdatera Nostos.</string>
+    <string name="settings_update_verifying">Kontrollerar nedladdningen…</string>
+    <string name="settings_update_ready_title">Nostos %1$s är redo</string>
+    <string name="settings_update_ready_body">Nedladdningen är klar och säker att installera.</string>
     <string name="settings_update_permission_hint">Tillåt Nostos att installera appuppdateringar i Android-inställningarna en gång och återvänd sedan hit.</string>
     <string name="settings_update_allow_install">Tillåt i Inställningar</string>
     <string name="settings_update_install">Installera uppdatering</string>
     <string name="settings_update_error_offline">Det gick inte att söka efter uppdateringar offline.</string>
     <string name="settings_update_error_check">Det gick inte att söka efter uppdateringar just nu.</string>
     <string name="settings_update_error_download">Det gick inte att ladda ned uppdateringen.</string>
-    <string name="settings_update_error_checksum">Det gick inte att verifiera kontrollsumman. Filen togs bort.</string>
+    <string name="settings_update_error_checksum">Nedladdningen var skadad och togs bort.</string>
     <string name="settings_update_error_install">Det gick inte att öppna Android-installeraren.</string>
 
     <!-- App-wide polish audit -->
@@ -1392,7 +1387,7 @@
     <string name="listen_sheet_paired_audiobook_title">Läs med ljudbok</string>
     <string name="listen_sheet_paired_audiobook_marks">Spelas samtidigt och markerar meningen den läser</string>
     <string name="listen_sheet_paired_audiobook_page">Spelas samtidigt som sidan</string>
-    <string name="listen_sheet_audiobook_separator">" • "</string>
+    <string name="listen_sheet_audiobook_separator">" · "</string>
     <string name="listen_sheet_full_player_title">Öppna hela ljudboksspelaren</string>
     <string name="listen_sheet_full_player_sub">Lämna texten och lyssna i ljudboksspelaren</string>
     <string name="listen_sheet_read_aloud_title">Läs högt</string>
@@ -1414,14 +1409,17 @@
     <string name="read_along_matching">Hittar plats…</string>
     <string name="read_along_resync_text">Synka text igen</string>
     <string name="read_along_retry_sync">Försök synka text igen</string>
-    <string name="read_along_sync_hint">Markera meningar och bläddra med ljudet</string>
-    <string name="read_along_sync_hint_aligned">Markeringarna uppdateras medan ljudet anpassas</string>
-    <string name="read_along_sync_hint_config">Ställ in taligenkänning i Inställningar</string>
+    <string name="read_along_sync_hint_config">Kräver tal till text på din server</string>
     <string name="read_along_sync_hint_stale">Utgåvornas filer har ändrats sedan förra synken</string>
-    <string name="read_along_sync_hint_partial">Texten synkad · %1$d %% matchade (delvis täckning)</string>
-    <string name="read_along_sync_hint_matched">Texten synkad · %1$d %% matchade</string>
-    <string name="read_along_sync_hint_synced">Texten synkad</string>
-    <string name="read_along_sync_failed_previous">Förra synkförsöket misslyckades</string>
+    <string name="read_along_sync_hint_partial">Ungefär %1$d %% av texten kan markeras</string>
+    <string name="read_along_sync_hint_progress">Förbereder texten · %1$d av %2$d</string>
+    <string name="read_along_sync_hint_preparing">Förbereder texten</string>
+    <string name="read_along_sync_hint_waiting">Tjänsten är upptagen. Nostos försöker igen av sig själv.</string>
+    <string name="read_along_notice_preparing">Förbereder texten. Markeringen börjar när den är klar.</string>
+    <string name="read_along_notice_waiting">Textsynken är upptagen just nu. Nostos försöker igen av sig själv.</string>
+    <string name="audiobook_length_minutes">%1$d min</string>
+    <string name="audiobook_length_hours">%1$d tim</string>
+    <string name="audiobook_length_hours_minutes">%1$d tim %2$d min</string>
     <string name="read_along_edition_heading">Parljudboksutgåva</string>
     <string name="read_along_edition_label">Parljudbok</string>
     <string name="read_along_edition_label_parts">Parljudbok · %1$s</string>
@@ -1435,10 +1433,10 @@
     <string name="read_along_jump_to_audio">Hoppa till ljudet</string>
     <string name="read_along_notice_moved">Flyttade ljudet till %1$s.</string>
     <string name="read_along_notice_no_page">Kunde inte hitta den här sidan i parljudboken.</string>
-    <string name="read_along_notice_partial">Texten synkades med delvis täckning. Vissa stycken kanske inte markeras.</string>
+    <string name="read_along_notice_partial">Texten är synkad. Vissa stycken kanske inte markeras.</string>
     <string name="read_along_notice_sync_failed">Kunde inte synka texten för den här utgåvan.</string>
     <string name="read_along_notice_sync_start_failed">Kunde inte starta textsynken just nu.</string>
-    <string name="read_along_notice_stt_unavailable">Synkad text kräver taligenkänning i Inställningar.</string>
+    <string name="read_along_notice_stt_unavailable">Markering kräver tal till text på din server.</string>
     <string name="reader_topbar_listen">Lyssna med ljud</string>
     <string name="reader_topbar_stop_listening">Stoppa lyssnandet</string>
     <string name="reader_more_actions">Fler läsverktyg</string>
@@ -1490,7 +1488,7 @@
     <string name="book_finish_prompt_confirm">Avsluta alla utgåvor</string>
     <string name="book_finish_prompt_only">Endast den här utgåvan</string>
     <string name="book_name_and">%1$s och %2$s</string>
-    <string name="book_list_separator">, </string>
+    <string name="book_list_separator">", "</string>
     <string name="book_edition_label_detail">%1$s (%2$s)</string>
     <string name="book_edition_label_copy">%1$s %2$d</string>
 

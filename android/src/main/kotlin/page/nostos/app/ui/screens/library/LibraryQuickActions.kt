@@ -29,12 +29,12 @@ import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
+import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
 import page.nostos.app.ui.components.NostosIconButton
 import page.nostos.app.ui.components.NostosListAction
 import page.nostos.app.ui.components.NostosSegmented
 import page.nostos.app.ui.components.NostosSheet
-import page.nostos.app.ui.components.NostosTextAction
 import page.nostos.app.ui.theme.NostosSpacing
 import page.nostos.app.ui.theme.NostosTheme
 import page.nostos.app.ui.theme.NostosType
@@ -179,15 +179,14 @@ internal fun LibraryFinishEditionsDialog(
     )
 }
 
-/** A refused queued write: the server's message, the book or collection name, and Dismiss. */
+/** A refused queued write: what happened, the book or collection name, the server's reason, and Dismiss. */
 @Composable
 internal fun LibraryFailureNoticeCard(
     notice: LibraryFailureNotice,
     onDismiss: () -> Unit,
 ) {
-    val title = notice.message?.takeIf { it.isNotBlank() } ?: stringResource(R.string.library_write_failed_title)
     val name = notice.name?.takeIf { it.isNotBlank() }
-    val body =
+    val subject =
         name?.let {
             stringResource(
                 if (notice.kind == LibraryWriteKind.Collection) {
@@ -198,15 +197,17 @@ internal fun LibraryFailureNoticeCard(
                 it,
             )
         }
+    val body = listOfNotNull(subject, notice.message?.takeIf { it.isNotBlank() }).joinToString("\n").ifEmpty { null }
     HelpNotice(
-        title = title,
+        title = stringResource(R.string.library_write_failed_title),
         body = body,
         modifier = Modifier.testTag("library-failure-notice"),
         danger = true,
     ) {
-        NostosTextAction(
+        NostosCompactButton(
             text = stringResource(R.string.library_failure_dismiss),
             onClick = onDismiss,
+            style = NostosButtonStyle.Outline,
             modifier = Modifier.testTag("library-failure-dismiss"),
         )
     }

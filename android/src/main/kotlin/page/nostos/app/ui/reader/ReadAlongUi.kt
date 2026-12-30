@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import page.nostos.app.R
 import page.nostos.app.readalong.READ_ALONG_RATES
 import page.nostos.app.readalong.ReadAlongNotice
+import page.nostos.app.readalong.ReadAlongSyncProgress
 import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.readaloud.ReadAloudUiState
 import page.nostos.app.ui.components.NostosButtonStyle
@@ -64,6 +65,7 @@ import page.nostos.shared.protocol.BookSyncStatusDto
 import page.nostos.shared.readaloud.formatCompanionTime
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
+import page.nostos.shared.repository.parseClockDurationSeconds
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -227,7 +229,7 @@ private fun ReadAlongNoticeLine(
     onJumpAhead: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val danger = notice is ReadAlongNotice.SyncRefused
+    val danger = notice == ReadAlongNotice.SyncRefused || notice == ReadAlongNotice.SyncFailed
     val shape = RoundedCornerShape(NostosSizes.corner)
     Row(
         modifier =
@@ -303,14 +305,20 @@ private fun noticeText(notice: ReadAlongNotice): String =
             stringResource(R.string.read_along_notice_partial)
         }
 
-        is ReadAlongNotice.SyncFailed -> {
-            notice.serverMessage?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.read_along_notice_sync_failed)
+        ReadAlongNotice.TextPreparing -> {
+            stringResource(R.string.read_along_notice_preparing)
         }
 
-        is ReadAlongNotice.SyncRefused -> {
-            notice.serverMessage?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.read_along_notice_sync_start_failed)
+        ReadAlongNotice.SyncWaiting -> {
+            stringResource(R.string.read_along_notice_waiting)
+        }
+
+        ReadAlongNotice.SyncFailed -> {
+            stringResource(R.string.read_along_notice_sync_failed)
+        }
+
+        ReadAlongNotice.SyncRefused -> {
+            stringResource(R.string.read_along_notice_sync_start_failed)
         }
 
         ReadAlongNotice.SyncTranscriptionUnavailable -> {
@@ -606,18 +614,25 @@ private fun ReadAlongOptionsButton(
             if (canSyncText) {
                 val status = state.syncStatus
                 val showSyncAction =
-                    status != null &&
-                        (status.status == BookSyncStatus.FAILED || status.stale)
+                    state.syncWaiting ||
+                        (status != null && (status.status == BookSyncStatus.FAILED || status.stale))
                 if (showSyncAction) {
                     val label =
-                        if (status?.status == BookSyncStatus.FAILED) {
+                        if (state.syncWaiting || status?.status == BookSyncStatus.FAILED) {
                             stringResource(R.string.read_along_retry_sync)
                         } else {
                             stringResource(R.string.read_along_resync_text)
                         }
                     NostosMenuItem(
                         text = label,
-                        hint = syncMenuHint(state),
+                        hint =
+                            stringResource(
+                                when {
+                                    state.syncWaiting -> R.string.read_along_sync_hint_waiting
+                                    status?.stale == true -> R.string.read_along_sync_hint_stale
+                                    else -> R.string.read_along_notice_sync_failed
+                                },
+                            ),
                         painter = painterResource(R.drawable.ic_waveform),
                         enabled = syncMenuEnabled(state),
                         onClick = {
@@ -631,6 +646,7 @@ private fun ReadAlongOptionsButton(
             }
             NostosMenuItem(
                 text = stringResource(R.string.read_along_follow_text),
+                hint = if (canSyncText) followTextHint(state) else null,
                 painter = painterResource(R.drawable.ic_crosshair),
                 selected = state.followTextEnabled,
                 onClick = {
@@ -682,11 +698,25 @@ private fun ReadAlongOptionsButton(
     }
 }
 
+/** "8 h 12 min" for a clock value such as `08:12:00`; any other text stays as it is. */
+@Composable
+internal fun audiobookLength(duration: String?): String? {
+    val minutes = parseClockDurationSeconds(duration)?.let { (it / 60.0).roundToInt() } ?: return duration
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return when {
+        minutes == 0 -> duration
+        hours == 0 -> stringResource(R.string.audiobook_length_minutes, rest)
+        rest == 0 -> stringResource(R.string.audiobook_length_hours, hours)
+        else -> stringResource(R.string.audiobook_length_hours_minutes, hours, rest)
+    }
+}
+
 @Composable
 internal fun editionLabel(edition: BookSummary): String {
-    val separator = stringResource(R.string.book_list_separator)
+    val separator = stringResource(R.string.listen_sheet_audiobook_separator)
     val parts =
-        listOf(edition.narrator, edition.edition, edition.duration)
+        listOf(edition.narrator, edition.edition, audiobookLength(edition.duration))
             .mapNotNull { it?.trim()?.takeIf { part -> part.isNotEmpty() } }
     return if (parts.isEmpty()) {
         stringResource(R.string.read_along_edition_label)
@@ -695,36 +725,32 @@ internal fun editionLabel(edition: BookSummary): String {
     }
 }
 
+/** Why sentences are not marked yet, or only in part; nothing when all is well. */
 @Composable
-private fun syncMenuHint(state: ReadAlongUiState): String {
-    val status = state.syncStatus
-    if (state.syncInProgress) return stringResource(R.string.read_along_sync_hint_aligned)
-    if (status == null) return stringResource(R.string.read_along_sync_hint)
-    if (!status.sttAvailable && status.status == BookSyncStatus.NOT_STARTED) {
-        return stringResource(R.string.read_along_sync_hint_config)
-    }
-    if (status.stale) return stringResource(R.string.read_along_sync_hint_stale)
-    if (status.status == BookSyncStatus.READY) {
-        val pct = (status.coverageRatio * 100).roundToInt()
-        return when {
-            status.coverageRatio > 0.0 && status.coverageRatio < 0.7 -> {
-                stringResource(R.string.read_along_sync_hint_partial, pct)
-            }
+private fun followTextHint(state: ReadAlongUiState): String? {
+    val status = state.syncStatus ?: return null
+    val progress = state.syncProgress
+    return when {
+        progress is ReadAlongSyncProgress.Chunks -> {
+            stringResource(R.string.read_along_sync_hint_progress, progress.completed, progress.total)
+        }
 
-            pct > 0 -> {
-                stringResource(R.string.read_along_sync_hint_matched, pct)
-            }
+        progress != null || state.syncPreparing -> {
+            stringResource(R.string.read_along_sync_hint_preparing)
+        }
 
-            else -> {
-                stringResource(R.string.read_along_sync_hint_synced)
-            }
+        status.status == BookSyncStatus.NOT_STARTED && !status.sttAvailable -> {
+            stringResource(R.string.read_along_sync_hint_config)
+        }
+
+        status.status == BookSyncStatus.READY && status.coverageRatio > 0.0 && status.coverageRatio < 0.7 -> {
+            stringResource(R.string.read_along_sync_hint_partial, (status.coverageRatio * 100).roundToInt())
+        }
+
+        else -> {
+            null
         }
     }
-    if (status.status == BookSyncStatus.FAILED) {
-        return status.errorMessage?.takeIf { it.isNotBlank() }
-            ?: stringResource(R.string.read_along_sync_failed_previous)
-    }
-    return stringResource(R.string.read_along_sync_hint)
 }
 
 private fun syncMenuEnabled(state: ReadAlongUiState): Boolean {

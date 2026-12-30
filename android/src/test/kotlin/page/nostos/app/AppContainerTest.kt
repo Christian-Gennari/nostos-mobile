@@ -280,6 +280,7 @@ class AppContainerTest {
         token: String? = null,
         server: FakeServer = FakeServer(),
         wrapSessionStore: ((SessionStore) -> SessionStore)? = null,
+        clock: LocalClock = LocalClock { 1_790_000_000_000L },
     ): Kit {
         val dbName = "container-test-${dbCounter.incrementAndGet()}.db"
         val keys = TestTokenKeyProvider()
@@ -302,7 +303,7 @@ class AppContainerTest {
                 pairingKeyManager = AndroidPairingKeyManager(context),
                 deviceNameProvider = DeviceNameProvider { "Pixel 10" },
                 engineFactory = { server.newEngine() },
-                clock = LocalClock { 1_790_000_000_000L },
+                clock = clock,
                 databaseName = dbName,
                 openDatabase = { testContext, name ->
                     page.nostos.shared.store
@@ -968,6 +969,46 @@ class AppContainerTest {
                 assertTrue(locator, locator.contains("\"pageNumber\":5"))
             } finally {
                 kit.container.readAlongSession.detach(reader)
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun theEditionUsedLastKeepsItsOwnPlace(): Unit =
+        runBlocking {
+            val textId = "019b6f3e-4444-7000-8000-000000000221"
+            val audioId = "019b6f3e-4444-7000-8000-000000000222"
+            val server =
+                FakeServer().apply {
+                    libraryBooksJson =
+                        """[{"id":"$textId","work_id":"work-1","type":"ebook","title":"Dune","format":"epub","has_file":true},""" +
+                        """{"id":"$audioId","work_id":"work-1","type":"audiobook","title":"Dune","duration_seconds":600.0,"has_file":true}]"""
+                }
+            var now = 1_790_000_000_000L
+            val kit =
+                createKit(session = pairedSession(), token = "tok-1", server = server, clock = LocalClock { now })
+            try {
+                kit.container.initialize()
+                kit.container.requestSync()
+                awaitSyncSuccess(kit)
+                val progress = kit.container.progressRepository
+                progress.save(textId, "phone:25", 25.0)
+                now += 60_000L
+                progress.saveAudio(audioId, 300.0, 600.0)
+
+                assertEquals(300.0, kit.container.continueInEdition(textId, audioId)?.positionSeconds ?: 0.0, 0.001)
+                assertEquals(300.0, progress.get(audioId)?.positionSeconds ?: 0.0, 0.001)
+
+                now += 60_000L
+                progress.save(textId, "phone:100", 100.0)
+                assertEquals(
+                    "a finished ebook does not send the audiobook to its end",
+                    300.0,
+                    kit.container.continueInEdition(textId, audioId)?.positionSeconds ?: 0.0,
+                    0.001,
+                )
+                assertEquals(50.0, progress.get(audioId)?.percent ?: 0.0, 0.001)
+            } finally {
                 kit.scope.cancel()
             }
         }

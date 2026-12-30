@@ -261,8 +261,8 @@ class DownloadsScreenTest {
             }
             composeRule.waitForIdle()
             // Re-set content for the override callback list through a fresh rule screen is
-            // covered by the ViewModel wiring test; the waiting notice and button text show here.
-            composeRule.onNodeWithText(strings.getString(R.string.downloads_waiting_wifi_notice)).assertIsDisplayed()
+            // covered by the ViewModel wiring test; the waiting state and button text show here.
+            composeRule.onNodeWithText(strings.getString(R.string.downloads_state_waiting_wifi)).assertIsDisplayed()
             composeRule
                 .onNode(
                     hasText(strings.getString(R.string.downloads_action_download_anyway)) and

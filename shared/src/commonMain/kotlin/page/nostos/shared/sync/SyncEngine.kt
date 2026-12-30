@@ -639,7 +639,8 @@ class SyncEngine(
         }
         if (existing.serverVersion != capabilities.serverVersion ||
             existing.protocol != capabilities.protocol ||
-            existing.features != features
+            existing.features != features ||
+            (session?.deviceName != null && existing.deviceName != session.deviceName)
         ) {
             db.writeTransaction {
                 // Copy the latest row so state, clock offset and pairing time stay.
@@ -649,6 +650,8 @@ class SyncEngine(
                         serverVersion = capabilities.serverVersion,
                         protocol = capabilities.protocol,
                         features = features,
+                        // Pairing again can give this phone another name.
+                        deviceName = session?.deviceName ?: latest.deviceName,
                     ),
                 )
             }

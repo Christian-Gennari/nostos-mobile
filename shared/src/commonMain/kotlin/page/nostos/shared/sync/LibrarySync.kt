@@ -314,6 +314,7 @@ internal class LibrarySync(
                                     remotePercent = null,
                                     remoteReadingStatus = null,
                                     remoteUpdatedAtMillis = null,
+                                    positionSeconds = null,
                                 )
                             db.progressDao().upsert(reset)
                             reset

@@ -275,7 +275,7 @@ fun NostosActionRow(
         if (wrap) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                 verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
@@ -284,7 +284,7 @@ fun NostosActionRow(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
+                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 content()

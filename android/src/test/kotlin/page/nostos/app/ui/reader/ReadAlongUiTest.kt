@@ -328,6 +328,7 @@ class ReadAlongUiTest {
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onNodeWithTag("read-along-sync-text").assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.read_along_retry_sync)).assertIsDisplayed()
+        composeRule.onNodeWithText("The audio file could not be read.").assertDoesNotExist()
         composeRule.onNodeWithTag("read-along-sync-text").performClick()
         assertEquals(1, prepared)
 
@@ -371,6 +372,39 @@ class ReadAlongUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("read-along-options").performClick()
         composeRule.onAllNodesWithTag("read-along-sync-text").assertCountEquals(0)
+    }
+
+    @Test
+    fun optionsExplainWhyTextIsNotHighlightedYet() {
+        val state =
+            mutableStateOf(
+                active(
+                    syncStatus =
+                        BookSyncStatusDto(
+                            status = BookSyncStatus.PROCESSING,
+                            sttAvailable = true,
+                            completedChunks = 2,
+                            totalChunks = 4,
+                        ),
+                ),
+            )
+        renderBar({ state.value })
+        composeRule.onNodeWithTag("read-along-options").performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.read_along_sync_hint_progress, 2, 4)).assertIsDisplayed()
+
+        state.value =
+            active(
+                syncStatus =
+                    BookSyncStatusDto(
+                        status = BookSyncStatus.FAILED,
+                        sttAvailable = true,
+                        errorCode = "stt_rate_limited",
+                        errorMessage = "Voice transcription is temporarily busy. Try again shortly.",
+                    ),
+            ).copy(syncWaiting = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(strings.getString(R.string.read_along_sync_hint_waiting)).assertIsDisplayed()
+        composeRule.onNodeWithText("temporarily busy", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -450,10 +484,10 @@ class ReadAlongUiTest {
         composeRule.onNodeWithTag("read-along-error-close").performClick()
         assertEquals(1, stopped)
 
-        state.value = active(notice = ReadAlongNotice.SyncRefused("The sync map changed. Try again."))
+        state.value = active(notice = ReadAlongNotice.SyncRefused)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("read-along-notice").assertIsDisplayed()
-        composeRule.onNodeWithText("The sync map changed. Try again.").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.read_along_notice_sync_start_failed)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.read_aloud_notice_dismiss)).performClick()
         assertEquals(1, dismissed)
     }
@@ -582,7 +616,7 @@ class ReadAlongUiTest {
         composeRule
             .onAllNodes(hasText(strings.getString(R.string.listen_sheet_paired_audiobook_title)))
             .assertCountEquals(2)
-        composeRule.onNodeWithText("08:12:00 • Scott Brick • Unabridged").assertIsDisplayed()
+        composeRule.onNodeWithText("8 h 12 min · Scott Brick · Unabridged").assertIsDisplayed()
         composeRule
             .onAllNodes(hasText(strings.getString(R.string.listen_sheet_paired_audiobook_marks)))
             .assertCountEquals(2)

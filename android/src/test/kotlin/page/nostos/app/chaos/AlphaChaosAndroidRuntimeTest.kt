@@ -137,22 +137,11 @@ class AlphaChaosAndroidRuntimeTest {
                 val res = server.respond(Uri.parse(u))
                 assertTrue("Expected 403/404 for $u, got ${res.statusCode}", res.statusCode in setOf(403, 404))
             }
-            val weirdRanges =
-                listOf(
-                    "bytes=0-0",
-                    "bytes=0-99999999999999999999",
-                    "bytes=999999-1000000",
-                    "bytes=-0",
-                    "bytes=-5",
-                    "bytes=5-2",
-                    "bytes=abc-def",
-                    "items=0-5",
-                    "bytes=0-1, 2-3",
-                    "",
-                )
-            for (r in weirdRanges) {
-                val res = server.respond(Uri.parse("https://appassets.androidplatform.net/book.pdf"), mapOf("Range" to r))
-                assertTrue("Unexpected status ${res.statusCode} for Range: $r", res.statusCode in setOf(200, 206, 416))
+            val weirdParts =
+                listOf("0-0", "0-99999999999999999999", "999999-1000000", "-0", "-5", "5-2", "abc-def", "0-1,2-3", "")
+            for (part in weirdParts) {
+                val res = server.respond(Uri.parse("https://appassets.androidplatform.net/book.pdf?part=$part"))
+                assertTrue("Unexpected status ${res.statusCode} for part: $part", res.statusCode in setOf(200, 400))
             }
         } finally {
             pdf.delete()

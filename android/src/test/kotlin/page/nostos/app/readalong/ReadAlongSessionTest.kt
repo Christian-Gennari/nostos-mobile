@@ -204,6 +204,7 @@ private fun syncStatus(
     cueCount: Int = 0,
     coverageRatio: Double = 0.0,
     etag: String? = null,
+    errorCode: String? = null,
     errorMessage: String? = null,
 ) = BookSyncStatusDto(
     status = value,
@@ -214,6 +215,7 @@ private fun syncStatus(
     cueCount = cueCount,
     coverageRatio = coverageRatio,
     etag = etag,
+    errorCode = errorCode,
     errorMessage = errorMessage,
 )
 
@@ -569,7 +571,7 @@ class ReadAlongSessionTest {
         }
 
     @Test
-    fun prepareRefusalShowsTheServersMessageAndUnavailableSpeechHasItsOwnNotice() =
+    fun prepareRefusalShowsItsOwnNoticeAndUnavailableSpeechHasItsOwnNotice() =
         runTest {
             var error: Throwable = NostosError.ServerError(409, "The sync map changed. Try again.")
             val h =
@@ -584,10 +586,7 @@ class ReadAlongSessionTest {
 
             h.session.prepareSync()
             settle()
-            assertEquals(
-                ReadAlongNotice.SyncRefused("The sync map changed. Try again."),
-                h.session.state.value.notice,
-            )
+            assertEquals(ReadAlongNotice.SyncRefused, h.session.state.value.notice)
             assertFalse(h.session.state.value.syncPreparing)
             assertTrue(
                 h.session.state.value.syncStatus
@@ -611,7 +610,7 @@ class ReadAlongSessionTest {
         }
 
     @Test
-    fun aFailedSyncStatusShowsItsServerMessageAndA404StatusIsQuiet() =
+    fun aFailedSyncStatusShowsAPlainNoticeAndA404StatusIsQuiet() =
         runTest {
             val h =
                 harness(
@@ -631,10 +630,7 @@ class ReadAlongSessionTest {
 
             h.session.prepareSync()
             settle()
-            assertEquals(
-                ReadAlongNotice.SyncFailed("The audio file could not be read."),
-                h.session.state.value.notice,
-            )
+            assertEquals(ReadAlongNotice.SyncFailed, h.session.state.value.notice)
 
             val quiet =
                 harness(
@@ -844,7 +840,7 @@ class ReadAlongSessionTest {
             assertEquals(222.0, h.audio.seeks.last(), 0.001)
             assertEquals(ReadAlongFollowState.Following, h.session.state.value.followState)
             assertFalse(h.session.state.value.detached)
-            assertNull(h.session.state.value.notice)
+            assertEquals(ReadAlongNotice.TextPreparing, h.session.state.value.notice)
             val nudge = h.prepareCalls.last()
             assertEquals(222.0, nudge.third.priorityAudioSeconds ?: 0.0, 0.001)
             assertFalse(nudge.third.force)
@@ -1008,6 +1004,35 @@ class ReadAlongSessionTest {
         }
 
     @Test
+    fun theOfferToJumpAheadGoesAwayByItselfAndIsNotMadeForABookHeardToItsEnd() =
+        runTest {
+            var saved = 500.0
+            val h =
+                harness(
+                    locateAudio = { _, _, _ -> LocateAudioResponse(located = true, positionSeconds = 100.0) },
+                    savedAudioPosition = { saved },
+                    audioDuration = { 1000.0 },
+                )
+            h.reader.excerpt = "Current page excerpt"
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 500.0, duration = 1000.0)
+            settle()
+            assertTrue(h.session.state.value.notice is ReadAlongNotice.AudioAhead)
+            advanceTimeBy(16_000)
+            settle()
+            assertNull(h.session.state.value.notice)
+
+            h.session.stop()
+            settle()
+            saved = 1000.0
+            h.session.start("audio-1")
+            settle()
+            assertFalse(h.session.state.value.notice is ReadAlongNotice.AudioAhead)
+        }
+
+    @Test
     fun startOfflineFallsBackToProportionalAndKeepsPageWhenSavedAudioIsAhead() =
         runTest {
             val h =
@@ -1058,8 +1083,210 @@ class ReadAlongSessionTest {
             assertEquals("audio-1", prepare.second)
             assertEquals(2, prepare.third.prioritySpineIndex)
             assertFalse(prepare.third.force)
-            assertNull(h.session.state.value.notice)
+            assertEquals(ReadAlongNotice.TextPreparing, h.session.state.value.notice)
             assertTrue(h.session.state.value.syncInProgress)
+            advanceTimeBy(8_000)
+            settle()
+            assertNull("the quiet line goes away by itself", h.session.state.value.notice)
+        }
+
+    @Test
+    fun aBusyTranscriptionServiceIsRetriedWithoutThePersonAndKeepsTheMap() =
+        runTest {
+            val busy =
+                syncStatus(
+                    BookSyncStatus.FAILED,
+                    cueCount = 2,
+                    etag = "etag-1",
+                    errorCode = "stt_rate_limited",
+                    errorMessage = "Voice transcription is temporarily busy. Try again shortly.",
+                )
+            var prepares = 0
+            val h =
+                harness(
+                    readStatus = { _, _ -> busy },
+                    prepare = { _, _, _ ->
+                        prepares++
+                        if (prepares < 2) {
+                            busy
+                        } else {
+                            syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.9, etag = "etag-1")
+                        }
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(), "etag-1") },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 120.0)
+            settle()
+            assertEquals("an old failure is retried at once", 1, prepares)
+            assertTrue(h.session.state.value.syncWaiting)
+            assertNull(h.session.state.value.notice)
+
+            advanceTimeBy(2 * 60_000L + 1)
+            settle()
+            assertEquals(2, prepares)
+            assertFalse(h.session.state.value.syncWaiting)
+            assertTrue(h.session.state.value.hasSyncCues)
+            assertNull(h.session.state.value.notice)
+        }
+
+    @Test
+    fun automaticSyncRetriesStopAfterAFewTries() =
+        runTest {
+            val busy = syncStatus(BookSyncStatus.FAILED, errorCode = "stt_provider_timeout")
+            val h = harness(readStatus = { _, _ -> busy }, prepare = { _, _, _ -> busy })
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            advanceTimeBy(4 * 60 * 60_000L)
+            settle()
+            assertEquals(5, h.prepareCalls.size)
+            assertFalse(h.session.state.value.syncWaiting)
+        }
+
+    @Test
+    fun aRequestedSyncThatIsRateLimitedSaysItWaitsAndTriesAgain() =
+        runTest {
+            var limited = true
+            val h =
+                harness(
+                    prepare = { _, _, _ ->
+                        if (limited) throw NostosError.RateLimited(retryAfterSeconds = 300)
+                        syncStatus(BookSyncStatus.QUEUED, totalChunks = 4)
+                    },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            h.session.prepareSync()
+            settle()
+            assertEquals(ReadAlongNotice.SyncWaiting, h.session.state.value.notice)
+            assertTrue(h.session.state.value.syncWaiting)
+
+            limited = false
+            advanceTimeBy(200_000)
+            settle()
+            assertEquals("the server's wait is respected", 1, h.prepareCalls.size)
+            advanceTimeBy(101_000)
+            settle()
+            assertEquals(2, h.prepareCalls.size)
+            assertFalse(h.session.state.value.syncWaiting)
+            assertTrue(h.session.state.value.syncInProgress)
+        }
+
+    @Test
+    fun aLostConnectionDoesNotEndTheStatusCheckOrTheMapDownload() =
+        runTest {
+            var statusReads = 0
+            var mapReads = 0
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        if (statusReads++ == 0) throw NostosError.Offline()
+                        syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.9, etag = "etag-1")
+                    },
+                    fetchMap = { _, _, _ ->
+                        if (mapReads++ == 0) throw NostosError.Timeout()
+                        SyncMapFetchResult.Modified(readyMap(), "etag-1")
+                    },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            settle()
+            assertFalse(h.session.state.value.hasSyncCues)
+
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS + 1)
+            settle()
+            assertEquals(1, mapReads)
+            advanceTimeBy(2_001)
+            settle()
+            assertTrue(h.session.state.value.hasSyncCues)
+        }
+
+    @Test
+    fun anEstimatedStartMovesTheAudioToTheOpenPageWhenTheMapArrives() =
+        runTest {
+            var ready = false
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        if (ready) {
+                            syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.9, etag = "etag-1")
+                        } else {
+                            syncStatus(BookSyncStatus.PROCESSING, totalChunks = 4)
+                        }
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(), "etag-1") },
+                )
+            h.reader.percent = 50.0
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 0.0, duration = 600.0)
+            settle()
+            assertEquals("half of the book", 300.0, h.audio.seeks.last(), 0.001)
+
+            h.reader.visibleCue = cue(118_000, 124_000)
+            ready = true
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS + 1)
+            settle()
+            assertEquals("the open page wins over the estimate", 118.0, h.audio.seeks.last(), 0.001)
+        }
+
+    @Test
+    fun aPlaceThePersonChoseIsNotMovedWhenTheMapArrives() =
+        runTest {
+            var ready = false
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        if (ready) {
+                            syncStatus(BookSyncStatus.READY, cueCount = 2, coverageRatio = 0.9, etag = "etag-1")
+                        } else {
+                            syncStatus(BookSyncStatus.PROCESSING, totalChunks = 4)
+                        }
+                    },
+                    fetchMap = { _, _, _ -> SyncMapFetchResult.Modified(readyMap(), "etag-1") },
+                )
+            h.reader.percent = 50.0
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 0.0, duration = 600.0)
+            settle()
+            h.session.skip(-15.0)
+            h.reader.visibleCue = cue(118_000, 124_000)
+            ready = true
+            advanceTimeBy(READ_ALONG_SYNC_POLL_MS + 1)
+            settle()
+            assertEquals(285.0, h.audio.seeks.last(), 0.001)
+        }
+
+    @Test
+    fun aLongPreparationIsPolledLessAndLessOften() =
+        runTest {
+            val h =
+                harness(
+                    readStatus = { _, _ ->
+                        syncStatus(BookSyncStatus.PROCESSING, completedChunks = 1, totalChunks = 90)
+                    },
+                )
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1")
+            advanceTimeBy(10 * 60_000L)
+            settle()
+            val calls = h.statusCalls.size
+            assertTrue("polled $calls times in ten minutes", calls in 20..30)
+            assertEquals(ReadAlongSyncProgress.Chunks(1, 90), h.session.state.value.syncProgress)
         }
 
     @Test

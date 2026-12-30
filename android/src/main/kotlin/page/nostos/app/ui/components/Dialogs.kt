@@ -49,6 +49,7 @@ fun NostosDialog(
     dismissText: String = stringResource(R.string.action_cancel),
     danger: Boolean = false,
     busy: Boolean = false,
+    confirmEnabled: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = NostosTheme.colors
@@ -111,7 +112,7 @@ fun NostosDialog(
                                 text = confirmText,
                                 onClick = onConfirm,
                                 modifier = Modifier.fillMaxWidth(),
-                                enabled = !busy,
+                                enabled = !busy && confirmEnabled,
                                 style = confirmStyle,
                             )
                             NostosCompactButton(
@@ -138,7 +139,7 @@ fun NostosDialog(
                             NostosCompactButton(
                                 text = confirmText,
                                 onClick = onConfirm,
-                                enabled = !busy,
+                                enabled = !busy && confirmEnabled,
                                 style = confirmStyle,
                             )
                         }

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -272,9 +273,13 @@ class DownloadSurfacesTest {
             composeRule
                 .onNode(hasText(strings.getString(R.string.downloads_wifi_only)) and hasClickAction())
                 .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+                .performScrollTo()
                 .performClick()
             assertEquals(listOf(true), wifiChanges)
-            composeRule.onNodeWithText(strings.getString(R.string.settings_downloads_and_storage)).performClick()
+            composeRule
+                .onNodeWithText(strings.getString(R.string.settings_downloads_and_storage))
+                .performScrollTo()
+                .performClick()
             assertEquals(1, openedDownloads)
             assertClickablesHaveRole()
         }

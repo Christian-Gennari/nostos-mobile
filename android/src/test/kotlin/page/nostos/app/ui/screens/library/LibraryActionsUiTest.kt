@@ -632,9 +632,9 @@ class LibraryActionsUiTest {
             }
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Title cannot be blank.").assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.library_failure_book, "Middlemarch")).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.library_write_failed_title)).assertIsDisplayed()
+        composeRule.onNodeWithText("Title cannot be blank.", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.library_failure_book, "Middlemarch"), substring = true).assertIsDisplayed()
+        composeRule.onAllNodesWithText(strings.getString(R.string.library_write_failed_title)).assertCountEquals(2)
         composeRule.onNodeWithText(strings.getString(R.string.library_failure_collection, "Classics")).assertIsDisplayed()
         composeRule.onAllNodesWithTag("library-failure-notice").assertCountEquals(2)
         composeRule.onAllNodesWithTag("library-failure-dismiss")[0].performClick()

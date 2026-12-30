@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -34,6 +35,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import page.nostos.app.R
 import page.nostos.app.ui.reader.ReaderTheme
@@ -72,10 +74,11 @@ fun AppThemeSwatchPicker(
         Row(
             modifier =
                 Modifier
+                    .bleedHorizontally(NostosSizes.swatchRowBleed)
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
                     .testTag("theme-swatch-row"),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             ThemeMode.entries.forEach { mode ->
@@ -112,10 +115,23 @@ fun AppThemeSwatchPicker(
                 ),
             style = NostosType.detailMuted,
             color = colors.muted,
-            modifier = Modifier.padding(start = NostosSpacing.xSmall),
         )
     }
 }
+
+/** Draws [amount] wider than the parent on both sides, into the screen margin. */
+private fun Modifier.bleedHorizontally(amount: Dp): Modifier =
+    layout { measurable, constraints ->
+        val extra = amount.roundToPx() * 2
+        val placeable =
+            measurable.measure(
+                constraints.copy(
+                    minWidth = constraints.minWidth + extra,
+                    maxWidth = constraints.maxWidth + extra,
+                ),
+            )
+        layout(placeable.width - extra, placeable.height) { placeable.place(-extra / 2, 0) }
+    }
 
 /**
  * Circular `Aa` reading-theme swatch picker for the EPUB reader's View Settings sheet.

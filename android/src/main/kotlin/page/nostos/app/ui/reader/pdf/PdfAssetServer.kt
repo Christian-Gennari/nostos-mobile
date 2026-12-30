@@ -13,8 +13,11 @@ import java.util.Locale
 /**
  * Serves the bundled pdf.js shell and the one local PDF file to the reader's
  * WebView from the synthetic origin `https://appassets.androidplatform.net/`.
- * Any other origin is refused with 403. The PDF supports single HTTP Range
- * requests so 500+ page files seek without loading the whole file into memory.
+ * Any other origin is refused with 403. A 500+ page file is read in parts, so
+ * it never has to be in memory as a whole. A part is named in the address
+ * (`/book.pdf?part=65536-131072`, end not included) and not in a Range header:
+ * Android's WebView skips into an intercepted Range response once more by
+ * itself, so every part after the first one failed to load.
  */
 class PdfAssetServer(
     private val pdfFile: File,
@@ -22,10 +25,7 @@ class PdfAssetServer(
 ) {
     fun isLocalUrl(url: Uri): Boolean = url.scheme.equals(HTTPS, ignoreCase = true) && url.host.equals(HOST, ignoreCase = true)
 
-    fun respond(
-        url: Uri,
-        headers: Map<String, String> = emptyMap(),
-    ): WebResourceResponse {
+    fun respond(url: Uri): WebResourceResponse {
         if (!isLocalUrl(url)) return errorResponse(403, "Forbidden")
         val rawPath = url.encodedPath ?: return errorResponse(404, "Not Found")
         if (rawPath.contains("..") || rawPath.contains('\\')) return errorResponse(403, "Forbidden")
@@ -36,9 +36,8 @@ class PdfAssetServer(
         if (path.contains("..") || path.contains('\\') || path.contains('\u0000')) {
             return errorResponse(403, "Forbidden")
         }
-        val range = headers.entries.firstOrNull { it.key.equals(HEADER_RANGE, ignoreCase = true) }?.value
         return when {
-            path == PDF_PATH -> pdfResponse(range)
+            path == PDF_PATH -> pdfResponse(url.getQueryParameter(PART))
             path.startsWith(ASSET_PREFIX) -> assetResponse(path.removePrefix(ASSET_PREFIX))
             else -> errorResponse(404, "Not Found")
         }
@@ -67,57 +66,25 @@ class PdfAssetServer(
         )
     }
 
-    private fun pdfResponse(rangeHeader: String?): WebResourceResponse {
-        if (!pdfFile.isFile) return errorResponse(404, "Not Found")
+    private fun pdfResponse(partName: String?): WebResourceResponse {
         val length = pdfFile.length()
-        if (length <= 0L) return errorResponse(404, "Not Found")
-        return when (val parsed = parseRange(rangeHeader, length)) {
-            is PdfRangeResult.Full -> {
-                val stream = openRange(0, length) ?: return errorResponse(404, "Not Found")
-                WebResourceResponse(
-                    MIME_PDF,
-                    null,
-                    200,
-                    "OK",
-                    pdfHeaders(
-                        contentLength = length,
-                        contentRange = null,
-                    ),
-                    stream,
-                )
+        if (!pdfFile.isFile || length <= 0L) return errorResponse(404, "Not Found")
+        val part =
+            if (partName == null) {
+                0L until length
+            } else {
+                parsePart(partName, length) ?: return errorResponse(400, "Bad Request")
             }
-
-            is PdfRangeResult.Partial -> {
-                val count = parsed.endInclusive - parsed.start + 1L
-                val stream = openRange(parsed.start, count) ?: return errorResponse(404, "Not Found")
-                WebResourceResponse(
-                    MIME_PDF,
-                    null,
-                    206,
-                    "Partial Content",
-                    pdfHeaders(
-                        contentLength = count,
-                        contentRange = "bytes ${parsed.start}-${parsed.endInclusive}/$length",
-                    ),
-                    stream,
-                )
-            }
-
-            PdfRangeResult.Unsatisfiable -> {
-                WebResourceResponse(
-                    "text/plain",
-                    CHARSET,
-                    416,
-                    "Range Not Satisfiable",
-                    mapOf(
-                        "Content-Range" to "bytes */$length",
-                        "Accept-Ranges" to "bytes",
-                        "Content-Length" to "0",
-                    ),
-                    ByteArrayInputStream(ByteArray(0)),
-                )
-            }
-        }
+        val count = part.last - part.first + 1L
+        val stream = openRange(part.first, count) ?: return errorResponse(404, "Not Found")
+        return WebResourceResponse(
+            MIME_PDF,
+            null,
+            200,
+            "OK",
+            assetHeaders() + mapOf("Content-Length" to count.toString(), HEADER_FILE_LENGTH to length.toString()),
+            stream,
+        )
     }
 
     private fun openRange(
@@ -128,17 +95,6 @@ class PdfAssetServer(
             PdfFileRangeInputStream(pdfFile, start, count)
         } catch (_: IOException) {
             null
-        }
-
-    private fun pdfHeaders(
-        contentLength: Long,
-        contentRange: String?,
-    ): Map<String, String> =
-        buildMap {
-            putAll(assetHeaders())
-            put("Accept-Ranges", "bytes")
-            put("Content-Length", contentLength.toString())
-            if (contentRange != null) put("Content-Range", contentRange)
         }
 
     private fun assetHeaders(): Map<String, String> =
@@ -169,7 +125,10 @@ class PdfAssetServer(
         const val READER_URL = "$ORIGIN/pdfjs/reader.html"
 
         private const val HTTPS = "https"
-        private const val HEADER_RANGE = "Range"
+        private const val PART = "part"
+
+        /** The size of the whole file, also on a part of it. */
+        const val HEADER_FILE_LENGTH = "X-File-Length"
         private const val CHARSET = "utf-8"
         private const val MIME_PDF = "application/pdf"
 
@@ -201,52 +160,14 @@ class PdfAssetServer(
     }
 }
 
-/** The parsed result of one HTTP Range request against a file length. */
-internal sealed interface PdfRangeResult {
-    data class Full(
-        val length: Long,
-    ) : PdfRangeResult
-
-    data class Partial(
-        val start: Long,
-        val endInclusive: Long,
-    ) : PdfRangeResult
-
-    data object Unsatisfiable : PdfRangeResult
-}
-
-/** Parses a single `bytes=` range; malformed or multi-range headers ignore the range. */
-internal fun parseRange(
-    rangeHeader: String?,
+/** Parses `start-end`, end not included, and cuts it to the file; null when it names nothing. */
+internal fun parsePart(
+    name: String,
     fileLength: Long,
-): PdfRangeResult {
-    if (fileLength <= 0L) return PdfRangeResult.Unsatisfiable
-    val raw = rangeHeader?.trim().orEmpty()
-    if (raw.isEmpty()) return PdfRangeResult.Full(fileLength)
-    if (!raw.startsWith("bytes=", ignoreCase = true)) return PdfRangeResult.Full(fileLength)
-    val spec = raw.substring("bytes=".length).trim()
-    if (spec.isEmpty() || spec.contains(',')) return PdfRangeResult.Full(fileLength)
-    val dash = spec.indexOf('-')
-    if (dash < 0) return PdfRangeResult.Full(fileLength)
-    val startText = spec.substring(0, dash).trim()
-    val endText = spec.substring(dash + 1).trim()
-    if (startText.isEmpty()) {
-        val suffix = endText.toLongOrNull() ?: return PdfRangeResult.Full(fileLength)
-        if (suffix <= 0L) return PdfRangeResult.Unsatisfiable
-        val length = minOf(suffix, fileLength)
-        return PdfRangeResult.Partial(fileLength - length, fileLength - 1L)
-    }
-    val start = startText.toLongOrNull() ?: return PdfRangeResult.Full(fileLength)
-    if (start < 0L || start >= fileLength) return PdfRangeResult.Unsatisfiable
-    val requestedEnd =
-        if (endText.isEmpty()) {
-            fileLength - 1L
-        } else {
-            val parsed = endText.toLongOrNull() ?: return PdfRangeResult.Full(fileLength)
-            if (parsed < start) return PdfRangeResult.Unsatisfiable
-            minOf(parsed, fileLength - 1L)
-        }
-    return PdfRangeResult.Partial(start, requestedEnd)
+): LongRange? {
+    val start = name.substringBefore('-').toLongOrNull() ?: return null
+    val end = name.substringAfter('-', "").toLongOrNull()?.coerceAtMost(fileLength) ?: return null
+    return (start until end).takeIf { start >= 0L && !it.isEmpty() }
 }
 
 /** Reads only [length] bytes from [start] in a local file, without buffering the whole PDF. */

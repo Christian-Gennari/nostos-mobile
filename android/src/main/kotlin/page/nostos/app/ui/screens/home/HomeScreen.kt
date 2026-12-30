@@ -635,13 +635,6 @@ private fun DiscoverRow(onClick: () -> Unit) {
                 .padding(vertical = NostosSizes.rowVertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_binoculars),
-            contentDescription = null,
-            modifier = Modifier.size(NostosSizes.iconSmall),
-            tint = colors.muted,
-        )
-        Spacer(Modifier.width(NostosSpacing.small))
         Text(
             text = label,
             modifier = Modifier.weight(1f),
