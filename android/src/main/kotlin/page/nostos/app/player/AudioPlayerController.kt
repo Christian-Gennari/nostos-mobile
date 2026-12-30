@@ -43,6 +43,9 @@ import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.formatAudioSeconds
 import page.nostos.shared.repository.parseAudioSeconds
 
+/** A saved place this close to the end means the book was heard to its end. */
+private const val BOOK_END_SECONDS = 2.0
+
 /** The full state of the audiobook player, read by the player screen and mini player. */
 data class PlayerUiState(
     val loading: Boolean = false,
@@ -295,12 +298,13 @@ class AudioPlayerController(
                 ?: progressState?.playbackRate?.toFloat()?.let(AudioPlaybackMath::clampSpeed)
                 ?: 1.0f
         if (preferences.speedFor(bookId) == null) preferences.setSpeed(bookId, savedSpeed)
+        val duration = durationOf(book, tracks)
         val savedPosition =
             startSeconds
-                ?: progressState?.positionSeconds
-                ?: parseAudioSeconds(progressState?.locator)
+                ?: (progressState?.positionSeconds ?: parseAudioSeconds(progressState?.locator))
+                    // Heard to its end: pressing play begins the book again instead of ending at once.
+                    ?.takeUnless { duration > 0.0 && it >= duration - BOOK_END_SECONDS }
                 ?: 0.0
-        val duration = durationOf(book, tracks)
         val target = if (duration > 0.0) savedPosition.coerceIn(0.0, duration) else savedPosition.coerceAtLeast(0.0)
         val location = AudioPlaybackMath.locate(tracks, target) ?: error("No audio track for position")
         val items = AudioPlayerMedia.buildItems(book, playlist)
@@ -358,6 +362,7 @@ class AudioPlayerController(
         val exo = ensurePlayer()
         if (currentBook == null) return
         stoppingFromLookup = false
+        if (exo.playbackState == Player.STATE_ENDED) seekToInternal(0.0, persist = false)
         exo.playWhenReady = true
         exo.play()
         ensureServiceStarted()

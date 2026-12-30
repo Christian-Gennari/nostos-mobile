@@ -24,10 +24,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import page.nostos.app.R
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -254,3 +256,11 @@ fun NostosActionPair(
         }
     }
 }
+
+/** Lets a scrolling row run to the screen edge instead of stopping at the margin. */
+internal fun Modifier.bleedEnd(margin: Dp): Modifier =
+    layout { measurable, constraints ->
+        val width = constraints.maxWidth + margin.roundToPx()
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
+    }

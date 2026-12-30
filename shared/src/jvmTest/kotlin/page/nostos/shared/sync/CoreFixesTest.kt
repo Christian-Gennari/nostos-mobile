@@ -498,7 +498,7 @@ class CoreFixesTest {
             val device = createTestDevice(server, clock)
             syncOk(device)
             clock.advance(10_000)
-            device.progress.save(book.id, "phone:30", 30.0, ReadingStatus.Reading)
+            device.progress.save(book.id, "phone:30", 30.0, ReadingStatus.Reading, positionSeconds = 90.0)
             syncOk(device)
             assertEquals(ReadingStatus.Reading, device.progress.get(book.id)!!.readingStatus)
 
@@ -511,6 +511,7 @@ class CoreFixesTest {
             assertEquals(ReadingStatus.Unread, state.readingStatus)
             assertEquals(0.0, state.percent)
             assertEquals("", state.locator)
+            assertNull(state.positionSeconds)
             assertNull(state.remotePosition)
             val summary =
                 device.library

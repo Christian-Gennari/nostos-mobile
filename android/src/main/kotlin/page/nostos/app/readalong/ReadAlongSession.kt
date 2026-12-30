@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
@@ -58,8 +59,14 @@ private const val START_REALIGN_WINDOW_SECONDS = 180.0
 /** A start this close to the open page is good enough to leave alone. */
 private const val START_REALIGN_MIN_SECONDS = 5.0
 
-/** How long the quiet "preparing" line stays before it goes away by itself. */
-private const val PREPARING_NOTICE_MS = 7_000L
+/** How long a line that only informs stays before it goes away by itself. */
+private const val PASSING_NOTICE_MS = 7_000L
+
+/** A line that also offers a button stays longer. */
+private const val OFFER_NOTICE_MS = 15_000L
+
+/** A saved audio place this close to the end means the book was heard to its end. */
+private const val AUDIO_END_SECONDS = 2.0
 
 /** Failures of the transcription service that pass by themselves. */
 private val PASSING_SYNC_ERRORS = setOf("stt_rate_limited", "stt_provider_timeout", "stt_provider_error")
@@ -266,6 +273,7 @@ class ReadAlongSession(
     )
 
     init {
+        sessionScope.launch { clearPassingNotices() }
         // If the person starts another audiobook from the library or player,
         // the companion session ends without stopping that other book.
         sessionScope.launch {
@@ -1013,7 +1021,7 @@ class ReadAlongSession(
             }
             if (!startIsCurrent(generation, audioId)) return@launch
             val chosen = target ?: return@launch
-            if (saved != null && duration != null) {
+            if (saved != null && duration != null && saved < duration - AUDIO_END_SECONDS) {
                 val aheadBy = saved - chosen
                 if (aheadBy > START_AHEAD_MIN_SECONDS && aheadBy > duration * START_AHEAD_MIN_FRACTION) {
                     aheadAudioSeconds = saved
@@ -1146,9 +1154,24 @@ class ReadAlongSession(
         if (preparingNoticeShown || notice.value != null || !followTextEnabled.value) return
         preparingNoticeShown = true
         notice.value = ReadAlongNotice.TextPreparing
-        sessionScope.launch {
-            delay(PREPARING_NOTICE_MS)
-            notice.compareAndSet(ReadAlongNotice.TextPreparing, null)
+    }
+
+    /** Lines about something that already happened leave the page by themselves. */
+    private suspend fun clearPassingNotices() {
+        notice.collectLatest { shown ->
+            val lifetime =
+                when (shown) {
+                    is ReadAlongNotice.AudioAhead -> OFFER_NOTICE_MS
+
+                    is ReadAlongNotice.MovedAudio,
+                    ReadAlongNotice.TextPreparing,
+                    ReadAlongNotice.PartialCoverage,
+                    -> PASSING_NOTICE_MS
+
+                    else -> return@collectLatest
+                }
+            delay(lifetime)
+            if (notice.compareAndSet(shown, null)) aheadAudioSeconds = null
         }
     }
 

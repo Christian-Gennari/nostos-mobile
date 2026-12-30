@@ -82,6 +82,7 @@ import page.nostos.app.ui.components.adaptiveContentMaxWidth
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.components.rememberNostosHaptics
+import page.nostos.app.ui.reader.audiobookLength
 import page.nostos.app.ui.screens.documents.LocalDocumentActions
 import page.nostos.app.ui.screens.notes.NoteEditorPage
 import page.nostos.app.ui.screens.notes.UndoBar
@@ -1218,7 +1219,7 @@ private fun BookDownloadBlock(
                     style = NostosButtonStyle.Outline,
                 )
                 NostosTextAction(
-                    text = stringResource(R.string.downloads_action_cancel),
+                    text = stringResource(R.string.action_dismiss),
                     onClick = downloadActions.onCancelDownload,
                 )
                 if (failure == DownloadFailure.NoSpace) {
@@ -1502,6 +1503,10 @@ private fun EditionRow(
                 BookType.Physical -> R.string.book_type_physical
             },
         )
+    // What tells two editions of the same book apart.
+    val facts =
+        listOf(audiobookLength(edition.duration), edition.narrator, edition.edition)
+            .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
     Row(
         modifier =
             Modifier
@@ -1539,6 +1544,14 @@ private fun EditionRow(
             if (showTitle) {
                 Text(
                     text = edition.title,
+                    modifier = Modifier.padding(top = NostosSpacing.xSmall),
+                    style = NostosType.detailMuted,
+                    color = colors.lightText,
+                )
+            }
+            if (facts.isNotEmpty()) {
+                Text(
+                    text = facts.joinToString(stringResource(R.string.listen_sheet_audiobook_separator)),
                     modifier = Modifier.padding(top = NostosSpacing.xSmall),
                     style = NostosType.detailMuted,
                     color = colors.lightText,

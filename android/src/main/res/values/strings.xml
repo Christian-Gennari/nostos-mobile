@@ -324,7 +324,7 @@
     <string name="library_finish_all_editions">Finish all editions</string>
     <string name="library_finish_only_this">Only this edition</string>
     <string name="library_edition_list_last">%1$s and %2$s</string>
-    <string name="library_edition_list_separator">, </string>
+    <string name="library_edition_list_separator">", "</string>
     <string name="library_edition_copy">%1$s %2$d</string>
     <string name="library_edition_detail">%1$s (%2$s)</string>
     <string name="library_format_pdf">PDF</string>
@@ -612,7 +612,6 @@
     <string name="downloads_action_remove_download">Remove download</string>
     <string name="downloads_action_download_anyway">Download on mobile data</string>
     <string name="downloads_action_update">Update</string>
-    <string name="downloads_waiting_wifi_notice">Waiting for Wi-Fi. You can download on mobile data instead.</string>
     <string name="downloads_no_space">Not enough space on this phone. Free some space and try again.</string>
     <string name="downloads_manage_storage">Manage storage</string>
     <string name="downloads_clear_all">Clear all downloads</string>
@@ -1489,7 +1488,7 @@
     <string name="book_finish_prompt_confirm">Finish all editions</string>
     <string name="book_finish_prompt_only">Only this edition</string>
     <string name="book_name_and">%1$s and %2$s</string>
-    <string name="book_list_separator">, </string>
+    <string name="book_list_separator">", "</string>
     <string name="book_edition_label_detail">%1$s (%2$s)</string>
     <string name="book_edition_label_copy">%1$s %2$d</string>
 

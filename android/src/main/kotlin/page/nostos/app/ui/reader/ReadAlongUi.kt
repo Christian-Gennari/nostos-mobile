@@ -714,7 +714,7 @@ internal fun audiobookLength(duration: String?): String? {
 
 @Composable
 internal fun editionLabel(edition: BookSummary): String {
-    val separator = stringResource(R.string.book_list_separator)
+    val separator = stringResource(R.string.listen_sheet_audiobook_separator)
     val parts =
         listOf(edition.narrator, edition.edition, audiobookLength(edition.duration))
             .mapNotNull { it?.trim()?.takeIf { part -> part.isNotEmpty() } }

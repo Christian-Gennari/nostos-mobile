@@ -47,7 +47,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -60,7 +59,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import page.nostos.app.R
 import page.nostos.app.data.LibraryView
 import page.nostos.app.ui.components.AdaptiveTwoPane
@@ -86,6 +84,7 @@ import page.nostos.app.ui.components.NostosTopBarIconButton
 import page.nostos.app.ui.components.NostosTopHeader
 import page.nostos.app.ui.components.NostosValueRow
 import page.nostos.app.ui.components.adaptiveContentMaxWidth
+import page.nostos.app.ui.components.bleedEnd
 import page.nostos.app.ui.components.coverDescription
 import page.nostos.app.ui.components.isExpandedLayout
 import page.nostos.app.ui.components.rememberNostosHaptics
@@ -924,14 +923,6 @@ private fun LibraryChipFlow(chips: List<ChipSpec>) {
         }
     }
 }
-
-/** Lets a scrolling row run to the screen edge instead of stopping at the margin. */
-private fun Modifier.bleedEnd(margin: Dp): Modifier =
-    layout { measurable, constraints ->
-        val width = constraints.maxWidth + margin.roundToPx()
-        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-        layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
-    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -10,8 +10,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -20,6 +20,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.R
+import page.nostos.app.readalong.ReadAlongNotice
+import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.testing.TestScreenshotSurface
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.lookup.ActiveLookup
@@ -201,5 +203,15 @@ class ReaderLookupBarTest {
         assertEquals(1, undo)
         assertEquals(1, continueOffer)
         assertEquals(1, dismissOffer)
+    }
+
+    @Test
+    fun theBarWaitsWhileTheAudioBarShowsACardOfItsOwn() {
+        val listening = ReadAlongUiState(active = true)
+        assertFalse(listening.needsRoom())
+        assertTrue(listening.copy(detached = true).needsRoom())
+        assertTrue(listening.copy(loadError = true).needsRoom())
+        assertTrue(listening.copy(notice = ReadAlongNotice.TextPreparing).needsRoom())
+        assertFalse(ReadAlongUiState(notice = ReadAlongNotice.TextPreparing).needsRoom())
     }
 }

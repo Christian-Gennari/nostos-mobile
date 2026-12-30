@@ -300,7 +300,9 @@ private fun ActiveDownloadRow(
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.text,
             )
-            val status = stringResource(stateLabel(file.state))
+            val failed = file.state == LocalFileState.Failed
+            // A failed download says why, and what to do, in the one status line.
+            val status = stringResource(if (failed) failureText(file.failureReason) else stateLabel(file.state))
             if (largeText) {
                 Text(
                     text = status,
@@ -346,22 +348,6 @@ private fun ActiveDownloadRow(
                     NostosProgressBar()
                 }
             }
-            if (file.state == LocalFileState.WaitingWifi) {
-                Text(
-                    text = stringResource(R.string.downloads_waiting_wifi_notice),
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
-            }
-            if (file.state == LocalFileState.Failed) {
-                Text(
-                    text = stringResource(failureText(file.failureReason)),
-                    modifier = Modifier.padding(top = NostosSpacing.small),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.muted,
-                )
-            }
         }
         val actionLabel: String
         val action: () -> Unit
@@ -400,7 +386,14 @@ private fun ActiveDownloadRow(
                     style = NostosButtonStyle.Outline,
                 )
                 NostosTextAction(
-                    text = stringResource(R.string.downloads_action_cancel),
+                    text =
+                        stringResource(
+                            if (file.state == LocalFileState.Failed) {
+                                R.string.action_dismiss
+                            } else {
+                                R.string.downloads_action_cancel
+                            },
+                        ),
                     onClick = { onCancel(book.bookId) },
                 )
             }

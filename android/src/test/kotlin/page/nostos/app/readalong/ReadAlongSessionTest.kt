@@ -1004,6 +1004,35 @@ class ReadAlongSessionTest {
         }
 
     @Test
+    fun theOfferToJumpAheadGoesAwayByItselfAndIsNotMadeForABookHeardToItsEnd() =
+        runTest {
+            var saved = 500.0
+            val h =
+                harness(
+                    locateAudio = { _, _, _ -> LocateAudioResponse(located = true, positionSeconds = 100.0) },
+                    savedAudioPosition = { saved },
+                    audioDuration = { 1000.0 },
+                )
+            h.reader.excerpt = "Current page excerpt"
+            h.session.attach(h.reader)
+            h.session.start("audio-1")
+            settle()
+            h.audio.finishLoad("audio-1", position = 500.0, duration = 1000.0)
+            settle()
+            assertTrue(h.session.state.value.notice is ReadAlongNotice.AudioAhead)
+            advanceTimeBy(16_000)
+            settle()
+            assertNull(h.session.state.value.notice)
+
+            h.session.stop()
+            settle()
+            saved = 1000.0
+            h.session.start("audio-1")
+            settle()
+            assertFalse(h.session.state.value.notice is ReadAlongNotice.AudioAhead)
+        }
+
+    @Test
     fun startOfflineFallsBackToProportionalAndKeepsPageWhenSavedAudioIsAhead() =
         runTest {
             val h =

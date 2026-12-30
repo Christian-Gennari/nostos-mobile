@@ -99,7 +99,6 @@ import page.nostos.app.ui.reader.ReaderIconAction
 import page.nostos.app.ui.reader.ReaderListenButton
 import page.nostos.app.ui.reader.ReaderLookupActions
 import page.nostos.app.ui.reader.ReaderLookupBar
-import page.nostos.app.ui.reader.showsBar
 import page.nostos.app.ui.reader.ReaderReadAgainDialog
 import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.ReaderStepper
@@ -107,7 +106,9 @@ import page.nostos.app.ui.reader.RepinPill
 import page.nostos.app.ui.reader.SelectionActions
 import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.reader.needsRoom
 import page.nostos.app.ui.reader.pairedAudiobooks
+import page.nostos.app.ui.reader.showsBar
 import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -430,7 +431,7 @@ private fun PdfReaderChrome(
             Column(modifier = Modifier.fillMaxWidth()) {
                 val listening = readAlongState.active || readAloudState.active
                 if (state.lookup.showsBar(controlsVisible = !listening) &&
-                    !(readAlongState.active && readAlongState.detached)
+                    !readAlongState.needsRoom()
                 ) {
                     ReaderLookupBar(
                         lookup = state.lookup,

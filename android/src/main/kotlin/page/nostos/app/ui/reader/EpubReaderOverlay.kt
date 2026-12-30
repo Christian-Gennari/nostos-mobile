@@ -207,7 +207,7 @@ fun EpubReaderOverlay(
                 ) {
                     val listening = readAlongState.active || readAloudState.active
                     if (state.lookup.showsBar(controlsVisible = showChrome && !listening) &&
-                        !(readAlongState.active && readAlongState.detached)
+                        !readAlongState.needsRoom()
                     ) {
                         ReaderLookupBar(
                             lookup = state.lookup,

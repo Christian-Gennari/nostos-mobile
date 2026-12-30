@@ -82,6 +82,7 @@ class AudioPlayerControllerLookupTest {
         var currentIndex = 0
         var mediaItemCount = 0
         var durationMs = 1_000_000L
+        var playbackState = Player.STATE_READY
 
         val proxy: ExoPlayer =
             Proxy.newProxyInstance(
@@ -168,7 +169,7 @@ class AudioPlayerControllerLookupTest {
                     }
 
                     "getPlaybackState" -> {
-                        Player.STATE_READY
+                        playbackState
                     }
 
                     "prepare", "release", "stop", "setPlaybackSpeed", "setWakeMode",
@@ -335,6 +336,29 @@ class AudioPlayerControllerLookupTest {
             assertEquals("audio:120", saved.locator)
             assertEquals(120.0, saved.positionSeconds ?: 0.0, 0.001)
             assertEquals("stop during lookup queues no PROGRESS outbox row", 0L, progressOutboxCount(h.db, BOOK_ID))
+        }
+
+    @Test
+    fun aBookHeardToItsEndStartsAgainFromTheBeginning() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = createHarness(backgroundScope)
+            seedProgress(h.db, BOOK_ID, "audio:999", 99.9, 999.0)
+            h.controller.playBook(BOOK_ID, null)
+            awaitLoaded(h.controller)
+            assertEquals(0L, h.exo.currentPositionMs)
+            assertEquals(0.0, h.controller.state.value.positionSeconds, 0.001)
+
+            h.exo.currentPositionMs = 1_000_000L
+            h.exo.isPlaying = false
+            h.exo.playbackState = Player.STATE_ENDED
+            h.controller.togglePlayPause()
+            assertEquals(
+                0L,
+                h.exo.seekCalls
+                    .last()
+                    .second,
+            )
+            assertTrue(h.exo.isPlaying)
         }
 
     @Test

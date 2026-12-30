@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import page.nostos.app.R
+import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.ui.components.NostosButtonStyle
 import page.nostos.app.ui.components.NostosCompactButton
 import page.nostos.app.ui.components.NostosDialog
@@ -264,3 +265,6 @@ internal fun LookupState.showsBar(controlsVisible: Boolean): Boolean =
             LookupEntryStatus.Finished, LookupEntryStatus.NotStarted -> controlsVisible
             null -> false
         }
+
+/** The audio bar already shows a card of its own, so the lookup bar waits instead of stacking on it. */
+internal fun ReadAlongUiState.needsRoom(): Boolean = active && (detached || loadError || notice != null)

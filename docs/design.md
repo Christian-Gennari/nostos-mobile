@@ -41,6 +41,16 @@ New features join a screen without adding to what is always visible.
 `NostosTopHeader`, `NostosSelectionBar`, `NostosIconAction`, `NostosListAction` and
 `NostosValueRow` draw these patterns. Use them before you add a new layout.
 
+Settings are rows in named groups: `NostosSettingRow` puts an icon, a title, one
+quiet line and one control on each row. A row has a second line only when that
+line says something the title does not. A step that needs a decision (sign out)
+is a dialog, a list of links is a sheet, and a notice is on top of the page only
+while there is something to do.
+
+While somebody reads and listens, the page shows the audio bar and at most one
+card above it. A line that only informs leaves by itself. The app retries a busy
+service by itself and never shows a raw server message.
+
 ## Structure
 
 Five symmetric slots at the bottom on phones (and in the rail on tablets):
