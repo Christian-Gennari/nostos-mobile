@@ -112,6 +112,15 @@ data class CreateBookRequest(
     val narrator: String? = null,
     @SerialName("page_count")
     val pageCount: Int? = null,
+    /** True when a file follows, so the server never answers with a copy that already has one. */
+    @SerialName("file_attached")
+    val fileAttached: Boolean? = null,
+    /** The book this one is another edition of; the server puts both in one work. */
+    @SerialName("edition_of")
+    val editionOf: String? = null,
+    /** This phone's id for the book, so a repeated request creates it only once. */
+    @SerialName("client_id")
+    val clientId: String? = null,
 )
 
 @Serializable

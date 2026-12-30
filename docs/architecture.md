@@ -99,7 +99,13 @@ asks for it.
    `AnnotationRepository` outbox; their capture source and any pending local
    book id travel with the note when it syncs. An offline paper book is an
    optimistic local book until `POST /mobile/v1/books` returns the server id,
-   then its notes and list links move to that id before they sync. Discover
+   then its notes and list links move to that id before they sync, and a page
+   opened under the phone's id moves to the server's. The phone sends its own id
+   for the book as `client_id`, so a repeated request adds the book once. A new
+   edition also keeps the book it belongs to (`editionOfBookId`); it shows on
+   that book's page at once, and a book that is still only on the phone is
+   created before its editions. A file transfer holds its own lock, so notes
+   and lists keep syncing while a long audiobook uploads. Discover
    pages, opened Discover books, preferences and a small outbox
    (`PREFERENCES`, `DISMISS`, `RESTORE`, `RESET`) also live in
    `CaptureDatabase`. The screens read the cached page and the local To read

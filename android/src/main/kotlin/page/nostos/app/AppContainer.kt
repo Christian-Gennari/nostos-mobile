@@ -2,12 +2,11 @@ package page.nostos.app
 
 import android.content.Context
 import android.content.Intent
+import androidx.core.net.toUri
 import coil3.ImageLoader
 import io.ktor.client.engine.HttpClientEngine
-import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -56,6 +55,7 @@ import page.nostos.app.data.PairingReturnBus
 import page.nostos.app.data.PlaybackPreferencesStore
 import page.nostos.app.data.ReadAloudPreferencesStore
 import page.nostos.app.data.ReaderPreferencesStore
+import page.nostos.app.data.ReadyBookFile
 import page.nostos.app.data.RecentSearchStore
 import page.nostos.app.data.SharedPrefsDailyHighlightStore
 import page.nostos.app.data.SharedPrefsDownloadPreferences
@@ -71,6 +71,7 @@ import page.nostos.app.data.VoiceRecorder
 import page.nostos.app.data.WorkManagerBookUploadScheduler
 import page.nostos.app.data.WorkManagerDownloadScheduler
 import page.nostos.app.data.buildAppOkHttpClient
+import page.nostos.app.data.prepareBookFile
 import page.nostos.app.player.AudioPlayerController
 import page.nostos.app.player.ClipPlayerController
 import page.nostos.app.readalong.ControllerReadAlongAudio
@@ -81,6 +82,7 @@ import page.nostos.app.readaloud.ReadAloudAudioFocus
 import page.nostos.app.readaloud.ReadAloudService
 import page.nostos.app.readaloud.ReadAloudSession
 import page.nostos.app.readaloud.ReadAloudStatus
+import page.nostos.app.ui.capture.FileBookDraft
 import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
@@ -1029,7 +1031,51 @@ class AppContainer(
         bookUploadScheduler.enqueue(localId)
     }
 
-    /** The file upload state for a book replacement, or null when none is queued. */
+    /** Adds a copied book file with the details the person confirmed; returns this phone's id of the book. */
+    suspend fun addFileBook(
+        file: ReadyBookFile,
+        draft: FileBookDraft,
+    ): String {
+        val staged = file.staged
+        val localId =
+            runInAppScope {
+                captureRepository.addSharedFileBook(
+                    title = draft.title,
+                    author = draft.author,
+                    isbn = draft.isbn,
+                    format = staged.kind.format,
+                    mediaType = staged.kind.mediaType,
+                    localFilePath = staged.stagingPath,
+                    fileName = staged.fileName,
+                    contentType = staged.kind.contentType,
+                    totalBytes = staged.totalBytes,
+                    sha256 = staged.sha256,
+                    editionOf = draft.editionOf,
+                )
+            }
+        enqueueBookUpload(localId)
+        requestCaptureSync()
+        return localId
+    }
+
+    /** Adds the file at [uriText] as another edition of [book]; false when it cannot be read. */
+    suspend fun addFileEdition(
+        book: Book,
+        uriText: String,
+    ): Boolean {
+        val file = prepareBookFile(applicationContext, uriText.toUri()) ?: return false
+        return try {
+            addFileBook(file, FileBookDraft(title = book.title, author = book.author, isbn = null, editionOf = book.id))
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            java.io.File(file.staged.stagingPath).delete()
+            false
+        }
+    }
+
+    /** The file upload of a book, or null when none is recorded. */
     fun observeBookFileUpload(bookId: String) = captureRepository.observeFileUpload(bookId)
 
     /**

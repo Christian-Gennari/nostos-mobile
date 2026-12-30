@@ -15,6 +15,7 @@ fun allBookFeatures(): Set<String> =
         ServerFeatures.COVER_WRITE,
         ServerFeatures.COLLECTIONS_WRITE,
         ServerFeatures.EDITIONS_WRITE,
+        ServerFeatures.ADD_EDITION,
     )
 
 /** One edition with notes, and how many it has. */
@@ -78,6 +79,7 @@ enum class BookLocalError {
     CoverReadFailed,
     CoverSaveFailed,
     FileFailed,
+    EditionFileFailed,
     DeleteFailed,
 }
 
@@ -123,6 +125,12 @@ class BookPageUiActions(
     val onConfirmLinkEdition: () -> Unit = {},
     val onConfirmUnlinkEdition: () -> Unit = {},
     val onDismissEditionsFailure: () -> Unit = {},
+    val onOpenAddEdition: () -> Unit = {},
+    val onCloseAddEdition: () -> Unit = {},
+    val onPickEditionFile: () -> Unit = {},
+    val onAddPaperEdition: () -> Unit = {},
+    val onScanEdition: () -> Unit = {},
+    val onLinkLibraryEdition: () -> Unit = {},
     val onRequestDelete: () -> Unit = {},
     val onDismissDelete: () -> Unit = {},
     val onConfirmDelete: () -> Unit = {},

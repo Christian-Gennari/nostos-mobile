@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.flowOf
 import page.nostos.app.data.IsbnMetadata
 import page.nostos.app.data.StagedBookFile
 import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookPatch
 import page.nostos.shared.repository.EditionSuggestionsResult
 import page.nostos.shared.repository.LibraryWriteKind
@@ -50,5 +51,9 @@ class BookPageActions(
     val startReplaceFile: suspend (String, StagedBookFile) -> Boolean = { _, _ -> false },
     val retryReplaceFile: (String) -> Unit = {},
     val observeFileUpload: (String) -> Flow<PendingBook?> = { flowOf(null) },
+    val observeServerBookId: (String) -> Flow<String?> = { flowOf(null) },
+    val observeUploads: () -> Flow<Map<String, PendingBook>> = { flowOf(emptyMap()) },
+    /** Adds the file at an address as another edition of the book; false when it cannot be read. */
+    val addFileEdition: suspend (Book, String) -> Boolean = { _, _ -> false },
     val lookupIsbn: suspend (String) -> IsbnMetadata? = { null },
 )

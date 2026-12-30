@@ -66,17 +66,17 @@ class CaptureRepositoryTest {
     }
 
     @Test
-    fun captureDatabaseExportsSchemaVersion6() {
+    fun captureDatabaseExportsSchemaVersion7() {
         val candidates =
             listOf(
-                File("schemas/page.nostos.shared.store.CaptureDatabase/6.json"),
-                File("../shared/schemas/page.nostos.shared.store.CaptureDatabase/6.json"),
-                File("shared/schemas/page.nostos.shared.store.CaptureDatabase/6.json"),
+                File("schemas/page.nostos.shared.store.CaptureDatabase/7.json"),
+                File("../shared/schemas/page.nostos.shared.store.CaptureDatabase/7.json"),
+                File("shared/schemas/page.nostos.shared.store.CaptureDatabase/7.json"),
             )
         val schema = candidates.firstOrNull { it.isFile }
-        assertNotNull(schema, "CaptureDatabase 6.json must be exported")
+        assertNotNull(schema, "CaptureDatabase 7.json must be exported")
         val text = schema.readText()
-        assertTrue(text.contains("\"version\": 6"))
+        assertTrue(text.contains("\"version\": 7"))
         assertTrue(text.contains("reading_list_items"))
         assertTrue(text.contains("suggestedBooksJson"))
         assertTrue(text.contains("reading_list_outbox"))
@@ -93,7 +93,8 @@ class CaptureRepositoryTest {
         assertTrue(text.contains("discover_preferences"))
         assertTrue(text.contains("discover_outbox"))
         assertTrue(text.contains("discover_books"))
-        assertEquals(6, CaptureDatabase.VERSION)
+        assertTrue(text.contains("editionOfBookId"))
+        assertEquals(7, CaptureDatabase.VERSION)
     }
 
     @Test
@@ -485,6 +486,115 @@ class CaptureRepositoryTest {
                 directory.deleteRecursively()
             }
         }
+
+    @Test
+    fun anAudiobookAddedFromABookJoinsItsEditionsAndShowsItsUpload(): Unit =
+        runBlocking {
+            withStagedAudio { staged, size ->
+                server.addBook(
+                    FakeBook(id = "ebook", workId = "work", type = "ebook", title = "Notes", author = "Dostoevsky", hasFile = true),
+                )
+                assertIs<SyncResult.Success>(device.engine.syncNow())
+                val localId = addAudio(staged, size, editionOf = "ebook")
+
+                // The edition is on the book's page before the phone is online.
+                val editions = assertNotNull(device.library.observeBookDetail("ebook").first()).editions
+                assertEquals(listOf(localId), editions.map { it.id })
+                assertEquals(PendingBookState.BookQueued, captures.observeFileUpload(localId).first()?.state)
+                assertNull(captures.observeServerBookId(localId).first())
+
+                assertEquals(CaptureStepOutcome.Done, sync.uploadPendingBook(localId, device.api).outcome)
+
+                val created = server.booksSnapshot().single { it.type == "audiobook" }
+                assertEquals("work", created.workId)
+                assertEquals(created.id, captures.observeServerBookId(localId).first())
+                // The new page finds the upload under the server's id and can play at once.
+                assertEquals(PendingBookState.Done, captures.observeFileUpload(created.id).first()?.state)
+                val detail = assertNotNull(device.library.observeBookDetail(created.id).first())
+                assertTrue(detail.book.hasFile)
+                assertEquals(listOf("ebook"), detail.editions.map { it.id })
+            }
+        }
+
+    @Test
+    fun anEditionOfABookStillOnThePhoneCreatesThatBookFirst(): Unit =
+        runBlocking {
+            withStagedAudio { staged, size ->
+                val paperId = captures.addPaperBook(title = "Notes", author = "Dostoevsky")
+                val audioId = addAudio(staged, size, editionOf = paperId)
+
+                assertEquals(CaptureStepOutcome.Done, sync.uploadPendingBook(audioId, device.api).outcome)
+
+                val books = server.booksSnapshot()
+                assertEquals(setOf("physical", "audiobook"), books.map { it.type }.toSet())
+                assertEquals(1, books.map { it.workId }.toSet().size)
+                val paper = books.single { it.type == "physical" }
+                assertEquals(paper.id, captures.observeServerBookId(paperId).first())
+            }
+        }
+
+    @Test
+    fun aRepeatedCreateAfterALostAnswerAddsTheBookOnce(): Unit =
+        runBlocking {
+            withStagedAudio { staged, size ->
+                val localId = addAudio(staged, size, editionOf = null)
+                val row = assertNotNull(captureDb.pendingBookDao().get(localId))
+                assertEquals(CaptureStepOutcome.Done, sync.uploadPendingBook(localId, device.api).outcome)
+                val request = server.requestLog.first { it.method == "POST" && it.path == "/mobile/v1/books" }
+                assertTrue(request.body.decodeToString().contains(row.localId))
+                assertTrue(request.body.decodeToString().contains("\"file_attached\":true"))
+            }
+        }
+
+    @Test
+    fun anUploadIsFinishingWhenEveryByteIsSent(): Unit =
+        runBlocking {
+            withStagedAudio { staged, size ->
+                val localId = addAudio(staged, size, editionOf = null)
+                server.forcedError = { request ->
+                    if (request.path.endsWith("/complete")) FakeResponse(503) else null
+                }
+                assertEquals(CaptureStepOutcome.Retry, sync.uploadPendingBook(localId, device.api).outcome)
+                assertTrue(assertNotNull(captures.observeFileUpload(localId).first()).isFinishing)
+                server.forcedError = null
+                assertEquals(CaptureStepOutcome.Done, sync.uploadPendingBook(localId, device.api).outcome)
+                assertFalse(assertNotNull(captures.observeFileUpload(localId).first()).isFinishing)
+            }
+        }
+
+    private suspend fun withStagedAudio(block: suspend Harness.(File, Long) -> Unit) {
+        val directory =
+            kotlin.io.path
+                .createTempDirectory("nostos-edition")
+                .toFile()
+        val staged = File(directory, "notes.mp3")
+        staged.writeBytes(ByteArray(2048) { index -> (index % 251).toByte() })
+        val harness = Harness()
+        try {
+            harness.block(staged, staged.length())
+        } finally {
+            harness.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    private suspend fun Harness.addAudio(
+        staged: File,
+        size: Long,
+        editionOf: String?,
+    ): String =
+        captures.addSharedFileBook(
+            title = "Notes",
+            author = "Dostoevsky",
+            format = "mp3",
+            mediaType = "audiobook",
+            localFilePath = staged.absolutePath,
+            fileName = staged.name,
+            contentType = "audio/mpeg",
+            totalBytes = size,
+            sha256 = sha256HexOfFile(staged.absolutePath),
+            editionOf = editionOf,
+        )
 
     @Test
     fun isbnHelpersValidateAndNormalize() {

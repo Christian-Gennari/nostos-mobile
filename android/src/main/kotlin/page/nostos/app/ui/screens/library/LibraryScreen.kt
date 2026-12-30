@@ -64,7 +64,6 @@ import page.nostos.app.data.LibraryView
 import page.nostos.app.ui.components.AdaptiveTwoPane
 import page.nostos.app.ui.components.BookCover
 import page.nostos.app.ui.components.EmptyState
-import page.nostos.app.ui.components.HelpNotice
 import page.nostos.app.ui.components.HelpText
 import page.nostos.app.ui.components.HelpTextNotice
 import page.nostos.app.ui.components.LineDivider
@@ -169,7 +168,6 @@ fun LibraryScreen(
     onCreatePaperBook: () -> Unit = {},
     onScanIsbn: () -> Unit = {},
     onDismissFailure: (LibraryFailureNotice) -> Unit = {},
-    onDismissFileAddFailure: () -> Unit = {},
     onDismissDialog: () -> Unit = {},
     onConfirmDialog: () -> Unit = {},
 ) {
@@ -227,7 +225,6 @@ fun LibraryScreen(
                                 onCreatePaperBook = onCreatePaperBook,
                                 onScanIsbn = onScanIsbn,
                                 onDismissFailure = onDismissFailure,
-                                onDismissFileAddFailure = onDismissFileAddFailure,
                                 onManageCollections = onManageCollections,
                             )
                         }
@@ -289,7 +286,6 @@ fun LibraryScreen(
                                 onCreatePaperBook = onCreatePaperBook,
                                 onScanIsbn = onScanIsbn,
                                 onDismissFailure = onDismissFailure,
-                                onDismissFileAddFailure = onDismissFileAddFailure,
                                 onManageCollections = onManageCollections,
                             )
                         }
@@ -596,7 +592,6 @@ private fun LibraryHeader(
     onCreatePaperBook: () -> Unit,
     onScanIsbn: () -> Unit,
     onDismissFailure: (LibraryFailureNotice) -> Unit,
-    onDismissFileAddFailure: () -> Unit,
     onManageCollections: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -625,20 +620,6 @@ private fun LibraryHeader(
                 onDownloadCollection = onDownloadCollection,
                 onRemoveCollectionDownloads = onRemoveCollectionDownloads,
             )
-        }
-        if (state.fileAddFailed) {
-            Spacer(Modifier.height(NostosSpacing.small))
-            HelpNotice(
-                title = stringResource(R.string.library_file_failed_title),
-                body = stringResource(R.string.library_file_failed_body),
-                modifier = Modifier.testTag("library-file-failed"),
-                danger = true,
-            ) {
-                NostosTextAction(
-                    text = stringResource(R.string.library_failure_dismiss),
-                    onClick = onDismissFileAddFailure,
-                )
-            }
         }
         state.failures.forEach { notice ->
             Spacer(Modifier.height(NostosSpacing.small))

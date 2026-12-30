@@ -22,6 +22,7 @@ fun CaptureHost(
     initialPage: String? = null,
     initialMode: String? = null,
     openScanner: Boolean = false,
+    editionOfBookId: String? = null,
     onBack: () -> Unit,
     onSaved: () -> Unit = {},
 ) {
@@ -38,6 +39,7 @@ fun CaptureHost(
             initialPage,
             initialMode,
             openScanner,
+            editionOfBookId,
         ) {
             AppViewModelFactory(
                 container,
@@ -51,6 +53,7 @@ fun CaptureHost(
                 captureInitialPage = initialPage,
                 captureInitialMode = initialMode,
                 captureOpenScanner = openScanner,
+                captureEditionOf = editionOfBookId,
             )
         }
     val viewModel: CaptureViewModel = viewModel(factory = factory)

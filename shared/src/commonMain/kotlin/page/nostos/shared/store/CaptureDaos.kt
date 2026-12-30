@@ -178,6 +178,16 @@ internal interface PendingBookDao {
     @Query("SELECT * FROM pending_book_uploads WHERE localId = :localId")
     fun observe(localId: String): Flow<PendingBookUploadEntity?>
 
+    /** Every row about one book, under the phone's id or the server's, newest first. */
+    @Query(
+        "SELECT * FROM pending_book_uploads WHERE localId = :bookId OR serverBookId = :bookId " +
+            "ORDER BY updatedAtMillis DESC, localId ASC",
+    )
+    fun observeForBook(bookId: String): Flow<List<PendingBookUploadEntity>>
+
+    @Query("SELECT * FROM pending_book_uploads WHERE editionOfBookId = :bookId")
+    suspend fun editionsOf(bookId: String): List<PendingBookUploadEntity>
+
     @Query("SELECT * FROM pending_book_uploads WHERE localId = :localId")
     suspend fun get(localId: String): PendingBookUploadEntity?
 
@@ -192,6 +202,9 @@ internal interface PendingBookDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: PendingBookUploadEntity)
+
+    @Query("SELECT * FROM pending_book_uploads WHERE serverBookId = :bookId AND localId != :bookId")
+    suspend fun othersOf(bookId: String): List<PendingBookUploadEntity>
 
     @Query("DELETE FROM pending_book_uploads WHERE localId = :localId")
     suspend fun delete(localId: String)

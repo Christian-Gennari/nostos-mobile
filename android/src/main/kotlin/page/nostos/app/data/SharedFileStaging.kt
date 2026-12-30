@@ -4,6 +4,11 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -20,6 +25,20 @@ enum class SharedFileKind(
     M4a("m4a", "audiobook", "audio/mp4"),
     M4b("m4b", "audiobook", "audio/mp4"),
 }
+
+/** The file types the book upload accepts: EPUB, PDF and the audio formats it plays. */
+internal val BOOK_FILE_TYPES =
+    arrayOf(
+        "application/epub+zip",
+        "application/pdf",
+        "audio/mpeg",
+        "audio/mp4",
+        "audio/x-m4a",
+        "audio/m4a",
+        "audio/x-m4b",
+        "audio/m4b",
+        "application/octet-stream",
+    )
 
 /** A shared file copied to app-private storage, ready to upload offline. */
 data class StagedSharedFile(
@@ -57,7 +76,7 @@ suspend fun saveLocalCoverJpeg(
     return if (temp.renameTo(target)) target.absolutePath else null
 }
 
-/** Metadata read from an EPUB or PDF file on this phone. */
+/** Metadata read from a book file on this phone. */
 data class BookFileMetadata(
     val title: String? = null,
     val author: String? = null,
@@ -149,6 +168,7 @@ suspend fun stageBookFile(
             FileOutputStream(target).use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = source.read(buffer)
                     if (read < 0) break
                     if (read == 0) continue
@@ -225,6 +245,7 @@ suspend fun stageSharedFile(
             FileOutputStream(target).use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = source.read(buffer)
                     if (read < 0) break
                     if (read == 0) continue
@@ -251,6 +272,33 @@ suspend fun stageSharedFile(
         sha256 = sha,
     )
 }
+
+/** A picked file copied to this phone, with the title and author to offer for it. */
+data class ReadyBookFile(
+    val staged: StagedSharedFile,
+    val details: BookFileMetadata,
+)
+
+/** Copies a picked or shared book file and reads its details; null when it is not a readable book file. */
+suspend fun prepareBookFile(
+    context: Context,
+    uri: Uri,
+    displayName: String? = null,
+    mimeType: String? = null,
+): ReadyBookFile? =
+    withContext(Dispatchers.IO) {
+        try {
+            stageSharedFile(context, uri, displayName ?: displayNameOf(context.contentResolver, uri), mimeType)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // The file is gone, or the app that shared it took its permission back.
+            null
+        }?.let { staged ->
+            val metadata = BookMetadataReader.read(File(staged.stagingPath), staged.kind)
+            ReadyBookFile(staged, BookMetadataReader.suggestedDetails(metadata, staged.fileName))
+        }
+    }
 
 internal fun sanitizeStagingFileName(
     raw: String,

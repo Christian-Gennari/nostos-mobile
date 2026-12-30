@@ -68,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import page.nostos.app.R
+import page.nostos.app.data.BOOK_FILE_TYPES
 import page.nostos.app.data.BookFileMetadata
 import page.nostos.app.data.BookMetadataReader
 import page.nostos.app.data.ImageDecode
@@ -161,12 +162,16 @@ fun CaptureScreen(
                     .padding(top = NostosSpacing.xSmall, bottom = NostosSpacing.xScreen),
         ) {
             BackButton(onClick = onBack)
-            ScreenTitle(text = stringResource(R.string.capture_title))
-            Spacer(Modifier.height(NostosSpacing.medium))
-            CaptureModeChips(
-                mode = state.mode,
-                onModeSelect = onModeSelect,
+            ScreenTitle(
+                text = stringResource(if (state.forEdition) R.string.book_add_edition else R.string.capture_title),
             )
+            if (!state.forEdition) {
+                Spacer(Modifier.height(NostosSpacing.medium))
+                CaptureModeChips(
+                    mode = state.mode,
+                    onModeSelect = onModeSelect,
+                )
+            }
             state.savedNotice?.let { notice ->
                 Spacer(Modifier.height(NostosSpacing.medium))
                 QuietNotice(
@@ -702,15 +707,17 @@ private fun BookSection(
             }
         }
     Spacer(Modifier.height(NostosSpacing.medium))
-    NostosListAction(
-        text = stringResource(R.string.capture_choose_file),
-        onClick = {
-            runCatching { pickFile.launch(arrayOf("application/epub+zip", "application/pdf")) }
-                .onFailure { onSharedFileFailed() }
-        },
-        painter = painterResource(R.drawable.ic_file_text),
-        enabled = !state.bookSaving && !state.bookLookupBusy && !fileBusy,
-    )
+    if (!state.forEdition) {
+        NostosListAction(
+            text = stringResource(R.string.capture_choose_file),
+            onClick = {
+                runCatching { pickFile.launch(BOOK_FILE_TYPES) }
+                    .onFailure { onSharedFileFailed() }
+            },
+            painter = painterResource(R.drawable.ic_file_text),
+            enabled = !state.bookSaving && !state.bookLookupBusy && !fileBusy,
+        )
+    }
     if (state.scannerOpen) {
         Text(
             text = stringResource(R.string.capture_scan_help),
@@ -819,11 +826,11 @@ private fun BookSection(
     }
     Spacer(Modifier.height(NostosSpacing.xLarge))
     NostosButton(
-        text = stringResource(R.string.capture_add_book),
+        text = stringResource(if (state.forEdition) R.string.book_add_edition else R.string.capture_add_book),
         onClick = onSave,
         enabled = !state.bookSaving,
     )
-    if (state.pendingBooks.isNotEmpty()) {
+    if (state.pendingBooks.isNotEmpty() && !state.forEdition) {
         PendingBooksSection(
             pendingBooks = state.pendingBooks,
             onRetry = onRetry,
@@ -858,7 +865,7 @@ private fun PendingBooksSection(
                             }
 
                             PendingBookState.Uploading -> {
-                                stringResource(R.string.capture_pending_uploading, book.progressPercent)
+                                uploadingLabel(book)
                             }
 
                             PendingBookState.Done -> {
@@ -875,7 +882,7 @@ private fun PendingBooksSection(
                 )
                 if (book.state == PendingBookState.Uploading) {
                     Spacer(Modifier.height(NostosSpacing.xSmall))
-                    UploadProgress(book.progressPercent)
+                    UploadProgress(book)
                 }
                 if (book.state == PendingBookState.Failed) {
                     NostosTextAction(
@@ -889,10 +896,18 @@ private fun PendingBooksSection(
     }
 }
 
+/** How far an upload is; once every byte is sent the server still has to store the file. */
 @Composable
-private fun UploadProgress(percent: Int) {
-    val fraction = (percent.coerceIn(0, 100)) / 100f
-    NostosProgressBar(progress = fraction)
+internal fun uploadingLabel(upload: PendingBook): String =
+    if (upload.isFinishing) {
+        stringResource(R.string.capture_pending_finishing)
+    } else {
+        stringResource(R.string.capture_pending_uploading, upload.progressPercent)
+    }
+
+@Composable
+internal fun UploadProgress(upload: PendingBook) {
+    if (upload.isFinishing) NostosProgressBar() else NostosProgressBar(progress = upload.progressPercent / 100f)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

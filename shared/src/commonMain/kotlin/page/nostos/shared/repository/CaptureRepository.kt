@@ -1,6 +1,7 @@
 package page.nostos.shared.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import page.nostos.shared.store.BookEntity
 import page.nostos.shared.store.CaptureAnnotationMetaEntity
@@ -14,6 +15,7 @@ import page.nostos.shared.store.topicMentionNames
 import page.nostos.shared.store.writeTransaction
 import page.nostos.shared.util.LocalClock
 import page.nostos.shared.util.UuidV7
+import page.nostos.shared.util.deleteFilePath
 import kotlin.random.Random
 
 /**
@@ -42,11 +44,33 @@ class CaptureRepository(
     fun observeActivePendingBooks(): Flow<List<PendingBook>> =
         captureDb.pendingBookDao().observePending().map { rows -> rows.map { it.toModel() } }
 
-    /** The replacement file upload row for [bookId], or null when none is recorded. */
+    /** Unfinished file uploads by the id their book has on this phone now. */
+    fun observeActiveUploads(): Flow<Map<String, PendingBook>> =
+        observeActivePendingBooks()
+            .map { books -> books.filter { it.hasFile }.associateBy { it.serverBookId ?: it.localId } }
+            .distinctUntilChanged()
+
+    /**
+     * The file upload of [bookId], or null when none is recorded. [bookId] is the
+     * server's id or, for a book the server has not created yet, this phone's id.
+     * An unfinished upload wins over a finished one.
+     */
     fun observeFileUpload(bookId: String): Flow<PendingBook?> =
-        captureDb.pendingBookDao().observe(bookId).map { row ->
-            row?.takeIf { it.replaceExisting && it.localId == bookId }?.toModel()
-        }
+        captureDb
+            .pendingBookDao()
+            .observeForBook(bookId)
+            .map { rows ->
+                val uploads = rows.filter { !it.fileName.isNullOrBlank() }.map { it.toModel() }
+                uploads.firstOrNull { it.isActive } ?: uploads.firstOrNull()
+            }.distinctUntilChanged()
+
+    /** The server's id for a book this phone added, or null while it waits for one. */
+    fun observeServerBookId(localId: String): Flow<String?> =
+        captureDb
+            .pendingBookDao()
+            .observe(localId)
+            .map { row -> row?.serverBookId?.takeIf { it != localId } }
+            .distinctUntilChanged()
 
     /** One pending row, or null when it is gone. */
     suspend fun pendingBook(localId: String): PendingBook? = captureDb.pendingBookDao().get(localId)?.toModel()
@@ -69,6 +93,11 @@ class CaptureRepository(
         return captureDb.writeTransaction {
             val book = mainDb.bookDao().get(bookId) ?: return@writeTransaction false
             val now = clock.nowMillis()
+            // The new file takes the place of one that did not get through.
+            for (old in captureDb.pendingBookDao().othersOf(bookId)) {
+                captureDb.pendingBookDao().delete(old.localId)
+                old.localFilePath?.let { deleteFilePath(it) }
+            }
             captureDb
                 .pendingBookDao()
                 .upsert(
@@ -113,7 +142,7 @@ class CaptureRepository(
 
     /**
      * Adds a paper book offline: one optimistic library row and a queued
-     * server creation.
+     * server creation. [editionOf] makes it another edition of that book.
      */
     suspend fun addPaperBook(
         title: String,
@@ -128,6 +157,7 @@ class CaptureRepository(
         volume: String? = null,
         narrator: String? = null,
         pageCount: Int? = null,
+        editionOf: String? = null,
     ): String =
         addLocalBook(
             title = title,
@@ -150,11 +180,13 @@ class CaptureRepository(
             contentType = null,
             totalBytes = 0,
             sha256 = null,
+            editionOf = editionOf,
         )
 
     /**
      * Adds a shared EPUB or PDF offline with its app-private staged file path.
      * The resumable upload worker sends the bytes when the phone is online.
+     * [editionOf] makes it another edition of that book.
      */
     suspend fun addSharedFileBook(
         title: String,
@@ -177,6 +209,7 @@ class CaptureRepository(
         totalBytes: Long,
         sha256: String?,
         type: BookType = sharedFileBookType(format, mediaType),
+        editionOf: String? = null,
     ): String =
         addLocalBook(
             title = title,
@@ -199,6 +232,7 @@ class CaptureRepository(
             contentType = contentType,
             totalBytes = totalBytes,
             sha256 = sha256,
+            editionOf = editionOf,
         )
 
     private suspend fun addLocalBook(
@@ -222,6 +256,7 @@ class CaptureRepository(
         contentType: String?,
         totalBytes: Long,
         sha256: String?,
+        editionOf: String?,
     ): String {
         val cleanTitle = title.trim()
         require(cleanTitle.isNotEmpty()) { "A book needs a title." }
@@ -229,13 +264,17 @@ class CaptureRepository(
         val localId = UuidV7.newId(now, random)
         val cleanAuthor = author.cleanText()
         val cleanIsbn = isbn.cleanText()
+        // A page opened before the server answered can still hold the phone's id.
+        val editionTarget =
+            editionOf.cleanText()?.let { id -> captureDb.pendingBookDao().get(id)?.serverBookId ?: id }
         mainDb.writeTransaction {
+            val workId = editionTarget?.let { mainDb.bookDao().get(it)?.workId } ?: localId
             mainDb
                 .bookDao()
                 .upsert(
                     BookEntity(
                         id = localId,
-                        workId = localId,
+                        workId = workId,
                         type = type.wire,
                         title = cleanTitle,
                         author = cleanAuthor,
@@ -245,6 +284,7 @@ class CaptureRepository(
                         language = language.cleanText(),
                         published = publishedDate.cleanText(),
                         description = description.cleanText(),
+                        narrator = narrator.cleanText(),
                         format = format,
                         hasFile = false,
                         readingStatus = ReadingStatus.Unread.wire,
@@ -295,6 +335,7 @@ class CaptureRepository(
                         state = PendingBookStates.BOOK_QUEUED,
                         createdAtMillis = now,
                         updatedAtMillis = now,
+                        editionOfBookId = editionTarget,
                     ),
                 )
         }

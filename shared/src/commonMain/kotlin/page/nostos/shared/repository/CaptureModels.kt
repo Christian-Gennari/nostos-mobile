@@ -97,6 +97,10 @@ data class PendingBook(
                 ((bytesSent * 100L) / totalBytes).toInt().coerceIn(0, 100)
             }
     val isActive: Boolean get() = state != PendingBookState.Done
+
+    /** Every byte is sent and the server is checking and storing the file. */
+    val isFinishing: Boolean
+        get() = state == PendingBookState.Uploading && totalBytes > 0L && bytesSent >= totalBytes
 }
 
 enum class PendingBookState {

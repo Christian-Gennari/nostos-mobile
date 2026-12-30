@@ -121,6 +121,8 @@ internal data class PendingBookUploadEntity(
     val error: String? = null,
     val createdAtMillis: Long,
     val updatedAtMillis: Long,
+    /** The book this one is another edition of: a server id, or a local id until that book is created. */
+    val editionOfBookId: String? = null,
 )
 
 /** The capture source of one locally created annotation, sent with its sync. */

@@ -1281,7 +1281,13 @@ class NostosApi(
             val response =
                 authenticatedPost(
                     "/mobile/v1/books/${bookId.encodeURLPathPart()}/file/uploads/${uploadId.encodeURLPathPart()}/complete",
-                ) {}
+                ) {
+                    // The server checks and stores the whole file before it answers.
+                    timeout {
+                        requestTimeoutMillis = COMPLETE_UPLOAD_TIMEOUT_MILLIS
+                        socketTimeoutMillis = COMPLETE_UPLOAD_TIMEOUT_MILLIS
+                    }
+                }
             checkStatus(response)
             readJson(response)
         }
@@ -1686,6 +1692,9 @@ class NostosApi(
 
         /** The page size the app asks for. */
         const val DEFAULT_LIBRARY_PAGE_LIMIT = 200
+
+        /** How long the server may take to check and store an uploaded file. */
+        private const val COMPLETE_UPLOAD_TIMEOUT_MILLIS = 5 * 60 * 1000L
 
         /** Features a server must list before the app can sync with it. */
         val REQUIRED_FEATURES: Set<String> =
