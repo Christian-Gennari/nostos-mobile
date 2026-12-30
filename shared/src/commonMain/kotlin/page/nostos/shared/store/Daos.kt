@@ -461,6 +461,22 @@ internal interface AnnotationDao {
     @Transaction
     @Query(
         """
+        SELECT * FROM annotations
+        WHERE deletedAtMillis IS NULL AND bookId IN (
+            SELECT :bookId
+            UNION
+            SELECT sibling.id FROM books sibling
+            JOIN books b ON b.workId = sibling.workId
+            WHERE b.id = :bookId AND b.workId != ''
+        )
+        ORDER BY createdAtMillis ASC, id ASC
+        """,
+    )
+    fun observeForWorkOf(bookId: String): Flow<List<AnnotationWithTopics>>
+
+    @Transaction
+    @Query(
+        """
         SELECT a.* FROM annotations a
         WHERE a.deletedAtMillis IS NULL AND a.id IN (
             SELECT at.annotationId FROM annotation_topics at WHERE at.topicId = :topicId

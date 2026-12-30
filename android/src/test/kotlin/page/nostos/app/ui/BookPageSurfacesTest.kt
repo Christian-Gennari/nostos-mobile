@@ -745,6 +745,49 @@ class BookPageSurfacesTest {
     }
 
     @Test
+    fun notesNameTheirEditionAndFilterByIt() {
+        val chosen = mutableListOf<String?>()
+        val own = SampleData.annotations.filter { it.bookId == SampleData.MIDDLEMARCH_ID }
+        val audio = own.first().copy(id = "audio-note", bookId = SampleData.MIDDLEMARCH_AUDIO_ID, passageTitle = "Part 3")
+        var state by mutableStateOf(state(annotations = own + audio))
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                BookScreen(
+                    state = state,
+                    onBack = {},
+                    onRetry = {},
+                    onDownload = {},
+                    onRead = {},
+                    onOpenBook = {},
+                    actions =
+                        BookPageUiActions(
+                            onShowNotesFrom = {
+                                chosen += it
+                                state = state.copy(chosenNoteEditionId = it)
+                            },
+                        ),
+                )
+            }
+        }
+        composeRule.onNodeWithText("Audiobook · Part 3").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("EPUB · Finale").assertExists()
+
+        composeRule.onNodeWithTag("book-notes-edition-filter").performScrollTo().performClick()
+        composeRule.onNodeWithTag("book-notes-edition-${SampleData.MIDDLEMARCH_AUDIO_ID}").performClick()
+        composeRule.onNodeWithText("Audiobook · Part 3").assertExists()
+        composeRule.onNodeWithText("EPUB · Finale").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("book-notes-edition-filter").performScrollTo().performClick()
+        composeRule.onNodeWithTag("book-notes-edition-all").performClick()
+        composeRule.onNodeWithText("EPUB · Finale").assertExists()
+        assertEquals(listOf(SampleData.MIDDLEMARCH_AUDIO_ID, null), chosen)
+
+        // Notes from one edition only leave nothing to filter by.
+        composeRule.runOnIdle { state = state(annotations = own) }
+        composeRule.onNodeWithTag("book-notes-edition-filter").assertDoesNotExist()
+    }
+
+    @Test
     fun notesAddEditDeleteUndoAndReusedEditor() {
         val calls = mutableListOf<String>()
         val actions =

@@ -546,14 +546,16 @@ private fun BookContent(
         remember(scrollState, coverGoneThreshold) {
             derivedStateOf { scrollState.value > coverGoneThreshold }
         }
+    val annotations = state.visibleAnnotations
+    val editionLabels = if (detail.editions.isEmpty()) emptyMap() else noteEditionLabels(detail)
     val highlightIndex =
         if (state.highlightId != null) {
-            state.annotations.indexOfFirst { it.id == state.highlightId }
+            annotations.indexOfFirst { it.id == state.highlightId }
         } else {
             -1
         }
     val highlightRequester = remember { BringIntoViewRequester() }
-    LaunchedEffect(state.loaded, state.highlightId, state.annotations.size) {
+    LaunchedEffect(state.loaded, state.highlightId, annotations.size) {
         if (state.loaded && highlightIndex >= 0) {
             withFrameNanos { }
             highlightRequester.bringIntoView()
@@ -612,11 +614,20 @@ private fun BookContent(
                 actions = actions,
             )
             NotesHeading(
-                count = state.annotations.size,
+                count = annotations.size,
                 onAddNote = actions.onAddNote,
                 onAddPhotoQuote = actions.onAddPhotoQuote,
             )
-            if (state.annotations.isEmpty()) {
+            if (state.noteEditions.isNotEmpty()) {
+                NoteEditionFilter(
+                    editions = state.noteEditions,
+                    selectedId = state.noteEditionId,
+                    currentBookId = detail.book.id,
+                    labels = editionLabels,
+                    onSelect = actions.onShowNotesFrom,
+                )
+            }
+            if (annotations.isEmpty()) {
                 Text(
                     text = stringResource(R.string.book_no_notes),
                     modifier = Modifier.padding(bottom = NostosSpacing.small),
@@ -624,9 +635,10 @@ private fun BookContent(
                     color = NostosTheme.colors.muted,
                 )
             }
-            state.annotations.forEachIndexed { index, annotation ->
+            annotations.forEachIndexed { index, annotation ->
                 BookAnnotationItem(
                     annotation = annotation,
+                    editionLabel = editionLabels[annotation.bookId],
                     topicNames = annotation.topicIds.mapNotNull { state.topicNames[it] },
                     topicIdsByName = state.topicIdsByName,
                     highlighted = annotation.id == state.highlightId,
@@ -635,7 +647,7 @@ private fun BookContent(
                     onRepin = { onRepin(annotation) },
                     onEdit = { actions.onEditNote(annotation.id) },
                     onDelete = { actions.onDeleteNote(annotation.id) },
-                    isLast = index == state.annotations.lastIndex,
+                    isLast = index == annotations.lastIndex,
                     modifier =
                         if (annotation.id == state.highlightId) {
                             Modifier.bringIntoViewRequester(highlightRequester)
@@ -1433,10 +1445,64 @@ private fun NotesHeading(
     }
 }
 
+/** Whose notes are shown: every edition's, or one edition's. */
+@Composable
+private fun NoteEditionFilter(
+    editions: List<NoteEdition>,
+    selectedId: String?,
+    currentBookId: String,
+    labels: Map<String, String>,
+    onSelect: (String?) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val all = stringResource(R.string.book_notes_all_editions)
+    val selected = selectedId?.let { labels[it] } ?: all
+    val description = stringResource(R.string.book_notes_edition_filter, selected)
+    Box(modifier = Modifier.padding(bottom = NostosSpacing.small)) {
+        NostosCompactButton(
+            text = selected,
+            onClick = { open = true },
+            style = NostosButtonStyle.Outline,
+            trailingIcon = painterResource(R.drawable.ic_caret_down),
+            contentDescription = description,
+            modifier = Modifier.testTag("book-notes-edition-filter"),
+        )
+        NostosMenu(expanded = open, onDismissRequest = { open = false }) {
+            NostosMenuItem(
+                text = all,
+                selected = selectedId == null,
+                onClick = {
+                    open = false
+                    onSelect(null)
+                },
+                modifier = Modifier.testTag("book-notes-edition-all"),
+            )
+            editions.forEach { edition ->
+                NostosMenuItem(
+                    text = stringResource(R.string.book_meta_join, labels[edition.id].orEmpty(), edition.count.toString()),
+                    hint =
+                        if (edition.id == currentBookId) {
+                            stringResource(R.string.book_edition_rating_this)
+                        } else {
+                            null
+                        },
+                    selected = selectedId == edition.id,
+                    onClick = {
+                        open = false
+                        onSelect(edition.id)
+                    },
+                    modifier = Modifier.testTag("book-notes-edition-${edition.id}"),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookAnnotationItem(
     annotation: Annotation,
+    editionLabel: String?,
     topicNames: List<String>,
     topicIdsByName: Map<String, String>,
     highlighted: Boolean,
@@ -1537,9 +1603,16 @@ private fun BookAnnotationItem(
                     )
                 }
             }
+            val passage = annotation.passageTitle?.takeIf { it.isNotBlank() }
+            val source =
+                if (editionLabel != null && passage != null) {
+                    stringResource(R.string.book_meta_join, editionLabel, passage)
+                } else {
+                    editionLabel ?: passage
+                }
             val hasMeta =
                 visibleTopicNames.isNotEmpty() ||
-                    !annotation.passageTitle.isNullOrBlank() ||
+                    source != null ||
                     annotation.placedState == PlacedState.NotPlaced
             if (hasMeta) {
                 FlowRow(
@@ -1554,9 +1627,9 @@ private fun BookAnnotationItem(
                             onClick = topicIdsByName[topicNameKey(name)]?.let { id -> { onOpenTopic(id) } },
                         )
                     }
-                    annotation.passageTitle?.takeIf { it.isNotBlank() }?.let { passage ->
+                    source?.let { place ->
                         Text(
-                            text = passage,
+                            text = place,
                             style = NostosType.detailMuted,
                             color = colors.lightText,
                         )

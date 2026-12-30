@@ -1760,6 +1760,7 @@ private fun BookDestination(
             onRetryReplaceFile = viewModel::retryReplaceFile,
             onDismissLocalError = viewModel::dismissLocalError,
             onDismissFailure = viewModel::dismissFailure,
+            onShowNotesFrom = viewModel::showNotesFrom,
             onEditNote = viewModel::editNote,
             onNoteTextChange = viewModel::updateNoteEditText,
             onNoteColourChange = viewModel::updateNoteEditColour,
@@ -1821,18 +1822,25 @@ private fun BookDestination(
                 container.clipPlayerController.play(annotation.bookId, annotation)
             },
             onRepin = { annotation ->
-                val book = state.detail?.book
-                if (book != null && ReaderLauncher.isSupportedFormat(book.format)) {
+                // The note opens in the edition it was made in, which may not be the one on screen.
+                val detail = state.detail
+                val format =
+                    if (annotation.bookId == detail?.book?.id) {
+                        detail.book.format
+                    } else {
+                        detail?.editions?.firstOrNull { it.id == annotation.bookId }?.format
+                    }
+                if (ReaderLauncher.isSupportedFormat(format)) {
                     ReaderLauncher.open(
                         context,
-                        book.id,
+                        annotation.bookId,
                         annotation.id,
-                        format = book.format,
+                        format = format,
                         openIntent = ReaderOpenIntent.LOOKUP,
                     )
-                } else if (book != null) {
+                } else if (detail != null) {
                     navController.navigate(
-                        PlayerRoute(bookId = book.id, openIntent = ReaderOpenIntent.LOOKUP.wire),
+                        PlayerRoute(bookId = annotation.bookId, openIntent = ReaderOpenIntent.LOOKUP.wire),
                     )
                 }
             },

@@ -226,6 +226,8 @@
     <string name="book_no_notes">Markera en text eller skriv en anteckning när du läser. Den visas här.</string>
     <string name="book_note_not_placed">Inte placerad i boken</string>
     <string name="book_notes_heading">Markeringar och anteckningar</string>
+    <string name="book_notes_all_editions">Alla utgåvor</string>
+    <string name="book_notes_edition_filter">Visa anteckningar från: %1$s</string>
     <string name="book_not_on_this_phone">Finns inte i telefonen än</string>
     <string name="book_other_editions">Andra utgåvor</string>
     <string name="book_rating_value">%1$d av 5</string>

@@ -351,7 +351,7 @@ class AppViewModelFactory(
                         bookId = route.bookId,
                         highlightId = route.highlightId,
                         observeBookDetail = { bookId -> container.libraryRepository.observeBookDetail(bookId) },
-                        observeAnnotations = { bookId -> container.annotationRepository.observeForBook(bookId) },
+                        observeAnnotations = { bookId -> container.annotationRepository.observeForWorkOf(bookId) },
                         observeTopics = { container.topicRepository.observeAll() },
                         onDownload = { container.requestBookDownload(route.bookId) },
                         onPauseDownload = { container.pauseDownload(route.bookId) },

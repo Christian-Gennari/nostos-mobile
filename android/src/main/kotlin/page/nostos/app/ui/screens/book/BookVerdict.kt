@@ -69,6 +69,49 @@ internal fun editionFormatLabel(
         }
     }
 
+/** What tells editions apart in the notes: their format, then edition, narrator or a number. */
+@Composable
+internal fun noteEditionLabels(detail: BookDetail): Map<String, String> {
+    val book = detail.book
+    val editions =
+        listOf(LabelFacts(book.id, book.type, book.format, book.edition, book.narrator)) +
+            detail.editions.map { LabelFacts(it.id, it.type, it.format, it.edition, it.narrator) }
+    val formats = editions.map { editionFormatLabel(it.type, it.format) }
+    val details =
+        editions.map { facts ->
+            listOf(facts.edition, facts.narrator).firstNotNullOfOrNull { it?.trim()?.takeIf(String::isNotEmpty) }
+        }
+    val named = formats.zip(details)
+    val copies = mutableMapOf<String, Int>()
+    return editions.indices.associate { index ->
+        val (format, extra) = named[index]
+        editions[index].id to
+            when {
+                formats.count { it == format } == 1 -> {
+                    format
+                }
+
+                extra != null && named.count { it == named[index] } == 1 -> {
+                    stringResource(R.string.book_edition_label_detail, format, extra)
+                }
+
+                else -> {
+                    val copy = (copies[format] ?: 0) + 1
+                    copies[format] = copy
+                    stringResource(R.string.book_edition_label_copy, format, copy)
+                }
+            }
+    }
+}
+
+private data class LabelFacts(
+    val id: String,
+    val type: BookType,
+    val format: String?,
+    val edition: String?,
+    val narrator: String?,
+)
+
 @Composable
 internal fun BookStarRating(
     rating: Int,

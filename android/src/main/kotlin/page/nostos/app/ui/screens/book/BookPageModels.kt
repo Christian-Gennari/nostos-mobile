@@ -1,5 +1,7 @@
 package page.nostos.app.ui.screens.book
 
+import page.nostos.shared.repository.Annotation
+import page.nostos.shared.repository.BookDetail
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.LibraryWriteFailure
 import page.nostos.shared.repository.ReadingStatus
@@ -14,6 +16,26 @@ fun allBookFeatures(): Set<String> =
         ServerFeatures.COLLECTIONS_WRITE,
         ServerFeatures.EDITIONS_WRITE,
     )
+
+/** One edition with notes, and how many it has. */
+data class NoteEdition(
+    val id: String,
+    val count: Int,
+)
+
+/** The editions [annotations] come from, the open one first; empty for fewer than two. */
+internal fun noteEditionsOf(
+    detail: BookDetail?,
+    annotations: List<Annotation>,
+): List<NoteEdition> {
+    if (detail == null) return emptyList()
+    val counts = annotations.groupingBy { it.bookId }.eachCount()
+    val ids = (listOf(detail.book.id) + detail.editions.map { it.id }).distinct()
+    return ids
+        .mapNotNull { id -> counts[id]?.let { count -> NoteEdition(id, count) } }
+        .takeIf { it.size > 1 }
+        .orEmpty()
+}
 
 /** The "Finish the other editions too?" question and the ids it would finish. */
 data class FinishEditionsPrompt(
@@ -114,6 +136,7 @@ class BookPageUiActions(
     val onRetryReplaceFile: () -> Unit = {},
     val onDismissLocalError: () -> Unit = {},
     val onDismissFailure: (LibraryWriteFailure) -> Unit = {},
+    val onShowNotesFrom: (String?) -> Unit = {},
     val onEditNote: (String) -> Unit = {},
     val onNoteTextChange: (String) -> Unit = {},
     val onNoteColourChange: (String) -> Unit = {},

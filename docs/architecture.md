@@ -67,7 +67,10 @@ asks for it.
    explicit finished date applies after the status. Rating, favourite and
    review are the work's: a local edit writes every local edition with the
    same work id, and a pending edit wins over the library snapshot until the
-   server confirms it.
+   server confirms it. A note belongs to the edition it was made in, but the
+   book page shows the notes of every edition with the same work id, as the
+   web does, with a filter for one edition. Readers and the player show only
+   their own edition's notes, because a place exists in one file.
 7. **Library writes are optimistic and safe to reject.** Books, covers and
    collections are written to Room with an outbox row in one transaction, and
    repeated edits merge into one pending patch. A network error keeps the row;

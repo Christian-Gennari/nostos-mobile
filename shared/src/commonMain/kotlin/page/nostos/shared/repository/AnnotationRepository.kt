@@ -74,6 +74,13 @@ class AnnotationRepository(
             .observeForBook(bookId, limit.coerceIn(1, 500), offset.coerceAtLeast(0))
             .map { rows -> rows.map { it.toAnnotation() } }
 
+    /** Annotations of a book and every other edition of its work, creation order. */
+    fun observeForWorkOf(bookId: String): Flow<List<Annotation>> =
+        db
+            .annotationDao()
+            .observeForWorkOf(bookId)
+            .map { rows -> rows.map { it.toAnnotation() } }
+
     /** Annotations linked to one topic, creation order. */
     fun observeForTopic(
         topicId: String,
