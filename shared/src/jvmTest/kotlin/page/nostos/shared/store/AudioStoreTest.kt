@@ -427,7 +427,22 @@ class AudioStoreTest {
         assertEquals(40.0, AudioPlaybackMath.chapterEndSeconds(chapters, 0, 100.0))
         assertEquals(80.0, AudioPlaybackMath.chapterEndSeconds(chapters, 1, 100.0))
 
-        assertEquals(1.0f, AudioPlaybackMath.clampSpeed(1.1f))
+        assertEquals(1.15f, AudioPlaybackMath.clampSpeed(1.15f))
+        assertEquals(1.15f, AudioPlaybackMath.clampSpeed(1.16f))
+        assertEquals(1.0f, AudioPlaybackMath.clampSpeed(Float.NaN))
+        assertEquals(1.15f, AudioPlaybackMath.nudgeSpeed(1.1f, 1))
+        assertEquals(1.1f, AudioPlaybackMath.nudgeSpeed(1.15f, -1))
+        assertEquals(3.0f, AudioPlaybackMath.nudgeSpeed(3.0f, 1))
+        assertEquals(0.5f, AudioPlaybackMath.nudgeSpeed(0.5f, -1))
+        var walked = 0.5f
+        val labels = mutableListOf<String>()
+        while (walked < 3.0f) {
+            labels += AudioPlaybackMath.formatSpeed(walked)
+            walked = AudioPlaybackMath.nudgeSpeed(walked, 1)
+        }
+        assertEquals(50, labels.toSet().size)
+        assertTrue(labels.all { it.length <= 4 }, labels.toString())
+        assertTrue("1.15" in labels)
         assertEquals(3.0f, AudioPlaybackMath.clampSpeed(9f))
         assertEquals(0.5f, AudioPlaybackMath.clampSpeed(0.1f))
         assertEquals(0.0, AudioPlaybackMath.smartRewindSeconds(5_000))

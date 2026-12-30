@@ -581,6 +581,7 @@
     <string name="reader_close">Stäng</string>
 
     <!-- Nedladdningar och lagring -->
+    <string name="settings_section_listening">Lyssning</string>
     <string name="settings_section_storage">Nedladdningar</string>
     <string name="settings_downloads_and_storage">Nedladdningar och lagring</string>
     <string name="downloads_title">Nedladdningar och lagring</string>
@@ -776,7 +777,8 @@
     <string name="player_next_chapter">Nästa kapitel</string>
     <string name="player_speed_title">Uppspelningshastighet</string>
     <string name="player_speed_option">%1$s×</string>
-    <string name="player_skip_settings">Hoppa-knappar</string>
+    <string name="player_speed_slower">Långsammare</string>
+    <string name="player_speed_faster">Snabbare</string>
     <string name="player_skip_backward_setting">Hoppa bakåt</string>
     <string name="player_skip_forward_setting">Hoppa framåt</string>
     <plurals name="player_skip_seconds_option">

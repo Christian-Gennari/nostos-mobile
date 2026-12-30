@@ -253,6 +253,17 @@ object NostosType {
             fontFeatureSettings = "tnum",
         )
 
+    /** The current playback speed between its slower and faster buttons. */
+    val speedReadout: TextStyle =
+        TextStyle(
+            fontFamily = HankenGroteskFontFamily,
+            fontWeight = FontWeight.Medium,
+            fontSize = 36.sp,
+            lineHeight = 44.sp,
+            letterSpacing = (-0.01).em,
+            fontFeatureSettings = "tnum",
+        )
+
     /** Compact numeric interval inside the rewind and forward skip arrows. */
     val playerSkipBadge: TextStyle =
         TextStyle(

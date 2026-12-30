@@ -221,6 +221,8 @@ object NostosSizes {
     val playerPillHeight = 36.dp
     val playerPillPaddingHorizontal = 14.dp
     val playerSheetListMaxHeight = 480.dp
+    val speedReadoutWidth = 136.dp
+    const val SPEED_PRESETS_PER_LARGE_ROW = 3
     val playerSliderHeight = 48.dp
     val playerSliderTrackHeight = progressTrack
     val playerSliderThumbSize = rangeThumb

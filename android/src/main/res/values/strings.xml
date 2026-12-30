@@ -581,6 +581,7 @@
     <string name="reader_close">Close</string>
 
     <!-- Downloads and storage -->
+    <string name="settings_section_listening">Listening</string>
     <string name="settings_section_storage">Downloads</string>
     <string name="settings_downloads_and_storage">Downloads and storage</string>
     <string name="downloads_title">Downloads and storage</string>
@@ -776,7 +777,8 @@
     <string name="player_next_chapter">Next chapter</string>
     <string name="player_speed_title">Playback speed</string>
     <string name="player_speed_option">%1$s×</string>
-    <string name="player_skip_settings">Skip buttons</string>
+    <string name="player_speed_slower">Slower</string>
+    <string name="player_speed_faster">Faster</string>
     <string name="player_skip_backward_setting">Skip backward</string>
     <string name="player_skip_forward_setting">Skip forward</string>
     <plurals name="player_skip_seconds_option">

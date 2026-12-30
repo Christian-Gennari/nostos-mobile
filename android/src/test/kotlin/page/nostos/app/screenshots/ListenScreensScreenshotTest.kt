@@ -16,11 +16,13 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import page.nostos.app.player.AudioPlayerScreen
 import page.nostos.app.player.AudioPlayerUiState
 import page.nostos.app.player.MiniPlayerBar
+import page.nostos.app.player.PlaybackSpeedSheet
 import page.nostos.app.player.PlayerUiState
 import page.nostos.app.testing.SampleData
 import page.nostos.app.testing.TestScreenshotSurface
@@ -143,8 +145,6 @@ class ListenScreensScreenshotTest {
                         onNextChapter = {},
                         onChapterSelect = {},
                         onSpeedSelect = {},
-                        onSkipBackwardSecondsSelect = {},
-                        onSkipForwardSecondsSelect = {},
                         onSleepTimerSelect = {},
                         onSleepAtChapterEnd = {},
                         onPlayClip = {},
@@ -257,8 +257,6 @@ class ListenScreensScreenshotTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -294,8 +292,6 @@ class ListenScreensScreenshotTest {
                     onNextChapter = {},
                     onChapterSelect = {},
                     onSpeedSelect = {},
-                    onSkipBackwardSecondsSelect = {},
-                    onSkipForwardSecondsSelect = {},
                     onSleepTimerSelect = {},
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
@@ -307,5 +303,48 @@ class ListenScreensScreenshotTest {
         composeRule.onNodeWithTag("player-read-book").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-200-light.png")
+    }
+
+    private fun showSpeedSheet(speed: Float) {
+        composeRule.setContent {
+            TestScreenshotSurface(themeMode = theme) {
+                PlaybackSpeedSheet(speed = speed, onSpeedSelect = {}, onDismiss = {})
+            }
+        }
+    }
+
+    private fun captureSpeedSheet(
+        name: String,
+        themeMode: ThemeMode,
+    ) {
+        composeRule.runOnIdle { theme = themeMode }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("playback-speed-sheet").captureRoboImage("screenshots/$name")
+    }
+
+    @Test
+    fun capturePlaybackSpeedSheet() {
+        showSpeedSheet(speed = 1.15f)
+        captureSpeedSheet("player-speed-sheet-light.png", ThemeMode.Light)
+        captureSpeedSheet("player-speed-sheet-dark.png", ThemeMode.Dark)
+    }
+
+    @Test
+    fun capturePlaybackSpeedSheetLargeText() {
+        // The sheet is its own window, so it takes the text size from the system.
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            showSpeedSheet(speed = 1.25f)
+            captureSpeedSheet("player-speed-sheet-200-light.png", ThemeMode.Light)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "sv-w320dp-h640dp-mdpi")
+    fun capturePlaybackSpeedSheetSmallSwedish() {
+        showSpeedSheet(speed = 1.25f)
+        captureSpeedSheet("player-speed-sheet-sv-320-dark.png", ThemeMode.Dark)
     }
 }

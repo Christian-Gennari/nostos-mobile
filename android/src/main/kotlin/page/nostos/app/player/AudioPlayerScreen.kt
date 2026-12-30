@@ -46,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -112,18 +111,6 @@ import page.nostos.shared.repository.Topic
 import page.nostos.shared.repository.formatAudioSeconds
 import page.nostos.shared.repository.parseAudioSeconds
 import page.nostos.shared.repository.parseClockDurationSeconds
-import java.text.DecimalFormatSymbols
-
-/** Formats a playback speed with the reader's decimal separator, for example `1,25` in Swedish. */
-@Composable
-private fun localizedSpeed(speed: Float): String {
-    val locale = LocalConfiguration.current.locales[0]
-    val separator = DecimalFormatSymbols.getInstance(locale).decimalSeparator
-    return AudioPlaybackMath.formatSpeed(speed).replace('.', separator)
-}
-
-private val SPEED_OPTIONS: List<Float> =
-    listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 2.75f, 3.0f)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,8 +126,6 @@ fun AudioPlayerScreen(
     onNextChapter: () -> Unit,
     onChapterSelect: (Int) -> Unit,
     onSpeedSelect: (Float) -> Unit,
-    onSkipBackwardSecondsSelect: (Int) -> Unit,
-    onSkipForwardSecondsSelect: (Int) -> Unit,
     onSleepTimerSelect: (Int?) -> Unit,
     onSleepAtChapterEnd: () -> Unit,
     onPlayClip: (Annotation) -> Unit,
@@ -445,12 +430,10 @@ fun AudioPlayerScreen(
     }
 
     if (showSpeedSheet) {
-        SpeedSheet(
-            player = player,
-            onDismiss = { showSpeedSheet = false },
+        PlaybackSpeedSheet(
+            speed = state.player.playbackRate,
             onSpeedSelect = onSpeedSelect,
-            onSkipBackwardSelect = onSkipBackwardSecondsSelect,
-            onSkipForwardSelect = onSkipForwardSecondsSelect,
+            onDismiss = { showSpeedSheet = false },
         )
     }
     if (showSleepSheet) {
@@ -1104,96 +1087,6 @@ private fun AudioReadBookSheet(
                     modifier = Modifier.testTag("player-switch-ebook"),
                 )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun SpeedSheet(
-    player: PlayerUiState,
-    onDismiss: () -> Unit,
-    onSpeedSelect: (Float) -> Unit,
-    onSkipBackwardSelect: (Int) -> Unit,
-    onSkipForwardSelect: (Int) -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val haptics = rememberNostosHaptics()
-    NostosSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = NostosSpacing.screen)
-                    .padding(bottom = NostosSpacing.xScreen),
-        ) {
-            ReaderSheetHeader(
-                title = stringResource(R.string.player_speed_title),
-                onClose = onDismiss,
-            )
-            Spacer(Modifier.height(NostosSpacing.small))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            ) {
-                SPEED_OPTIONS.forEach { speed ->
-                    val selected = kotlin.math.abs(player.playbackRate - speed) < 0.001f
-                    NostosChip(
-                        label = stringResource(R.string.player_speed_option, localizedSpeed(speed)),
-                        selected = selected,
-                        onClick = {
-                            haptics.tapSelection()
-                            onSpeedSelect(speed)
-                        },
-                    )
-                }
-            }
-            SectionHeading(text = stringResource(R.string.player_skip_settings))
-            Text(
-                text = stringResource(R.string.player_skip_backward_setting),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
-            )
-            Spacer(Modifier.height(NostosSpacing.xSmall))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            ) {
-                AudioDefaults.SKIP_OPTIONS_SECONDS.forEach { seconds ->
-                    NostosChip(
-                        label = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
-                        selected = player.skipBackwardSeconds == seconds,
-                        onClick = {
-                            haptics.tapSelection()
-                            onSkipBackwardSelect(seconds)
-                        },
-                    )
-                }
-            }
-            Spacer(Modifier.height(NostosSpacing.medium))
-            Text(
-                text = stringResource(R.string.player_skip_forward_setting),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.muted,
-            )
-            Spacer(Modifier.height(NostosSpacing.xSmall))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-            ) {
-                AudioDefaults.SKIP_OPTIONS_SECONDS.forEach { seconds ->
-                    NostosChip(
-                        label = pluralStringResource(R.plurals.player_skip_seconds_option, seconds, seconds),
-                        selected = player.skipForwardSeconds == seconds,
-                        onClick = {
-                            haptics.tapSelection()
-                            onSkipForwardSelect(seconds)
-                        },
-                    )
-                }
-            }
-            Spacer(Modifier.height(NostosSpacing.medium))
         }
     }
 }

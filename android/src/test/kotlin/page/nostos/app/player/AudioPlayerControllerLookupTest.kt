@@ -54,12 +54,24 @@ class AudioPlayerControllerLookupTest {
     }
 
     private class FakePlaybackPreferences : PlaybackPreferencesStore {
-        override fun speedFor(bookId: String): Float? = null
+        val speeds = mutableMapOf<String, Float>()
+
+        override fun speedFor(bookId: String): Float? = speeds[bookId]
 
         override fun setSpeed(
             bookId: String,
             speed: Float,
-        ) = Unit
+        ) {
+            speeds[bookId] = speed
+        }
+
+        var lastChosen: Float? = null
+
+        override fun lastChosenSpeed(): Float? = lastChosen
+
+        override fun setLastChosenSpeed(speed: Float) {
+            lastChosen = speed
+        }
 
         override val skipBackwardSeconds = MutableStateFlow(30)
         override val skipForwardSeconds = MutableStateFlow(30)
@@ -285,6 +297,7 @@ class AudioPlayerControllerLookupTest {
         bookId: String = BOOK_ID,
         seedSavedProgress: Boolean = true,
         bookReadingStatus: String = "reading",
+        preferences: FakePlaybackPreferences = FakePlaybackPreferences(),
     ): Harness {
         val database = openNostosDatabase(context, dbName, AndroidSQLiteDriver()).also { db = it }
         seedBook(database, bookId, bookReadingStatus)
@@ -300,7 +313,7 @@ class AudioPlayerControllerLookupTest {
                 library = LibraryRepository(database),
                 audio = AudioRepository(database, LocalClock { 1_700_000_000_000L }),
                 progress = progress,
-                preferences = FakePlaybackPreferences(),
+                preferences = preferences,
                 tokenProvider = { "token" },
                 originProvider = { "https://nostos.test" },
                 okHttpClient = OkHttpClient(),
@@ -353,6 +366,48 @@ class AudioPlayerControllerLookupTest {
             assertEquals("audio:120", saved.locator)
             assertEquals(120.0, saved.positionSeconds ?: 0.0, 0.001)
             assertEquals("stop during lookup queues no PROGRESS outbox row", 0L, progressOutboxCount(h.db, BOOK_ID))
+        }
+
+    @Test
+    fun theSyncedSpeedWinsOverAnOlderOneOnThisPhone() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val preferences = FakePlaybackPreferences().apply { speeds[BOOK_ID] = 1.25f }
+            val h = createHarness(backgroundScope, preferences = preferences)
+            h.progress.saveAudio(BOOK_ID, 120.0, 1000.0, playbackRate = 1.15f.toDouble())
+            assertEquals(1.15, h.progress.get(BOOK_ID)?.playbackRate)
+
+            h.controller.openBook(BOOK_ID, null, LookupIntent.Continue)
+            awaitLoaded(h.controller)
+            assertEquals(1.15f, h.controller.state.value.playbackRate)
+        }
+
+    @Test
+    fun aBookWithoutItsOwnSpeedOpensAtTheLastChosenOne() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val preferences = FakePlaybackPreferences().apply { lastChosen = 1.15f }
+            val h = createHarness(backgroundScope, preferences = preferences)
+            h.controller.openBook(BOOK_ID, null, LookupIntent.Continue)
+            awaitLoaded(h.controller)
+            assertEquals(1.15f, h.controller.state.value.playbackRate)
+
+            h.controller.setSpeed(1.3f)
+            assertEquals(1.3f, preferences.lastChosen)
+            assertEquals(1.3f, preferences.speedFor(BOOK_ID))
+        }
+
+    @Test
+    fun aSkipLengthChosenInSettingsReachesTheOpenPlayer() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val preferences = FakePlaybackPreferences()
+            val h = createHarness(backgroundScope, preferences = preferences)
+            h.controller.openBook(BOOK_ID, null, LookupIntent.Continue)
+            awaitLoaded(h.controller)
+
+            preferences.setSkipBackwardSeconds(10)
+            preferences.setSkipForwardSeconds(45)
+            runCurrent()
+            assertEquals(10, h.controller.state.value.skipBackwardSeconds)
+            assertEquals(45, h.controller.state.value.skipForwardSeconds)
         }
 
     @Test

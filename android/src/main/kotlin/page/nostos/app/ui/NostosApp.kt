@@ -1188,8 +1188,6 @@ private fun AppNavHost(
                                     onNextChapter = viewModel::nextChapter,
                                     onChapterSelect = viewModel::selectChapter,
                                     onSpeedSelect = viewModel::setSpeed,
-                                    onSkipBackwardSecondsSelect = viewModel::setSkipBackwardSeconds,
-                                    onSkipForwardSecondsSelect = viewModel::setSkipForwardSeconds,
                                     onSleepTimerSelect = viewModel::setSleepTimer,
                                     onSleepAtChapterEnd = viewModel::setSleepAtChapterEnd,
                                     onPlayClip = { annotation ->
@@ -1552,6 +1550,8 @@ private fun AppNavHost(
                                     onUnpairAnyway = viewModel::unpairAnywayClicked,
                                     onOpenDownloads = { navController.navigate(DownloadsRoute) },
                                     onWifiOnlyChange = viewModel::setWifiOnlyDownloads,
+                                    onSkipBackwardSecondsSelect = viewModel::setSkipBackwardSeconds,
+                                    onSkipForwardSecondsSelect = viewModel::setSkipForwardSeconds,
                                     onLanguageSelect = { language ->
                                         val changed = state.language != language
                                         viewModel.selectLanguage(language)
