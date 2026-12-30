@@ -128,7 +128,11 @@ private fun SpeedPresets(
     onSelect: (Float) -> Unit,
 ) {
     val presets = AudioDefaults.SPEED_PRESETS
-    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val windowWidth =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width
+                .toDp()
+        }
     val narrow = windowWidth < NostosSizes.minThreeColumnWidth
     val perRow =
         if (narrow || LocalDensity.current.fontScale >= NostosSizes.LARGE_TEXT_SCALE) {

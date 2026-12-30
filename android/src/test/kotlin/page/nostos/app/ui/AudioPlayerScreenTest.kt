@@ -646,8 +646,6 @@ class AudioPlayerScreenTest {
                 onNextChapter = {},
                 onChapterSelect = {},
                 onSpeedSelect = {},
-                onSkipBackwardSecondsSelect = {},
-                onSkipForwardSecondsSelect = {},
                 onSleepTimerSelect = {},
                 onSleepAtChapterEnd = {},
                 onPlayClip = {},
