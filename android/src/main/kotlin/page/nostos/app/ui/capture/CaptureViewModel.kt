@@ -124,7 +124,7 @@ internal fun List<BookSummary>.withEdition(edition: Book?): List<BookSummary> =
             } else {
                 book
             }
-        }
+        }.distinctBy { it.id }
     }
 
 class CaptureViewModel(
