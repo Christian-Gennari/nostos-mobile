@@ -17,6 +17,7 @@ import page.nostos.app.data.BookFileMetadata
 import page.nostos.app.data.IsbnMetadata
 import page.nostos.app.data.OcrEngine
 import page.nostos.app.data.StagedSharedFile
+import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.CaptureSources
 import page.nostos.shared.repository.OcrLine
@@ -108,6 +109,23 @@ data class CaptureUiState(
     /** The form adds one more edition of a book, so it shows nothing else. */
     val forEdition: Boolean = false,
 )
+
+/**
+ * The library lists one edition of each work. The one the reader came from
+ * takes its place, so a paper copy is not hidden behind its ebook.
+ */
+internal fun List<BookSummary>.withEdition(edition: Book?): List<BookSummary> =
+    if (edition == null || any { it.id == edition.id }) {
+        this
+    } else {
+        map { book ->
+            if (book.workId == edition.workId) {
+                book.copy(id = edition.id, type = edition.type, title = edition.title, author = edition.author)
+            } else {
+                book
+            }
+        }
+    }
 
 class CaptureViewModel(
     observeBooks: () -> Flow<List<BookSummary>>,

@@ -20,6 +20,7 @@ import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.AddFileBookViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
 import page.nostos.app.ui.capture.PageCaptureController
+import page.nostos.app.ui.capture.withEdition
 import page.nostos.app.ui.discover.DiscoverBookViewModel
 import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
@@ -586,7 +587,14 @@ class AppViewModelFactory(
 
                 modelClass.isAssignableFrom(CaptureViewModel::class.java) -> {
                     CaptureViewModel(
-                        observeBooks = { container.libraryRepository.observeLibrary() },
+                        observeBooks = {
+                            val library = container.libraryRepository.observeLibrary()
+                            captureInitialBookId?.let { bookId ->
+                                combine(library, container.libraryRepository.observeBookDetail(bookId)) { books, detail ->
+                                    books.withEdition(detail?.book)
+                                }
+                            } ?: library
+                        },
                         observeTopics = { container.topicRepository.observeAll() },
                         observePendingBooks = { container.captureRepository.observePendingBooks() },
                         saveQuickNote = { bookId, note, quote, page, source ->

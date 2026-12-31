@@ -379,6 +379,20 @@ class PageCaptureTest {
         }
 
     @Test
+    fun theEditionTheReaderCameFromStandsForItsWork() {
+        val listed = SampleData.summaries.first()
+        val same = SampleData.bookFor(listed.id)!!
+        val paper = same.copy(id = "paper", workId = listed.workId, title = "The paper copy")
+        val books = SampleData.summaries.withEdition(paper)
+        assertEquals(SampleData.summaries.size, books.size)
+        assertEquals("paper", books.first().id)
+        assertEquals("The paper copy", books.first().title)
+        assertEquals(SampleData.summaries.drop(1), books.drop(1))
+        assertEquals(SampleData.summaries, SampleData.summaries.withEdition(same))
+        assertEquals(SampleData.summaries, SampleData.summaries.withEdition(null))
+    }
+
+    @Test
     fun aClearedPhotoDoesNotComeBack(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val viewModel = Fixture().viewModel()
