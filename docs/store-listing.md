@@ -146,12 +146,20 @@ the Play Console privacy policy URL. Effective 23 December 2026.
 > **Camera and photo quotes.** The app asks for camera permission only when
 > you choose a photo quote or an ISBN barcode scan. A photo quote image is
 > decoded and read on your phone with the bundled Tesseract text-recognition
-> models. A temporary image stays in the app's private cache and the image is
-> never uploaded. Only the quote text you choose to save is stored and synced
-> as a note. Barcode scanning uses CameraX and ZXing on the phone; camera
+> models. A temporary image stays in the app's private cache. If you select the
+> quote yourself, only the text you choose to save is synced, as a note. If you
+> instead tell Nostos what to keep, the text of the page and your words go to
+> your Nostos server and the AI service it uses, which find the passage. The
+> image itself is sent there only if you allowed that and no ebook in your
+> library holds the page. Nostos does not store it. The choice is off at first
+> and stays under **Settings → Read page photos with AI**. Barcode scanning uses CameraX and ZXing on the phone; camera
 > frames are not stored or uploaded. The ISBN is used locally and, if you scan
-> or look it up, sent to Open Library as described above. The app does not use
-> the microphone.
+> or look it up, sent to Open Library as described above.
+>
+> **Microphone.** The app asks for microphone permission only when you tap the
+> microphone in Ask Nostos or **Speak** for a photographed page. The recording
+> goes to your Nostos server to be written out as text, and is deleted from the
+> phone.
 >
 > **No ads, analytics or trackers.** The app has no advertising, no analytics,
 > no telemetry, no crash-reporting SDK, no Google Play Services, no Firebase
@@ -200,13 +208,14 @@ because Google changes the labels regularly.
 | Personal info | User IDs | Yes | No | Required | App functionality | Opaque account id from `/mobile/v1/account` when the server supports accounts; stored locally and used for sync. |
 | Personal info | Other info | Yes | No | Required | App functionality | User-chosen phone name/device label sent to the chosen server for device pairing. |
 | Files and docs | Files and docs | Yes | No | Optional | App functionality | EPUB/PDF files the user explicitly shares to Nostos and book files uploaded to the chosen server. Downloaded book files are received from the server. |
+| Photos and videos | Photos | Yes | No | Optional | App functionality | Off by default. One photographed book page, sent to the chosen server and its AI service only when the user allowed it and no ebook holds the page. Not stored. Otherwise photos are processed on-device. |
+| Audio files | Voice or sound recordings | Yes | No | Optional | App functionality | Spoken words for Ask Nostos or a photographed page, sent to the chosen server to be transcribed. |
 | App activity | Other user-generated content | Yes | No | Required | App functionality | Highlights, notes, topics, photo quote text, To read list entries and collection membership synced with the chosen server. |
 | App activity | Other actions | Yes | No | Required | App functionality | Reading/listening positions, library sync state and download state synced with the chosen server. |
 | Device or other IDs | Device or other IDs | Yes | No | Required | App functionality | Generated pairing public key, pairing id and opaque device token used to pair and authenticate this phone with the chosen server. No advertising ID. |
 
 **Data types NOT collected or shared** (mark none): Location; Financial info;
-Health and fitness; Messages; Photos and videos (photo quote images are
-processed on-device and never uploaded); Audio files or voice; Calendar;
+Health and fitness; Messages; Calendar;
 Contacts; Web browsing history; App info and performance (crash logs,
 diagnostics, other performance data); Installed apps.
 
@@ -228,9 +237,11 @@ diagnostics, other performance data); Installed apps.
 - Only `https://app.nostos.page` (Nostos Cloud) and the user-entered server
   address receive user data; `https://openlibrary.org/api/books` receives only
   an ISBN when the user explicitly scans or looks it up.
-- Camera permission is used on-device for OCR and barcode scanning only.
-- The app never requests microphone, location, contacts, storage or
-  advertising-ID permissions.
+- Camera permission is used for barcode scanning and page photos. Camera frames
+  stay on the device; a page photo is sent only as described above.
+- Microphone permission is requested only when the user taps to speak.
+- The app never requests location, contacts, storage or advertising-ID
+  permissions.
 
 ## 5. Permissions and foreground service declarations
 
@@ -244,10 +255,10 @@ Exact permissions in `android/src/main/AndroidManifest.xml`:
 | `android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK` | Android 14+ foreground service type for audiobook playback. | Declare the `mediaPlayback` type in Play Console. |
 | `android.permission.WAKE_LOCK` | Keep the CPU awake during active audiobook playback and background downloads. | Core functionality. |
 | `android.permission.CAMERA` | Optional photo quote OCR and ISBN barcode scanning; never used in the background. | Runtime prompt only on user action. Camera is declared `required="false"` (`android.hardware.camera.any`). |
+| `android.permission.RECORD_AUDIO` | Optional spoken words for Ask Nostos and photographed pages; never used in the background. | Runtime prompt only on user action. |
 
-No storage, notification, location, microphone, contacts or advertising-ID
-permissions are requested. File access uses the system picker and
-`FileProvider`.
+No storage, notification, location, contacts or advertising-ID permissions
+are requested. File access uses the system picker and `FileProvider`.
 
 **Foreground service declaration (`mediaPlayback`)**
 

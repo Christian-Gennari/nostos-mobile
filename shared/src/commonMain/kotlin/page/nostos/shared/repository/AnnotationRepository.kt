@@ -378,6 +378,25 @@ class AnnotationRepository(
             true
         }
 
+    /**
+     * Puts the quote of a live annotation right, keeping everything else, and
+     * queues it for sync. Returns false when the annotation is gone.
+     */
+    suspend fun updateQuote(
+        id: String,
+        quote: String,
+    ): Boolean =
+        db.writeTransaction {
+            val existing = db.annotationDao().get(id) ?: return@writeTransaction false
+            if (existing.deletedAtMillis != null) return@writeTransaction false
+            if (existing.selectedText == quote) return@writeTransaction true
+            val updated = existing.copy(selectedText = quote, updatedAtMillis = db.effectiveNowMillis(clock))
+            val links = db.annotationDao().topicsOf(id).map { it.topicId }
+            db.annotationDao().replaceAnnotationIndex(updated, links, db.searchDao())
+            db.outboxDao().enqueue(OutboxKinds.ANNOTATION, id, updated.updatedAtMillis)
+            true
+        }
+
     /** Alias of [updateClip] that changes only the clip bounds. */
     suspend fun updateClipBounds(
         id: String,

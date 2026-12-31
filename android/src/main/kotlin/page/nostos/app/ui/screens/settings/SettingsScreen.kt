@@ -79,6 +79,7 @@ fun SettingsScreen(
     onDownloadUpdate: (AppReleaseInfo) -> Unit = {},
     onCancelUpdateDownload: () -> Unit = {},
     onInstallUpdate: () -> Unit = {},
+    onPagePhotosToAiChange: (Boolean) -> Unit = {},
 ) {
     val haptics = rememberNostosHaptics()
     val context = LocalContext.current
@@ -202,6 +203,29 @@ fun SettingsScreen(
                 onSelect = onSkipForwardSecondsSelect,
                 modifier = Modifier.testTag("settings-skip-forward"),
             )
+        }
+
+        state.pagePhotosToAi?.let { allowed ->
+            SettingsGroup(title = stringResource(R.string.settings_section_paper)) {
+                NostosSettingRow(
+                    title = stringResource(R.string.settings_page_photos),
+                    supporting = stringResource(R.string.settings_page_photos_hint),
+                    painter = painterResource(R.drawable.ic_camera),
+                    modifier =
+                        Modifier
+                            .testTag("settings-page-photos")
+                            .toggleable(
+                                value = allowed,
+                                role = Role.Switch,
+                                onValueChange = {
+                                    haptics.tapSelection()
+                                    onPagePhotosToAiChange(it)
+                                },
+                            ),
+                ) {
+                    NostosSwitch(checked = allowed, onCheckedChange = null)
+                }
+            }
         }
 
         SettingsGroup(title = stringResource(R.string.settings_section_storage)) {

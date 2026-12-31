@@ -180,6 +180,21 @@ optimistic kept note; a 404 for a document deleted on the web drops the local
 copy. Without `writings` the app hides the Studio tab and refuses to
 queue document writes.
 
+## Page capture
+
+`page_capture` adds `POST /books/{bookId}/page-captures` with the camelCase body
+`pageText`, `words`, `page`, `spoken`, `clientId`, `idempotencyKey` and `photo`.
+The server finds the passage the words are about and saves it as a highlight
+with a note. The answer has `outcome` (`saved`, `page_not_found`,
+`no_digital_edition`, `text_not_ready` or `passage_unclear`), the saved `note`
+and `readFromPhoto`. Only `saved` changes anything on the server.
+
+The app offers this only when the paired server lists `page_capture` and
+`GET /assistant/status` says AI is available. It sends `photo`, a base64 JPEG,
+only when the reader allowed it and the page could not be placed without it. A
+quote with `readFromPhoto` is shown beside the photo once, and a correction goes
+through the ordinary annotation outbox.
+
 ## Assistant voice
 
 `assistant_voice` adds `POST /assistant/transcribe` as multipart with a `file`

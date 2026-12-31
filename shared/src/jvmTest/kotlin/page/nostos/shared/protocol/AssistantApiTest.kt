@@ -42,6 +42,44 @@ class AssistantApiTest {
         )
 
     @Test
+    fun pageCaptureSendsTheTextAndTheWords(): Unit =
+        runBlocking {
+            var path = ""
+            var body = JsonObject(emptyMap())
+            val client =
+                api { request ->
+                    path = request.url.encodedPath
+                    body = Json.parseToJsonElement(request.body.toByteArray().decodeToString()).jsonObject
+                    respond(
+                        """{"outcome":"saved","readFromPhoto":true,"note":{"id":"n1","content":"Mine","selectedText":"Theirs","bookId":"b"}}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+            val response =
+                client.capturePage(
+                    "book-1",
+                    PageCaptureRequestWire(
+                        pageText = "The page",
+                        words = "Keep this",
+                        page = 21,
+                        spoken = true,
+                        clientId = "android",
+                        idempotencyKey = "k1",
+                    ),
+                )
+            assertEquals("/mobile/v1/books/book-1/page-captures", path)
+            assertEquals("The page", body["pageText"]?.jsonPrimitive?.content)
+            assertEquals("Keep this", body["words"]?.jsonPrimitive?.content)
+            assertEquals("21", body["page"]?.jsonPrimitive?.content)
+            assertEquals("true", body["spoken"]?.jsonPrimitive?.content)
+            assertEquals("k1", body["idempotencyKey"]?.jsonPrimitive?.content)
+            assertEquals("saved", response.outcome)
+            assertEquals("Theirs", response.note?.selectedText)
+            assertTrue(response.readFromPhoto)
+        }
+
+    @Test
     fun statusReadsAvailabilityWithBearerToken(): Unit =
         runBlocking {
             var path = ""

@@ -296,3 +296,30 @@ data class AssistantChangesetActionResponseWire(
     val changeset: AssistantChangesetWire? = null,
     val conflicts: List<String> = emptyList(),
 )
+
+/** A photographed page and what the reader said about it. */
+@Serializable
+data class PageCaptureRequestWire(
+    val pageText: String = "",
+    val words: String = "",
+    val page: Int? = null,
+    val spoken: Boolean = false,
+    val clientId: String = "",
+    val idempotencyKey: String = "",
+    /** The photo as base64 JPEG, only when the reader allowed it and no edition holds the page. */
+    val photo: String? = null,
+)
+
+@Serializable
+data class PageCaptureResponseWire(
+    val outcome: String = "",
+    val note: PageCaptureNoteWire? = null,
+    val readFromPhoto: Boolean = false,
+)
+
+@Serializable
+data class PageCaptureNoteWire(
+    val id: String = "",
+    val content: String = "",
+    val selectedText: String? = null,
+)

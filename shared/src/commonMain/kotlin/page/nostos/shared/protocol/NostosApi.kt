@@ -1355,6 +1355,29 @@ class NostosApi(
             readAssistantJson(response, AssistantTranscriptionResponseWire.serializer())
         }
 
+    /** Turns a photographed page and the reader's words into a saved highlight with a note. */
+    suspend fun capturePage(
+        bookId: String,
+        request: PageCaptureRequestWire,
+    ): PageCaptureResponseWire =
+        call {
+            val token = tokenOrFail()
+            val body = AssistantJson.encodeToString(PageCaptureRequestWire.serializer(), request)
+            val response =
+                client.post(url("/mobile/v1/books/${bookId.encodeURLPathPart()}/page-captures")) {
+                    header(HttpHeaders.Authorization, "Bearer $token")
+                    accept(ContentType.Application.Json)
+                    setBody(TextContent(body, ContentType.Application.Json))
+                    // A model reads the page: slower than an ordinary request.
+                    timeout {
+                        requestTimeoutMillis = PAGE_CAPTURE_TIMEOUT_MILLIS
+                        socketTimeoutMillis = PAGE_CAPTURE_TIMEOUT_MILLIS
+                    }
+                }
+            checkStatus(response)
+            readAssistantJson(response, PageCaptureResponseWire.serializer())
+        }
+
     /**
      * Sends one assistant turn and returns the ordered NDJSON events as they
      * arrive. The stream is finite: the server ends it after a terminal event.
@@ -1695,6 +1718,9 @@ class NostosApi(
 
         /** How long the server may take to check and store an uploaded file. */
         private const val COMPLETE_UPLOAD_TIMEOUT_MILLIS = 5 * 60 * 1000L
+
+        /** How long a model may take to read a photographed page. */
+        private const val PAGE_CAPTURE_TIMEOUT_MILLIS = 2 * 60 * 1000L
 
         /** Features a server must list before the app can sync with it. */
         val REQUIRED_FEATURES: Set<String> =

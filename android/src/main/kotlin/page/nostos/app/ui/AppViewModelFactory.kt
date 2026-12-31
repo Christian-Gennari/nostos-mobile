@@ -8,8 +8,10 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.flow.combine
 import page.nostos.app.AppContainer
 import page.nostos.app.data.NetworkStatus
+import page.nostos.app.data.encodePagePhoto
 import page.nostos.app.data.localCoverFile
 import page.nostos.app.data.prepareBookFile
 import page.nostos.app.navigation.BookRoute
@@ -17,6 +19,8 @@ import page.nostos.app.navigation.DiscoverBookRoute
 import page.nostos.app.player.AudioPlayerViewModel
 import page.nostos.app.ui.capture.AddFileBookViewModel
 import page.nostos.app.ui.capture.CaptureViewModel
+import page.nostos.app.ui.capture.PageCaptureController
+import page.nostos.app.ui.capture.withEdition
 import page.nostos.app.ui.discover.DiscoverBookViewModel
 import page.nostos.app.ui.discover.DiscoverViewModel
 import page.nostos.app.ui.screens.book.BookPageActions
@@ -35,6 +39,9 @@ import page.nostos.app.ui.screens.search.SearchViewModel
 import page.nostos.app.ui.screens.settings.SettingsViewModel
 import page.nostos.app.ui.screens.sync.SyncProgressViewModel
 import page.nostos.app.ui.screens.toread.ToReadViewModel
+import page.nostos.shared.repository.AssistantAvailability
+import page.nostos.shared.repository.AssistantStatus
+import page.nostos.shared.repository.CaptureSources
 import page.nostos.shared.repository.LibraryWriteKind
 import page.nostos.shared.repository.LibraryWriteResult
 import page.nostos.shared.repository.ServerFeatures
@@ -580,7 +587,14 @@ class AppViewModelFactory(
 
                 modelClass.isAssignableFrom(CaptureViewModel::class.java) -> {
                     CaptureViewModel(
-                        observeBooks = { container.libraryRepository.observeLibrary() },
+                        observeBooks = {
+                            val library = container.libraryRepository.observeLibrary()
+                            captureInitialBookId?.let { bookId ->
+                                combine(library, container.libraryRepository.observeBookDetail(bookId)) { books, detail ->
+                                    books.withEdition(detail?.book)
+                                }
+                            } ?: library
+                        },
                         observeTopics = { container.topicRepository.observeAll() },
                         observePendingBooks = { container.captureRepository.observePendingBooks() },
                         saveQuickNote = { bookId, note, quote, page, source ->
@@ -651,6 +665,7 @@ class AppViewModelFactory(
                         initialMode = captureInitialMode,
                         openScannerOnStart = captureOpenScanner,
                         forEdition = captureEditionOf != null,
+                        pageCapture = pageCaptureController(),
                     )
                 }
 
@@ -675,6 +690,12 @@ class AppViewModelFactory(
                         onSyncNow = { container.requestSync() },
                         onThemeSelect = { container.themeStore.setTheme(it) },
                         onUnpair = { container.unpair() },
+                        pagePhotosFlow =
+                            combine(
+                                container.serverFeatures.observeSupports(ServerFeatures.PAGE_CAPTURE),
+                                container.pagePhotoPreferences.allowed,
+                            ) { supported, allowed -> allowed.takeIf { supported } },
+                        onPagePhotosChange = { container.pagePhotoPreferences.setAllowed(it) },
                         wifiOnlyFlow = container.downloadPreferences.wifiOnly,
                         onWifiOnlyChange = { container.downloadPreferences.setWifiOnly(it) },
                         skipBackwardFlow = container.playbackPreferencesStore.skipBackwardSeconds,
@@ -699,6 +720,41 @@ class AppViewModelFactory(
         @Suppress("UNCHECKED_CAST")
         return viewModel as T
     }
+
+    private fun pageCaptureController(): PageCaptureController =
+        PageCaptureController(
+            scope = container.scope,
+            status = {
+                if (container.serverFeatures.supports(ServerFeatures.PAGE_CAPTURE)) {
+                    val answer = container.assistantRepository.checkStatus()
+                    val voice = container.serverFeatures.supports(ServerFeatures.ASSISTANT_VOICE)
+                    answer.copy(voiceAvailable = answer.voiceAvailable && voice)
+                } else {
+                    AssistantStatus(AssistantAvailability.Unavailable)
+                }
+            },
+            send = { bookId, request -> container.assistantRepository.capturePage(bookId, request) },
+            encodePhoto = ::encodePagePhoto,
+            recorder = container.voiceRecorder,
+            transcribe = { audio ->
+                container.assistantRepository.transcribe(audio.bytes, audio.fileName, audio.contentType).text
+            },
+            photosAllowed = container.pagePhotoPreferences.allowed.value,
+            rememberPhotosAllowed = container.pagePhotoPreferences::setAllowed,
+            correctQuote = { noteId, quote ->
+                // The note was made on the server; it has to be here before it can be edited.
+                container.requestSync()?.join()
+                container.annotationRepository
+                    .updateQuote(noteId, quote)
+                    .also { corrected -> if (corrected) container.requestSync() }
+            },
+            keepWords = { bookId, words, page ->
+                container.captureRepository.saveQuickNote(bookId, words, null, page, CaptureSources.QUICK_NOTE)
+                container.requestSync()
+                container.requestCaptureSync()
+            },
+            onSaved = { container.requestSync() },
+        )
 }
 
 /** Copies one book file and adds it to the library, or to the editions of a book. */

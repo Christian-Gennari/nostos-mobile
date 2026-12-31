@@ -1604,6 +1604,7 @@ private fun AppNavHost(
                                     onUnpairAnyway = viewModel::unpairAnywayClicked,
                                     onOpenDownloads = { navController.navigate(DownloadsRoute) },
                                     onWifiOnlyChange = viewModel::setWifiOnlyDownloads,
+                                    onPagePhotosToAiChange = viewModel::setPagePhotosToAi,
                                     onSkipBackwardSecondsSelect = viewModel::setSkipBackwardSeconds,
                                     onSkipForwardSecondsSelect = viewModel::setSkipForwardSeconds,
                                     onLanguageSelect = { language ->
