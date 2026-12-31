@@ -1753,7 +1753,7 @@
     <string name="discover_copies_on_its_way">Boken är på väg till ditt bibliotek.</string>
     <string name="discover_copies_failed">De fria katalogerna svarade inte. Försök igen senare.</string>
     <string name="discover_add_own_copy">Lägg till ditt eget exemplar</string>
-    <string name="discover_book_loading">Letar i dina böcker och anteckningar…</string>
+    <string name="discover_book_loading">Letar upp boken…</string>
     <string name="discover_book_offline_title">Den här boken behöver en anslutning</string>
     <string name="discover_book_offline_body">När du har öppnat den finns sidan kvar på telefonen.</string>
     <string name="discover_book_not_on_server">Din Nostos-server har inte hela sidan för den här boken än. Den kommer med nästa serveruppdatering.</string>
@@ -1761,6 +1761,12 @@
     <string name="discover_your_note_in">Din anteckning i %1$s</string>
     <string name="discover_your_highlight_in">Din markering i %1$s</string>
     <string name="discover_what_books_say">Det dina böcker säger om den</string>
+    <plurals name="discover_mentions_books">
+        <item quantity="one">%1$d bok</item>
+        <item quantity="other">%1$d böcker</item>
+    </plurals>
+    <string name="discover_mentions_open">Visas</string>
+    <string name="discover_mentions_closed">Dolt</string>
     <string name="discover_cited_in">Nämns i</string>
     <string name="discover_also_cited_in">Nämns också i</string>
     <string name="discover_about_the_book">Om boken</string>
