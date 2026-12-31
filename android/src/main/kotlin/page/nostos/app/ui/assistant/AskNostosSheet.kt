@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -428,7 +429,6 @@ private fun AskSheetHeader(
     newConversationEnabled: Boolean,
 ) {
     val colors = NostosTheme.colors
-    val markShape = RoundedCornerShape(NostosSizes.corner)
     Row(
         modifier =
             Modifier
@@ -442,25 +442,12 @@ private fun AskSheetHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(NostosSizes.askMarkSize)
-                        .background(colors.accent.copy(alpha = NostosSizes.ASK_MARK_FILL_ALPHA), markShape)
-                        .border(
-                            NostosSpacing.hairline,
-                            colors.accent.copy(alpha = NostosSizes.ASK_MARK_BORDER_ALPHA),
-                            markShape,
-                        ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_sparkle_filled),
-                    contentDescription = null,
-                    modifier = Modifier.size(NostosSizes.askIconSmall),
-                    tint = colors.accent,
-                )
-            }
+            Icon(
+                painter = painterResource(R.drawable.ic_sparkle_filled),
+                contentDescription = null,
+                modifier = Modifier.size(NostosSizes.askMarkSize),
+                tint = colors.accent,
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.ask_nostos),
@@ -855,7 +842,6 @@ private fun UserBubble(item: AskNostosItem.User) {
                 Modifier
                     .widthIn(max = NostosSizes.askMessageMaxWidth)
                     .background(colors.surfaceAlt, shape)
-                    .border(NostosSpacing.hairline, colors.border, shape)
                     .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
         ) {
             Text(
@@ -938,7 +924,7 @@ private fun AssistantEntry(
                         "topic" -> R.drawable.ic_topic
                         else -> R.drawable.ic_book
                     }
-                EvidenceCard(
+                EvidenceRow(
                     label = label,
                     excerpt = evidence.excerpt,
                     iconRes = iconRes,
@@ -948,7 +934,7 @@ private fun AssistantEntry(
             item.sources.forEach { source ->
                 val label =
                     source.bookTitle.trim().ifEmpty { genericSource }
-                EvidenceCard(
+                EvidenceRow(
                     label = label,
                     excerpt = source.excerpt,
                     iconRes = R.drawable.ic_book,
@@ -1035,7 +1021,6 @@ private fun StreamingStatusRow(
     onStop: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(percent = 50)
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1045,9 +1030,7 @@ private fun StreamingStatusRow(
             modifier =
                 Modifier
                     .weight(1f)
-                    .background(colors.surfaceAlt, shape)
-                    .border(NostosSpacing.hairline, colors.border, shape)
-                    .padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
+                    .padding(vertical = NostosSpacing.small),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
@@ -1066,23 +1049,20 @@ private fun StreamingStatusRow(
     }
 }
 
+/** One source, set as a footnote under the answer: a hairline above it, no box. */
 @Composable
-private fun EvidenceCard(
+private fun EvidenceRow(
     label: String,
     excerpt: String?,
     @androidx.annotation.DrawableRes iconRes: Int,
     onClick: () -> Unit,
 ) {
     val colors = NostosTheme.colors
-    val shape = RoundedCornerShape(NostosSizes.surfaceCorner)
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = NostosSizes.askEvidenceMinHeight)
-                .clip(shape)
-                .background(colors.surface, shape)
-                .border(NostosSpacing.hairline, colors.border, shape)
                 .clickable(
                     role = Role.Button,
                     onClickLabel = label,
@@ -1090,8 +1070,10 @@ private fun EvidenceCard(
                 ).semantics {
                     role = Role.Button
                     contentDescription = label
-                }.padding(horizontal = NostosSpacing.medium, vertical = NostosSpacing.small),
+                },
     ) {
+        HorizontalDivider(thickness = NostosSpacing.hairline, color = colors.border)
+        Spacer(Modifier.height(NostosSpacing.small))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
@@ -1122,6 +1104,7 @@ private fun EvidenceCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        Spacer(Modifier.height(NostosSpacing.small))
     }
 }
 
