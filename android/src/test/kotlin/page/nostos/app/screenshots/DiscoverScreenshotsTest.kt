@@ -5,11 +5,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -41,6 +45,9 @@ import page.nostos.shared.repository.DiscoverSection
 class DiscoverScreenshotsTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    private val isOpen = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Shown")
+    private val isClosed = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Hidden")
 
     private var list by mutableStateOf<DiscoverUiState?>(null)
     private var book by mutableStateOf<DiscoverBookUiState?>(null)
@@ -230,7 +237,15 @@ class DiscoverScreenshotsTest {
         show("discover-book", book = page)
         show("discover-book-200", book = page, scale = 2f, themes = light)
         show("discover-book-about", book = page) {
-            composeRule.onNodeWithText("You have by John Ruskin").performScrollTo()
+            composeRule.onNodeWithTag("discover-mentions").performScrollTo()
+        }
+        composeRule
+            .onNodeWithTag("discover-mentions")
+            .assert(isClosed)
+            .performClick()
+            .assert(isOpen)
+        show("discover-book-mentions", book = page) {
+            composeRule.onNodeWithText("Unto This Last, p. 212").performScrollTo()
         }
         show("discover-book-older-server", book = page.copy(book = null, notOnServer = true))
         show("discover-book-offline", book = page.copy(book = null, unavailable = true))

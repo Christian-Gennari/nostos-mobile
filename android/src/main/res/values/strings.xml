@@ -1753,7 +1753,7 @@
     <string name="discover_copies_on_its_way">The book is on its way to your library.</string>
     <string name="discover_copies_failed">The free catalogues did not answer. Try again later.</string>
     <string name="discover_add_own_copy">Add your own copy</string>
-    <string name="discover_book_loading">Looking in your books and notes…</string>
+    <string name="discover_book_loading">Looking up the book…</string>
     <string name="discover_book_offline_title">This book needs a connection</string>
     <string name="discover_book_offline_body">Once you have opened it, its page stays on this phone.</string>
     <string name="discover_book_not_on_server">Your Nostos server does not have the full page for this book yet. It comes with the next server update.</string>
@@ -1761,6 +1761,12 @@
     <string name="discover_your_note_in">Your note in %1$s</string>
     <string name="discover_your_highlight_in">Your highlight in %1$s</string>
     <string name="discover_what_books_say">What your books say about it</string>
+    <plurals name="discover_mentions_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="discover_mentions_open">Shown</string>
+    <string name="discover_mentions_closed">Hidden</string>
     <string name="discover_cited_in">Cited in</string>
     <string name="discover_also_cited_in">Also cited in</string>
     <string name="discover_about_the_book">About the book</string>

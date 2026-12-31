@@ -263,6 +263,7 @@ list `discover`.
   book: `book` (the pick), `description`, `description_source`,
   `description_url`, `catalog_url`, and where the reader met it: `notes`,
   `passages` (`is_reference` marks a line of a bibliography) and `same_author`.
+  The page opens with the description; the passages wait closed at its end.
 - `GET /mobile/v1/discover/copies?title={title}&author={author}` lists free
   copies of exactly that book. An empty list means none was found.
 - `POST /mobile/v1/discover/copies/import` `{ "provider_id": "...",

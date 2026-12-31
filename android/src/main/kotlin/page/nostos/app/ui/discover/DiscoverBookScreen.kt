@@ -10,25 +10,34 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import page.nostos.app.R
 import page.nostos.app.ui.components.BackButton
 import page.nostos.app.ui.components.EmptyState
+import page.nostos.app.ui.components.LineDivider
 import page.nostos.app.ui.components.NostosActionRow
 import page.nostos.app.ui.components.NostosButton
 import page.nostos.app.ui.components.NostosButtonStyle
@@ -51,8 +60,8 @@ import page.nostos.shared.repository.DiscoverMention
 private const val PAGE_PREFIX = "p. "
 
 /**
- * One suggested book. What the reader and their own books say about it comes
- * before what a catalogue says: that is what no shop can show them.
+ * One suggested book. The page is for deciding whether to read it, so it opens
+ * with what the book is about. Where the reader's own books name it comes last.
  */
 @Composable
 fun DiscoverBookScreen(
@@ -273,6 +282,23 @@ private fun BookBody(
     onOpenSource: (String) -> Unit,
 ) {
     val colors = NostosTheme.colors
+    SectionHeading(text = stringResource(R.string.discover_about_the_book))
+    val description = book.description
+    if (description == null) {
+        Text(
+            text = stringResource(R.string.discover_no_description),
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.muted,
+        )
+    } else {
+        Text(text = description, style = NostosType.readingBody, color = colors.text)
+    }
+    book.sourceUrl?.let { url ->
+        BookLink(
+            text = book.descriptionSource ?: stringResource(R.string.discover_open_catalogue),
+            onClick = { onOpenSource(url) },
+        )
+    }
     if (book.notes.isNotEmpty()) {
         SectionHeading(text = stringResource(R.string.discover_what_you_wrote))
         book.notes.forEach { note ->
@@ -287,8 +313,59 @@ private fun BookBody(
             )
         }
     }
+    if (book.sameAuthor.isNotEmpty()) {
+        SectionHeading(text = stringResource(R.string.discover_you_have_by, author))
+        book.sameAuthor.forEach { owned ->
+            BookLink(text = owned.title, onClick = { onOpenBook(owned.bookId) })
+        }
+    }
     if (book.passages.isNotEmpty() || book.citedIn.isNotEmpty()) {
-        SectionHeading(text = stringResource(R.string.discover_what_books_say))
+        BooksThatNameIt(book, onOpenBook)
+    }
+}
+
+/** Where the reader's own books name it: proof of the reason, closed until it is asked for. */
+@Composable
+private fun BooksThatNameIt(
+    book: DiscoverBook,
+    onOpenBook: (String) -> Unit,
+) {
+    val colors = NostosTheme.colors
+    var open by rememberSaveable(book.pick.key) { mutableStateOf(false) }
+    val count = (book.passages + book.citedIn).distinctBy { it.bookId }.size
+    val state = stringResource(if (open) R.string.discover_mentions_open else R.string.discover_mentions_closed)
+    LineDivider(modifier = Modifier.padding(top = NostosSpacing.xLarge))
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = NostosSizes.touchTarget)
+                .clickable(role = Role.Button) { open = !open }
+                .semantics { stateDescription = state }
+                .padding(vertical = NostosSpacing.medium)
+                .testTag("discover-mentions"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.discover_what_books_say),
+            modifier = Modifier.weight(1f).semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.text,
+        )
+        Text(
+            text = pluralStringResource(R.plurals.discover_mentions_books, count, count),
+            modifier = Modifier.padding(horizontal = NostosSpacing.small),
+            style = NostosType.detailMuted,
+            color = colors.muted,
+        )
+        Icon(
+            painter = painterResource(if (open) R.drawable.ic_caret_up else R.drawable.ic_caret_down),
+            contentDescription = null,
+            modifier = Modifier.size(NostosSizes.statusIcon),
+            tint = colors.muted,
+        )
+    }
+    if (open) {
         book.passages.forEach { passage ->
             Mention(
                 mention = passage,
@@ -313,29 +390,6 @@ private fun BookBody(
                     onClick = { onOpenBook(cited.bookId) },
                 )
             }
-        }
-    }
-    SectionHeading(text = stringResource(R.string.discover_about_the_book))
-    val description = book.description
-    if (description == null) {
-        Text(
-            text = stringResource(R.string.discover_no_description),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
-        )
-    } else {
-        Text(text = description, style = NostosType.readingBody, color = colors.text)
-    }
-    book.sourceUrl?.let { url ->
-        BookLink(
-            text = book.descriptionSource ?: stringResource(R.string.discover_open_catalogue),
-            onClick = { onOpenSource(url) },
-        )
-    }
-    if (book.sameAuthor.isNotEmpty()) {
-        SectionHeading(text = stringResource(R.string.discover_you_have_by, author))
-        book.sameAuthor.forEach { owned ->
-            BookLink(text = owned.title, onClick = { onOpenBook(owned.bookId) })
         }
     }
 }
