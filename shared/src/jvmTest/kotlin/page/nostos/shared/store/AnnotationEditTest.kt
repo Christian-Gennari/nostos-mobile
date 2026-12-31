@@ -11,9 +11,41 @@ import page.nostos.shared.support.MutableClock
 import page.nostos.shared.support.newInMemoryDatabase
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AnnotationEditTest {
+    @Test
+    fun aQuoteIsPutRightAndQueued(): Unit =
+        runBlocking {
+            val clock = MutableClock()
+            val db = newInMemoryDatabase()
+            val annotations = AnnotationRepository(db, clock)
+            try {
+                val noteId =
+                    annotations.save(
+                        AnnotationDraft(
+                            bookId = "book-1",
+                            kind = page.nostos.shared.repository.AnnotationKind.Passage,
+                            selectedText = "A qoute",
+                            content = "My note",
+                        ),
+                    )
+                db.outboxDao().delete(OutboxKinds.ANNOTATION, noteId)
+                clock.advance(1_000)
+
+                assertTrue(annotations.updateQuote(noteId, "A quote"))
+                val updated = annotations.get(noteId)!!
+                assertEquals("A quote", updated.selectedText)
+                assertEquals("My note", updated.content)
+                assertTrue(SearchRepository(db).search("quote").annotations.any { it.id == noteId })
+                assertEquals(1, db.outboxDao().forKind(OutboxKinds.ANNOTATION).size)
+                assertFalse(annotations.updateQuote("missing", "A quote"))
+            } finally {
+                db.close()
+            }
+        }
+
     @Test
     fun updatesTextTopicsAndColourInOneLocalWrite(): Unit =
         runBlocking {

@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import page.nostos.app.LaunchState
@@ -52,6 +53,8 @@ data class SettingsUiState(
     val wifiOnlyDownloads: Boolean = true,
     val skipBackwardSeconds: Int = 30,
     val skipForwardSeconds: Int = 30,
+    /** Whether page photos may go to the AI service; null when the server cannot read them. */
+    val pagePhotosToAi: Boolean? = null,
     val prompt: UnpairPrompt? = null,
     val webSettings: List<WebSettingsLink> = emptyList(),
     val feedbackUrl: String? = null,
@@ -86,6 +89,8 @@ class SettingsViewModel(
     private val onCancelUpdateDownload: () -> Unit = {},
     private val onInstallUpdate: () -> Unit = {},
     private val onRefreshInstallPermission: () -> Unit = {},
+    pagePhotosFlow: Flow<Boolean?> = flowOf(null),
+    private val onPagePhotosChange: (Boolean) -> Unit = {},
 ) : ViewModel() {
     private val prompt = MutableStateFlow<UnpairPrompt?>(null)
     private val mutableEvents = MutableSharedFlow<SettingsEvent>(extraBufferCapacity = 1)
@@ -125,6 +130,8 @@ class SettingsViewModel(
             settingsState.copy(skipForwardSeconds = seconds)
         }.combine(languageFlow) { settingsState, language ->
             settingsState.copy(language = language)
+        }.combine(pagePhotosFlow) { settingsState, allowed ->
+            settingsState.copy(pagePhotosToAi = allowed)
         }.combine(updateStateFlow ?: MutableStateFlow(AppUpdateState.Idle)) { settingsState, updateState ->
             settingsState.copy(
                 showUpdates = updateStateFlow != null,
@@ -180,6 +187,10 @@ class SettingsViewModel(
 
     fun setWifiOnlyDownloads(enabled: Boolean) {
         onWifiOnlyChange(enabled)
+    }
+
+    fun setPagePhotosToAi(allowed: Boolean) {
+        onPagePhotosChange(allowed)
     }
 
     fun setSkipBackwardSeconds(seconds: Int) {

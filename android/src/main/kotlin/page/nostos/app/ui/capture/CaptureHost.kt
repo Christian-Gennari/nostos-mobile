@@ -88,5 +88,6 @@ fun CaptureHost(
         onSaved = onSaved,
         onSharedFileStaged = viewModel::saveSharedFile,
         onSharedFileFailed = viewModel::showBookFileFailed,
+        pageCaptureActions = viewModel.pageCaptureActions,
     )
 }

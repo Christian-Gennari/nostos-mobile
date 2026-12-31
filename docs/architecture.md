@@ -117,9 +117,12 @@ asks for it.
    `server_account.features` and `serverVersion` from
    `/mobile/v1/capabilities` without losing the account state, clock offset or
    pairing time; a missing connection keeps the stored capabilities.
-9. **Capture tools stay offline and free of Google Play Services.** Photo OCR
+9. **Capture tools work offline and free of Google Play Services.** Photo OCR
    uses bundled Tesseract fast models (`eng` and `swe`) and barcode scanning
-   uses ZXing with CameraX `ImageAnalysis`.
+   uses ZXing with CameraX `ImageAnalysis`. When the server can find a passage
+   by itself (`page_capture`), `PageCaptureController` sends it the OCR text and
+   the reader's words. It runs in the app's scope, so leaving the screen does
+   not lose a capture; words that cannot be placed then become a plain note.
 10. **Downloads are a persistent local queue.** Each book has one row in
    `local_files` with its state (`QUEUED`, `RUNNING`, `PAUSED`,
    `WAITING_WIFI`, `FAILED`, `DONE`), bytes, total, etag and `.part` path.

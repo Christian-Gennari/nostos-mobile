@@ -141,6 +141,7 @@ fun CaptureScreen(
     onSaved: () -> Unit = {},
     onSharedFileStaged: (StagedSharedFile, BookFileMetadata) -> Unit = { _, _ -> },
     onSharedFileFailed: () -> Unit = {},
+    pageCaptureActions: PageCaptureActions = PageCaptureActions(),
 ) {
     val colors = NostosTheme.colors
     var pickerTarget by remember { mutableStateOf<PickerTarget?>(null) }
@@ -180,8 +181,10 @@ fun CaptureScreen(
                             when (notice) {
                                 CaptureSavedNotice.Note -> R.string.capture_saved_note
                                 CaptureSavedNotice.PhotoQuote -> R.string.capture_saved_quote
+                                CaptureSavedNotice.PageQuote -> R.string.page_capture_saved
                                 CaptureSavedNotice.PaperBook -> R.string.capture_saved_book
                             },
+                            state.pageCapture?.savedQuote.orEmpty(),
                         ),
                 )
             }
@@ -193,6 +196,17 @@ fun CaptureScreen(
                         onPageChange = onNotePageChange,
                         onSave = onSaveNote,
                         onChooseBook = { pickerTarget = PickerTarget.Note },
+                    )
+                }
+
+                CaptureMode.Photo if state.pageCapture?.shown == true -> {
+                    PageCaptureSection(
+                        state = state,
+                        capture = state.pageCapture,
+                        actions = pageCaptureActions,
+                        onChooseBook = { pickerTarget = PickerTarget.Photo },
+                        onPageChange = onPhotoPageChange,
+                        onClearPhoto = onClearPhoto,
                     )
                 }
 
@@ -275,7 +289,7 @@ private fun CaptureModeChips(
 
 /** The book this belongs to; the whole line opens the picker. */
 @Composable
-private fun BookSelectionRow(
+internal fun BookSelectionRow(
     label: String,
     selectedTitle: String?,
     onChooseBook: () -> Unit,
@@ -291,7 +305,7 @@ private fun BookSelectionRow(
 }
 
 @Composable
-private fun selectedBookTitle(
+internal fun selectedBookTitle(
     books: List<BookSummary>,
     bookId: String?,
 ): String? = books.firstOrNull { it.id == bookId }?.title

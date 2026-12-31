@@ -50,6 +50,7 @@ import page.nostos.app.data.LanguageStore
 import page.nostos.app.data.LibraryChoicesStore
 import page.nostos.app.data.NetworkPairingGateway
 import page.nostos.app.data.NetworkWatcher
+import page.nostos.app.data.PagePhotoPreferences
 import page.nostos.app.data.PairingGateway
 import page.nostos.app.data.PairingReturnBus
 import page.nostos.app.data.PlaybackPreferencesStore
@@ -183,6 +184,7 @@ class AppContainer(
     val sessionStore: SessionStore = AndroidSessionStore(context),
     val tokenStore: AndroidTokenStore = AndroidTokenStore(context),
     val themeStore: ThemeStore = ThemeStore(context),
+    val pagePhotoPreferences: PagePhotoPreferences = PagePhotoPreferences(context),
     val languageStore: LanguageStore = LanguageStore(context),
     private val pairingKeyManager: AndroidPairingKeyManager = AndroidPairingKeyManager(context),
     private val deviceNameProvider: DeviceNameProvider = AndroidDeviceNameProvider(context),

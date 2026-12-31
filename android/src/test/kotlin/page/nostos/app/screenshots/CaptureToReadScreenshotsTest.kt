@@ -398,6 +398,7 @@ class CaptureToReadScreenshotsTest {
         capture("capture-note-light.png", Preview.CaptureNote, ThemeMode.Light)
         capture("capture-note-dark.png", Preview.CaptureNote, ThemeMode.Dark)
         capture("capture-photo-light.png", Preview.CapturePhoto, ThemeMode.Light)
+        capture("capture-photo-dark.png", Preview.CapturePhoto, ThemeMode.Dark)
         capture("capture-book-light.png", Preview.CaptureBook, ThemeMode.Light)
     }
 

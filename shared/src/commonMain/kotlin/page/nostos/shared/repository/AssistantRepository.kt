@@ -15,6 +15,8 @@ import page.nostos.shared.protocol.AssistantTurnEventWire
 import page.nostos.shared.protocol.AssistantTurnRequestWire
 import page.nostos.shared.protocol.NostosApi
 import page.nostos.shared.protocol.NostosError
+import page.nostos.shared.protocol.PageCaptureRequestWire
+import page.nostos.shared.protocol.PageCaptureResponseWire
 
 /** What the app knows about the server's Ask Nostos support. */
 enum class AssistantAvailability {
@@ -83,6 +85,12 @@ class AssistantRepository(
         fileName: String,
         contentType: String,
     ): AssistantTranscriptionResponseWire = requireApi().transcribeAssistantAudio(audio, fileName, contentType)
+
+    /** Asks the server to find and save the passage on a photographed page. */
+    suspend fun capturePage(
+        bookId: String,
+        request: PageCaptureRequestWire,
+    ): PageCaptureResponseWire = requireApi().capturePage(bookId, request)
 
     /** Streams one assistant turn as ordered NDJSON events. */
     fun streamTurn(request: AssistantTurnRequestWire): Flow<AssistantTurnEventWire> =

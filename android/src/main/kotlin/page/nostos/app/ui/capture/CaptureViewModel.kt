@@ -5,6 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +46,7 @@ enum class CaptureBookError {
 enum class CaptureSavedNotice {
     Note,
     PhotoQuote,
+    PageQuote,
     PaperBook,
 }
 
@@ -87,6 +90,8 @@ data class CaptureUiState(
     val photoQuoteMissing: Boolean = false,
     val photoSaveError: Boolean = false,
     val photoPageError: Boolean = false,
+    /** Keeping a quote by saying what to keep; null when this phone cannot. */
+    val pageCapture: PageCaptureState? = null,
     // Add paper book
     val bookTitle: String = "",
     val bookAuthor: String = "",
@@ -136,6 +141,7 @@ class CaptureViewModel(
     initialMode: String? = null,
     openScannerOnStart: Boolean = false,
     forEdition: Boolean = false,
+    private val pageCapture: PageCaptureController? = null,
 ) : ViewModel() {
     private val mutableState =
         MutableStateFlow(
@@ -162,6 +168,9 @@ class CaptureViewModel(
         )
     val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
 
+    private var pageReading: Deferred<String>? = null
+    private var photoPageTyped = false
+
     init {
         viewModelScope.launch {
             observeBooks().collect { books -> mutableState.update { it.copy(books = books) } }
@@ -171,6 +180,9 @@ class CaptureViewModel(
         }
         viewModelScope.launch {
             observePendingBooks().collect { pending -> mutableState.update { it.copy(pendingBooks = pending) } }
+        }
+        if (pageCapture != null) {
+            viewModelScope.launch { pageCapture.state.collect(::onPageCapture) }
         }
     }
 
@@ -255,9 +267,11 @@ class CaptureViewModel(
 
     fun updatePhotoBook(bookId: String?) {
         mutableState.update { it.copy(photoBookId = bookId?.takeIf { id -> id.isNotBlank() }) }
+        pageCapture?.bookChosen()
     }
 
     fun updatePhotoPage(value: String) {
+        photoPageTyped = value.isNotBlank()
         mutableState.update { it.copy(photoPage = value, photoPageError = false) }
     }
 
@@ -272,6 +286,8 @@ class CaptureViewModel(
     }
 
     fun clearPhoto() {
+        pageReading = null
+        pageCapture?.clearPhoto()
         mutableState.update {
             it.copy(
                 photoHasImage = false,
@@ -298,17 +314,14 @@ class CaptureViewModel(
                 savedNotice = null,
             )
         }
+        // In the capture's own scope, so a page that is being kept is still read when the screen is left.
+        val reading = (pageCapture?.scope ?: viewModelScope).async { readPage(bitmap) }
+        pageReading = reading
+        pageCapture?.onPhoto(bitmap, reading)
         viewModelScope.launch {
-            val lines =
-                try {
-                    val result = ocrEngine.recognize(bitmap)
-                    ocrLinesFromText(result.lines.joinToString("\n"))
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Throwable) {
-                    emptyList()
-                }
-            if (currentMode() != CaptureMode.Photo) return@launch
+            val lines = ocrLinesFromText(reading.await())
+            // Cleared or replaced while it was being read.
+            if (pageReading !== reading) return@launch
             if (lines.isEmpty()) {
                 mutableState.update { it.copy(photoBusy = false, photoError = true, ocrLines = emptyList()) }
                 return@launch
@@ -326,7 +339,84 @@ class CaptureViewModel(
         }
     }
 
-    private fun currentMode(): CaptureMode = mutableState.value.mode
+    private suspend fun readPage(bitmap: Bitmap): String =
+        try {
+            ocrEngine.recognize(bitmap).lines.joinToString("\n")
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Throwable) {
+            ""
+        }
+
+    // Keeping a quote by saying what to keep
+
+    /** Saves with the book and page on the screen; the capture itself decides what is missing. */
+    fun savePageCapture() {
+        val current = mutableState.value
+        val page = parsePage(current.photoPage)
+        if (page == INVALID_PAGE) {
+            mutableState.update { it.copy(photoPageError = true) }
+            return
+        }
+        pageCapture?.save(current.photoBookId, page, photoPageTyped)
+    }
+
+    /** Marking the words by hand; what was said stays as the note. */
+    fun selectByHand() {
+        val words =
+            mutableState.value.pageCapture
+                ?.words
+                .orEmpty()
+        mutableState.update { if (it.photoNote.isBlank()) it.copy(photoNote = words) else it }
+        pageCapture?.chooseByHand()
+    }
+
+    private fun onPageCapture(now: PageCaptureState) {
+        mutableState.update { before ->
+            val settled = now.savedQuote != null && now.check == null
+            val wasSettled = before.pageCapture?.let { it.savedQuote != null && it.check == null } == true
+            val kept = now.savedQuote != null && before.pageCapture?.savedQuote == null
+            (if (kept) before.withoutPhoto() else before).copy(
+                pageCapture = now,
+                savedNotice = if (settled && !wasSettled) CaptureSavedNotice.PageQuote else before.savedNotice,
+            )
+        }
+        if (now.savedQuote != null && mutableState.value.photoPage.isEmpty()) photoPageTyped = false
+    }
+
+    private fun CaptureUiState.withoutPhoto(): CaptureUiState =
+        copy(
+            photoHasImage = false,
+            photoBusy = false,
+            photoError = false,
+            photoPage = "",
+            ocrLines = emptyList(),
+            ocrSelectedWords = emptySet(),
+            ocrQuoteText = "",
+            photoNote = "",
+        )
+
+    val pageCaptureActions: PageCaptureActions =
+        if (pageCapture == null) {
+            PageCaptureActions()
+        } else {
+            PageCaptureActions(
+                onWordsChange = pageCapture::setWords,
+                onStartVoice = pageCapture::startVoice,
+                onStopVoice = { pageCapture.stopVoice() },
+                onCancelVoice = pageCapture::cancelVoice,
+                onVoiceDenied = { pageCapture.failVoice(PageCaptureVoiceError.Permission) },
+                onSave = ::savePageCapture,
+                onSelectByHand = ::selectByHand,
+                onAllowPhotos = pageCapture::allowPhotos,
+                onQuoteChange = pageCapture::setCheckedQuote,
+                onChecked = pageCapture::checked,
+            )
+        }
+
+    override fun onCleared() {
+        pageCapture?.leave()
+    }
 
     fun toggleOcrWord(
         lineIndex: Int,
@@ -405,17 +495,10 @@ class CaptureViewModel(
                 }
             if (saved) {
                 mutableState.update {
-                    it.copy(
-                        photoSaving = false,
-                        photoHasImage = false,
-                        photoPage = "",
-                        ocrLines = emptyList(),
-                        ocrSelectedWords = emptySet(),
-                        ocrQuoteText = "",
-                        photoNote = "",
-                        savedNotice = CaptureSavedNotice.PhotoQuote,
-                    )
+                    it.withoutPhoto().copy(photoSaving = false, savedNotice = CaptureSavedNotice.PhotoQuote)
                 }
+                photoPageTyped = false
+                pageCapture?.savedByHand()
                 onLocalChange()
             } else {
                 mutableState.update { it.copy(photoSaving = false, photoSaveError = true) }

@@ -49,6 +49,9 @@ class ServerFeatures(
         /** The paired server can create a book as another edition of one it has. */
         const val ADD_EDITION = "add_edition"
 
+        /** The paired server can turn a photographed page and a few words into a note. */
+        const val PAGE_CAPTURE = "page_capture"
+
         /** Parses the comma-separated sorted feature list stored on the account row. */
         fun parse(features: String?): Set<String> =
             features
