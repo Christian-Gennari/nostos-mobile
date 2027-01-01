@@ -62,6 +62,28 @@ class SearchViewModelTest {
         }
 
     @Test
+    fun aNoteOfAnEditionTheLibraryHidesStillNamesItsBook(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val viewModel =
+                SearchViewModel(
+                    search = { resultsFor(it) },
+                    observeBooks = { MutableStateFlow(SampleData.summaries.filterNot { it.id == noteHit.bookId }) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
+                    recentStore = InMemoryRecentSearchStore(),
+                    savedState = SavedStateHandle(),
+                )
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            viewModel.updateQuery("attention")
+            runCurrent()
+            assertEquals(
+                "Middlemarch",
+                viewModel.state.value.notes
+                    .single()
+                    .bookTitle,
+            )
+        }
+
+    @Test
     fun searchesWhileTypingMapsBookTitlesAndIgnoresStaleResults(): Unit =
         runTest(mainDispatcherRule.dispatcher) {
             val gates = mutableMapOf<String, CompletableDeferred<SearchResults>>()
@@ -74,6 +96,7 @@ class SearchViewModelTest {
                         if (gate != null) gate.await() else resultsFor(query)
                     },
                     observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
                     recentStore = InMemoryRecentSearchStore(),
                     savedState = SavedStateHandle(),
                 )
@@ -157,6 +180,7 @@ class SearchViewModelTest {
                 SearchViewModel(
                     search = { resultsFor(it) },
                     observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
                     recentStore = store,
                     savedState = SavedStateHandle(),
                 )
@@ -199,6 +223,7 @@ class SearchViewModelTest {
                 SearchViewModel(
                     search = { resultsFor(it) },
                     observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
                     recentStore = InMemoryRecentSearchStore(),
                     savedState = savedState,
                 )
@@ -220,6 +245,7 @@ class SearchViewModelTest {
                         if (query == "slow") gate.await() else resultsFor(query)
                     },
                     observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
                     recentStore = InMemoryRecentSearchStore(),
                     savedState = SavedStateHandle(),
                 )
@@ -262,6 +288,7 @@ class SearchViewModelTest {
                         resultsFor(query)
                     },
                     observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
                     recentStore = InMemoryRecentSearchStore(),
                     savedState = SavedStateHandle(),
                     observeAllTopics = { MutableStateFlow(SampleData.topics) },
@@ -374,6 +401,7 @@ class SearchViewModelTest {
                         }
                     },
                     observeBooks = { MutableStateFlow(SampleData.summaries) },
+                    observeEditions = { MutableStateFlow(SampleData.summaries) },
                     recentStore = InMemoryRecentSearchStore(),
                     savedState = SavedStateHandle(),
                     observeAllTopics = { MutableStateFlow(SampleData.topics) },

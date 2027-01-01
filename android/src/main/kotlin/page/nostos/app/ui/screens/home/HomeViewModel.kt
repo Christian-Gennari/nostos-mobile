@@ -76,6 +76,7 @@ class HomeViewModel(
     private val deskFlow: Flow<HomeDesk>,
     private val bookCountFlow: Flow<Int>,
     observeHighlightsBefore: (Long) -> Flow<List<Annotation>>,
+    /** Every edition: a highlight can belong to an edition the library list hides. */
     private val booksFlow: Flow<List<BookSummary>>,
     private val highlightStore: DailyHighlightStore,
     private val onRefresh: () -> Unit,

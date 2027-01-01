@@ -268,6 +268,7 @@ private data class BrainFlags(
 
 class NotesViewModel(
     private val observeAnnotations: () -> Flow<List<Annotation>>,
+    /** Every edition: a note can belong to an edition the library list hides. */
     private val observeBooks: () -> Flow<List<BookSummary>>,
     private val observeTopics: () -> Flow<List<Topic>>,
     private val saveNoteText: suspend (id: String, content: String) -> Boolean,

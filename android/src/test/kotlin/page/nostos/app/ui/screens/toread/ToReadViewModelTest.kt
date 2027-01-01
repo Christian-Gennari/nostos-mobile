@@ -48,6 +48,7 @@ class ToReadViewModelTest {
                 ),
             )
         val books = MutableStateFlow(SampleData.summaries)
+        val editions = MutableStateFlow(SampleData.summaries)
         val finishedBookIds = MutableStateFlow(emptySet<String>())
         val pending = MutableStateFlow(2)
         val savedDrafts = mutableListOf<ReadingListDraft>()
@@ -77,6 +78,7 @@ class ToReadViewModelTest {
             ToReadViewModel(
                 observeEntries = { entries },
                 observeBooks = { books },
+                observeEditions = { editions },
                 observePendingCount = { pending },
                 saveEntry = { draft ->
                     savedDrafts += draft
@@ -403,6 +405,40 @@ class ToReadViewModelTest {
             assertEquals(listOf("s" to suggested.id), fixture.acquired)
             assertNull(viewModel.state.value.acquire)
             assertEquals(1, fixture.changes)
+        }
+
+    @Test
+    fun anEntryLinkedToAnEditionTheLibraryHidesStillNamesItsBook(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val shown = SampleData.summaries.first { it.id == SampleData.MOBY_ID }
+            val hidden = shown.copy(id = "hidden-edition", title = "Moby-Dick, annotated")
+            fixture.books.value = listOf(shown)
+            fixture.editions.value = listOf(shown, hidden)
+            fixture.entries.value = listOf(ReadingListEntry(id = "s", title = "Wanted", linkedBookId = hidden.id))
+            val viewModel = fixture.create()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
+            runCurrent()
+            assertEquals(
+                hidden,
+                viewModel.state.value.someday
+                    .single()
+                    .book,
+            )
+            viewModel.openEdit("s")
+            viewModel.openAcquire("s")
+            runCurrent()
+            assertEquals(
+                hidden.title,
+                viewModel.state.value.editing
+                    ?.bookTitle,
+            )
+            assertEquals(
+                listOf(hidden.id),
+                viewModel.state.value.acquire
+                    ?.choices
+                    ?.map { it.id },
+            )
         }
 
     @Test

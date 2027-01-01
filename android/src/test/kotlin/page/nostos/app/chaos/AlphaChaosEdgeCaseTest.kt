@@ -268,6 +268,7 @@ class AlphaChaosEdgeCaseTest {
                         )
                     },
                     observeBooks = { books },
+                    observeEditions = { books },
                     recentStore = InMemoryRecentSearchStore(),
                     savedState = SavedStateHandle(),
                 )

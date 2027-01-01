@@ -85,6 +85,8 @@ data class SearchUiState(
 class SearchViewModel(
     private val search: suspend (String) -> SearchResults,
     observeBooks: () -> Flow<List<BookSummary>>,
+    /** Every edition, for lookups by book id; [observeBooks] hides all but one edition of a work. */
+    observeEditions: () -> Flow<List<BookSummary>>,
     private val recentStore: RecentSearchStore,
     private val savedState: SavedStateHandle,
     observeAllTopics: () -> Flow<List<Topic>> = { flowOf(emptyList()) },
@@ -96,7 +98,7 @@ class SearchViewModel(
     private val searching = MutableStateFlow(false)
     private val loadingVisible = MutableStateFlow(false)
     private val recent = MutableStateFlow(recentStore.load())
-    private val books = MutableStateFlow<List<BookSummary>>(emptyList())
+    private val library = MutableStateFlow(SearchLibrary())
     private val allTopics = MutableStateFlow<List<Topic>>(emptyList())
     private val collections = MutableStateFlow<List<Collection>>(emptyList())
     private var searchJob: Job? = null
@@ -105,7 +107,7 @@ class SearchViewModel(
     init {
         viewModelScope.launch {
             try {
-                observeBooks().collect { books.value = it }
+                combine(observeBooks(), observeEditions(), ::SearchLibrary).collect { library.value = it }
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Throwable) {
@@ -184,7 +186,7 @@ class SearchViewModel(
     private fun buildState(
         currentQuery: String,
         currentResults: SearchResults?,
-        currentBooks: List<BookSummary>,
+        currentLibrary: SearchLibrary,
         currentTopics: List<Topic>,
         currentCollections: List<Collection>,
         currentRecent: List<String>,
@@ -195,7 +197,7 @@ class SearchViewModel(
         val parsed = parseSearchQuery(currentQuery)
         val term = parsed.term
         val scope = parsed.scope
-        val booksById = currentBooks.associateBy { it.id }
+        val booksById = currentLibrary.editions.associateBy { it.id }
         val active = if (term.isEmpty() || scope == SearchScope.Commands) null else currentResults
         val searchingNow = term.isNotEmpty() && scope != SearchScope.Commands && isSearching
         val showBooks = scope == SearchScope.All || scope == SearchScope.Books
@@ -208,7 +210,7 @@ class SearchViewModel(
                 }
 
                 term.isEmpty() && scope == SearchScope.Books -> {
-                    currentBooks.take(SCOPED_LIMIT)
+                    currentLibrary.books.take(SCOPED_LIMIT)
                 }
 
                 else -> {
@@ -277,8 +279,8 @@ class SearchViewModel(
 
     val state: StateFlow<SearchUiState> =
         combine(
-            combine(query, results, books, error, allTopics) { currentQuery, currentResults, currentBooks, hasError, currentTopics ->
-                SearchContent(currentQuery, currentResults, currentBooks, hasError, currentTopics, emptyList())
+            combine(query, results, library, error, allTopics) { currentQuery, currentResults, currentLibrary, hasError, currentTopics ->
+                SearchContent(currentQuery, currentResults, currentLibrary, hasError, currentTopics, emptyList())
             },
             collections,
         ) { content, currentCollections ->
@@ -291,7 +293,7 @@ class SearchViewModel(
             buildState(
                 currentQuery = content.query,
                 currentResults = content.results,
-                currentBooks = content.books,
+                currentLibrary = content.library,
                 currentTopics = content.topics,
                 currentCollections = content.collections,
                 currentRecent = status.recent,
@@ -344,10 +346,15 @@ class SearchViewModel(
         runSearch(term)
     }
 
+    private data class SearchLibrary(
+        val books: List<BookSummary> = emptyList(),
+        val editions: List<BookSummary> = emptyList(),
+    )
+
     private data class SearchContent(
         val query: String,
         val results: SearchResults?,
-        val books: List<BookSummary>,
+        val library: SearchLibrary,
         val error: Boolean,
         val topics: List<Topic>,
         val collections: List<Collection>,
