@@ -23,9 +23,15 @@ interface PdfReaderBridgeHost {
 
     fun onSelectionChanged(payload: String)
 
+    fun onSelectionMoving()
+
     fun onSelectionCleared()
 
-    fun onCrossPageSelection()
+    fun onCrossPageSelection(
+        firstPage: Int,
+        lastPage: Int,
+        text: String,
+    )
 
     fun onHighlightTapped(id: String)
 
@@ -71,10 +77,17 @@ class PdfReaderBridge(
     fun onSelectionChanged(payload: String) = host.onSelectionChanged(payload)
 
     @JavascriptInterface
+    fun onSelectionMoving() = host.onSelectionMoving()
+
+    @JavascriptInterface
     fun onSelectionCleared() = host.onSelectionCleared()
 
     @JavascriptInterface
-    fun onCrossPageSelection() = host.onCrossPageSelection()
+    fun onCrossPageSelection(
+        firstPage: Int,
+        lastPage: Int,
+        text: String,
+    ) = host.onCrossPageSelection(firstPage, lastPage, text)
 
     @JavascriptInterface
     fun onHighlightTapped(id: String) = host.onHighlightTapped(id)

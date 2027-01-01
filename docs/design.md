@@ -84,6 +84,14 @@ photo itself. Marking by hand works there too: a tap keeps a sentence, another t
 keeps more, and hold and drag keeps exact words. It stays one tap away, and is the
 only way when the server has no AI or the phone is offline.
 
+Words selected in an EPUB or a PDF show one small popup beside them. A tap on a pen
+highlights at once; Note, Copy, Passage and Ask sit in one row under the pens. The
+popup stays above the words, or below them and clear of the selection handles, and
+never covers them. It steps aside while a handle moves and comes back when the words
+rest. Only a tap outside it, Back or a finished action ends the selection. A note that
+is closed without saving returns to the popup, with the words still selected and the
+text kept. Words that run over a PDF page break are offered as a passage.
+
 A mini player sits above the bottom bar while a book is loaded. Its ✕ saves the
 place, stops playback and removes the bar.
 

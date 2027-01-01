@@ -1,5 +1,7 @@
 package page.nostos.app.ui.reader.epub
 
+import page.nostos.app.ui.reader.PixelBounds
+
 /**
  * Pure CFI and JavaScript bridge helpers shared by the reader host and tests.
  *
@@ -62,6 +64,46 @@ object EpubCfiBridge {
             ?.trimStart('/')
             .orEmpty()
 
+    /**
+     * Names the page's current selection and where it is, or an empty key when
+     * nothing is selected. It is cheap, so the reader can ask while a finger moves.
+     */
+    const val SELECTION_PROBE_SCRIPT: String =
+        "(function(){ var s=window.getSelection(); if(!s||s.rangeCount===0||s.isCollapsed){ return {key:''}; } " +
+            "var r=s.getRangeAt(0); var t=r.toString(); if(!t.trim()){ return {key:''}; } var b=r.getBoundingClientRect(); " +
+            "return {key:[t.length,r.startOffset,r.endOffset,Math.round(b.left),Math.round(b.top)," +
+            "Math.round(b.right),Math.round(b.bottom)].join(',')}; })()"
+
+    /**
+     * Takes the selection off the page while a sheet covers it: Android draws the
+     * selection handles over everything. [RELEASE_SELECTION_SCRIPT] puts it back.
+     */
+    const val HOLD_SELECTION_SCRIPT: String =
+        "(function(){ var s=window.getSelection(); if(s&&s.rangeCount>0&&!s.isCollapsed){ " +
+            "window.__nostosHeldSelection=s.getRangeAt(0).cloneRange(); s.removeAllRanges(); } })()"
+
+    const val RELEASE_SELECTION_SCRIPT: String =
+        "(function(){ var r=window.__nostosHeldSelection; window.__nostosHeldSelection=null; " +
+            "if(r){ var s=window.getSelection(); s.removeAllRanges(); s.addRange(r); } })()"
+
+    /**
+     * The part of a selection that is on screen. Readium gives the box of the
+     * whole selection, which in paged mode can reach into the next column, and adds
+     * the page's padding only to its top. So only that corner is used. [seen] is the
+     * visible box: its left and top from that corner, its width and its height, in CSS pixels.
+     */
+    fun visibleSelectionBounds(
+        whole: PixelBounds,
+        seen: List<Double>,
+        density: Float,
+    ): PixelBounds {
+        if (seen.size != 4) return whole
+        val (fromLeft, fromTop, width, height) = seen.map { it.toFloat() * density }
+        val left = whole.left + fromLeft
+        val top = whole.top + fromTop
+        return PixelBounds(left = left, top = top, right = left + width, bottom = top + height)
+    }
+
     /** Script that captures the current selection as a CFI, text and 64-char context. */
     fun selectionCaptureScript(spineBase: String): String =
         """
@@ -81,8 +123,23 @@ object EpubCfiBridge {
           var post = document.createRange();
           post.selectNodeContents(document.body);
           try { post.setStart(range.endContainer, range.endOffset); } catch (e) {}
+          var whole = range.getBoundingClientRect();
+          var seen = null;
+          var rects = range.getClientRects();
+          for (var i = 0; i < rects.length; i++) {
+            var r = rects[i];
+            if (r.width <= 0 || r.height <= 0) continue;
+            if (r.right <= 0 || r.left >= window.innerWidth || r.bottom <= 0 || r.top >= window.innerHeight) continue;
+            if (!seen) { seen = {left: r.left, top: r.top, right: r.right, bottom: r.bottom}; continue; }
+            seen.left = Math.min(seen.left, r.left);
+            seen.top = Math.min(seen.top, r.top);
+            seen.right = Math.max(seen.right, r.right);
+            seen.bottom = Math.max(seen.bottom, r.bottom);
+          }
+          seen = seen || whole;
           return {
             found: true,
+            seen: [seen.left - whole.left, seen.top - whole.top, seen.right - seen.left, seen.bottom - seen.top],
             cfi: cfi,
             text: text,
             before: pre.toString().slice(-$SELECTION_CONTEXT),
@@ -231,7 +288,7 @@ object EpubCfiBridge {
         """.trimIndent()
 
     /**
-     * Builds a collapsed CFI at the first visible text node for saving the
+     * Builds a collapsed CFI at the first word on screen for saving the
      * reading position as an epub.js-compatible CFI.
      */
     fun pointCfiScript(spineBase: String): String =
@@ -239,6 +296,27 @@ object EpubCfiBridge {
         (function(){
           var N = window.NostosCfi;
           if (!N) { return {found:false}; }
+          function startsOnPage(node, at) {
+            var letter = document.createRange();
+            letter.setStart(node, at);
+            letter.setEnd(node, at + 1);
+            var boxes = letter.getClientRects();
+            var box = boxes[boxes.length - 1];
+            return !!box && box.width > 0 && box.right > 0 && box.bottom > 0;
+          }
+          function firstOffsetOnPage(node) {
+            var words = [];
+            var word = /\S+/g;
+            var match;
+            while ((match = word.exec(node.data))) { words.push(match.index); }
+            var low = 0;
+            var high = words.length - 1;
+            while (low < high) {
+              var middle = (low + high) >> 1;
+              if (startsOnPage(node, words[middle])) { high = middle; } else { low = middle + 1; }
+            }
+            return words[low];
+          }
           var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, null);
           var node;
           while ((node = walker.nextNode())) {
@@ -257,14 +335,15 @@ object EpubCfiBridge {
               }
             }
             if (!visible) { continue; }
+            var offset = firstOffsetOnPage(node);
             var range = document.createRange();
-            range.setStart(node, 0);
+            range.setStart(node, offset);
             range.collapse(true);
             var cfi = N.cfiFromRange(range, ${jsString(spineBase)});
             if (!cfi) { return {found:false}; }
             var pre = document.createRange();
             pre.selectNodeContents(document.body);
-            try { pre.setEnd(node, 0); } catch (e) {}
+            try { pre.setEnd(node, offset); } catch (e) {}
             return {found: true, cfi: cfi, before: pre.toString().slice(-$CONTEXT_LENGTH)};
           }
           return {found:false};

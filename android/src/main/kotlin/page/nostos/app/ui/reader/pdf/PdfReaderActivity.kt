@@ -202,8 +202,7 @@ class PdfReaderActivity :
                             openNoteFromNotes = viewModel::openNotesEntry,
                             editNoteFromNotes = viewModel::editNoteFromNotes,
                             openPageNoteEditor = viewModel::openPageNoteEditor,
-                            selectSelectionPen = viewModel::selectSelectionPen,
-                            saveSelectionPassage = viewModel::saveSelectionPassage,
+                            highlightSelection = viewModel::highlightSelection,
                             addNoteToSelection = viewModel::openEditorForSelection,
                             askNostos = { askContext = pdfAskNostosContext(viewModel.state.value) },
                             cancelSelection = viewModel::cancelSelection,
@@ -225,6 +224,7 @@ class PdfReaderActivity :
                             selectScrollMode = viewModel::selectScrollMode,
                             setPageInverted = viewModel::setPageInverted,
                             markPassage = viewModel::markPassageFromSelection,
+                            keepCrossPageWords = viewModel::keepCrossPageWords,
                             markPassageHere = viewModel::markPassageHere,
                             goToPassageMark = viewModel::goToPassageMark,
                             cancelPassageMark = viewModel::cancelPassageMark,
@@ -301,6 +301,7 @@ class PdfReaderActivity :
                         readAlongState = readAlongState,
                         readAlongActions = readAlongActions,
                         readAlongEnabled = readAlongEnabled,
+                        assistantOpen = askContext != null,
                         modifier = Modifier.fillMaxSize(),
                         webContent = { modifier ->
                             val assetServer = server
@@ -421,12 +422,20 @@ class PdfReaderActivity :
         mainHandler.post { viewModel.onSelectionChanged(payload) }
     }
 
+    override fun onSelectionMoving() {
+        mainHandler.post { viewModel.onSelectionMoving() }
+    }
+
     override fun onSelectionCleared() {
         mainHandler.post { viewModel.onSelectionCleared() }
     }
 
-    override fun onCrossPageSelection() {
-        mainHandler.post { viewModel.onCrossPageSelection() }
+    override fun onCrossPageSelection(
+        firstPage: Int,
+        lastPage: Int,
+        text: String,
+    ) {
+        mainHandler.post { viewModel.onCrossPageSelection(PdfCrossPageWords(firstPage, lastPage, text)) }
     }
 
     override fun onHighlightTapped(id: String) {

@@ -341,9 +341,7 @@ class PdfReaderViewModelTest {
     private fun selectionPayload(
         page: Int = 3,
         text: String = "Selected words",
-        preferTop: Boolean = true,
-    ): String =
-        """{"pageNumber":$page,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}],"selectedText":"$text","preferTop":$preferTop}"""
+    ): String = """{"pageNumber":$page,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}],"selectedText":"$text"}"""
 
     @Test
     fun restoresStoredPageAndLocalHighlights() =
@@ -448,13 +446,10 @@ class PdfReaderViewModelTest {
             h.viewModel.onDocumentReady(10)
             runCurrent()
             h.viewModel.onSelectionChanged(selectionPayload())
-            h.viewModel.selectSelectionPen("amber")
             var state = h.viewModel.state.value
             assertEquals("Selected words", state.selection?.selectedText)
-            assertTrue(state.selection?.preferTop == true)
-            assertEquals("amber", state.selectionPen)
 
-            h.viewModel.saveSelectionPassage()
+            h.viewModel.highlightSelection("amber")
             runCurrent()
             val draft = h.savedDrafts.single()
             assertEquals(AnnotationKind.Passage, draft.kind)
@@ -476,7 +471,7 @@ class PdfReaderViewModelTest {
         }
 
     @Test
-    fun failedSelectionSaveKeepsSelectionAndShowsNotice() =
+    fun failedSelectionSaveKeepsSelectionAndSaysSo() =
         runTest(mainDispatcherRule.dispatcher) {
             val h = Harness(saveFails = true)
             runCurrent()
@@ -488,8 +483,37 @@ class PdfReaderViewModelTest {
             val state = h.viewModel.state.value
             assertFalse(state.saving)
             assertEquals("Selected words", state.selection?.selectedText)
-            assertEquals(PdfReaderNotice.SaveFailed, state.notice)
+            assertTrue(state.selectionSaveFailed)
             assertEquals(0, h.syncCalls)
+        }
+
+    @Test
+    fun aNoteClosedByAccidentComesBackForTheSameWords() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness()
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            runCurrent()
+            h.viewModel.onSelectionChanged(selectionPayload())
+            h.viewModel.onSelectionMoving()
+            assertTrue(h.viewModel.state.value.selectionMoving)
+            h.viewModel.onSelectionChanged(selectionPayload())
+            assertFalse(h.viewModel.state.value.selectionMoving)
+            h.viewModel.openEditorForSelection()
+            h.viewModel.updateEditorText("Half a thought", 14)
+            h.viewModel.dismissEditor()
+            assertNull(h.viewModel.state.value.editor)
+            assertEquals(
+                "Selected words",
+                h.viewModel.state.value.selection
+                    ?.selectedText,
+            )
+            h.viewModel.openEditorForSelection()
+            assertEquals(
+                "Half a thought",
+                h.viewModel.state.value.editor
+                    ?.text,
+            )
         }
 
     @Test
@@ -793,14 +817,14 @@ class PdfReaderViewModelTest {
             runCurrent()
             h.viewModel.onSelectionChanged(selectionPayload())
             assertTrue(h.viewModel.state.value.selection != null)
-            h.viewModel.onCrossPageSelection()
+            h.viewModel.onCrossPageSelection(PdfCrossPageWords(4, 5, "Over the break"))
             var state = h.viewModel.state.value
             assertNull(state.selection)
             assertEquals(PdfReaderNotice.CrossPageSelection, state.notice)
 
             h.viewModel.dismissNotice()
             assertNull(h.viewModel.state.value.notice)
-            h.viewModel.onCrossPageSelection()
+            h.viewModel.onCrossPageSelection(PdfCrossPageWords(4, 5, "Over the break"))
             h.viewModel.onSelectionCleared()
             state = h.viewModel.state.value
             assertNull(state.selection)
@@ -1287,6 +1311,28 @@ class PdfReaderViewModelTest {
             assertEquals("6", saved.passageEnd)
             assertEquals("Pages 4–6", saved.passageTitle)
             assertEquals(AnnotationKind.Passage, saved.kind)
+        }
+
+    @Test
+    fun wordsOverAPageBreakAreKeptAsOnePassage() =
+        runTest(mainDispatcherRule.dispatcher) {
+            val h = Harness(stored = progressState(posJson(4)))
+            runCurrent()
+            h.viewModel.onDocumentReady(10)
+            h.viewModel.onCrossPageSelection(PdfCrossPageWords(4, 5, "Over\nthe break"))
+            h.viewModel.keepCrossPageWords()
+            val state = h.viewModel.state.value
+            assertNull(state.notice)
+            assertNull(state.crossPageWords)
+            assertTrue(state.clearSelectionSignal > 0)
+            assertEquals("Over the break", state.passageDraft?.opening)
+
+            h.viewModel.savePassageDraft()
+            runCurrent()
+            val saved = h.savedDrafts.single()
+            assertEquals("Over\nthe break", saved.selectedText)
+            assertEquals("4", saved.sourceAnchorValue)
+            assertEquals("5", saved.passageEnd)
         }
 
     @Test

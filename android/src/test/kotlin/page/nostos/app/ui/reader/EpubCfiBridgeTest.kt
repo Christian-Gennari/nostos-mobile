@@ -181,6 +181,39 @@ class EpubCfiBridgeTest {
             )
         assertTrue(narrow.x >= 8f)
         assertTrue(narrow.x + 180f <= 192.01f)
+
+        val besideWords =
+            SelectionBarPlacement.compute(
+                selection = PixelBounds(left = 500f, top = 60f, right = 600f, bottom = 90f),
+                viewportWidth = 800f,
+                viewportHeight = 780f,
+                barWidth = 300f,
+                barHeight = 160f,
+                margin = 8f,
+                topInset = 24f,
+                bottomInset = 24f,
+                handleGap = 32f,
+            )
+        assertEquals("centred on the words", 400f, besideWords.x, 0.01f)
+        assertEquals("below the handles", 122f, besideWords.y, 0.01f)
+    }
+
+    @Test
+    fun aQuoteInASheetReadsLikeThePageAndNotLikeTheSource() {
+        assertEquals(
+            "it except at mealtimes, when they passed.\nIn this one matter",
+            quoteForSheet("  it except at mealtimes,\n     when they passed.\n\n    \n  In this one\n matter "),
+        )
+    }
+
+    @Test
+    fun theBoundsKeepOnlyTheWordsOnScreen() {
+        val whole = PixelBounds(left = 10f, top = 100f, right = 900f, bottom = 700f)
+        assertEquals(
+            PixelBounds(left = 20f, top = 100f, right = 500f, bottom = 150f),
+            EpubCfiBridge.visibleSelectionBounds(whole, listOf(5.0, 0.0, 240.0, 25.0), density = 2f),
+        )
+        assertEquals(whole, EpubCfiBridge.visibleSelectionBounds(whole, emptyList(), density = 2f))
     }
 
     @Test

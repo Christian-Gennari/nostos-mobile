@@ -26,6 +26,7 @@ html, body {
   overflow: hidden;
   background: #e9e9ee;
   transition: background-color 180ms ease;
+  --page-gap: 12px;
 }
 
 #scroller {
@@ -70,7 +71,7 @@ html, body {
   direction: ltr;
   background: #ffffff;
   box-sizing: content-box;
-  margin: 0 0 12px;
+  margin: 0 0 var(--page-gap);
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
   --scale-round-x: 1px;
@@ -192,12 +193,36 @@ html, body {
   user-select: none;
 }
 
+/* While words are selected the end block also covers the gap under the page. */
+.textLayer.selecting {
+  overflow-clip-margin: var(--page-gap);
+}
+
 .textLayer.selecting .endOfContent {
   top: 0;
+  bottom: calc(-1 * var(--page-gap));
+  box-sizing: border-box;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* The layers below cover the whole page, so the scaling for small text above must not
+   shrink them. */
+.textLayer > .custom-highlight-layer,
+.textLayer > .read-aloud-mark-layer,
+.textLayer > .endOfContent {
+  transform: none;
+}
+
+/* Marks hold no words, so a selection must not stop in them. */
+.textLayer > .custom-highlight-layer,
+.textLayer > .read-aloud-mark-layer {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Saved highlights, drawn from stored fractional rectangles. */
-.custom-highlight-layer {
+.textLayer > .custom-highlight-layer {
   position: absolute;
   top: 0;
   left: 0;
@@ -278,11 +303,15 @@ body.dark-reading.page-inverted .page canvas {
 
 body.dark-reading .highlight-group {
   mix-blend-mode: screen;
-  opacity: 0.55;
+  opacity: 0.35;
 }
 
 body.dark-reading .textLayer ::selection {
   background: #4a7dff66;
+}
+
+body.dark-reading .textLayer br::selection {
+  background: #0000;
 }
 
 body.dark-reading .highlight-note-rule {

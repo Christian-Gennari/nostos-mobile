@@ -19,6 +19,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import org.readium.r2.navigator.epub.EpubNavigatorFactory
 import org.readium.r2.navigator.epub.EpubNavigatorFragment
 import org.readium.r2.navigator.epub.css.FontStyle
 import org.readium.r2.navigator.epub.css.FontWeight
+import org.readium.r2.navigator.epub.css.RsProperties
 import org.readium.r2.navigator.input.InputListener
 import org.readium.r2.navigator.input.TapEvent
 import org.readium.r2.navigator.preferences.FontFamily
@@ -97,6 +99,7 @@ import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.reader.ReaderLookupActions
 import page.nostos.app.ui.reader.ReaderOpenIntent
+import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.nostosColors
 import page.nostos.app.ui.reader.pageTurnForVolumeKey
 import page.nostos.app.ui.reader.themeMode
@@ -134,6 +137,9 @@ class EpubReaderActivity : FragmentActivity() {
     private var scriptText: String? = null
     private var opening = false
     private var locatorJob: Job? = null
+    private var selectionJob: Job? = null
+    private var choosingPassage by mutableStateOf(false)
+    private var selectionHeld = false
 
     private val controllerMutex = Mutex()
     private var currentAnnotations: List<Annotation> = emptyList()
@@ -387,6 +393,8 @@ class EpubReaderActivity : FragmentActivity() {
                     }
                 }
             }
+            val sheetOverSelection = state.noteDraft != null || askContext != null || choosingPassage
+            LaunchedEffect(sheetOverSelection) { holdSelection(sheetOverSelection) }
             NostosTheme(themeMode = themeMode) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     EpubReaderOverlay(
@@ -448,8 +456,9 @@ class EpubReaderActivity : FragmentActivity() {
             onRemoteJump = viewModel::jumpToRemoteOffer,
             onRemoteDismiss = viewModel::dismissRemoteOffer,
             onPenSelect = viewModel::selectPen,
-            onSaveHighlight = { viewModel.saveHighlight() },
+            onSaveHighlight = { pen -> viewModel.saveHighlight(pen) },
             onSavePassage = { viewModel.savePassage() },
+            onChoosingPassage = { choosingPassage = it },
             onAddNote = viewModel::beginNoteFromSelection,
             onAskNostos = { openAskNostos() },
             onCopySelection = { copySelection() },
@@ -603,7 +612,7 @@ class EpubReaderActivity : FragmentActivity() {
                 ?.takeIf { it.isNotBlank() } ?: return
         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         clipboard?.setPrimaryClip(ClipData.newPlainText(getString(R.string.notes_copy), text))
-        Toast.makeText(this, R.string.notes_copy_done, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, R.string.pdf_copied, Toast.LENGTH_SHORT).show()
         viewModel.dismissSelection()
     }
 
@@ -634,6 +643,7 @@ class EpubReaderActivity : FragmentActivity() {
                 .distinctUntilChanged()
                 .collect { current ->
                     if (previous != null && current == null) {
+                        selectionJob?.cancel()
                         navigator?.clearSelection()
                     }
                     previous = current
@@ -816,18 +826,13 @@ class EpubReaderActivity : FragmentActivity() {
                         "hanken_grotesk_medium.ttf",
                         "hanken_grotesk_semibold.ttf",
                     ),
+                // An override, because Readium's own colour type has no transparency.
+                readiumCssRsProperties =
+                    RsProperties(overrides = mapOf("--RS__selectionBackgroundColor" to ReaderTheme.SELECTION_COLOUR)),
                 disablePageTurnsWhileScrolling = false,
                 selectionActionModeCallback =
                     NostosSelectionActionModeCallback(
-                        onSelectionModeStarted = {
-                            captureSelection()
-                        },
-                        onSelectionModeEnded = {
-                            val state = viewModel.state.value
-                            if (state.selection != null && !state.savingSelection) {
-                                viewModel.dismissSelection()
-                            }
-                        },
+                        onSelectionModeStarted = { trackSelection() },
                     ),
                 shouldApplyInsetsPadding = true,
             ).apply {
@@ -954,52 +959,104 @@ class EpubReaderActivity : FragmentActivity() {
         }
     }
 
-    private fun captureSelection() {
-        lifecycleScope.launch {
-            val nav = navigator ?: return@launch
-            val pub = publication ?: return@launch
-            val selection =
-                try {
-                    nav.currentSelection()
-                } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (_: Throwable) {
-                    null
-                } ?: return@launch
-            val href = selection.locator.href.toString()
-            val index = ReaderPublicationSupport.readingOrderIndexForHref(pub, href)
-            if (index < 0) return@launch
-            val spineBase = EpubCfiBridge.spineBase(index)
-            val json =
-                parseJsonObject(
-                    nav.evaluateJavascript(EpubCfiBridge.selectionCaptureScript(spineBase)),
-                ) ?: return@launch
-            if (!json.optBoolean("found")) return@launch
-            val cfi = json.optString("cfi")
-            val text =
-                json.optString("text").ifBlank {
-                    selection.locator.text.highlight
-                        .orEmpty()
+    /**
+     * Follows the page's own selection until it is gone. Android restarts its
+     * text menu each time a selection handle is dropped, so the menu's end says
+     * nothing about the words; only the page knows.
+     */
+    private fun trackSelection() {
+        if (selectionJob?.isActive == true) return
+        selectionJob =
+            lifecycleScope.launch {
+                var captured: String? = null
+                var last: String? = null
+                var misses = 0
+                while (misses < SELECTION_MISSES_TO_END) {
+                    val state = viewModel.state.value
+                    if (!selectionHeld && !state.savingSelection) {
+                        val probe = navigator?.evaluateJavascript(EpubCfiBridge.SELECTION_PROBE_SCRIPT)
+                        val key = parseJsonObject(probe)?.optString("key").orEmpty()
+                        val changed = key != captured
+                        misses = if (key.isEmpty()) misses + 1 else 0
+                        if (captured != null && changed) viewModel.onSelectionMoving()
+                        val settled = captured == null || key == last
+                        val hidden = viewModel.state.value.selectionMoving
+                        if (key.isNotEmpty() && settled && (changed || hidden) && captureSelection()) {
+                            captured = key
+                        }
+                        last = key
+                    }
+                    delay(SELECTION_POLL_MILLIS)
                 }
-            if (cfi.isBlank() || text.isBlank()) return@launch
-            val rect =
-                selection.rect?.let { bounds ->
-                    PixelBounds(bounds.left, bounds.top, bounds.right, bounds.bottom)
-                }
-            val chapterTitle = chapterTitleFor(href)
-            viewModel.onSelectionCaptured(
-                ReaderSelection(
-                    cfi = cfi,
-                    text = text,
-                    before = json.optString("before"),
-                    after = json.optString("after"),
-                    rect = rect,
-                    chapterHref = href,
-                    chapterTitle = chapterTitle,
-                    passageTitle = selection.locator.title?.takeIf { it.isNotBlank() } ?: chapterTitle,
-                ),
-            )
+                viewModel.onSelectionLost()
+            }
+    }
+
+    /** Lifts the selection off the page while a sheet is over it, and puts it back after. */
+    private suspend fun holdSelection(hold: Boolean) {
+        if (hold == selectionHeld) return
+        if (hold) {
+            selectionHeld = true
+            navigator?.evaluateJavascript(EpubCfiBridge.HOLD_SELECTION_SCRIPT)
+        } else {
+            if (viewModel.state.value.selection != null) {
+                navigator?.evaluateJavascript(EpubCfiBridge.RELEASE_SELECTION_SCRIPT)
+            }
+            selectionHeld = false
         }
+    }
+
+    /** Reads the selected words, their anchor and their place on screen. */
+    private suspend fun captureSelection(): Boolean {
+        val nav = navigator ?: return false
+        val pub = publication ?: return false
+        val selection =
+            try {
+                nav.currentSelection()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Throwable) {
+                null
+            } ?: return false
+        val href = selection.locator.href.toString()
+        val index = ReaderPublicationSupport.readingOrderIndexForHref(pub, href)
+        if (index < 0) return false
+        val spineBase = EpubCfiBridge.spineBase(index)
+        restoreScript(nav)
+        val json =
+            parseJsonObject(
+                nav.evaluateJavascript(EpubCfiBridge.selectionCaptureScript(spineBase)),
+            ) ?: return false
+        if (!json.optBoolean("found")) return false
+        val cfi = json.optString("cfi")
+        val text =
+            json.optString("text").ifBlank {
+                selection.locator.text.highlight
+                    .orEmpty()
+            }
+        if (cfi.isBlank() || text.isBlank()) return false
+        val rect =
+            selection.rect?.let { bounds ->
+                EpubCfiBridge.visibleSelectionBounds(
+                    whole = PixelBounds(bounds.left, bounds.top, bounds.right, bounds.bottom),
+                    seen = json.optJSONArray("seen")?.let { sides -> List(sides.length()) { sides.optDouble(it, 0.0) } }.orEmpty(),
+                    density = resources.displayMetrics.density,
+                )
+            }
+        val chapterTitle = chapterTitleFor(href)
+        viewModel.onSelectionCaptured(
+            ReaderSelection(
+                cfi = cfi,
+                text = text,
+                before = json.optString("before"),
+                after = json.optString("after"),
+                rect = rect,
+                chapterHref = href,
+                chapterTitle = chapterTitle,
+                passageTitle = selection.locator.title?.takeIf { it.isNotBlank() } ?: chapterTitle,
+            ),
+        )
+        return true
     }
 
     private suspend fun handleLocator(
@@ -1022,6 +1079,8 @@ class EpubReaderActivity : FragmentActivity() {
                 injectedHref = href
                 currentChapterIndex = index
                 currentSpineBase = if (index >= 0) EpubCfiBridge.spineBase(index) else null
+            } else {
+                restoreScript(nav)
             }
             val waiter = awaitChapter
             if (waiter != null && awaitChapterHref == normalized) {
@@ -1101,6 +1160,12 @@ class EpubReaderActivity : FragmentActivity() {
             ready = parseJsonObject(nav.evaluateJavascript(EpubCfiBridge.READY_SCRIPT))?.optBoolean("hasScript") == true
         }
         if (!ready) return
+    }
+
+    /** Readium loads the page again when its flow changes, and the script goes with the old page. */
+    private suspend fun restoreScript(nav: EpubNavigatorFragment) {
+        val ready = parseJsonObject(nav.evaluateJavascript(EpubCfiBridge.READY_SCRIPT))?.optBoolean("hasScript")
+        if (ready == false) injectScriptIntoChapter(nav)
     }
 
     private suspend fun processAnchorLocked(
@@ -1608,6 +1673,8 @@ class EpubReaderActivity : FragmentActivity() {
         const val READ_ALOUD_DECORATION_ID = "nostos-read-aloud-sentence"
         const val READ_ALOUD_FILL_ALPHA = 36
         const val SCRIPT_RETRY_MILLIS = 80L
+        const val SELECTION_POLL_MILLIS = 120L
+        const val SELECTION_MISSES_TO_END = 3
         const val PROGRESSION_SETTLE_MILLIS = 80L
         const val LANDING_MILLIS = 3000L
         const val READ_ALOUD_MOVE_SETTLE_MILLIS = 1200L

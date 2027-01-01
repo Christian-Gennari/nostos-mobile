@@ -47,6 +47,9 @@ enum class ReaderTheme(
         get() = this != Light && this != Sepia
 
     companion object {
+        /** Selected words in a book: see-through, so the ink stays readable in every theme. */
+        const val SELECTION_COLOUR = "#4a7dff66"
+
         fun fromStorage(value: String?): ReaderTheme =
             when (value?.trim()?.lowercase()) {
                 "light" -> Light

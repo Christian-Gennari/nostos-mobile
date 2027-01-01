@@ -14,6 +14,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosTheme
@@ -43,6 +44,7 @@ fun QuoteBlock(
     style: TextStyle = MaterialTheme.typography.titleLarge,
     pen: Color = Color.Unspecified,
     query: String = "",
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     val colors = NostosTheme.colors
     val railColor = if (pen == Color.Unspecified) colors.border else pen
@@ -65,6 +67,8 @@ fun QuoteBlock(
             modifier = railModifier,
             style = style,
             color = colors.text,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = maxLines,
         )
     } else {
         Text(
@@ -72,6 +76,8 @@ fun QuoteBlock(
             modifier = railModifier,
             style = style,
             color = colors.text,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = maxLines,
         )
     }
 }

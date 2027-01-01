@@ -51,6 +51,13 @@ enum class PdfEditorMode {
     EditHighlight,
 }
 
+/** Words selected over a page break. A highlight cannot hold them, but a passage can. */
+data class PdfCrossPageWords(
+    val firstPage: Int,
+    val lastPage: Int,
+    val text: String,
+)
+
 /** A transient message shown over the PDF page. */
 enum class PdfReaderNotice {
     CrossPageSelection,
@@ -87,6 +94,13 @@ data class PdfEditorState(
     val failed: Boolean = false,
 )
 
+/** Words typed for a highlight's note that was closed before it was saved. */
+data class PdfUnsavedNote(
+    val pageNumber: Int,
+    val rects: List<PdfRect>,
+    val text: String,
+)
+
 /** One immutable state for the PDF reader. */
 data class PdfReaderUiState(
     val bookId: String,
@@ -111,8 +125,13 @@ data class PdfReaderUiState(
     val remoteOffer: PdfRemoteOffer? = null,
     val selection: PdfSelection? = null,
     val selectionPen: String = PdfPen.DEFAULT_ID,
+    val selectionMoving: Boolean = false,
+    val selectionSaveFailed: Boolean = false,
+    /** A note the person closed without saving, offered again for the same words. */
+    val unsavedNote: PdfUnsavedNote? = null,
     val editor: PdfEditorState? = null,
     val notice: PdfReaderNotice? = null,
+    val crossPageWords: PdfCrossPageWords? = null,
     val saving: Boolean = false,
     val showContents: Boolean = false,
     val showNotes: Boolean = false,
@@ -1190,6 +1209,26 @@ class PdfReaderViewModel(
         takePassageMark(mark)
     }
 
+    /** Keeps words that run over a page break; they also complete a passage that was started. */
+    fun keepCrossPageWords() {
+        val current = state.value
+        val words = current.crossPageWords ?: return
+        val mark =
+            PassageMark(
+                format = PassageMark.FORMAT_PDF,
+                start = words.firstPage.toString(),
+                end = words.lastPage.toString(),
+                excerpt = passageExcerpt(words.text),
+            )
+        cancelSelection()
+        if (current.passageMark != null) {
+            takePassageMark(mark)
+            return
+        }
+        val draft = buildPdfPassageDraft(mark, mark) ?: return
+        _state.update { it.copy(passageDraft = draft.copy(selectedText = words.text)) }
+    }
+
     /** Marks the page on screen, the only way to mark a scanned PDF's pages. */
     fun markPassageHere() {
         val current = state.value
@@ -1401,13 +1440,32 @@ class PdfReaderViewModel(
 
     fun onSelectionChanged(payload: String) {
         val selection = PdfHighlightCodec.parseSelection(payload) ?: return
-        _state.update { it.copy(selection = selection, notice = null) }
+        _state.update {
+            if (it.saving) {
+                it
+            } else {
+                it.copy(
+                    selection = selection,
+                    selectionMoving = false,
+                    selectionSaveFailed = false,
+                    notice = null,
+                )
+            }
+        }
+    }
+
+    /** The words are changing under a finger or a scroll; the popup waits until they rest. */
+    fun onSelectionMoving() {
+        _state.update { if (it.selection == null || it.saving) it else it.copy(selectionMoving = true) }
     }
 
     fun onSelectionCleared() {
         _state.update { current ->
+            if (current.saving) return@update current
             current.copy(
                 selection = null,
+                selectionMoving = false,
+                selectionSaveFailed = false,
                 notice =
                     if (current.notice == PdfReaderNotice.CrossPageSelection) {
                         null
@@ -1418,9 +1476,13 @@ class PdfReaderViewModel(
         }
     }
 
-    fun onCrossPageSelection() {
+    fun onCrossPageSelection(words: PdfCrossPageWords) {
         _state.update {
-            it.copy(selection = null, notice = PdfReaderNotice.CrossPageSelection)
+            it.copy(
+                selection = null,
+                crossPageWords = words,
+                notice = PdfReaderNotice.CrossPageSelection,
+            )
         }
     }
 
@@ -1433,6 +1495,7 @@ class PdfReaderViewModel(
         _state.update {
             it.copy(
                 selection = null,
+                crossPageWords = null,
                 notice = null,
                 clearSelectionSignal = it.clearSelectionSignal + 1,
             )
@@ -1440,7 +1503,18 @@ class PdfReaderViewModel(
     }
 
     fun dismissNotice() {
+        if (state.value.notice == PdfReaderNotice.CrossPageSelection) {
+            cancelSelection()
+            return
+        }
         _state.update { it.copy(notice = null) }
+    }
+
+    /** One tap on a pen keeps the selected words in that colour. */
+    fun highlightSelection(colour: String) {
+        if (_state.value.saving) return
+        selectSelectionPen(colour)
+        saveSelectionPassage()
     }
 
     fun saveSelectionPassage() {
@@ -1456,7 +1530,7 @@ class PdfReaderViewModel(
                 topicIds = emptyList(),
             )
         viewModelScope.launch {
-            _state.update { it.copy(saving = true) }
+            _state.update { it.copy(saving = true, selectionSaveFailed = false) }
             val saved = saveDraft(draft)
             if (saved) {
                 _state.update {
@@ -1469,7 +1543,7 @@ class PdfReaderViewModel(
                 }
             } else {
                 _state.update {
-                    it.copy(saving = false, notice = PdfReaderNotice.SaveFailed)
+                    it.copy(saving = false, selectionSaveFailed = true)
                 }
             }
         }
@@ -1478,6 +1552,11 @@ class PdfReaderViewModel(
     fun openEditorForSelection() {
         val current = _state.value
         val selection = current.selection ?: return
+        val text =
+            current.unsavedNote
+                ?.takeIf { it.pageNumber == selection.pageNumber && it.rects == selection.rects }
+                ?.text
+                .orEmpty()
         _state.update {
             it.copy(
                 editor =
@@ -1486,8 +1565,8 @@ class PdfReaderViewModel(
                         pageNumber = selection.pageNumber,
                         selection = selection,
                         quote = selection.selectedText,
-                        text = "",
-                        cursor = 0,
+                        text = text,
+                        cursor = text.length,
                         colour = PdfPen.normalise(it.selectionPen),
                         showPens = true,
                     ),
@@ -1554,8 +1633,20 @@ class PdfReaderViewModel(
     }
 
     fun dismissEditor() {
-        if (_state.value.editor?.saving == true) return
-        _state.update { it.copy(editor = null) }
+        _state.update { current ->
+            val editor = current.editor ?: return@update current
+            if (editor.saving) return@update current
+            val selection = editor.selection
+            current.copy(
+                editor = null,
+                unsavedNote =
+                    if (selection != null && editor.text.isNotBlank()) {
+                        PdfUnsavedNote(selection.pageNumber, selection.rects, editor.text)
+                    } else {
+                        null
+                    },
+            )
+        }
     }
 
     fun updateEditorText(
@@ -1688,6 +1779,7 @@ class PdfReaderViewModel(
                 _state.update { state ->
                     state.copy(
                         editor = null,
+                        unsavedNote = null,
                         selection = if (clearSelection) null else state.selection,
                         clearSelectionSignal =
                             if (clearSelection) {

@@ -251,9 +251,8 @@ class EpubReaderOverlayTest {
     }
 
     @Test
-    fun selectionBarShowsFourPensCopyAddNoteHighlightAndSavePassage() {
+    fun selectionPopupHighlightsWithOnePenTapAndOffersTheOtherActions() {
         var pen: HighlightPen? = null
-        var highlight = 0
         var passage = 0
         var note = 0
         var copy = 0
@@ -265,8 +264,7 @@ class EpubReaderOverlayTest {
         render(
             state,
             EpubReaderActions(
-                onPenSelect = { pen = it },
-                onSaveHighlight = { highlight += 1 },
+                onSaveHighlight = { pen = it },
                 onSavePassage = { passage += 1 },
                 onAddNote = { note += 1 },
                 onCopySelection = { copy += 1 },
@@ -285,21 +283,9 @@ class EpubReaderOverlayTest {
                     R.string.reader_pen_description,
                     strings.getString(label),
                 )
-            val node = composeRule.onNodeWithContentDescription(description)
-            node.assert(
-                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton),
-            )
-            if (value == HighlightPen.Sage) {
-                node.assertIsSelected()
-            }
+            composeRule.onNodeWithContentDescription(description).assert(buttonMatcher()).performClick()
+            assertEquals(value, pen)
         }
-        val amber =
-            strings.getString(
-                R.string.reader_pen_description,
-                strings.getString(R.string.reader_pen_amber),
-            )
-        composeRule.onNodeWithContentDescription(amber).performClick()
-        assertEquals(HighlightPen.Amber, pen)
 
         composeRule
             .onNodeWithContentDescription(strings.getString(R.string.notes_copy))
@@ -307,12 +293,27 @@ class EpubReaderOverlayTest {
             .performClick()
         assertEquals(1, copy)
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_add_note)).performClick()
-        composeRule.onNodeWithText(strings.getString(R.string.reader_action_highlight)).performClick()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_save_passage)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_passage_choice_words_title)).performClick()
         assertEquals(1, note)
-        assertEquals(1, highlight)
         assertEquals(1, passage)
         assertClickablesHaveRole()
+    }
+
+    @Test
+    fun selectionPopupStepsAsideWhileTheWordsMoveAndSaysWhenASaveFailed() {
+        var state by mutableStateOf(baseState().copy(selection = selection(), selectionMoving = true))
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                EpubReaderOverlay(state = state, actions = EpubReaderActions())
+            }
+        }
+        val note = strings.getString(R.string.reader_action_add_note)
+        composeRule.onNodeWithContentDescription(note).assertDoesNotExist()
+        state = state.copy(selectionMoving = false, selectionSaveFailed = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(note).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_selection_save_failed)).assertIsDisplayed()
     }
 
     @Test
@@ -907,7 +908,8 @@ class EpubReaderOverlayTest {
                 passageDraft = null,
             )
         composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_mark_passage)).performClick()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_save_passage)).performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.reader_passage_choice_longer_title)).performClick()
         assertEquals(2, mark)
     }
 }

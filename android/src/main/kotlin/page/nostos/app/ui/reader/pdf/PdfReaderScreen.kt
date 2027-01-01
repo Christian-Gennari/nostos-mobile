@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,10 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -65,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import page.nostos.app.R
 import page.nostos.app.readalong.ReadAlongUiState
 import page.nostos.app.readaloud.ReadAloudUiState
@@ -91,6 +96,7 @@ import page.nostos.app.ui.components.highlightPen
 import page.nostos.app.ui.reader.ListenWhileReadingSheet
 import page.nostos.app.ui.reader.PassageDraftSheet
 import page.nostos.app.ui.reader.PassageMarkPill
+import page.nostos.app.ui.reader.PixelBounds
 import page.nostos.app.ui.reader.ReadAlongActions
 import page.nostos.app.ui.reader.ReadAlongBar
 import page.nostos.app.ui.reader.ReadAloudActions
@@ -100,14 +106,17 @@ import page.nostos.app.ui.reader.ReaderListenButton
 import page.nostos.app.ui.reader.ReaderLookupActions
 import page.nostos.app.ui.reader.ReaderLookupBar
 import page.nostos.app.ui.reader.ReaderReadAgainDialog
+import page.nostos.app.ui.reader.ReaderSelectionPopup
 import page.nostos.app.ui.reader.ReaderSheetHeader
+import page.nostos.app.ui.reader.ReaderSizes
 import page.nostos.app.ui.reader.ReaderStepper
 import page.nostos.app.ui.reader.RepinPill
-import page.nostos.app.ui.reader.SelectionActions
+import page.nostos.app.ui.reader.SelectionPopupState
 import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.reader.needsRoom
 import page.nostos.app.ui.reader.pairedAudiobooks
+import page.nostos.app.ui.reader.quoteForSheet
 import page.nostos.app.ui.reader.rememberEditionSwitchState
 import page.nostos.app.ui.reader.showsBar
 import page.nostos.app.ui.reader.statusText
@@ -135,8 +144,7 @@ data class PdfReaderActions(
     val openNoteFromNotes: (String) -> Unit = {},
     val editNoteFromNotes: (String) -> Unit = {},
     val openPageNoteEditor: () -> Unit = {},
-    val selectSelectionPen: (String) -> Unit = {},
-    val saveSelectionPassage: () -> Unit = {},
+    val highlightSelection: (String) -> Unit = {},
     val addNoteToSelection: () -> Unit = {},
     val cancelSelection: () -> Unit = {},
     val dismissNotice: () -> Unit = {},
@@ -164,6 +172,7 @@ data class PdfReaderActions(
     val selectScrollMode: (PdfScrollMode) -> Unit = {},
     val setPageInverted: (Boolean) -> Unit = {},
     val markPassage: () -> Unit = {},
+    val keepCrossPageWords: () -> Unit = {},
     val markPassageHere: () -> Unit = {},
     val goToPassageMark: () -> Unit = {},
     val cancelPassageMark: () -> Unit = {},
@@ -202,7 +211,12 @@ fun PdfReaderScreen(
     readAlongState: ReadAlongUiState = ReadAlongUiState(),
     readAlongActions: ReadAlongActions = ReadAlongActions(),
     readAlongEnabled: Boolean = false,
+    assistantOpen: Boolean = false,
 ) {
+    val sheetOverSelection = state.selection != null && (state.editor != null || assistantOpen)
+    LaunchedEffect(webController, sheetOverSelection) {
+        webController?.holdSelection(sheetOverSelection)
+    }
     LaunchedEffect(webController, state.highlights) {
         if (webController != null) {
             webController.setHighlights(PdfWebPayloads.highlightsJson(state.highlights))
@@ -418,7 +432,7 @@ private fun PdfReaderChrome(
         }
     }
     val selection = state.selection
-    val showSelectionBar = selection != null && state.editor == null
+    BackHandler(enabled = selection != null && state.editor == null) { actions.cancelSelection() }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colors.background,
@@ -457,11 +471,28 @@ private fun PdfReaderChrome(
                                 ),
                     )
                 }
-                if (!showSelectionBar) {
+                // While words are selected the bar steps back but keeps its room: a page view
+                // that changes size draws its pages again, and the selection goes with them.
+                val selecting = selection != null && state.editor == null
+                Box {
                     PdfReaderBottomBar(
                         state = state,
                         actions = actions,
+                        modifier =
+                            if (selecting) {
+                                Modifier.alpha(ReaderSizes.STEPPED_BACK_ALPHA).clearAndSetSemantics {}
+                            } else {
+                                Modifier
+                            },
                     )
+                    if (selecting) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .matchParentSize()
+                                    .pointerInput(Unit) { detectTapGestures { actions.cancelSelection() } },
+                        )
+                    }
                 }
             }
         },
@@ -491,8 +522,6 @@ private fun PdfReaderChrome(
             if (state.webError) {
                 PdfWebErrorOverlay(onRetry = actions.retryWeb)
             }
-            val topSelection = selection?.takeIf { showSelectionBar && it.preferTop }
-            val bottomSelection = selection?.takeIf { showSelectionBar && !it.preferTop }
             Column(
                 modifier =
                     Modifier
@@ -508,7 +537,11 @@ private fun PdfReaderChrome(
                     }
                 }
                 state.notice?.let { notice ->
-                    PdfNoticeBanner(notice = notice, onDismiss = actions.dismissNotice)
+                    PdfNoticeBanner(
+                        notice = notice,
+                        onDismiss = actions.dismissNotice,
+                        onKeepAsPassage = actions.keepCrossPageWords,
+                    )
                 }
                 state.passageMark?.let { mark ->
                     if (state.passageDraft == null && state.selection == null) {
@@ -530,24 +563,6 @@ private fun PdfReaderChrome(
                         )
                     }
                 }
-                if (topSelection != null) {
-                    PdfSelectionBar(
-                        state = state,
-                        selection = topSelection,
-                        actions = actions,
-                    )
-                }
-            }
-            if (bottomSelection != null) {
-                PdfSelectionBar(
-                    state = state,
-                    selection = bottomSelection,
-                    actions = actions,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(NostosSpacing.medium),
-                )
             }
             val barModifier =
                 Modifier
@@ -574,6 +589,9 @@ private fun PdfReaderChrome(
                     audiobooks = if (canListenAlong) audiobooks else emptyList(),
                     onSelectAudiobook = actions.listenAlong,
                 )
+            }
+            if (selection != null && state.editor == null) {
+                PdfSelectionPopup(state = state, selection = selection, actions = actions)
             }
         }
     }
@@ -948,7 +966,9 @@ private fun PdfRemoteOfferBanner(
 private fun PdfNoticeBanner(
     notice: PdfReaderNotice,
     onDismiss: () -> Unit,
+    onKeepAsPassage: () -> Unit,
 ) {
+    val crossesPages = notice == PdfReaderNotice.CrossPageSelection
     val message =
         stringResource(
             when (notice) {
@@ -959,122 +979,69 @@ private fun PdfNoticeBanner(
     HelpNotice(
         title = message,
         modifier = Modifier.widthIn(max = NostosSizes.contentMaxWidth).fillMaxWidth(),
+        body = if (crossesPages) stringResource(R.string.pdf_cross_page_body) else null,
         danger = notice == PdfReaderNotice.SaveFailed,
     ) {
-        NostosTextAction(
-            text = stringResource(R.string.pdf_remote_dismiss),
-            onClick = onDismiss,
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PdfSelectionBar(
-    state: PdfReaderUiState,
-    selection: PdfSelection,
-    actions: PdfReaderActions,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NostosTheme.colors
-    val context = LocalContext.current
-    val copyLabel = stringResource(R.string.pdf_copy)
-    val copiedLabel = stringResource(R.string.pdf_copied)
-    val selectionTitle = stringResource(R.string.pdf_selection_title)
-    Surface(
-        modifier =
-            modifier
-                .widthIn(max = NostosSizes.contentMaxWidth)
-                .fillMaxWidth()
-                .semantics { contentDescription = selectionTitle },
-        shape = RoundedCornerShape(NostosSizes.surfaceCorner),
-        color = colors.surface,
-        border = BorderStroke(NostosSpacing.hairline, colors.border),
-        shadowElevation = NostosSizes.coverElevation,
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(NostosSpacing.medium),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
         ) {
-            if (state.repin != null) {
-                val repin = state.repin
-                if (repin.failed) {
-                    Text(
-                        text = stringResource(R.string.reader_repin_failed),
-                        style = NostosType.detailMuted,
-                        color = colors.error,
-                    )
-                }
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-                    verticalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NostosTextAction(
-                        text = stringResource(R.string.action_cancel),
-                        onClick = actions.cancelSelection,
-                        enabled = !state.saving && !repin.saving,
-                    )
-                    NostosButton(
-                        text =
-                            stringResource(
-                                if (repin.saving) R.string.pdf_saving else R.string.reader_repin_here,
-                            ),
-                        onClick = actions.saveRepin,
-                        enabled = !state.saving && !repin.saving,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FlowRow(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(NostosSpacing.xSmall),
-                    ) {
-                        PdfPen.entries.forEach { pen ->
-                            PdfPenSwatch(
-                                pen = pen,
-                                selected = state.selectionPen == pen.id,
-                                enabled = !state.saving,
-                                onClick = { actions.selectSelectionPen(pen.id) },
-                            )
-                        }
-                    }
-                    NostosIconButton(
-                        painter = painterResource(R.drawable.ic_copy),
-                        contentDescription = copyLabel,
-                        onClick = {
-                            copyToClipboard(context, copyLabel, selection.selectedText, copiedLabel)
-                        },
-                        enabled = !state.saving,
-                        tint = colors.muted,
-                    )
-                    NostosIconButton(
-                        painter = painterResource(R.drawable.ic_close),
-                        contentDescription = stringResource(R.string.action_cancel),
-                        onClick = actions.cancelSelection,
-                        enabled = !state.saving,
-                        tint = colors.muted,
-                    )
-                }
-                SelectionActions(
-                    passageStarted = state.passageMark != null,
-                    enabled = !state.saving,
-                    onAddNote = actions.addNoteToSelection,
-                    onSavePassage = actions.saveSelectionPassage,
-                    onMarkPassage = actions.markPassage,
-                    onAsk = actions.askNostos,
+            if (crossesPages) {
+                NostosTextAction(
+                    text = stringResource(R.string.reader_action_save_passage),
+                    onClick = onKeepAsPassage,
                 )
             }
+            NostosTextAction(
+                text = stringResource(R.string.pdf_remote_dismiss),
+                onClick = onDismiss,
+            )
         }
     }
 }
+
+/** The shared selection popup, placed over the page view beside the selected words. */
+@Composable
+private fun PdfSelectionPopup(
+    state: PdfReaderUiState,
+    selection: PdfSelection,
+    actions: PdfReaderActions,
+) {
+    val context = LocalContext.current
+    val copyLabel = stringResource(R.string.pdf_copy)
+    val copiedLabel = stringResource(R.string.pdf_copied)
+    ReaderSelectionPopup(
+        state =
+            SelectionPopupState(
+                bounds = { area -> selection.bounds?.toPixels(area) },
+                moving = state.selectionMoving,
+                saving = state.saving,
+                failed = state.selectionSaveFailed,
+                passageStarted = state.passageMark != null,
+                repin = state.repin,
+                onHighlight = { pen -> actions.highlightSelection(PdfPen.normalise(pen.wireName)) },
+                onAddNote = actions.addNoteToSelection,
+                onCopy = {
+                    copyToClipboard(context, copyLabel, selection.selectedText, copiedLabel)
+                    actions.cancelSelection()
+                },
+                onAsk = actions.askNostos,
+                // Every PDF highlight is saved as a passage, so only a longer one needs its own step.
+                onSavePassage = null,
+                onMarkPassage = actions.markPassage,
+                onDismiss = actions.cancelSelection,
+                onSaveRepin = actions.saveRepin,
+            ),
+    )
+}
+
+private fun PdfRect.toPixels(area: IntSize): PixelBounds =
+    PixelBounds(
+        left = (left * area.width).toFloat(),
+        top = (top * area.height).toFloat(),
+        right = ((left + width) * area.width).toFloat(),
+        bottom = ((top + height) * area.height).toFloat(),
+    )
 
 @Composable
 private fun PdfPenSwatch(
@@ -1202,7 +1169,8 @@ private fun PdfEditorSheet(
             )
             editor.quote?.let { quote ->
                 QuoteBlock(
-                    text = quote,
+                    text = quoteForSheet(quote),
+                    maxLines = ReaderSizes.SHEET_QUOTE_MAX_LINES,
                     style = MaterialTheme.typography.titleLarge,
                     pen = highlightPen(editor.colour),
                 )
@@ -1361,7 +1329,7 @@ private fun PdfNoteRow(
                 val quote = highlight.selectedText?.takeIf { it.isNotBlank() }
                 if (quote != null) {
                     QuoteBlock(
-                        text = quote,
+                        text = quoteForSheet(quote),
                         style = MaterialTheme.typography.titleLarge,
                         pen = highlightPen(highlight.colour),
                     )

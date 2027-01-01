@@ -129,7 +129,7 @@ object PdfHighlightCodec {
             pageNumber = payload.pageNumber,
             rects = payload.rects,
             selectedText = payload.selectedText,
-            preferTop = payload.preferTop,
+            bounds = payload.bounds,
         )
     }
 
@@ -201,7 +201,8 @@ data class PdfSelection(
     val pageNumber: Int,
     val rects: List<PdfRect>,
     val selectedText: String,
-    val preferTop: Boolean = false,
+    /** Where the words are on screen, as fractions of the page view. */
+    val bounds: PdfRect? = null,
 )
 
 @Serializable
@@ -209,7 +210,7 @@ data class PdfSelectionPayload(
     val pageNumber: Int,
     val rects: List<PdfRect> = emptyList(),
     val selectedText: String = "",
-    val preferTop: Boolean = false,
+    val bounds: PdfRect? = null,
 )
 
 /** One entry of the PDF outline, flattened with its nesting depth. */

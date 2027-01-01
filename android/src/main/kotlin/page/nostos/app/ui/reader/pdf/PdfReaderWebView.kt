@@ -2,6 +2,8 @@ package page.nostos.app.ui.reader.pdf
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.ActionMode
+import android.view.Menu
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
@@ -42,6 +44,9 @@ interface PdfWebController {
     fun setPageInverted(enabled: Boolean)
 
     fun clearSelection()
+
+    /** Lifts the selection, and the handles Android draws over everything, while a sheet covers the page. */
+    fun holdSelection(hold: Boolean)
 
     fun zoomIn()
 
@@ -107,6 +112,10 @@ private class WebViewPdfController(
         call("clearSelection()")
     }
 
+    override fun holdSelection(hold: Boolean) {
+        call("holdSelection($hold)")
+    }
+
     override fun zoomIn() {
         call("zoomIn()")
     }
@@ -141,6 +150,29 @@ private class WebViewPdfController(
 
     private fun call(method: String) {
         webView.evaluateJavascript("window.NostosPdfReader && window.NostosPdfReader.$method", null)
+    }
+}
+
+/** Keeps Android's own text menu away, so the Nostos popup is the only one over the words. */
+private class PdfPageView(
+    context: Context,
+) : WebView(context) {
+    override fun startActionMode(
+        callback: ActionMode.Callback,
+        type: Int,
+    ): ActionMode? = super.startActionMode(EmptyMenuCallback(callback), type)
+}
+
+private class EmptyMenuCallback(
+    private val page: ActionMode.Callback,
+) : ActionMode.Callback by page {
+    override fun onPrepareActionMode(
+        mode: ActionMode,
+        menu: Menu,
+    ): Boolean {
+        page.onPrepareActionMode(mode, menu)
+        menu.clear()
+        return true
     }
 }
 
@@ -194,7 +226,11 @@ internal fun createPdfWebView(
     backgroundColor: Int,
     onError: () -> Unit,
 ): WebView {
-    val webView = WebView(context)
+    val webView = PdfPageView(context)
+    // Without a fixed size the page lays itself out with a height of 0. Chromium then takes
+    // every selected word to be off screen and scrolls the book away under the finger.
+    webView.layoutParams =
+        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     webView.setBackgroundColor(backgroundColor)
     webView.isVerticalScrollBarEnabled = false
     webView.isHorizontalScrollBarEnabled = false

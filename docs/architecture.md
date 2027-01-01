@@ -183,6 +183,13 @@ about 64 characters before and after it.
 - If neither works, the note stays in the list and is marked as not placed. It
   is never drawn on the wrong words.
 
+Android ends and restarts its text selection mode each time a selection handle is
+dropped, so the readers never take the end of that mode as the end of the
+selection. They ask the page itself which words are selected.
+
+A place in an EPUB is saved as the CFI of the first word on screen, not of the
+paragraph it belongs to, because that paragraph can start on the page before.
+
 ## Security
 
 - One token per phone, from pairing. It can be revoked in Nostos under

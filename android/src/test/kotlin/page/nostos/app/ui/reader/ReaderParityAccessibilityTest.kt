@@ -225,7 +225,7 @@ class ReaderParityAccessibilityTest {
                 EpubReaderOverlay(state = state, actions = EpubReaderActions())
             }
         }
-        composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_save_passage)).assertIsDisplayed()
+        composeRule.onNodeWithContentDescription(strings.getString(R.string.notes_copy)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_complete_passage)).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_mark_passage)).assertDoesNotExist()
         composeRule.onNodeWithContentDescription(strings.getString(R.string.reader_action_add_note)).assertIsDisplayed()

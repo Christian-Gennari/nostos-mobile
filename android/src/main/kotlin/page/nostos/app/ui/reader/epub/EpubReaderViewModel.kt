@@ -128,6 +128,12 @@ data class TopicSuggestion(
     val name: String,
 )
 
+/** Words typed for a note that was closed before it was saved. */
+data class UnsavedNote(
+    val anchor: String,
+    val content: String,
+)
+
 /** A note being written for the current selection. */
 data class ReaderNoteDraft(
     val selection: ReaderSelection,
@@ -193,6 +199,10 @@ data class EpubReaderUiState(
     val selection: ReaderSelection? = null,
     val selectionPen: HighlightPen = HighlightPen.Sage,
     val savingSelection: Boolean = false,
+    val selectionMoving: Boolean = false,
+    val selectionSaveFailed: Boolean = false,
+    /** A note the person closed without saving, offered again for the same words. */
+    val unsavedNote: UnsavedNote? = null,
     val noteDraft: ReaderNoteDraft? = null,
     val annotationEditor: ReaderAnnotationEditor? = null,
     val sheet: ReaderSheet = ReaderSheet.None,
@@ -1019,14 +1029,40 @@ class EpubReaderViewModel(
 
     fun onSelectionCaptured(selection: ReaderSelection) {
         _state.update { current ->
-            current.copy(
-                selection = selection,
-                savingSelection = false,
-                noteDraft = null,
-                annotationEditor = null,
-                sheet = ReaderSheet.None,
-                chromeVisible = false,
-            )
+            if (current.savingSelection || current.noteDraft != null) {
+                current
+            } else {
+                current.copy(
+                    selection = selection,
+                    selectionMoving = false,
+                    selectionSaveFailed = false,
+                    annotationEditor = null,
+                    sheet = ReaderSheet.None,
+                    chromeVisible = false,
+                )
+            }
+        }
+    }
+
+    /** The words are changing under a finger; the popup waits until they rest. */
+    fun onSelectionMoving() {
+        _state.update { current ->
+            if (current.selection == null || current.savingSelection || current.noteDraft != null) {
+                current
+            } else {
+                current.copy(selectionMoving = true)
+            }
+        }
+    }
+
+    /** The page has no selected words any more. A note or a save under way keeps its own copy. */
+    fun onSelectionLost() {
+        _state.update { current ->
+            if (current.savingSelection || current.noteDraft != null) {
+                current
+            } else {
+                current.copy(selection = null, selectionMoving = false, selectionSaveFailed = false)
+            }
         }
     }
 
@@ -1055,7 +1091,7 @@ class EpubReaderViewModel(
         val current = state.value
         val selection = current.selection ?: return
         if (current.savingSelection) return
-        _state.update { it.copy(savingSelection = true, selectionPen = pen) }
+        _state.update { it.copy(savingSelection = true, selectionSaveFailed = false, selectionPen = pen) }
         viewModelScope.launch {
             val draft =
                 AnnotationDraft(
@@ -1095,28 +1131,41 @@ class EpubReaderViewModel(
                     }
                 }
             } else {
-                _state.update { it.copy(savingSelection = false) }
+                _state.update { it.copy(savingSelection = false, selectionSaveFailed = true) }
             }
         }
     }
 
     fun dismissSelection() {
         if (state.value.savingSelection) return
-        _state.update { it.copy(selection = null, noteDraft = null, savingSelection = false) }
+        _state.update {
+            it.copy(
+                selection = null,
+                selectionMoving = false,
+                selectionSaveFailed = false,
+                noteDraft = null,
+                savingSelection = false,
+            )
+        }
     }
 
     fun beginNoteFromSelection() {
         val current = state.value
         val selection = current.selection ?: return
         val pen = current.selectionPen
+        val content =
+            current.unsavedNote
+                ?.takeIf { it.anchor == selection.cfi }
+                ?.content
+                .orEmpty()
         _state.update {
             it.copy(
                 noteDraft =
                     ReaderNoteDraft(
                         selection = selection,
-                        content = "",
+                        content = content,
                         pen = pen,
-                        suggestions = topicSuggestions("", current.topics),
+                        suggestions = topicSuggestions(content, current.topics),
                         saving = false,
                         failed = false,
                     ),
@@ -1180,6 +1229,7 @@ class EpubReaderViewModel(
                     latest.copy(
                         selection = null,
                         noteDraft = null,
+                        unsavedNote = null,
                         savingSelection = false,
                     )
                 }
@@ -1193,9 +1243,19 @@ class EpubReaderViewModel(
         }
     }
 
+    /** Closes the note and goes back to the selected words. Typed words wait for the next try. */
     fun cancelNoteDraft() {
-        if (state.value.noteDraft?.saving == true) return
-        _state.update { it.copy(selection = null, noteDraft = null) }
+        _state.update { current ->
+            val draft = current.noteDraft ?: return@update current
+            if (draft.saving) return@update current
+            current.copy(
+                noteDraft = null,
+                unsavedNote =
+                    draft.content
+                        .takeIf { it.isNotBlank() }
+                        ?.let { UnsavedNote(draft.selection.cfi, it) },
+            )
+        }
     }
 
     // Existing annotation editor

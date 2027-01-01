@@ -17,7 +17,8 @@ data class SelectionBarPosition(
 
 /**
  * Places the selection bar above the selected words when there is room, else
- * below them. It never paints over the selection when either side fits.
+ * below them and clear of the selection handles that hang there. It is centred
+ * on the words, and never paints over the selection when either side fits.
  */
 object SelectionBarPlacement {
     fun compute(
@@ -29,11 +30,12 @@ object SelectionBarPlacement {
         margin: Float,
         topInset: Float,
         bottomInset: Float,
+        handleGap: Float = margin,
     ): SelectionBarPosition {
         val safeTop = topInset + margin
         val safeBottom = viewportHeight - bottomInset - margin
-        val aboveSpace = selection.top - safeTop
-        val belowSpace = safeBottom - selection.bottom
+        val aboveSpace = selection.top - margin - safeTop
+        val belowSpace = safeBottom - selection.bottom - handleGap
         val above =
             when {
                 aboveSpace >= barHeight -> true
@@ -44,13 +46,13 @@ object SelectionBarPlacement {
             if (above) {
                 selection.top - margin - barHeight
             } else {
-                selection.bottom + margin
+                selection.bottom + handleGap
             }
         val minY = safeTop
         val maxY = (safeBottom - barHeight).coerceAtLeast(minY)
         val y = rawY.coerceIn(minY, maxY)
         val maxX = (viewportWidth - margin - barWidth).coerceAtLeast(margin)
-        val x = ((viewportWidth - barWidth) / 2f).coerceIn(margin, maxX)
+        val x = ((selection.left + selection.right - barWidth) / 2f).coerceIn(margin, maxX)
         return SelectionBarPosition(x = x, y = y, aboveSelection = above)
     }
 }

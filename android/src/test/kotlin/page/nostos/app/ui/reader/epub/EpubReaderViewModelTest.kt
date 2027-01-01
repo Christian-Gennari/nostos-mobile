@@ -512,6 +512,62 @@ class EpubReaderViewModelTest {
     }
 
     @Test
+    fun theNoteAndItsWordsSurviveThePageLosingItsSelection() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel = fake.viewModel()
+            runCurrent()
+            val words = selection()
+            viewModel.onSelectionCaptured(words)
+            viewModel.beginNoteFromSelection()
+            viewModel.updateNoteDraft("Half a thought")
+            viewModel.onSelectionMoving()
+            viewModel.onSelectionLost()
+            assertEquals(
+                "Half a thought",
+                viewModel.state.value.noteDraft
+                    ?.content,
+            )
+
+            viewModel.cancelNoteDraft()
+            assertNull(viewModel.state.value.noteDraft)
+            assertEquals(words, viewModel.state.value.selection)
+            viewModel.beginNoteFromSelection()
+            assertEquals(
+                "Half a thought",
+                viewModel.state.value.noteDraft
+                    ?.content,
+            )
+            viewModel.saveNoteDraft()
+            runCurrent()
+            assertEquals("Half a thought", fake.savedDrafts.single().content)
+            assertNull(viewModel.state.value.selection)
+        }
+    }
+
+    @Test
+    fun movingTheHandlesKeepsThePopupAndSavesTheLongerSelection() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            val viewModel = fake.viewModel()
+            runCurrent()
+            viewModel.onSelectionCaptured(selection())
+            viewModel.onSelectionMoving()
+            assertTrue(viewModel.state.value.selectionMoving)
+            val longer = selection().copy(text = "Call me Ishmael. Some years ago")
+            viewModel.onSelectionCaptured(longer)
+            assertFalse(viewModel.state.value.selectionMoving)
+            viewModel.saveHighlight(HighlightPen.Rose)
+            runCurrent()
+            assertEquals(longer.text, fake.savedDrafts.single().selectedText)
+
+            viewModel.onSelectionCaptured(selection())
+            viewModel.onSelectionLost()
+            assertNull(viewModel.state.value.selection)
+        }
+    }
+
+    @Test
     fun savingAPassageUsesThePassageKindAndTheChosenPen() {
         runTest(mainDispatcherRule.dispatcher) {
             val fake = FakeReader()
