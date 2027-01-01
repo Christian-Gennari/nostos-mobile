@@ -23,6 +23,7 @@ import page.nostos.app.ui.reader.ReaderPreferences
 import page.nostos.app.ui.reader.ReaderTheme
 import page.nostos.app.ui.reader.ReaderTypeface
 import page.nostos.app.ui.reader.composeColor
+import page.nostos.app.ui.reader.pdf.PdfPen
 import page.nostos.app.ui.reader.themeMode
 import page.nostos.app.ui.reader.toEpubPreferences
 import page.nostos.app.ui.theme.AmberPen
@@ -177,7 +178,8 @@ class ReaderPreferencesStoreTest {
         assertEquals(SagePen, HighlightPen.Sage.composeColor())
         assertEquals(BluePen, HighlightPen.Sky.composeColor())
         assertEquals(RosePen, HighlightPen.Rose.composeColor())
-        assertEquals(listOf("amber", "sage", "sky", "rose"), HighlightPen.entries.map { it.wireName })
+        assertEquals(listOf("sage", "amber", "sky", "rose"), HighlightPen.entries.map { it.wireName })
+        assertEquals(listOf("sage", "amber", "blue", "rose"), PdfPen.entries.map { it.id })
         assertEquals(HighlightPen.Amber, HighlightPen.fromWire("yellow"))
         assertEquals(HighlightPen.Sage, HighlightPen.fromWire("green"))
         assertEquals(HighlightPen.Sky, HighlightPen.fromWire("blue"))

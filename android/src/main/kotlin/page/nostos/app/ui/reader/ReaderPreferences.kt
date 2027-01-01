@@ -93,12 +93,12 @@ enum class ReaderTypeface(
     }
 }
 
-/** The four Nostos highlight pens, using the web app's stored colour names. */
+/** The four Nostos highlight pens, with the web app's stored colour names and in its order. */
 enum class HighlightPen(
     val wireName: String,
 ) {
-    Amber("amber"),
     Sage("sage"),
+    Amber("amber"),
     Sky("sky"),
     Rose("rose"),
     ;

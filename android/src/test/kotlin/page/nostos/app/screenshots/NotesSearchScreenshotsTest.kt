@@ -247,6 +247,7 @@ class NotesSearchScreenshotsTest {
         capture("notes-by-topic-dark.png", ThemeMode.Dark)
 
         composeRule.runOnIdle {
+            theme = ThemeMode.Light
             val silence = SampleData.annotations.first { it.id == SampleData.ANNOTATION_SILENCE }
             notesState =
                 sampleNotesState().copy(

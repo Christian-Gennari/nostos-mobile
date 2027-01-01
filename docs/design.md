@@ -140,6 +140,7 @@ deliberate differences are in [web-parity.md](web-parity.md).
 | accent | `#293E32` | `#293E32` | `#8FBFAE` |
 
 Highlight pens: sage `#B7E4CF`, amber `#FFDA00`, blue `#BCD9F2`, rose `#F7C6D9`.
+Every pen picker shows them in this order, as on the web.
 Highlighted quotes sit beside a square vertical rail in their pen colour across
 all themes, matching the web app.
 

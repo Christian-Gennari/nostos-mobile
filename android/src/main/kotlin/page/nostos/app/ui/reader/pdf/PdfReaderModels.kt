@@ -221,13 +221,13 @@ data class PdfOutlineEntry(
     val depth: Int = 0,
 )
 
-/** The four Nostos highlight pens. The blue pen is shown as Sky. */
+/** The four Nostos highlight pens, in the web app's order. The blue pen is shown as Sky. */
 enum class PdfPen(
     val id: String,
     @StringRes val label: Int,
 ) {
-    Amber("amber", R.string.pdf_pen_amber),
     Sage("sage", R.string.pdf_pen_sage),
+    Amber("amber", R.string.pdf_pen_amber),
     Sky("blue", R.string.pdf_pen_sky),
     Rose("rose", R.string.pdf_pen_rose),
     ;
