@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,8 +128,6 @@ fun CaptureScreen(
     onPhotoBitmap: (Bitmap) -> Unit,
     onPhotoFailed: () -> Unit,
     onClearPhoto: () -> Unit,
-    onToggleOcrWord: (Int, Int) -> Unit,
-    onToggleOcrLine: (Int) -> Unit,
     onSavePhotoQuote: () -> Unit,
     onBookTitleChange: (String) -> Unit,
     onBookAuthorChange: (String) -> Unit,
@@ -141,6 +142,8 @@ fun CaptureScreen(
     onSaved: () -> Unit = {},
     onSharedFileStaged: (StagedSharedFile, BookFileMetadata) -> Unit = { _, _ -> },
     onSharedFileFailed: () -> Unit = {},
+    onTapPageWord: (Int) -> Unit = {},
+    onMarkPageWords: (Int, Int) -> Unit = { _, _ -> },
     pageCaptureActions: PageCaptureActions = PageCaptureActions(),
 ) {
     val colors = NostosTheme.colors
@@ -148,20 +151,40 @@ fun CaptureScreen(
     LaunchedEffect(state.savedNotice) {
         if (state.savedNotice != null) onSaved()
     }
-    Box(
-        modifier = modifier.fillMaxSize().background(colors.background).imePadding(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = adaptiveContentMaxWidth())
-                    .fillMaxWidth()
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = NostosSpacing.screen)
-                    .padding(top = NostosSpacing.xSmall, bottom = NostosSpacing.xScreen),
-        ) {
+    // Opened for a photo, closing leaves; reached from the other tools, it goes back to them.
+    val openedForPhoto = rememberSaveable { state.mode == CaptureMode.Photo }
+    if (state.mode == CaptureMode.Photo) {
+        // A capture under way finishes by itself once the screen is left.
+        val closePhoto = {
+            if (openedForPhoto || state.pageCapture?.working == true) {
+                onBack()
+            } else {
+                onClearPhoto()
+                onModeSelect(CaptureMode.Note)
+            }
+        }
+        BackHandler(enabled = !openedForPhoto, onBack = closePhoto)
+        PhotoCapture(
+            state = state,
+            actions =
+                PhotoCaptureActions(
+                    onClose = closePhoto,
+                    onPhoto = onPhotoBitmap,
+                    onPhotoFailed = onPhotoFailed,
+                    onNextPhoto = onClearPhoto,
+                    onTapWord = onTapPageWord,
+                    onMarkWords = onMarkPageWords,
+                    onQuoteChange = onOcrQuoteChange,
+                    onNoteChange = onPhotoNoteChange,
+                    onPageChange = onPhotoPageChange,
+                    onChooseBook = { pickerTarget = PickerTarget.Photo },
+                    onSaveMarked = onSavePhotoQuote,
+                    page = pageCaptureActions,
+                ),
+            modifier = modifier,
+        )
+    } else {
+        CaptureForms(modifier) {
             BackButton(onClick = onBack)
             ScreenTitle(
                 text = stringResource(if (state.forEdition) R.string.book_add_edition else R.string.capture_title),
@@ -180,11 +203,9 @@ fun CaptureScreen(
                         stringResource(
                             when (notice) {
                                 CaptureSavedNotice.Note -> R.string.capture_saved_note
-                                CaptureSavedNotice.PhotoQuote -> R.string.capture_saved_quote
-                                CaptureSavedNotice.PageQuote -> R.string.page_capture_saved
                                 CaptureSavedNotice.PaperBook -> R.string.capture_saved_book
+                                CaptureSavedNotice.PhotoQuote, CaptureSavedNotice.PageQuote -> R.string.capture_saved_quote
                             },
-                            state.pageCapture?.savedQuote.orEmpty(),
                         ),
                 )
             }
@@ -199,31 +220,8 @@ fun CaptureScreen(
                     )
                 }
 
-                CaptureMode.Photo if state.pageCapture?.shown == true -> {
-                    PageCaptureSection(
-                        state = state,
-                        capture = state.pageCapture,
-                        actions = pageCaptureActions,
-                        onChooseBook = { pickerTarget = PickerTarget.Photo },
-                        onPageChange = onPhotoPageChange,
-                        onClearPhoto = onClearPhoto,
-                    )
-                }
-
                 CaptureMode.Photo -> {
-                    PhotoSection(
-                        state = state,
-                        onChooseBook = { pickerTarget = PickerTarget.Photo },
-                        onPageChange = onPhotoPageChange,
-                        onNoteChange = onPhotoNoteChange,
-                        onOcrQuoteChange = onOcrQuoteChange,
-                        onPhotoBitmap = onPhotoBitmap,
-                        onPhotoFailed = onPhotoFailed,
-                        onClearPhoto = onClearPhoto,
-                        onToggleOcrWord = onToggleOcrWord,
-                        onToggleOcrLine = onToggleOcrLine,
-                        onSave = onSavePhotoQuote,
-                    )
+                    Unit
                 }
 
                 CaptureMode.Book -> {
@@ -255,6 +253,29 @@ fun CaptureScreen(
                 if (target == PickerTarget.Note) onNoteBookChange(bookId) else onPhotoBookChange(bookId)
                 pickerTarget = null
             },
+        )
+    }
+}
+
+@Composable
+private fun CaptureForms(
+    modifier: Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Box(
+        modifier = modifier.fillMaxSize().background(NostosTheme.colors.background).imePadding(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = adaptiveContentMaxWidth())
+                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = NostosSpacing.screen)
+                    .padding(top = NostosSpacing.xSmall, bottom = NostosSpacing.xScreen),
+            content = content,
         )
     }
 }
@@ -373,300 +394,6 @@ private fun NoteSection(
         onClick = onSave,
         enabled = !state.noteSaving,
     )
-}
-
-@Composable
-private fun PhotoSection(
-    state: CaptureUiState,
-    onChooseBook: () -> Unit,
-    onPageChange: (String) -> Unit,
-    onNoteChange: (String) -> Unit,
-    onOcrQuoteChange: (String) -> Unit,
-    onPhotoBitmap: (Bitmap) -> Unit,
-    onPhotoFailed: () -> Unit,
-    onClearPhoto: () -> Unit,
-    onToggleOcrWord: (Int, Int) -> Unit,
-    onToggleOcrLine: (Int) -> Unit,
-    onSave: () -> Unit,
-) {
-    val colors = NostosTheme.colors
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var pendingPhotoUri by remember { mutableStateOf<Uri?>(null) }
-
-    fun decodeUri(uri: Uri) {
-        scope.launch {
-            val bitmap =
-                withContext(Dispatchers.IO) {
-                    runCatching { ImageDecode.decode(context, uri) }.getOrNull()
-                }
-            if (bitmap != null) onPhotoBitmap(bitmap) else onPhotoFailed()
-        }
-    }
-    val takePicture =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-            val uri = pendingPhotoUri
-            pendingPhotoUri = null
-            if (success && uri != null) decodeUri(uri)
-        }
-    val pickImage =
-        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-            if (uri != null) decodeUri(uri)
-        }
-    Spacer(Modifier.height(NostosSpacing.large))
-    val density = LocalDensity.current
-    val windowWidth =
-        with(density) {
-            LocalWindowInfo.current.containerSize.width
-                .toDp()
-        }
-    val stackedButtons =
-        density.fontScale >= NostosSizes.photoButtonStackScale ||
-            windowWidth < NostosSizes.photoButtonMinRowWidth
-    val buttonPadding =
-        PaddingValues(
-            horizontal = NostosSizes.photoButtonHorizontalPadding,
-            vertical = NostosSpacing.medium,
-        )
-    val takePhotoButton: @Composable (Modifier) -> Unit = { buttonModifier ->
-        NostosButton(
-            text = stringResource(R.string.capture_take_photo),
-            onClick = {
-                runCatching {
-                    val uri = newCapturePhotoUri(context)
-                    grantCameraUri(context, uri)
-                    pendingPhotoUri = uri
-                    takePicture.launch(uri)
-                }.onFailure { onPhotoFailed() }
-            },
-            enabled = !state.photoBusy,
-            style = NostosButtonStyle.Outline,
-            leadingIcon = painterResource(R.drawable.ic_camera),
-            contentPadding = buttonPadding,
-            leadingIconSpacing = NostosSpacing.xSmall,
-            maxLines = 1,
-            softWrap = false,
-            modifier = buttonModifier.testTag("capture-take-photo"),
-        )
-    }
-    val chooseImageButton: @Composable (Modifier) -> Unit = { buttonModifier ->
-        NostosButton(
-            text = stringResource(R.string.capture_choose_image),
-            onClick = {
-                pickImage.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
-            },
-            enabled = !state.photoBusy,
-            style = NostosButtonStyle.Outline,
-            leadingIcon = painterResource(R.drawable.ic_image),
-            contentPadding = buttonPadding,
-            leadingIconSpacing = NostosSpacing.xSmall,
-            maxLines = 1,
-            softWrap = false,
-            modifier = buttonModifier.testTag("capture-choose-image"),
-        )
-    }
-    val hasPhoto = (state.photoHasImage || state.ocrLines.isNotEmpty()) && !state.photoError
-    if (hasPhoto && !state.photoBusy) {
-        // The page is in; its words take over from the buttons.
-    } else if (stackedButtons) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-        ) {
-            takePhotoButton(Modifier.fillMaxWidth())
-            chooseImageButton(Modifier.fillMaxWidth())
-        }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(NostosSpacing.small),
-        ) {
-            takePhotoButton(Modifier.weight(1f).fillMaxHeight())
-            chooseImageButton(Modifier.weight(1f).fillMaxHeight())
-        }
-    }
-    if (state.photoBusy) {
-        Text(
-            text = stringResource(R.string.capture_photo_reading),
-            modifier = Modifier.padding(top = NostosSpacing.medium),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.muted,
-        )
-    }
-    if (state.photoError) {
-        HelpNotice(
-            title = stringResource(R.string.capture_photo_error),
-            modifier = Modifier.padding(top = NostosSpacing.medium),
-            danger = true,
-        )
-    }
-    if (state.ocrLines.isNotEmpty()) {
-        Text(
-            text = stringResource(R.string.capture_ocr_select),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.muted,
-        )
-        OcrSelection(
-            lines = state.ocrLines,
-            selectedWords = state.ocrSelectedWords,
-            onToggleWord = onToggleOcrWord,
-            onToggleLine = onToggleOcrLine,
-        )
-        NostosTextAction(
-            text = stringResource(R.string.capture_clear_photo),
-            onClick = onClearPhoto,
-        )
-    } else if (state.photoHasImage && !state.photoBusy) {
-        NostosTextAction(
-            text = stringResource(R.string.capture_clear_photo),
-            onClick = onClearPhoto,
-        )
-    }
-    Spacer(Modifier.height(NostosSpacing.medium))
-    NostosMultilineField(
-        value = state.ocrQuoteText,
-        onValueChange = onOcrQuoteChange,
-        label = stringResource(R.string.capture_quote_label),
-    )
-    TopicAutocompleteChips(
-        text = state.ocrQuoteText,
-        topics = state.topics,
-        onTextChange = onOcrQuoteChange,
-    )
-    if (state.photoQuoteMissing) {
-        Text(
-            text = stringResource(R.string.capture_quote_required),
-            modifier = Modifier.padding(top = NostosSpacing.small),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
-        )
-    }
-    Spacer(Modifier.height(NostosSpacing.medium))
-    NostosMultilineField(
-        value = state.photoNote,
-        onValueChange = onNoteChange,
-        label = stringResource(R.string.capture_note_optional_label),
-    )
-    TopicAutocompleteChips(
-        text = state.photoNote,
-        topics = state.topics,
-        onTextChange = onNoteChange,
-    )
-    Spacer(Modifier.height(NostosSpacing.medium))
-    BookSelectionRow(
-        label = stringResource(R.string.capture_book_label),
-        selectedTitle = selectedBookTitle(state.books, state.photoBookId),
-        onChooseBook = onChooseBook,
-    )
-    Spacer(Modifier.height(NostosSpacing.medium))
-    NostosTextField(
-        value = state.photoPage,
-        onValueChange = { value -> onPageChange(value.filter { it.isDigit() }) },
-        label = stringResource(R.string.capture_page_label),
-        isError = state.photoPageError,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-    )
-    if (state.photoPageError) {
-        Text(
-            text = stringResource(R.string.capture_page_error),
-            modifier = Modifier.padding(top = NostosSpacing.xSmall),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.error,
-        )
-    }
-    if (state.photoSaveError) {
-        HelpNotice(
-            title = stringResource(R.string.capture_save_failed),
-            modifier = Modifier.padding(top = NostosSpacing.small),
-            danger = true,
-        )
-    }
-    Spacer(Modifier.height(NostosSpacing.xLarge))
-    NostosButton(
-        text = stringResource(R.string.capture_save_quote),
-        onClick = onSave,
-        enabled = !state.photoSaving,
-    )
-}
-
-@Composable
-private fun OcrSelection(
-    lines: List<page.nostos.shared.repository.OcrLine>,
-    selectedWords: Set<Int>,
-    onToggleWord: (Int, Int) -> Unit,
-    onToggleLine: (Int) -> Unit,
-) {
-    var offset = 0
-    Column(modifier = Modifier.fillMaxWidth().padding(top = NostosSpacing.small)) {
-        lines.forEachIndexed { lineIndex, line ->
-            val lineStart = offset
-            offset += line.words.size
-            val allSelected =
-                line.words.isNotEmpty() &&
-                    (0 until line.words.size).all { index -> lineStart + index in selectedWords }
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                OcrLineWords(
-                    lineIndex = lineIndex,
-                    words = line.words,
-                    lineStart = lineStart,
-                    selectedWords = selectedWords,
-                    onToggleWord = onToggleWord,
-                    modifier = Modifier.weight(1f),
-                )
-                val lineLabel =
-                    stringResource(
-                        if (allSelected) R.string.capture_ocr_clear_line else R.string.capture_ocr_select_line,
-                    )
-                NostosCheckbox(
-                    checked = allSelected,
-                    onCheckedChange = { onToggleLine(lineIndex) },
-                    modifier = Modifier.semantics { contentDescription = lineLabel },
-                )
-            }
-        }
-    }
-}
-
-/** The recognised line as running text; a tap marks a word the way a pen would. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OcrLineWords(
-    lineIndex: Int,
-    words: List<String>,
-    lineStart: Int,
-    selectedWords: Set<Int>,
-    onToggleWord: (Int, Int) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = NostosTheme.colors
-    FlowRow(modifier = modifier) {
-        words.forEachIndexed { wordIndex, word ->
-            val marked = lineStart + wordIndex in selectedWords
-            Box(
-                modifier =
-                    Modifier
-                        .heightIn(min = NostosSizes.touchTarget)
-                        .toggleable(
-                            value = marked,
-                            role = Role.Checkbox,
-                            onValueChange = { onToggleWord(lineIndex, wordIndex) },
-                        ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = word,
-                    modifier =
-                        Modifier
-                            .background(if (marked) colors.pens.searchMark else Color.Transparent)
-                            .padding(horizontal = NostosSpacing.xSmall),
-                    style = NostosType.readingBody,
-                    color = if (marked) colors.pens.ink else colors.text,
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -1046,31 +773,5 @@ private fun PickerRow(
             }
         }
         LineDivider()
-    }
-}
-
-private fun newCapturePhotoUri(context: Context): Uri {
-    val directory = File(context.cacheDir, "capture_photos").apply { mkdirs() }
-    val file = File(directory, "photo_${System.currentTimeMillis()}.jpg")
-    return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-}
-
-private fun grantCameraUri(
-    context: Context,
-    uri: Uri,
-) {
-    val intent = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-    val camera =
-        context.packageManager
-            .resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            ?.activityInfo
-            ?.packageName
-            ?: return
-    runCatching {
-        context.grantUriPermission(
-            camera,
-            uri,
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION,
-        )
     }
 }

@@ -31,7 +31,6 @@ import page.nostos.app.ui.screens.toread.ToReadUiState
 import page.nostos.app.ui.theme.ThemeMode
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.BookType
-import page.nostos.shared.repository.OcrLine
 import page.nostos.shared.repository.PendingBook
 import page.nostos.shared.repository.PendingBookState
 import page.nostos.shared.repository.ReadingListEntry
@@ -51,7 +50,6 @@ class CaptureToReadScreenshotsTest {
         ToReadLibraryPicker,
         ToReadEdit,
         CaptureNote,
-        CapturePhoto,
         CaptureBook,
     }
 
@@ -137,24 +135,6 @@ class CaptureToReadScreenshotsTest {
                     ),
                     toReadState.nextUp[1],
                 ),
-        )
-
-    private val photoState =
-        CaptureUiState(
-            mode = CaptureMode.Photo,
-            books = SampleData.summaries,
-            topics = SampleData.topics,
-            photoHasImage = true,
-            ocrLines =
-                listOf(
-                    OcrLine("The world is a book,", listOf("The", "world", "is", "a", "book,")),
-                    OcrLine("and those who do not travel", listOf("and", "those", "who", "do", "not", "travel")),
-                    OcrLine("read only one page.", listOf("read", "only", "one", "page.")),
-                ),
-            ocrSelectedWords = setOf(0, 1, 2, 3, 4, 5, 6, 7),
-            ocrQuoteText = "The world is a book,\nand those who do not travel",
-            photoBookId = linkedBook.id,
-            photoPage = "12",
         )
 
     private val bookState =
@@ -298,39 +278,6 @@ class CaptureToReadScreenshotsTest {
                         onPhotoBitmap = {},
                         onPhotoFailed = {},
                         onClearPhoto = {},
-                        onToggleOcrWord = { _, _ -> },
-                        onToggleOcrLine = {},
-                        onSavePhotoQuote = {},
-                        onBookTitleChange = {},
-                        onBookAuthorChange = {},
-                        onBookIsbnChange = {},
-                        onLookupBook = {},
-                        onOpenScanner = {},
-                        onCloseScanner = {},
-                        onBarcodeScanned = {},
-                        onSaveBook = {},
-                        onRetryPending = {},
-                    )
-                }
-
-                Preview.CapturePhoto -> {
-                    CaptureScreen(
-                        state = photoState,
-                        onBack = {},
-                        onModeSelect = {},
-                        onNoteTextChange = {},
-                        onNoteBookChange = {},
-                        onNotePageChange = {},
-                        onSaveNote = {},
-                        onPhotoBookChange = {},
-                        onPhotoPageChange = {},
-                        onPhotoNoteChange = {},
-                        onOcrQuoteChange = {},
-                        onPhotoBitmap = {},
-                        onPhotoFailed = {},
-                        onClearPhoto = {},
-                        onToggleOcrWord = { _, _ -> },
-                        onToggleOcrLine = {},
                         onSavePhotoQuote = {},
                         onBookTitleChange = {},
                         onBookAuthorChange = {},
@@ -365,8 +312,6 @@ class CaptureToReadScreenshotsTest {
                         onPhotoBitmap = {},
                         onPhotoFailed = {},
                         onClearPhoto = {},
-                        onToggleOcrWord = { _, _ -> },
-                        onToggleOcrLine = {},
                         onSavePhotoQuote = {},
                         onBookTitleChange = {},
                         onBookAuthorChange = {},
@@ -397,8 +342,6 @@ class CaptureToReadScreenshotsTest {
         capture("toread-library-picker-dark.png", Preview.ToReadLibraryPicker, ThemeMode.Dark)
         capture("capture-note-light.png", Preview.CaptureNote, ThemeMode.Light)
         capture("capture-note-dark.png", Preview.CaptureNote, ThemeMode.Dark)
-        capture("capture-photo-light.png", Preview.CapturePhoto, ThemeMode.Light)
-        capture("capture-photo-dark.png", Preview.CapturePhoto, ThemeMode.Dark)
         capture("capture-book-light.png", Preview.CaptureBook, ThemeMode.Light)
     }
 

@@ -178,7 +178,9 @@ class PageCaptureTest {
             assertEquals(CaptureSavedNotice.PageQuote, viewModel.state.value.savedNotice)
             assertEquals("Golden dreams.", viewModel.capture.savedQuote)
             assertFalse(viewModel.capture.shown)
-            assertFalse(viewModel.state.value.photoHasImage)
+            assertEquals(KeptQuote("Golden dreams.", "He is right."), viewModel.state.value.kept)
+            // The page stays in view until the next one.
+            assertEquals(bitmap, viewModel.state.value.photo)
             assertEquals("book-1", viewModel.state.value.photoBookId)
             assertEquals(1, fixture.savedCalls)
         }
@@ -252,6 +254,10 @@ class PageCaptureTest {
             assertEquals(listOf("n1" to "Golden dreams!"), fixture.corrections)
             assertNull(viewModel.capture.check)
             assertEquals("Golden dreams!", viewModel.capture.savedQuote)
+            assertEquals(KeptQuote("Golden dreams!", "He is right."), viewModel.state.value.kept)
+            viewModel.clearPhoto()
+            advanceUntilIdle()
+            assertNull(viewModel.state.value.kept)
             assertEquals(CaptureSavedNotice.PageQuote, viewModel.state.value.savedNotice)
         }
 
@@ -343,6 +349,11 @@ class PageCaptureTest {
             advanceUntilIdle()
             assertFalse(viewModel.capture.shown)
             assertEquals("He is right", viewModel.state.value.photoNote)
+            viewModel.pageCaptureActions.onSayInstead()
+            advanceUntilIdle()
+            assertTrue(viewModel.capture.shown)
+            viewModel.pageCaptureActions.onSelectByHand()
+            advanceUntilIdle()
             viewModel.savePhotoQuote()
             advanceUntilIdle()
             assertEquals(listOf("He is right" to "But these are all golden dreams."), fixture.quotesByHand)
@@ -400,9 +411,10 @@ class PageCaptureTest {
             viewModel.clearPhoto()
             advanceUntilIdle()
             assertTrue(
-                viewModel.state.value.ocrLines
+                viewModel.state.value.pageWords
                     .isEmpty(),
             )
+            assertNull(viewModel.state.value.photo)
             assertFalse(viewModel.capture.shown)
         }
 }

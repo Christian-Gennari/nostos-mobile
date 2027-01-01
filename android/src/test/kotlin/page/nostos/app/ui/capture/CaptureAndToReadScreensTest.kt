@@ -195,8 +195,6 @@ class CaptureAndToReadScreensTest {
                     onPhotoBitmap = {},
                     onPhotoFailed = {},
                     onClearPhoto = {},
-                    onToggleOcrWord = { _, _ -> },
-                    onToggleOcrLine = {},
                     onSavePhotoQuote = {},
                     onBookTitleChange = {},
                     onBookAuthorChange = {},
@@ -215,6 +213,13 @@ class CaptureAndToReadScreensTest {
         composeRule.onNodeWithText("Add book").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Choose an EPUB or PDF file").assertIsDisplayed()
+        // The page takes the whole screen, and closing it goes back to the other tools.
+        composeRule.onNodeWithText("Photo quote").performClick()
+        composeRule.onNodeWithText("Photograph the page").assertIsDisplayed()
+        composeRule.onNodeWithText("Add book").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Close").performClick()
+        composeRule.onNodeWithText("Save note").assertIsDisplayed()
+        composeRule.onNodeWithText("Add book").performClick()
         composeRule.onNodeWithText("Waiting Book").assertIsDisplayed()
     }
 }
