@@ -590,7 +590,8 @@ private fun HomeHighlightSection(
     SectionHeading(
         text = stringResource(R.string.home_kept_in_month, highlight.monthName),
     )
-    val openLabel = stringResource(R.string.home_open_highlight, highlight.bookTitle)
+    val bookTitle = highlight.bookTitle.ifBlank { stringResource(R.string.book_unknown_title) }
+    val openLabel = stringResource(R.string.home_open_highlight, bookTitle)
     Column(
         modifier =
             Modifier
@@ -606,7 +607,6 @@ private fun HomeHighlightSection(
             style = MaterialTheme.typography.titleLarge,
             pen = highlightPen(highlight.pen),
         )
-        val bookTitle = highlight.bookTitle.ifBlank { stringResource(R.string.book_unknown_title) }
         val meta =
             when {
                 !highlight.author.isNullOrBlank() && !highlight.passage.isNullOrBlank() -> {

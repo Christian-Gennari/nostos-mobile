@@ -578,6 +578,15 @@ class StoreAndRepositoriesTest {
 
             val all = device.library.observeLibrary(sort = LibrarySort.Recent, limit = 50).first()
             assertEquals(listOf(delta.id, beta.id, gamma.id), all.map { it.id })
+            // A note can belong to the edition that the grid hides, so its title must stay findable.
+            val editions =
+                device.library
+                    .observeAllEditions()
+                    .first()
+                    .associateBy { it.id }
+            assertEquals(setOf(alpha.id, beta.id, gamma.id, delta.id), editions.keys)
+            assertEquals("Alpha", editions.getValue(alpha.id).title)
+            assertTrue(editions.getValue(alpha.id).downloaded)
             val grouped = all.first { it.id == delta.id }
             assertEquals(2, grouped.editionCount)
             assertEquals(listOf(BookType.Ebook), grouped.editionTypes)

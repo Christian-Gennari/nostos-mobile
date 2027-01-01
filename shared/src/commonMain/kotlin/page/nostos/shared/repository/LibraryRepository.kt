@@ -96,6 +96,24 @@ class LibraryRepository(
                 limited.map { it.summary }
             }
 
+    /**
+     * Every edition on its own, in no promised order. [observeLibrary] keeps one
+     * edition per work, so a lookup by book id (a note's or an entry's book)
+     * must read this list, or the other editions have no title.
+     */
+    fun observeAllEditions(): Flow<List<BookSummary>> =
+        db
+            .bookDao()
+            .observeLibrary(
+                collectionId = null,
+                type = null,
+                status = null,
+                downloaded = null,
+                favourite = null,
+                unsorted = null,
+                format = null,
+            ).map { rows -> rows.map { it.toSummary() } }
+
     /** How many distinct works the phone has in total, regardless of any filter. */
     fun observeBookCount(): Flow<Int> = db.bookDao().observeCount()
 

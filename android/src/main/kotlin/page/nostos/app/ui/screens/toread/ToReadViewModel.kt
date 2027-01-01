@@ -125,6 +125,7 @@ data class ToReadUiState(
 private data class ToReadContent(
     val entries: List<ReadingListEntry>,
     val books: List<BookSummary>,
+    val editions: List<BookSummary>,
     val finishedBookIds: Set<String>,
     val failures: List<LibraryWriteFailure>,
     val linkWritesSupported: Boolean,
@@ -141,6 +142,8 @@ private data class ToReadOverlays(
 class ToReadViewModel(
     private val observeEntries: () -> Flow<List<ReadingListEntry>>,
     private val observeBooks: () -> Flow<List<BookSummary>>,
+    /** Every edition, for lookups by book id; [observeBooks] hides all but one edition of a work. */
+    private val observeEditions: () -> Flow<List<BookSummary>>,
     private val observePendingCount: () -> Flow<Int>,
     private val saveEntry: suspend (ReadingListDraft) -> Result<String>,
     private val setNextUp: suspend (String, Boolean) -> Boolean,
@@ -185,12 +188,12 @@ class ToReadViewModel(
                 try {
                     combine(
                         observeEntries(),
-                        observeBooks(),
+                        combine(observeBooks(), observeEditions(), ::Pair),
                         observeFinishedBookIds(),
                         observeFailures(),
                         observeLinkSupported(),
-                    ) { entries, books, finishedBookIds, failures, linkSupported ->
-                        ToReadContent(entries, books, finishedBookIds, failures, linkSupported)
+                    ) { entries, (books, editions), finishedBookIds, failures, linkSupported ->
+                        ToReadContent(entries, books, editions, finishedBookIds, failures, linkSupported)
                     }.collect { newContent ->
                         content.value = newContent
                         error.value = false
@@ -204,7 +207,7 @@ class ToReadViewModel(
     }
 
     private fun toEntries(current: ToReadContent): List<ToReadEntry> {
-        val books = current.books.associateBy { it.id }
+        val books = current.editions.associateBy { it.id }
         return current.entries.map { entry ->
             val linkedId = entry.bookId ?: entry.linkedBookId
             val book = linkedId?.let { books[it] }
@@ -271,7 +274,7 @@ class ToReadViewModel(
         val linkedId = entry.bookId ?: entry.linkedBookId
         val bookTitle =
             content.value
-                ?.books
+                ?.editions
                 ?.firstOrNull { it.id == linkedId }
                 ?.title
         editing.value =
@@ -470,7 +473,7 @@ class ToReadViewModel(
                 linkedId?.let { add(it) }
                 suggestions.forEach { suggestion -> add(suggestion.id) }
             }.distinct()
-        val booksById = current.books.associateBy { it.id }
+        val booksById = current.editions.associateBy { it.id }
         val suggestionsById = suggestions.associateBy { it.id }
         val preferred =
             preferredIds.mapNotNull { bookId ->
@@ -484,9 +487,11 @@ class ToReadViewModel(
                     coverVersion = libraryBook?.coverVersion ?: suggestion?.coverVersion,
                 )
             }
+        // The linked edition stands for its work, so the work is not offered twice.
+        val linkedWorkId = linkedId?.let { booksById[it] }?.workId?.takeIf { it.isNotBlank() }
         val others =
             current.books
-                .filter { it.id !in preferredIds }
+                .filter { it.id !in preferredIds && (linkedWorkId == null || it.workId != linkedWorkId) }
                 .map { book ->
                     ToReadAcquireChoice(
                         id = book.id,

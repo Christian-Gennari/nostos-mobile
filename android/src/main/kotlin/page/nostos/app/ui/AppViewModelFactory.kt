@@ -72,7 +72,7 @@ class AppViewModelFactory(
     ): NotesViewModel =
         NotesViewModel(
             observeAnnotations = { container.annotationRepository.observeRecent(limit = 5_000) },
-            observeBooks = { container.libraryRepository.observeLibrary() },
+            observeBooks = { container.libraryRepository.observeAllEditions() },
             observeTopics = { container.topicRepository.observeAll() },
             saveNoteText = { id, content ->
                 container.runInAppScope {
@@ -209,7 +209,7 @@ class AppViewModelFactory(
                         observeHighlightsBefore = { millis ->
                             container.annotationRepository.observeCreatedBefore(millis, limit = 50)
                         },
-                        booksFlow = container.libraryRepository.observeLibrary(),
+                        booksFlow = container.libraryRepository.observeAllEditions(),
                         highlightStore = container.dailyHighlightStore,
                         onRefresh = { container.requestSync() },
                         clock = { container.clock.nowMillis() },
@@ -519,6 +519,7 @@ class AppViewModelFactory(
                     ToReadViewModel(
                         observeEntries = { container.readingListRepository.observeAll() },
                         observeBooks = { container.libraryRepository.observeLibrary() },
+                        observeEditions = { container.libraryRepository.observeAllEditions() },
                         observePendingCount = { container.readingListRepository.observePendingCount() },
                         observeFinishedBookIds = { container.libraryRepository.observeFinishedBookIds() },
                         saveEntry = { draft ->
@@ -572,7 +573,7 @@ class AppViewModelFactory(
                         observePreferences = { container.discoverRepository.observePreferences() },
                         observePendingDismissKeys = { container.discoverRepository.observePendingDismissKeys() },
                         observeReadingList = { container.readingListRepository.observeAll() },
-                        observeBooks = { container.libraryRepository.observeLibrary() },
+                        observeBooks = { container.libraryRepository.observeAllEditions() },
                         writePreferences = { patch ->
                             container.runInAppScope { container.discoverRepository.updatePreferences(patch) }
                         },
@@ -673,6 +674,7 @@ class AppViewModelFactory(
                     SearchViewModel(
                         search = { query -> container.searchRepository.search(query) },
                         observeBooks = { container.libraryRepository.observeLibrary() },
+                        observeEditions = { container.libraryRepository.observeAllEditions() },
                         recentStore = container.recentSearchStore,
                         savedState = savedState,
                         observeAllTopics = { container.topicRepository.observeAll() },
@@ -789,7 +791,7 @@ fun discoverBookViewModelFactory(
                 observeBook = container.discoverRepository::observeBook,
                 observeSnapshot = container.discoverRepository::observeSnapshot,
                 observeReadingList = { container.readingListRepository.observeAll() },
-                observeBooks = { container.libraryRepository.observeLibrary() },
+                observeBooks = { container.libraryRepository.observeAllEditions() },
                 refreshBook = container::refreshDiscoverBook,
                 findCopies = container::findDiscoverCopies,
                 importCopy = container::importDiscoverCopy,
