@@ -23,6 +23,38 @@ fun pageWordsFromLines(lines: List<String>): List<PageWord> =
     }
 
 /**
+ * The words without what is not text: the shadow of the fold and the edge of
+ * the facing page read as a stray letter or sign at some distance from a line.
+ * A number stays, since a page number stands apart too. [shape] is the photo's
+ * height over its width, as each edge is a part of its own side.
+ */
+fun withoutSpecks(
+    words: List<PageWord>,
+    shape: Float,
+): List<PageWord> =
+    words.groupBy { it.line }.values.flatMap { line ->
+        if (line.all { plain(it.text).isEmpty() }) return@flatMap emptyList()
+        val heights = line.filter { it.placed }.map { it.bottom - it.top }.sorted()
+        val gap = (heights.getOrNull(heights.size / 2) ?: 0f) * shape * SPECK_GAP
+
+        fun isShort(word: PageWord): Boolean {
+            val letters = plain(word.text)
+            return letters.length <= 2 && (letters.isEmpty() || !letters.all { it.isDigit() })
+        }
+
+        fun isApart(
+            left: PageWord,
+            right: PageWord,
+        ): Boolean = left.placed && right.placed && right.left - left.right > gap
+
+        val head = line.indices.takeWhile { it < line.lastIndex && isShort(line[it]) }
+        val first = head.lastOrNull { isApart(line[it], line[it + 1]) }?.plus(1) ?: 0
+        val tail = line.indices.reversed().takeWhile { it > first && isShort(line[it]) }
+        val last = tail.lastOrNull { isApart(line[it - 1], line[it]) }?.minus(1) ?: line.lastIndex
+        line.subList(first, last + 1)
+    }
+
+/**
  * The words as the book has them: lines run on, a word broken at the end of a
  * line is joined, and paragraphs stay apart.
  */
@@ -94,6 +126,7 @@ fun findOnPage(
     // Smith-Waterman: the stretch of the page that agrees with the quote best.
     var scores = IntArray(wanted.size + 1)
     var starts = IntArray(wanted.size + 1) { -1 }
+    var heads = IntArray(wanted.size + 1)
     var agreed = IntArray(wanted.size + 1)
     var best = 0
     var bestAgreed = 0
@@ -101,6 +134,7 @@ fun findOnPage(
     for (row in page.indices) {
         val nextScores = IntArray(wanted.size + 1)
         val nextStarts = IntArray(wanted.size + 1) { -1 }
+        val nextHeads = IntArray(wanted.size + 1)
         val nextAgreed = IntArray(wanted.size + 1)
         for (column in 1..wanted.size) {
             val same = alike(page[row].first, wanted[column - 1])
@@ -113,34 +147,46 @@ fun findOnPage(
             when (score) {
                 across -> {
                     nextStarts[column] = if (scores[column - 1] == 0) row else starts[column - 1]
+                    nextHeads[column] = if (scores[column - 1] == 0) column - 1 else heads[column - 1]
                     nextAgreed[column] = (if (scores[column - 1] == 0) 0 else agreed[column - 1]) + if (same) 1 else 0
                 }
 
                 skipPage -> {
                     nextStarts[column] = starts[column]
+                    nextHeads[column] = heads[column]
                     nextAgreed[column] = agreed[column]
                 }
 
                 else -> {
                     nextStarts[column] = nextStarts[column - 1]
+                    nextHeads[column] = nextHeads[column - 1]
                     nextAgreed[column] = nextAgreed[column - 1]
                 }
             }
             if (score > best) {
                 best = score
                 bestAgreed = nextAgreed[column]
-                found = page[nextStarts[column]].second.first..page[row].second.last
+                // A misread word at either end belongs to the quote all the same.
+                val before = nextHeads[column].takeIf { it <= MAX_LOST } ?: 0
+                val after = (wanted.size - column).takeIf { it <= MAX_LOST } ?: 0
+                val first = (nextStarts[column] - before).coerceAtLeast(0)
+                val last = (row + after).coerceAtMost(page.lastIndex)
+                found = page[first].second.first..page[last].second.last
             }
         }
         scores = nextScores
         starts = nextStarts
+        heads = nextHeads
         agreed = nextAgreed
     }
     return found?.takeIf { bestAgreed * 2 >= wanted.size }
 }
 
+/** In line heights. Words of a justified line stand closer. */
+private const val SPECK_GAP = 1.2f
 private const val MATCH = 2
 private const val MISS = -1
+private const val MAX_LOST = 2
 private const val MIN_FUZZY_LENGTH = 4
 private val whitespace = Regex("\\s+")
 private val sentenceEnd = Regex("[.!?…][\"'”’»)\\]]*$")

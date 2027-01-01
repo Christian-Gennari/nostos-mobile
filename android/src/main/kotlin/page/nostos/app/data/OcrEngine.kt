@@ -16,6 +16,7 @@ import page.nostos.shared.repository.OcrResult
 import page.nostos.shared.repository.PageWord
 import page.nostos.shared.repository.ocrLinesFromText
 import page.nostos.shared.repository.pageWordsFromLines
+import page.nostos.shared.repository.withoutSpecks
 import java.io.File
 
 /** On-device offline text recognition; no network and no Google Play Services. */
@@ -48,10 +49,12 @@ class TesseractOcrEngine(
                     api.pageSegMode = TessBaseAPI.PageSegMode.PSM_AUTO
                     val page = prepareBitmap(bitmap)
                     api.setImage(page)
+                    // This call does the reading; without it there is no result to walk through.
+                    val text = api.getUTF8Text().orEmpty()
                     val words = readWords(api, page.width.toFloat(), page.height.toFloat())
                     val lines =
                         if (words.isEmpty()) {
-                            ocrLinesFromText(api.getUTF8Text().orEmpty())
+                            ocrLinesFromText(text)
                         } else {
                             words.groupBy { it.line }.values.map { line -> line.joinToString(" ") { it.text } }
                         }
@@ -103,7 +106,7 @@ class TesseractOcrEngine(
         } finally {
             runCatching { iterator.delete() }
         }
-        return words
+        return withoutSpecks(words, shape = height / width)
     }
 
     private fun ensureTrainedData(): File {

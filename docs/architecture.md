@@ -119,7 +119,9 @@ asks for it.
    pairing time; a missing connection keeps the stored capabilities.
 9. **Capture tools work offline and free of Google Play Services.** Photo OCR
    uses bundled Tesseract fast models (`eng` and `swe`) and barcode scanning
-   uses ZXing with CameraX `ImageAnalysis`. When the server can find a passage
+   uses ZXing with CameraX `ImageAnalysis`; the page viewfinder is CameraX too.
+   Every word keeps its place on the photo (`PageWord`), which is what the
+   highlight on the page is drawn from. When the server can find a passage
    by itself (`page_capture`), `PageCaptureController` sends it the OCR text and
    the reader's words. It runs in the app's scope, so leaving the screen does
    not lose a capture; words that cannot be placed then become a plain note.

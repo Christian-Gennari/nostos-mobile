@@ -59,6 +59,8 @@ class PageWordsTest {
             "But these are all goIden dreams.",
             pageText(misread, findOnPage(misread, "But these are all golden dreams.")!!),
         )
+        val ends = pageWordsFromLines(listOf("Before. Bur these are all golden dreamt After"))
+        assertEquals("Bur these are all golden dreamt", pageText(ends, findOnPage(ends, "But these are all golden days.")!!))
         assertEquals("nasty things?", pageText(words, findOnPage(words, "nasty things")!!))
         assertEquals(
             "It was so.",
@@ -71,6 +73,29 @@ class PageWordsTest {
         assertNull(findOnPage(words, "Call me Ishmael, some years ago, never mind how long precisely."))
         assertNull(findOnPage(emptyList(), "golden"))
         assertNull(findOnPage(words, " … "))
+    }
+
+    @Test
+    fun specksBesideTheLinesAreLeftOut() {
+        fun word(
+            text: String,
+            row: Int,
+            left: Float,
+            right: Float,
+        ) = PageWord(text, line = row, left = left, top = 0.1f + row * 0.03f, right = right, bottom = 0.12f + row * 0.03f)
+        val page =
+            listOf(
+                word("UNDERGROUND", 0, 0.2f, 0.5f),
+                word("21", 0, 0.85f, 0.88f),
+                word("&", 1, 0.01f, 0.02f),
+                word("i", 1, 0.025f, 0.03f),
+                word("I", 1, 0.2f, 0.21f),
+                word("went", 1, 0.23f, 0.3f),
+                word("to", 1, 0.31f, 0.33f),
+                word("|", 1, 0.9f, 0.91f),
+                word(".", 2, 0.5f, 0.51f),
+            )
+        assertEquals(listOf("UNDERGROUND", "21", "I", "went", "to"), withoutSpecks(page, shape = 1.4f).map { it.text })
     }
 
     @Test
