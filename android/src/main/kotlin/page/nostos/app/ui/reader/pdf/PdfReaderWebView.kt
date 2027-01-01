@@ -187,7 +187,7 @@ private class PdfReaderWebViewClient(
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-private fun createPdfWebView(
+internal fun createPdfWebView(
     context: Context,
     server: PdfAssetServer,
     bridge: PdfReaderBridge,
@@ -198,6 +198,10 @@ private fun createPdfWebView(
     webView.setBackgroundColor(backgroundColor)
     webView.isVerticalScrollBarEnabled = false
     webView.isHorizontalScrollBarEnabled = false
+    // Without this Android lays the page out with no height, and the reader
+    // cannot tell which page is at the reading line.
+    webView.layoutParams =
+        ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     val settings = webView.settings
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = false
