@@ -955,6 +955,13 @@ class ReadAlongSession(
         return safely { reader.visibleExcerpt() }
     }
 
+    /** How far the attached reader of [textBookId] is on the page shown now, also while looking something up. */
+    fun progressPercentFor(textBookId: String): Double? =
+        attachedReader
+            ?.takeIf { it.textBookId() == textBookId }
+            ?.progressPercent()
+            ?.takeIf { it.isFinite() }
+
     /** A cue from the last loaded map for the audio-to-text handoff, if it covers the moment. */
     fun cachedCueFor(
         audioBookId: String,

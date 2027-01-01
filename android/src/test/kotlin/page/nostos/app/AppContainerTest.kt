@@ -974,7 +974,48 @@ class AppContainerTest {
         }
 
     @Test
-    fun theEditionUsedLastKeepsItsOwnPlace(): Unit =
+    fun switchingToTheEpubHandsOverTheHeardSentence(): Unit =
+        runBlocking {
+            val textId = "019b6f3e-4444-7000-8000-000000000231"
+            val audioId = "019b6f3e-4444-7000-8000-000000000232"
+            val server =
+                FakeServer().apply {
+                    capabilitiesFeatures =
+                        """["pairing","topics","annotations","progress","files","library","collections","read_along"]"""
+                    libraryBooksJson =
+                        """[{"id":"$textId","work_id":"work-1","type":"ebook","title":"Dune","format":"epub","has_file":true},""" +
+                        """{"id":"$audioId","work_id":"work-1","type":"audiobook","title":"Dune","duration_seconds":600.0,"has_file":true}]"""
+                    locateTextJson =
+                        """{"located":true,"score":0.9,"sourceText":"Fear is the mind-killer.",""" +
+                        """"locator":{"spineIndex":3,"resourceHref":"c3.xhtml","cfi":null,"textOffset":4210}}"""
+                }
+            val kit = createKit(session = pairedSession(), token = "tok-1", server = server)
+            try {
+                kit.container.initialize()
+                kit.container.requestSync()
+                awaitSyncSuccess(kit)
+                kit.container.progressRepository.saveAudio(audioId, 300.0, 600.0)
+
+                assertNotNull(kit.container.continueInEdition(audioId, textId))
+
+                val locator =
+                    kit.container.progressRepository
+                        .get(textId)
+                        ?.locator
+                        .orEmpty()
+                assertEquals("epubcfi(/6/8)", locator)
+                val heard = kit.container.heardSentenceFor(textId, locator)
+                assertEquals(4210, heard?.offset)
+                assertEquals("Fear is the mind-killer.", heard?.quote)
+                assertNull("another place is not the heard one", kit.container.heardSentenceFor(textId, "epubcfi(/6/8!/4/2)"))
+                assertNull(kit.container.heardSentenceFor(audioId, locator))
+            } finally {
+                kit.scope.cancel()
+            }
+        }
+
+    @Test
+    fun theAudiobookContinuesFromThePageAndAFinishedEbookLeavesItAlone(): Unit =
         runBlocking {
             val textId = "019b6f3e-4444-7000-8000-000000000221"
             val audioId = "019b6f3e-4444-7000-8000-000000000222"
@@ -996,18 +1037,23 @@ class AppContainerTest {
                 now += 60_000L
                 progress.saveAudio(audioId, 300.0, 600.0)
 
-                assertEquals(300.0, kit.container.continueInEdition(textId, audioId)?.positionSeconds ?: 0.0, 0.001)
-                assertEquals(300.0, progress.get(audioId)?.positionSeconds ?: 0.0, 0.001)
+                assertEquals(
+                    "the page is the place, also when the audiobook was used later",
+                    150.0,
+                    kit.container.continueInEdition(textId, audioId)?.positionSeconds ?: 0.0,
+                    0.001,
+                )
+                assertEquals(150.0, progress.get(audioId)?.positionSeconds ?: 0.0, 0.001)
 
                 now += 60_000L
                 progress.save(textId, "phone:100", 100.0)
                 assertEquals(
                     "a finished ebook does not send the audiobook to its end",
-                    300.0,
+                    150.0,
                     kit.container.continueInEdition(textId, audioId)?.positionSeconds ?: 0.0,
                     0.001,
                 )
-                assertEquals(50.0, progress.get(audioId)?.percent ?: 0.0, 0.001)
+                assertEquals(25.0, progress.get(audioId)?.percent ?: 0.0, 0.001)
             } finally {
                 kit.scope.cancel()
             }

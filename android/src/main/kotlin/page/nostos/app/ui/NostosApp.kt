@@ -1254,17 +1254,16 @@ private fun AppNavHost(
                                     onContinueReading = { targetId ->
                                         val sourceId = state.player.bookId
                                         if (sourceId != null) {
-                                            scope.launch {
-                                                val lookup = state.player.lookup.isActive
-                                                val handoff =
-                                                    container.continueInEdition(sourceId, targetId, lookupMode = lookup)
-                                                if (handoff != null) {
-                                                    openEbookEdition(
-                                                        targetId,
-                                                        lookupLocator = if (lookup) handoff.locator else null,
-                                                        lookupPercent = if (lookup) handoff.percent else null,
-                                                    )
-                                                }
+                                            val lookup = state.player.lookup.isActive
+                                            container.playerController.pause()
+                                            val handoff =
+                                                container.continueInEdition(sourceId, targetId, lookupMode = lookup)
+                                            if (handoff != null) {
+                                                openEbookEdition(
+                                                    targetId,
+                                                    lookupLocator = if (lookup) handoff.locator else null,
+                                                    lookupPercent = if (lookup) handoff.percent else null,
+                                                )
                                             }
                                         }
                                     },
@@ -1277,18 +1276,11 @@ private fun AppNavHost(
                                             container.continueInEdition(sourceId, targetId, lookupMode = lookup)
                                                 ?: return@chooseEdition SwitchEditionOutcome.PlaceNotFound
                                         if (handoff.targetType == BookType.Audiobook) {
-                                            navController.navigate(
-                                                PlayerRoute(
-                                                    bookId = handoff.targetBookId,
-                                                    startSeconds = handoff.positionSeconds,
-                                                    openIntent =
-                                                        if (lookup) {
-                                                            ReaderOpenIntent.LOOKUP.wire
-                                                        } else {
-                                                            ReaderOpenIntent.CONTINUE.wire
-                                                        },
-                                                ),
-                                            ) { launchSingleTop = true }
+                                            container.requestPlayer(
+                                                handoff.targetBookId,
+                                                if (lookup) ReaderOpenIntent.LOOKUP else ReaderOpenIntent.CONTINUE,
+                                                startSeconds = handoff.positionSeconds,
+                                            )
                                         } else {
                                             openEbookEdition(
                                                 targetId,

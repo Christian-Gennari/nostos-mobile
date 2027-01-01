@@ -108,7 +108,9 @@ import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
 import page.nostos.app.ui.reader.needsRoom
 import page.nostos.app.ui.reader.pairedAudiobooks
+import page.nostos.app.ui.reader.rememberEditionSwitchState
 import page.nostos.app.ui.reader.showsBar
+import page.nostos.app.ui.reader.statusText
 import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -177,7 +179,7 @@ data class PdfReaderActions(
     val consumeJump: (Long) -> Unit = {},
     val chooseEdition: suspend (String) -> SwitchEditionOutcome = { SwitchEditionOutcome.Failed },
     val openEditionWhereLeft: (String) -> Unit = {},
-    val switchToAudio: (String) -> Unit = {},
+    val switchToAudio: suspend (String) -> Unit = {},
     val listenAlong: (String) -> Unit = {},
     val lookupActions: ReaderLookupActions = ReaderLookupActions(),
 )
@@ -380,9 +382,15 @@ private fun PdfReaderChrome(
 ) {
     val colors = NostosTheme.colors
     var showListenSheet by remember { mutableStateOf(false) }
+    val editionSwitch = rememberEditionSwitchState()
     var switchEditionCandidates by remember { mutableStateOf<List<BookSummary>?>(null) }
     BackHandler(enabled = showListenSheet || switchEditionCandidates != null) {
-        if (switchEditionCandidates != null) switchEditionCandidates = null else showListenSheet = false
+        if (switchEditionCandidates != null) {
+            switchEditionCandidates = null
+        } else {
+            editionSwitch.cancel()
+            showListenSheet = false
+        }
     }
     val otherTextEditions =
         remember(state.bookId, state.editions) {
@@ -398,11 +406,15 @@ private fun PdfReaderChrome(
         }
     val canListenAlong = readAlongEnabled && audiobooks.isNotEmpty()
     val openFullPlayer: (String) -> Unit = { audioBookId ->
-        showListenSheet = false
         if (audiobooks.size > 1) {
+            showListenSheet = false
             switchEditionCandidates = audiobooks
         } else {
-            actions.switchToAudio(audioBookId)
+            showListenSheet = true
+            editionSwitch.start {
+                actions.switchToAudio(audioBookId)
+                showListenSheet = false
+            }
         }
     }
     val selection = state.selection
@@ -616,7 +628,10 @@ private fun PdfReaderChrome(
                 showListenSheet = false
                 readAloudActions.onReadAloud()
             },
-            onDismiss = { showListenSheet = false },
+            onDismiss = {
+                editionSwitch.cancel()
+                showListenSheet = false
+            },
             audiobooks = audiobooks,
             readAlongEnabled = readAlongEnabled,
             onAudiobook = { audioBookId ->
@@ -624,6 +639,7 @@ private fun PdfReaderChrome(
                 actions.listenAlong(audioBookId)
             },
             onOpenFullPlayer = openFullPlayer,
+            fullPlayerStatus = editionSwitch.statusText(),
         )
     }
     switchEditionCandidates?.let { candidates ->

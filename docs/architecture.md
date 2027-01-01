@@ -157,6 +157,18 @@ asks for it.
     records a once-only local resume offer (never synced, never in the
     outbox) shown the next time the book opens at its saved place. Audiobook
     scrubbing, skips and chapter jumps remain ordinary listening.
+13. **A switch between the ebook and its audiobook keeps the sentence, as on
+    the web.** The place is where the person is now: the player's live playhead
+    or the first text on the visible page, also when the other edition was used
+    later. Only a finished source leaves the target where it was. The cached
+    sync map or `locate-text` names a chapter and an offset into its prose;
+    `heardSentenceFor` keeps that offset until the EPUB reader has the chapter,
+    goes to the sentence and saves its exact CFI. `locate-audio` gives the
+    second for the page, and the player goes there even when it already holds
+    the book. The server may have to transcribe first, so a switch waits up to
+    30 seconds, the sheet says so, and closing the sheet gives it up. Without an
+    answer the percentage is mapped on the length of the text, not on the
+    number of chapters.
 
 ## Highlight anchors
 

@@ -575,6 +575,7 @@ fun ListenWhileReadingSheet(
     syncsText: Boolean = readAlongEnabled,
     onAudiobook: (String) -> Unit = {},
     onOpenFullPlayer: ((String) -> Unit)? = null,
+    fullPlayerStatus: String? = null,
 ) {
     val colors = NostosTheme.colors
     val paired = if (readAlongEnabled) audiobooks else emptyList()
@@ -625,16 +626,19 @@ fun ListenWhileReadingSheet(
                     trailing = trail,
                     onClick = { onAudiobook(edition.id) },
                     modifier = Modifier.testTag("listen-dialog-audiobook"),
+                    enabled = fullPlayerStatus == null,
                 )
             }
             if (audiobooks.isNotEmpty() && onOpenFullPlayer != null) {
                 NostosChoiceRow(
                     title = stringResource(R.string.listen_sheet_full_player_title),
-                    subtitle = stringResource(R.string.listen_sheet_full_player_sub),
+                    subtitle = fullPlayerStatus ?: stringResource(R.string.listen_sheet_full_player_sub),
                     leadingIcon = painterResource(R.drawable.ic_arrow_square_out),
                     trailing = trail,
                     onClick = { onOpenFullPlayer(audiobooks.first().id) },
                     modifier = Modifier.testTag("listen-dialog-full-player"),
+                    enabled = fullPlayerStatus == null,
+                    busy = fullPlayerStatus != null,
                 )
             }
             if (readAloudOffered) {
@@ -645,6 +649,7 @@ fun ListenWhileReadingSheet(
                     trailing = trail,
                     onClick = onReadAloud,
                     modifier = Modifier.testTag("listen-dialog-read-aloud"),
+                    enabled = fullPlayerStatus == null,
                 )
             }
         }

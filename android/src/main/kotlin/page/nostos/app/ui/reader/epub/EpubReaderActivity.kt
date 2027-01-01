@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -96,7 +97,6 @@ import page.nostos.app.ui.reader.ReadAloudActions
 import page.nostos.app.ui.reader.ReaderLauncher
 import page.nostos.app.ui.reader.ReaderLookupActions
 import page.nostos.app.ui.reader.ReaderOpenIntent
-import page.nostos.app.ui.reader.ReadingStartMath
 import page.nostos.app.ui.reader.nostosColors
 import page.nostos.app.ui.reader.pageTurnForVolumeKey
 import page.nostos.app.ui.reader.themeMode
@@ -109,6 +109,7 @@ import page.nostos.app.ui.theme.SagePen
 import page.nostos.app.ui.theme.isDark
 import page.nostos.app.ui.util.simpleHtmlToText
 import page.nostos.shared.lookup.LookupIntent
+import page.nostos.shared.readaloud.heardSentenceSpan
 import page.nostos.shared.readaloud.languageTagFromCatalogue
 import page.nostos.shared.repository.Annotation
 import page.nostos.shared.repository.AnnotationDraft
@@ -149,6 +150,12 @@ class EpubReaderActivity : FragmentActivity() {
 
     private var readAloud: EpubReadAloud? = null
     private var readAlongReader: EpubReadAlongSync? = null
+
+    /**
+     * Until then the pages shown are steps of opening a place. The chapter's
+     * start shows first, so every step is saved and the last one stays.
+     */
+    private var landingUntilMillis = 0L
     private var readAloudMoves = 0
     private var programmaticMovesInFlight = 0
     private var initialNavigationSettled = false
@@ -192,6 +199,7 @@ class EpubReaderActivity : FragmentActivity() {
                             },
                         initialLookupLocator = ReaderLauncher.readLookupLocator(intent),
                         initialLookupPercent = ReaderLauncher.readLookupPercent(intent),
+                        heardSentence = { locator -> container.heardSentenceFor(bookId, locator) },
                         reopenProgress = { id, locator, percent ->
                             container.runInAppScope {
                                 container.progressRepository.reopen(id, locator, percent)
@@ -466,7 +474,7 @@ class EpubReaderActivity : FragmentActivity() {
             onLineHeightStep = viewModel::stepLineHeight,
             onMarginsStep = viewModel::stepMargins,
             onVolumeKeysChange = viewModel::setVolumeKeysTurnPages,
-            onSwitchToAudio = ::switchToAudio,
+            onSwitchToAudio = { audioBookId -> switchToAudio(audioBookId) },
             onMarkPassage = viewModel::markPassageFromSelection,
             onPassageGoToMark = viewModel::goToPassageMark,
             onPassageCancel = viewModel::cancelPassageMark,
@@ -535,24 +543,22 @@ class EpubReaderActivity : FragmentActivity() {
         finish()
     }
 
-    private fun switchToAudio(audioEditionId: String) {
+    private suspend fun switchToAudio(audioEditionId: String) {
         val container = (application as NostosApplication).container
         val sourceBookId = intent.getStringExtra(ReaderLauncher.EXTRA_BOOK_ID).orEmpty()
         val openIntent = currentLookupIntent()
         val lookup = openIntent == ReaderOpenIntent.LOOKUP
-        lifecycleScope.launch {
-            val handoff = container.continueInEdition(sourceBookId, audioEditionId, lookupMode = lookup)
-            container.requestPlayer(
-                audioEditionId,
-                openIntent,
-                startSeconds = if (lookup) handoff?.positionSeconds else null,
-            )
-            startActivity(
-                Intent(this@EpubReaderActivity, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            )
-            finish()
-        }
+        val handoff = container.continueInEdition(sourceBookId, audioEditionId, lookupMode = lookup)
+        container.requestPlayer(
+            audioEditionId,
+            openIntent,
+            startSeconds = handoff?.positionSeconds,
+        )
+        startActivity(
+            Intent(this@EpubReaderActivity, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        )
+        finish()
     }
 
     private fun handleBack() {
@@ -1026,6 +1032,7 @@ class EpubReaderActivity : FragmentActivity() {
             val progression = pendingProgression
             if (progression != null && currentChapterIndex == pendingProgressionChapter) {
                 pendingProgression = null
+                landingUntilMillis = SystemClock.uptimeMillis() + LANDING_MILLIS
                 markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
                 nav.evaluateJavascript(
                     "(function(){ if (window.readium && window.readium.scrollToPosition) { window.readium.scrollToPosition($progression); } })()",
@@ -1041,6 +1048,7 @@ class EpubReaderActivity : FragmentActivity() {
                 if (targetIndex == currentChapterIndex) {
                     pendingAnchor = null
                     val resolved = processAnchorLocked(nav, target, spineBase)
+                    landingUntilMillis = SystemClock.uptimeMillis() + LANDING_MILLIS
                     suppressSaves = false
                     anchorOutcome = resolved
                 }
@@ -1057,7 +1065,7 @@ class EpubReaderActivity : FragmentActivity() {
                 initialNavigationSettled = true
             }
             val script =
-                if (!programmaticMove || chapterChanged || wasInitial) {
+                if (!programmaticMove || chapterChanged || wasInitial || SystemClock.uptimeMillis() < landingUntilMillis) {
                     currentSpineBase?.let { EpubCfiBridge.pointCfiScript(it) }
                 } else {
                     null
@@ -1100,6 +1108,7 @@ class EpubReaderActivity : FragmentActivity() {
         target: PendingAnchorTarget,
         spineBase: String,
     ): Boolean {
+        if (target.heard != null && goToHeardSentence(nav, target.heard)) return true
         val script =
             EpubCfiBridge.locateAnchorScript(
                 spineBase = spineBase,
@@ -1113,6 +1122,23 @@ class EpubReaderActivity : FragmentActivity() {
         val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return false
         markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
         nav.go(quoteLocator(link, json) ?: return false, animated = false)
+        return true
+    }
+
+    /** Opens the page with the sentence the audiobook had reached. */
+    private suspend fun goToHeardSentence(
+        nav: EpubNavigatorFragment,
+        heard: HeardSentence,
+    ): Boolean {
+        val link = publication?.readingOrder?.getOrNull(currentChapterIndex) ?: return false
+        val prose = parseJsonObject(nav.evaluateJavascript(READ_ALOUD_PROSE_SCRIPT))?.optString("text").orEmpty()
+        val span = heardSentenceSpan(prose, heard.offset) ?: return false
+        val payload =
+            parseJsonObject(nav.evaluateJavascript(readAloudSpanPayloadScript(span.start, span.length))) ?: return false
+        if (!payload.optBoolean("found")) return false
+        val locator = quoteLocator(link, payload) ?: return false
+        markReadAloudMove(READ_ALOUD_MOVE_SETTLE_MILLIS)
+        nav.go(locator, animated = false)
         return true
     }
 
@@ -1266,17 +1292,8 @@ class EpubReaderActivity : FragmentActivity() {
         }
         val percent = request.percent
         if (percent != null) {
-            val position = ReadingStartMath.chapterPositionForPercent(pub.readingOrder.size, percent)
-            if (position != null) {
-                val base = pub.locatorFromLink(pub.readingOrder[position.chapterIndex]) ?: return
-                val located =
-                    base.copy(
-                        locations =
-                            base.locations.copy(
-                                progression = position.withinChapter.coerceIn(0.0, 1.0),
-                            ),
-                    )
-                nav.go(located, animated = false)
+            lifecycleScope.launch {
+                ReaderStartResolver.locatorForPercent(pub, percent)?.let { nav.go(it, animated = false) }
             }
         }
     }
@@ -1592,6 +1609,7 @@ class EpubReaderActivity : FragmentActivity() {
         const val READ_ALOUD_FILL_ALPHA = 36
         const val SCRIPT_RETRY_MILLIS = 80L
         const val PROGRESSION_SETTLE_MILLIS = 80L
+        const val LANDING_MILLIS = 3000L
         const val READ_ALOUD_MOVE_SETTLE_MILLIS = 1200L
         const val RESUME_SETTLE_MILLIS = 1500L
         const val READ_ALOUD_CHAPTER_TIMEOUT_MILLIS = 3000L

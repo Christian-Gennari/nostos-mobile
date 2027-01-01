@@ -144,6 +144,7 @@ class EpubReaderViewModelTest {
             initialLookupLocator: String? = null,
             initialLookupPercent: Double? = null,
             resumeOfferStore: LookupResumeOfferStore = LookupResumeOfferStore.None,
+            heardSentence: (String) -> HeardSentence? = { null },
         ): EpubReaderViewModel =
             EpubReaderViewModel(
                 bookId = SampleData.MOBY_ID,
@@ -223,6 +224,7 @@ class EpubReaderViewModelTest {
                     savedProgress += Triple(id, locator, percent)
                 },
                 resumeOfferStore = resumeOfferStore,
+                heardSentence = heardSentence,
                 passageMarkStore = passageMarkStore,
                 repinAnnotation = {
                     id,
@@ -344,6 +346,22 @@ class EpubReaderViewModelTest {
             assertEquals(31.0, start.percent, 0.0001)
             assertNull(start.annotationId)
             assertEquals(listOf(SampleData.MOBY_ID), fake.openedBooks)
+        }
+    }
+
+    @Test
+    fun aPlaceFromTheAudiobookOpensAtTheHeardSentenceAndSavesIt() {
+        runTest(mainDispatcherRule.dispatcher) {
+            val fake = FakeReader()
+            fake.progress.value = fake.progress.value!!.copy(locator = "epubcfi(/6/8)", percent = 50.0)
+            val heard = HeardSentence(SampleData.MOBY_ID, "epubcfi(/6/8)", 4210, "The heard words.")
+            val viewModel = fake.viewModel(heardSentence = { locator -> heard.takeIf { it.locator == locator } })
+            runCurrent()
+            assertEquals(heard, (viewModel.state.value.startPosition as EpubStartPosition.Ready).heard)
+
+            viewModel.onLocationChanged("epubcfi(/6/8!/4/20,/1:0)", 50.0, "ch4.xhtml", fromReadAloud = true)
+            runCurrent()
+            assertEquals("epubcfi(/6/8!/4/20,/1:0)", fake.savedProgress.single().second)
         }
     }
 
