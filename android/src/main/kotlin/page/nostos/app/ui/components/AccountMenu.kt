@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -157,6 +159,7 @@ fun AccountMenuSheet(
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenBilling: () -> Unit,
+    onOpenFeedback: () -> Unit,
     onConnectAgain: () -> Unit,
     onSignOut: () -> Unit,
     availableUpdateVersion: String? = null,
@@ -180,6 +183,10 @@ fun AccountMenuSheet(
                 onDismiss()
                 onOpenBilling()
             },
+            onOpenFeedback = {
+                onDismiss()
+                onOpenFeedback()
+            },
             onConnectAgain = {
                 onDismiss()
                 onConnectAgain()
@@ -202,6 +209,7 @@ fun AccountMenuSheetContent(
     onOpenSettings: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenBilling: () -> Unit,
+    onOpenFeedback: () -> Unit,
     onConnectAgain: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
@@ -213,7 +221,7 @@ fun AccountMenuSheetContent(
         profile.displayName?.trim()?.takeIf { it.isNotEmpty() }
             ?: profile.email?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (profile.isCloud) {
-                stringResource(R.string.account_menu_cloud_name)
+                stringResource(R.string.account_menu_your_account)
             } else {
                 host ?: stringResource(R.string.account_menu_your_account)
             }
@@ -289,26 +297,7 @@ fun AccountMenuSheetContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val plan = profile.planName?.trim()?.takeIf { it.isNotEmpty() }
-                if (plan != null) {
-                    Spacer(Modifier.height(4.dp))
-                    AccountBadgePill(
-                        text = plan,
-                        iconRes = R.drawable.ic_seal_check,
-                        tint = colors.accent,
-                        containerColor = colors.accent.copy(alpha = 0.12f),
-                        borderColor = colors.accent.copy(alpha = 0.22f),
-                    )
-                } else if (profile.signedOutByServer) {
-                    Spacer(Modifier.height(4.dp))
-                    AccountBadgePill(
-                        text = stringResource(R.string.account_menu_signed_out_badge),
-                        iconRes = null,
-                        tint = colors.muted,
-                        containerColor = colors.surfaceAlt,
-                        borderColor = colors.border,
-                    )
-                }
+                AccountBadges(profile)
             }
         }
 
@@ -351,6 +340,13 @@ fun AccountMenuSheetContent(
                 onClick = onOpenBilling,
                 modifier = Modifier.testTag("account-menu-billing"),
             )
+            AccountMenuItemRow(
+                iconRes = R.drawable.ic_paper_plane_tilt,
+                label = stringResource(R.string.settings_web_feedback),
+                trailingIconRes = R.drawable.ic_arrow_up_right,
+                onClick = onOpenFeedback,
+                modifier = Modifier.testTag("account-menu-feedback"),
+            )
         }
 
         LineDivider(
@@ -375,6 +371,50 @@ fun AccountMenuSheetContent(
     }
 }
 
+/** The plan when it is known, where the library lives, and a lost sign-in. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountBadges(profile: AccountDockProfile) {
+    val colors = NostosTheme.colors
+    FlowRow(
+        modifier = Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val plan = profile.planName?.trim()?.takeIf { it.isNotEmpty() }
+        if (plan != null) {
+            AccountBadgePill(
+                text = plan,
+                iconRes = R.drawable.ic_seal_check,
+                tint = colors.accent,
+                containerColor = colors.accent.copy(alpha = 0.12f),
+                borderColor = colors.accent.copy(alpha = 0.22f),
+                modifier = Modifier.testTag("account-menu-plan"),
+            )
+        }
+        AccountBadgePill(
+            text =
+                stringResource(
+                    if (profile.isCloud) R.string.account_menu_badge_cloud else R.string.account_menu_badge_self_hosted,
+                ),
+            iconRes = if (profile.isCloud) R.drawable.ic_cloud else R.drawable.ic_hard_drives,
+            tint = colors.muted,
+            containerColor = colors.surfaceAlt,
+            borderColor = colors.border,
+            modifier = Modifier.testTag("account-menu-deployment"),
+        )
+        if (profile.signedOutByServer) {
+            AccountBadgePill(
+                text = stringResource(R.string.account_menu_signed_out_badge),
+                iconRes = null,
+                tint = colors.muted,
+                containerColor = colors.surfaceAlt,
+                borderColor = colors.border,
+            )
+        }
+    }
+}
+
 @Composable
 private fun AccountBadgePill(
     text: String,
@@ -382,11 +422,12 @@ private fun AccountBadgePill(
     tint: Color,
     containerColor: Color,
     borderColor: Color,
+    modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(percent = 50)
     Row(
         modifier =
-            Modifier
+            modifier
                 .background(containerColor, shape)
                 .border(NostosSpacing.hairline, borderColor, shape)
                 .padding(horizontal = 8.dp, vertical = 3.dp),

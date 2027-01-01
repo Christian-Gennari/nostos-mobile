@@ -237,14 +237,17 @@ class NostosApi(
         }
 
     /** Reads the opaque id of the account this device token belongs to. */
-    suspend fun account(): String =
+    suspend fun account(): String = accountProfile().account
+
+    /** Reads the opaque account id and the profile parts the server knows. */
+    suspend fun accountProfile(): AccountResponse =
         call {
             val response = authenticatedGet("/mobile/v1/account")
             checkStatus(response)
             val parsed = readJson<AccountResponse>(response)
             val id = parsed.account.trim()
             if (id.isEmpty()) throw NostosError.MalformedAnswer()
-            id
+            parsed.copy(account = id)
         }
 
     /** Reads the current library snapshot revision. */

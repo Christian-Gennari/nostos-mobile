@@ -23,6 +23,10 @@ internal data class ServerAccountEntity(
     val clockOffsetMillis: Long,
     val pairedAtMillis: Long,
     val lastSyncAtMillis: Long? = null,
+    /** Who the account belongs to and its plan; null on a server without accounts. */
+    val profileName: String? = null,
+    val profileEmail: String? = null,
+    val planName: String? = null,
 )
 
 @Entity(

@@ -123,6 +123,7 @@ class SettingsUpdateSemanticsTest {
                     onOpenSettings = { openedSettings = true },
                     onOpenDownloads = {},
                     onOpenBilling = {},
+                    onOpenFeedback = {},
                     onConnectAgain = {},
                     onSignOut = {},
                     availableUpdateVersion = "0.1.0-alpha.15",

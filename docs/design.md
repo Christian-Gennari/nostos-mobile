@@ -67,7 +67,10 @@ and **You**.
 - **Ask** opens Ask Nostos from the centre slot.
 - **Studio** lists writing studio documents and folders when supported by the
   paired server.
-- **You** opens account, search, downloads and settings.
+- **You** opens account, search, downloads and settings. Its header says whose
+  account it is and carries two marks: the plan, when the server knows it, and
+  **Cloud** or **Self-hosted**. A self-hosted server has no accounts, so its
+  header shows the server address.
 
 On Home the current book is the title of the page. The greeting above it is a
 small muted label, never a second title.

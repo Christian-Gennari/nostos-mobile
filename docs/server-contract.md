@@ -47,6 +47,17 @@ Library book entries also carry the additive metadata fields `page_count`,
 `categories`, `first_published`, `edition_description` and `edition_subtitle`.
 A change to any of them changes the library revision and page ETag.
 
+## Account
+
+`GET /mobile/v1/account` answers `{ "account": "<opaque id>" }`. A host with
+accounts adds `name`, `email` and `plan` (the plan name as the person reads it,
+for example `Pro`). Each part is optional and left out when it is not known; a
+self-hosted server sends only the id.
+
+The app reads the profile at the end of a sync round, at most once an hour, and
+stores it in `server_account`. A missing name or email keeps the stored one. A
+missing plan clears it. A failed read never fails the round.
+
 ## Library writes
 
 The paired phone protocol adds these features, in order, after the existing

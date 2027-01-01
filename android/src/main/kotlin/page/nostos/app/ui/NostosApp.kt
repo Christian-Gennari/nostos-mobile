@@ -61,6 +61,7 @@ import page.nostos.app.R
 import page.nostos.app.ReconnectReason
 import page.nostos.app.data.BOOK_FILE_TYPES
 import page.nostos.app.data.NOSTOS_CLOUD_ACCOUNT_URL
+import page.nostos.app.data.NOSTOS_FEEDBACK_URL
 import page.nostos.app.data.isNostosCloudOrigin
 import page.nostos.app.data.saveLocalCoverJpeg
 import page.nostos.app.data.stageBookFile
@@ -326,9 +327,16 @@ private fun AppNavHost(
     var pickerIdsCsv by rememberSaveable { mutableStateOf("") }
     var signOutPromptPending by remember { mutableStateOf<Int?>(null) }
     var signOutBusy by remember { mutableStateOf(false) }
+    val account by
+        remember(container, session?.origin) {
+            container.accountRepository.observeAccount()
+        }.collectAsStateWithLifecycle(initialValue = null)
     val accountProfile =
-        remember(session, launchState) {
+        remember(session, account, launchState) {
             AccountDockProfile(
+                displayName = account?.name,
+                email = account?.email,
+                planName = account?.planName,
                 origin = session?.origin,
                 deviceName = session?.deviceName,
                 isCloud = isNostosCloudOrigin(session?.origin),
@@ -1674,6 +1682,9 @@ private fun AppNavHost(
                 },
                 onOpenBilling = {
                     openPairingPage(context, NOSTOS_CLOUD_ACCOUNT_URL)
+                },
+                onOpenFeedback = {
+                    openPairingPage(context, NOSTOS_FEEDBACK_URL)
                 },
                 onConnectAgain = navigateConnectAgain,
                 onSignOut = {

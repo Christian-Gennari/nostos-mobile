@@ -36,6 +36,7 @@ import page.nostos.shared.repository.AnnotationRepository
 import page.nostos.shared.repository.CollectionPayloadOps
 import page.nostos.shared.repository.CoverPayloadActions
 import page.nostos.shared.repository.OpenBooks
+import page.nostos.shared.repository.ServerFeatures
 import page.nostos.shared.repository.TOPIC_KIND_ORDER_ENTITY_ID
 import page.nostos.shared.repository.TopicKindPayload
 import page.nostos.shared.repository.TopicKindUpdatePayload
@@ -202,6 +203,9 @@ class SyncEngine(
     private val syncNowJobs = mutableSetOf<SyncNowRun>()
     private val workerState = MutableStateFlow(WorkerState())
     private val mutableStatus = MutableStateFlow(SyncStatus())
+
+    /** When this engine last read the account profile; only touched inside a round. */
+    private var profileReadAtMillis: Long? = null
 
     /** Live sync state for the UI. */
     val status: StateFlow<SyncStatus> = mutableStatus.asStateFlow()
@@ -504,6 +508,7 @@ class SyncEngine(
             val uploadedCovers = syncCoversStep()
             val uploadedDeletes = syncDeletesStep()
             val libraryChanged = librarySync.syncLibraryStep(api)
+            refreshProfile()
             val now = clock.nowMillis()
             db.writeTransaction {
                 if (db.serverAccountDao().count() > 0) db.serverAccountDao().setLastSyncAt(now)
@@ -655,6 +660,36 @@ class SyncEngine(
                     ),
                 )
             }
+        }
+    }
+
+    /**
+     * Keeps the name, email and plan for the account menu. They change rarely,
+     * so a round asks at most once an hour, and a failure never fails the round.
+     */
+    private suspend fun refreshProfile() {
+        val now = clock.nowMillis()
+        if (profileReadAtMillis?.let { now - it in 0 until PROFILE_REFRESH_MILLIS } == true) return
+        val stored = db.serverAccountDao().get() ?: return
+        if (ServerFeatures.ACCOUNT !in ServerFeatures.parse(stored.features)) return
+        val profile =
+            try {
+                api.accountProfile()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (unauthorised: NostosError.Unauthorised) {
+                throw unauthorised
+            } catch (_: NostosError) {
+                return
+            }
+        profileReadAtMillis = now
+        // The server leaves out a name or email it could not read just now, so
+        // the stored one stays. The plan is always known: no plan means none.
+        val name = profile.name?.trim()?.takeIf { it.isNotEmpty() } ?: stored.profileName
+        val email = profile.email?.trim()?.takeIf { it.isNotEmpty() } ?: stored.profileEmail
+        val plan = profile.plan?.trim()?.takeIf { it.isNotEmpty() }
+        if (name != stored.profileName || email != stored.profileEmail || plan != stored.planName) {
+            db.writeTransaction { db.serverAccountDao().setProfile(name, email, plan) }
         }
     }
 
@@ -2090,6 +2125,9 @@ class SyncEngine(
         const val CURSOR_PROGRESS = "progress"
         const val CURSOR_LIBRARY_REVISION = "library_revision"
         const val CURSOR_COLLECTIONS_ETAG = "collections_etag"
+
+        /** How long the account profile of one engine counts as fresh. */
+        const val PROFILE_REFRESH_MILLIS = 60 * 60 * 1000L
 
         /** How often the library snapshot starts over when its revision moved between pages. */
         const val MAX_LIBRARY_ATTEMPTS = 3

@@ -66,6 +66,7 @@ class AccountMenuTest {
         var settingsClicks = 0
         var downloadsClicks = 0
         var billingClicks = 0
+        var feedbackClicks = 0
         var signOutClicks = 0
 
         composeRule.setContent {
@@ -81,13 +82,16 @@ class AccountMenuTest {
                     onOpenSettings = { settingsClicks++ },
                     onOpenDownloads = { downloadsClicks++ },
                     onOpenBilling = { billingClicks++ },
+                    onOpenFeedback = { feedbackClicks++ },
                     onConnectAgain = {},
                     onSignOut = { signOutClicks++ },
                 )
             }
         }
 
-        composeRule.onNodeWithText(strings.getString(R.string.account_menu_cloud_name)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_your_account)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_badge_cloud)).assertIsDisplayed()
+        composeRule.onNodeWithTag("account-menu-plan").assertDoesNotExist()
         composeRule.onNodeWithText("Pixel 10 · app.nostos.page").assertIsDisplayed()
         composeRule.onNodeWithTag("account-menu-billing").assertIsDisplayed()
 
@@ -95,13 +99,47 @@ class AccountMenuTest {
         composeRule.onNodeWithTag("account-menu-settings").performClick()
         composeRule.onNodeWithTag("account-menu-downloads").performClick()
         composeRule.onNodeWithTag("account-menu-billing").performClick()
+        composeRule.onNodeWithTag("account-menu-feedback").performClick()
         composeRule.onNodeWithTag("account-menu-sign-out").performClick()
 
         assertEquals(1, searchClicks)
         assertEquals(1, settingsClicks)
         assertEquals(1, downloadsClicks)
         assertEquals(1, billingClicks)
+        assertEquals(1, feedbackClicks)
         assertEquals(1, signOutClicks)
+    }
+
+    @Test
+    fun knownCloudProfileShowsNameEmailPlanAndCloud() {
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Dark) {
+                AccountMenuSheetContent(
+                    profile =
+                        AccountDockProfile(
+                            displayName = "Ada Lovelace",
+                            email = "ada@example.com",
+                            planName = "Pro",
+                            origin = "https://app.nostos.page",
+                            deviceName = "Pixel 10",
+                            isCloud = true,
+                        ),
+                    onOpenSearch = {},
+                    onOpenSettings = {},
+                    onOpenDownloads = {},
+                    onOpenBilling = {},
+                    onOpenFeedback = {},
+                    onConnectAgain = {},
+                    onSignOut = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("AL").assertIsDisplayed()
+        composeRule.onNodeWithText("Ada Lovelace").assertIsDisplayed()
+        composeRule.onNodeWithText("ada@example.com").assertIsDisplayed()
+        composeRule.onNodeWithText("Pro").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_badge_cloud)).assertIsDisplayed()
     }
 
     @Test
@@ -122,6 +160,7 @@ class AccountMenuTest {
                     onOpenSettings = {},
                     onOpenDownloads = {},
                     onOpenBilling = {},
+                    onOpenFeedback = {},
                     onConnectAgain = { reconnectClicks++ },
                     onSignOut = {},
                 )
@@ -131,7 +170,9 @@ class AccountMenuTest {
         composeRule.onNodeWithText("books.example.com").assertIsDisplayed()
         composeRule.onNodeWithText("Pixel 10").assertIsDisplayed()
         composeRule.onNodeWithText(strings.getString(R.string.account_menu_signed_out_badge)).assertIsDisplayed()
+        composeRule.onNodeWithText(strings.getString(R.string.account_menu_badge_self_hosted)).assertIsDisplayed()
         composeRule.onNodeWithTag("account-menu-billing").assertDoesNotExist()
+        composeRule.onNodeWithTag("account-menu-feedback").assertDoesNotExist()
         composeRule.onNodeWithTag("account-menu-reconnect").assertIsDisplayed().performClick()
         assertEquals(1, reconnectClicks)
     }

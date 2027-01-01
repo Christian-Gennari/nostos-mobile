@@ -53,6 +53,11 @@ data class LibraryRevisionResponse(
 @Serializable
 data class AccountResponse(
     val account: String = "",
+    /** The person's name; only a server with accounts sends the profile parts. */
+    val name: String? = null,
+    val email: String? = null,
+    /** The plan name as the person reads it, for example "Pro". */
+    val plan: String? = null,
 )
 
 @Serializable
