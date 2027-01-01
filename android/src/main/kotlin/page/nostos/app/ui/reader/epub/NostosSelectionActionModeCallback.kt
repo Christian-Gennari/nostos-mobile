@@ -10,7 +10,6 @@ import android.view.MenuItem
  */
 class NostosSelectionActionModeCallback(
     private val onSelectionModeStarted: () -> Unit,
-    private val onSelectionModeEnded: () -> Unit,
 ) : ActionMode.Callback {
     override fun onCreateActionMode(
         mode: ActionMode,
@@ -34,7 +33,5 @@ class NostosSelectionActionModeCallback(
         item: MenuItem,
     ): Boolean = false
 
-    override fun onDestroyActionMode(mode: ActionMode) {
-        onSelectionModeEnded()
-    }
+    override fun onDestroyActionMode(mode: ActionMode) = Unit
 }

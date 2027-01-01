@@ -133,7 +133,7 @@ class PdfHighlightCodecTest {
                 pageNumber = 4,
                 rects = storedRects,
                 selectedText = "Selected words",
-                preferTop = true,
+                bounds = PdfRect(0.1, 0.5, 0.3, 0.05),
             )
         val draft = pdfHighlightDraft("book-1", selection, "rose", "Why this matters", listOf("topic-1"))
         assertEquals(AnnotationKind.Passage, draft.kind)
@@ -197,11 +197,11 @@ class PdfHighlightCodecTest {
     @Test
     fun parsesSelectionPayloadAndRejectsInvalidSelections() {
         val payload =
-            """{"pageNumber":3,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}],"selectedText":"Hello","preferTop":true}"""
+            """{"pageNumber":3,"rects":[{"left":0.1,"top":0.2,"width":0.3,"height":0.4}],"selectedText":"Hello","bounds":{"left":0.1,"top":0.5,"width":0.3,"height":0.05}}"""
         val selection = PdfHighlightCodec.parseSelection(payload)
         assertEquals(3, selection?.pageNumber)
         assertEquals("Hello", selection?.selectedText)
-        assertTrue(selection?.preferTop == true)
+        assertEquals(PdfRect(0.1, 0.5, 0.3, 0.05), selection?.bounds)
         assertEquals(0.4, selection?.rects?.single()?.height ?: 0.0, 0.0)
 
         assertNull(PdfHighlightCodec.parseSelection("""{"pageNumber":3,"rects":[],"selectedText":"Hi"}"""))

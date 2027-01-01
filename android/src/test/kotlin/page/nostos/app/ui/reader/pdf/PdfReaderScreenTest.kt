@@ -79,6 +79,8 @@ class PdfReaderScreenTest {
             highlights = highlights,
         )
 
+    private fun penNode(name: Int) = composeRule.onNodeWithContentDescription(string(R.string.reader_pen_description, string(name)))
+
     private fun setScreen(
         state: PdfReaderUiState,
         supported: Boolean = true,
@@ -330,7 +332,7 @@ class PdfReaderScreenTest {
     fun selectionBarShowsPensActionsAndCopiesText() {
         var pen: String? = null
         var addNote = 0
-        var savePassage = 0
+        var mark = 0
         var cancel = 0
         var ask = 0
         val state =
@@ -340,32 +342,30 @@ class PdfReaderScreenTest {
                         pageNumber = 3,
                         rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
                         selectedText = "Selected words",
-                        preferTop = false,
                     ),
             )
         setScreen(
             state = state,
             actions =
                 PdfReaderActions(
-                    selectSelectionPen = { pen = it },
+                    highlightSelection = { pen = it },
                     addNoteToSelection = { addNote += 1 },
-                    saveSelectionPassage = { savePassage += 1 },
+                    markPassage = { mark += 1 },
                     cancelSelection = { cancel += 1 },
                     askNostos = { ask += 1 },
                 ),
         )
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_amber)).assertIsDisplayed().performClick()
+        penNode(R.string.reader_pen_amber).assertIsDisplayed().performClick()
         assertEquals("amber", pen)
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_sage)).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_sky)).assertIsDisplayed()
-        composeRule.onNodeWithContentDescription(string(R.string.pdf_pen_rose)).assertIsDisplayed()
+        penNode(R.string.reader_pen_sage).assertIsDisplayed()
+        penNode(R.string.reader_pen_sky).assertIsDisplayed()
+        penNode(R.string.reader_pen_rose).assertIsDisplayed()
         composeRule.onNodeWithContentDescription(string(R.string.reader_action_add_note)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.reader_action_save_passage)).performClick()
-        composeRule.onNodeWithContentDescription(string(R.string.action_cancel)).performClick()
+        composeRule.onNodeWithContentDescription(string(R.string.reader_action_mark_passage)).performClick()
         composeRule.onNodeWithText(string(R.string.reader_action_ask)).performClick()
         assertEquals(1, addNote)
-        assertEquals(1, savePassage)
-        assertEquals(1, cancel)
+        assertEquals(1, mark)
+        assertEquals(0, cancel)
         assertEquals(1, ask)
 
         composeRule.onNodeWithContentDescription(string(R.string.pdf_copy)).performClick()
@@ -579,7 +579,6 @@ class PdfReaderScreenTest {
                             pageNumber = 4,
                             rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
                             selectedText = "Fresh words",
-                            preferTop = true,
                         ),
                     repin = RepinUiState(annotationId = "stale-pdf", isPassage = true, failed = true),
                 )
@@ -608,7 +607,6 @@ class PdfReaderScreenTest {
                             pageNumber = 3,
                             rects = listOf(PdfRect(0.1, 0.2, 0.3, 0.4)),
                             selectedText = "Selected words",
-                            preferTop = true,
                         ),
                 ),
             )
@@ -661,6 +659,7 @@ class PdfReaderScreenTest {
         var jump = 0
         var dismissRemote = 0
         var dismissNotice = 0
+        var kept = 0
         var state by
             mutableStateOf(
                 readyState().copy(
@@ -683,6 +682,7 @@ class PdfReaderScreenTest {
                                 dismissRemote += 1
                                 state = state.copy(remoteOffer = null)
                             },
+                            keepCrossPageWords = { kept += 1 },
                             dismissNotice = {
                                 dismissNotice += 1
                                 state = state.copy(notice = null)
@@ -696,6 +696,8 @@ class PdfReaderScreenTest {
         composeRule.onNodeWithText(string(R.string.pdf_remote_jump, 88)).performClick()
         assertEquals(1, jump)
         composeRule.onNodeWithText(string(R.string.pdf_remote_banner, 88)).assertDoesNotExist()
+        composeRule.onNodeWithText(string(R.string.reader_action_save_passage)).performClick()
+        assertEquals(1, kept)
         composeRule.onNodeWithText(string(R.string.pdf_remote_dismiss)).performClick()
         assertEquals(1, dismissNotice)
         composeRule.onNodeWithText(string(R.string.pdf_cross_page_notice)).assertDoesNotExist()

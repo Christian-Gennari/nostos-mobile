@@ -22,6 +22,9 @@
   var PAGE_PAD_TOP = 12;
   var DEFAULT_BOOK_URL = '/book.pdf';
   var FIRST_PART_BYTES = 65536;
+  var SELECTION_REST_MS = 180;
+  var HANDLE_DRAG_MS = 400;
+  var HANDLE_SCROLL_LIMIT = 64;
 
   var PDF = null;
   var pdfDoc = null;
@@ -42,6 +45,7 @@
   var scroller = null;
   var pagesContainer = null;
   var numPages = 0;
+  var laidOutWidth = 0;
   var ready = false;
   var zoomMode = 'page-width';
   var renderedZoomPercent = 100;
@@ -60,6 +64,10 @@
   var selectionPayloadText = '';
   var crossPageText = '';
   var ignoringSelection = false;
+  var heldSelection = null;
+  var scrollTopAtWords = 0;
+  var scrolledByHand = false;
+  var lastFocus = { node: null, offset: 0, time: 0 };
   var pinch = null;
   var touchTap = null;
   var lastTap = null;
@@ -295,6 +303,7 @@
   }
 
   function layoutAllPages() {
+    laidOutWidth = scroller.clientWidth || window.innerWidth;
     var scale = pageScale();
     var y = PAGE_PAD_TOP;
     for (var pageNumber = 1; pageNumber <= numPages; pageNumber++) {
@@ -366,6 +375,7 @@
     var y = clamp(Number(yPercent) || 0, 0, 1);
     var top = layout.top + layout.height * y;
     scroller.scrollTop = Math.max(0, top);
+    scrollTopAtWords = scroller.scrollTop;
   }
 
   function highlightsForPage(pageNumber) {
@@ -434,6 +444,16 @@
     }
   }
 
+  /** Drawing a page again would drop the words selected on it. */
+  function holdsSelection(pageNumber) {
+    var entry = rendered.get(pageNumber);
+    if (!entry || entry.generation !== generation) return false;
+    var selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false;
+    var range = selection.getRangeAt(0);
+    return entry.pageEl.contains(range.startContainer) || entry.pageEl.contains(range.endContainer);
+  }
+
   function evictAllRendered() {
     var pages = [];
     rendered.forEach(function (entry, pageNumber) {
@@ -498,7 +518,9 @@
         toEvict.push(pageNumber);
       }
     });
-    toEvict.forEach(evictPage);
+    toEvict.forEach(function (pageNumber) {
+      if (!holdsSelection(pageNumber)) evictPage(pageNumber);
+    });
 
     var wanted = [];
     for (var pageNumber = 1; pageNumber <= numPages; pageNumber++) {
@@ -520,7 +542,7 @@
       var farthest = -1;
       var farthestDistance = -1;
       rendered.forEach(function (entry, pageNumber) {
-        if (!wantedPages.includes(pageNumber)) {
+        if (!wantedPages.includes(pageNumber) && !holdsSelection(pageNumber)) {
           var d = distanceFromViewportCenter(pageNumber, range.top, viewHeight);
           if (d > farthestDistance) {
             farthestDistance = d;
@@ -630,6 +652,7 @@
               textDiv: textDiv,
               canvas: canvas,
               textLayer: textLayer,
+              endOfContent: endOfContent,
               generation: renderGeneration,
             });
             paintPage(pageNumber);
@@ -688,7 +711,9 @@
   }
 
   function onScroll() {
+    keepPlaceWhileSelecting(false);
     if (scrollRaf) return;
+    markSelectionMoving();
     scrollRaf = window.requestAnimationFrame(function () {
       scrollRaf = 0;
       updateVisiblePages();
@@ -702,6 +727,196 @@
       selectionTimer = 0;
       checkSelection();
     }, delay);
+  }
+
+  /** Tells the app once that the reported words or their place changed; the next check reports them again. */
+  function markSelectionMoving() {
+    if (!selectionPayloadText || ignoringSelection) return;
+    selectionPayloadText = '';
+    callBridge('onSelectionMoving', []);
+    scheduleSelectionCheck(SELECTION_REST_MS);
+  }
+
+  /**
+   * Keeps a dragged handle near the words. A text layer is loose lines with gaps
+   * between them, and a finger over a gap would select to the end of the page or
+   * the book. Like the pdf.js viewer, this puts the layer's empty end block
+   * beside the moving end, so a gap selects nothing more. Unlike the viewer, it
+   * covers the neighbour pages too, and keeps the block's own caret beside the words
+   * so the browser has nowhere else to scroll to.
+   */
+  function guardSelectionGaps() {
+    var selection = window.getSelection();
+    var range =
+      selection && selection.rangeCount > 0 && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+    if (!range) {
+      rendered.forEach(resetEndOfContent);
+      return;
+    }
+    if (selectsAcrossGapsItself()) return;
+    // A dragged handle is always the focus of the selection, whichever end it is.
+    var movesStart =
+      selection.focusNode === range.startContainer && selection.focusOffset === range.startOffset;
+    var anchor = movesStart ? range.startContainer : range.endContainer;
+    if (anchor.nodeType === Node.TEXT_NODE) anchor = anchor.parentNode;
+    if (!movesStart && range.endOffset === 0) {
+      do {
+        while (anchor && !anchor.previousSibling) anchor = anchor.parentNode;
+        anchor = anchor && anchor.previousSibling;
+      } while (anchor && !anchor.childNodes.length);
+    }
+    var layer = anchor && anchor.parentElement && anchor.parentElement.closest('.textLayer');
+    if (!layer) return;
+    var words = wordsOnly(range).getClientRects();
+    var edge = words[movesStart ? 0 : words.length - 1] || anchor.getBoundingClientRect();
+    var edgeX = movesStart ? edge.left : edge.right;
+    rendered.forEach(function (entry) {
+      var end = entry.endOfContent;
+      var page = entry.textDiv.getBoundingClientRect();
+      var caretTop = edge.top - page.top;
+      if (entry.textDiv === layer) {
+        var next = movesStart ? anchor : anchor.nextSibling;
+        if (next !== end) anchor.parentElement.insertBefore(end, next);
+      } else if (caretTop < 0) {
+        if (entry.textDiv.firstChild !== end) entry.textDiv.insertBefore(end, entry.textDiv.firstChild);
+      } else if (entry.textDiv.lastChild !== end) {
+        entry.textDiv.appendChild(end);
+      }
+      entry.textDiv.classList.add('selecting');
+      end.style.paddingTop = clamp(caretTop, 0, page.height - 1) + 'px';
+      end.style.paddingLeft = clamp(edgeX - page.left, 0, page.width - 1) + 'px';
+    });
+  }
+
+  /**
+   * The browser scrolls to wherever a dragged handle lands. Near an edge that is a
+   * line or two, but over a gap it can be the far end of a page, and the reader loses
+   * the words. A handle's own drag sends no touches, so a touch means a real scroll.
+   */
+  function keepPlaceWhileSelecting(selectionEvent) {
+    var selection = window.getSelection();
+    var selecting = !!selection && selection.rangeCount > 0 && !selection.isCollapsed;
+    var moved =
+      selectionEvent ||
+      selection.focusNode !== lastFocus.node ||
+      selection.focusOffset !== lastFocus.offset;
+    var dragging = moved || (!scrolledByHand && Date.now() - lastFocus.time < HANDLE_DRAG_MS);
+    var jump = Math.abs(scroller.scrollTop - scrollTopAtWords);
+    if (selecting && dragging && Date.now() > programmaticScrollUntil && jump > HANDLE_SCROLL_LIMIT) {
+      scroller.scrollTop = scrollTopAtWords;
+    } else {
+      scrollTopAtWords = scroller.scrollTop;
+    }
+    if (selectionEvent) {
+      scrolledByHand = false;
+      lastFocus = { node: selection.focusNode, offset: selection.focusOffset, time: Date.now() };
+    }
+  }
+
+  /** The pdf.js viewer leaves this to the browser from Chromium 148 on. */
+  function selectsAcrossGapsItself() {
+    var match = /\bChrome\/(\d+)\b/.exec(navigator.userAgent);
+    return !!match && parseInt(match[1], 10) >= 148;
+  }
+
+  function resetEndOfContent(entry) {
+    if (!entry.textDiv.classList.contains('selecting')) return;
+    entry.textDiv.classList.remove('selecting');
+    entry.endOfContent.removeAttribute('style');
+    entry.textDiv.appendChild(entry.endOfContent);
+  }
+
+  function textLayerOf(node) {
+    var element = node && node.nodeType === 1 ? node : node && node.parentElement;
+    return element && element.closest ? element.closest('.textLayer') : null;
+  }
+
+  /** The same words without the marks and the end block a range can also run over. */
+  function wordsOnly(range) {
+    var root = range.commonAncestorContainer;
+    if (root.nodeType === Node.TEXT_NODE) return range;
+    var texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    var first = null;
+    var last = null;
+    while (texts.nextNode()) {
+      var text = texts.currentNode;
+      if (!range.intersectsNode(text) || !text.data.trim()) continue;
+      if (text === range.startContainer && range.startOffset >= text.length) continue;
+      if (text === range.endContainer && range.endOffset === 0) continue;
+      first = first || text;
+      last = text;
+    }
+    if (!first) return range;
+    var words = range.cloneRange();
+    if (first !== range.startContainer) words.setStart(first, 0);
+    if (last !== range.endContainer) words.setEnd(last, last.length);
+    return words;
+  }
+
+  function pageOf(node) {
+    return parseInt(textLayerOf(node).closest('.page').getAttribute('data-page-number'), 10);
+  }
+
+  /** The words of a range with its line breaks; a range's own text joins the lines. */
+  function wordsIn(range) {
+    var copy = range.cloneContents();
+    copy.querySelectorAll('br').forEach(function (lineBreak) {
+      lineBreak.replaceWith('\n');
+    });
+    return copy.textContent.trim();
+  }
+
+  /** What is selected, measured on its words alone. */
+  function captureSelectedWords(selection) {
+    var range = wordsOnly(selection.getRangeAt(0));
+    var layer = textLayerOf(range.startContainer);
+    var lastLayer = textLayerOf(range.endContainer);
+    var words = wordsIn(range);
+    if (!layer || !lastLayer || !words) return null;
+    if (layer !== lastLayer) {
+      return {
+        status: 'cross-page',
+        firstPage: pageOf(layer),
+        lastPage: pageOf(lastLayer),
+        selectedText: words,
+      };
+    }
+    var rules = globalThis.NostosPdfAnnotation;
+    return {
+      status: 'captured',
+      pageNumber: pageOf(layer),
+      rects: rules.mergeLineRects(rules.rangeRects(range, layer)).map(rules.roundRect),
+      bounds: selectionBounds(range),
+      selectedText: words,
+    };
+  }
+
+  /** The on-screen box of the selected words, as fractions of the page view. */
+  function selectionBounds(range) {
+    var width = window.innerWidth || 1;
+    var height = window.innerHeight || 1;
+    var box = null;
+    var rects = range.getClientRects();
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i];
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.right <= 0 || r.left >= width || r.bottom <= 0 || r.top >= height) continue;
+      box = box
+        ? {
+            left: Math.min(box.left, r.left),
+            top: Math.min(box.top, r.top),
+            right: Math.max(box.right, r.right),
+            bottom: Math.max(box.bottom, r.bottom),
+          }
+        : { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    }
+    box = box || range.getBoundingClientRect();
+    return {
+      left: round5(box.left / width),
+      top: round5(box.top / height),
+      width: round5((box.right - box.left) / width),
+      height: round5((box.bottom - box.top) / height),
+    };
   }
 
   function checkSelection() {
@@ -720,26 +935,27 @@
       callBridge('onSelectionCleared', []);
       return;
     }
-    var captured = manager.captureHighlight(true);
+    var captured = captureSelectedWords(selection);
     if (!captured) return;
     if (captured.status === 'cross-page') {
       if (crossPageText !== captured.selectedText) {
         crossPageText = captured.selectedText;
         selectionPayloadText = '';
-        callBridge('onCrossPageSelection', []);
+        callBridge('onCrossPageSelection', [
+          captured.firstPage,
+          captured.lastPage,
+          captured.selectedText,
+        ]);
       }
       return;
     }
     if (captured.status !== 'captured') return;
     if (!captured.rects || captured.rects.length === 0) return;
-    var bounds = range.getBoundingClientRect();
-    var centerY = bounds.top + bounds.height / 2;
-    var preferTop = centerY > (window.innerHeight || document.documentElement.clientHeight) * 0.5;
     var payload = {
       pageNumber: captured.pageNumber,
       rects: captured.rects,
       selectedText: captured.selectedText,
-      preferTop: preferTop,
+      bounds: captured.bounds,
     };
     var serialized = JSON.stringify(payload);
     if (serialized === selectionPayloadText) return;
@@ -748,7 +964,29 @@
     callBridge('onSelectionChanged', [serialized]);
   }
 
+  /** Takes the selection off the page while a sheet covers it, and puts it back after. */
+  function holdSelection(hold) {
+    var selection = window.getSelection();
+    if (hold) {
+      if (heldSelection || !selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+      heldSelection = selection.getRangeAt(0).cloneRange();
+      ignoringSelection = true;
+      selection.removeAllRanges();
+      return;
+    }
+    if (!heldSelection) return;
+    var range = heldSelection;
+    heldSelection = null;
+    ignoringSelection = false;
+    if (range.startContainer.isConnected && range.endContainer.isConnected) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
+    scheduleSelectionCheck(0);
+  }
+
   function clearSelection() {
+    heldSelection = null;
     ignoringSelection = true;
     try {
       var selection = window.getSelection();
@@ -906,6 +1144,7 @@
     scroller.addEventListener(
       'touchstart',
       function (event) {
+        scrolledByHand = true;
         if (event.touches.length === 2) {
           pinch = { distance: touchDistance(event.touches), startPercent: renderedZoomPercent };
           touchTap = null;
@@ -977,7 +1216,10 @@
       scheduleReport(250);
     });
     document.addEventListener('selectionchange', function () {
-      scheduleSelectionCheck(180);
+      keepPlaceWhileSelecting(true);
+      guardSelectionGaps();
+      markSelectionMoving();
+      scheduleSelectionCheck(SELECTION_REST_MS);
     });
     scroller.addEventListener('mouseup', function () {
       scheduleSelectionCheck(60);
@@ -994,6 +1236,14 @@
     if (!first) return;
     var width = scroller.clientWidth || window.innerWidth;
     if (!width) return;
+    // The keyboard and bars change only the height. Pages sized by width stay as they
+    // are then, and so do the words selected on them.
+    if (width === laidOutWidth && zoomMode !== 'page-fit') {
+      updateVisiblePages();
+      scheduleReport(0);
+      markSelectionMoving();
+      return;
+    }
     var pos = getPosition();
     generation++;
     evictAllRendered();
@@ -1321,6 +1571,7 @@
     setRotation: applyRotation,
     setZoom: setZoomMode,
     clearSelection: clearSelection,
+    holdSelection: holdSelection,
     zoomIn: zoomIn,
     zoomOut: zoomOut,
     fitWidth: fitWidth,

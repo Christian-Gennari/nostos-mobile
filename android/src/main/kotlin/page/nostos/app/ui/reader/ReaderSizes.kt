@@ -8,9 +8,14 @@ object ReaderSizes {
     val topBarHeight = 56.dp
     val footerActionHeight = 64.dp
     val selectionBarMaxWidth = 420.dp
-    val selectionBarEstimatedHeight = 180.dp
+    val selectionPopupWidth = 328.dp
+    val selectionHandleGap = 32.dp
+    const val SELECTION_POPUP_FADE_MS = 120
+    const val SHEET_QUOTE_MAX_LINES = 4
+    const val DISABLED_ALPHA = 0.55f
+    const val STEPPED_BACK_ALPHA = 0.3f
     val selectionBarCorner = NostosSizes.surfaceCorner
-    val selectionBarPadding = 10.dp
+    val selectionBarPadding = 8.dp
     val selectionBarShadow = 8.dp
     val penDot = 30.dp
     val penCheck = 16.dp

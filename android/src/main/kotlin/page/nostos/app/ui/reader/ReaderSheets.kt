@@ -95,7 +95,8 @@ fun NoteDraftSheet(
             closeEnabled = !draft.saving,
         )
         QuoteBlock(
-            text = draft.selection.text,
+            text = quoteForSheet(draft.selection.text),
+            maxLines = ReaderSizes.SHEET_QUOTE_MAX_LINES,
             style = MaterialTheme.typography.titleLarge,
             pen = draft.pen.composeColor(),
         )
@@ -156,7 +157,8 @@ fun AnnotationEditorSheet(
         )
         editor.quote?.let { quote ->
             QuoteBlock(
-                text = quote,
+                text = quoteForSheet(quote),
+                maxLines = ReaderSizes.SHEET_QUOTE_MAX_LINES,
                 style = MaterialTheme.typography.titleLarge,
                 pen = editor.pen.composeColor(),
             )
@@ -482,7 +484,7 @@ private fun AnnotationDrawerRow(
         ) {
             if (quote != null) {
                 QuoteBlock(
-                    text = quote,
+                    text = quoteForSheet(quote),
                     style = MaterialTheme.typography.titleLarge,
                     pen = highlightPen(annotation.highlightColour),
                 )
@@ -803,3 +805,13 @@ fun ImageInspectorOverlay(
         }
     }
 }
+
+/**
+ * Selected words as they read on the page. An anchor keeps the line breaks and
+ * indents of the book's source; only a blank line between them is a new paragraph.
+ */
+internal fun quoteForSheet(text: String): String =
+    text
+        .trim()
+        .split(Regex("\\n\\s*\\n"))
+        .joinToString("\n") { it.trim().replace(Regex("\\s+"), " ") }
