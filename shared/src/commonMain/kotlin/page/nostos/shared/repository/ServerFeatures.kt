@@ -25,6 +25,8 @@ class ServerFeatures(
     suspend fun supports(feature: String): Boolean = feature in current()
 
     companion object {
+        /** The paired server answers whose account a device token belongs to. */
+        const val ACCOUNT = "account"
         const val BOOK_EDIT = "book_edit"
         const val BOOK_DELETE = "book_delete"
         const val COVER_WRITE = "cover_write"

@@ -1234,6 +1234,8 @@
     <string name="nav_account_open">Open account menu</string>
     <string name="account_menu_your_account">Your account</string>
     <string name="account_menu_cloud_name">Nostos Cloud</string>
+    <string name="account_menu_badge_cloud">Cloud</string>
+    <string name="account_menu_badge_self_hosted">Self-hosted</string>
     <string name="account_menu_search">Search everything</string>
     <string name="account_menu_settings">Settings</string>
     <string name="account_menu_downloads">Downloads</string>

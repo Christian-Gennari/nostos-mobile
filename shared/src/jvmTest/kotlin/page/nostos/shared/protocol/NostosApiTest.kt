@@ -474,6 +474,12 @@ class NostosApiTest {
             assertEquals("/mobile/v1/account", requestedPath)
             assertEquals("Bearer device-token", authorization)
 
+            val withProfile =
+                apiWith {
+                    jsonResponse("""{"account":"id","name":"Ada","email":"ada@example.com","plan":"Pro"}""")
+                }
+            assertEquals(AccountResponse("id", "Ada", "ada@example.com", "Pro"), withProfile.accountProfile())
+
             val empty = apiWith { jsonResponse("""{"account":"  "}""") }
             assertIs<NostosError.MalformedAnswer>(assertFailsWith<NostosError> { empty.account() })
 

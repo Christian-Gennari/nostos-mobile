@@ -92,6 +92,7 @@ class UxParityScreenshotsTest {
     private enum class Scene {
         DockHome,
         AccountSheetCloud,
+        AccountSheetCloudUnknown,
         AccountSheetSelfHosted,
         AskEmpty,
         AskConversation,
@@ -109,10 +110,17 @@ class UxParityScreenshotsTest {
 
     private val cloudAccountProfile =
         AccountDockProfile(
+            displayName = "Ada Lovelace",
+            email = "ada@example.com",
+            planName = "Pro",
             origin = "https://app.nostos.page",
             deviceName = "Pixel 10",
             isCloud = true,
         )
+
+    /** Before the server has said whose account it is. */
+    private val unknownCloudAccountProfile =
+        cloudAccountProfile.copy(displayName = null, email = null, planName = null)
 
     private val selfHostedAccountProfile =
         AccountDockProfile(
@@ -335,6 +343,7 @@ class UxParityScreenshotsTest {
         listOf(ThemeMode.Light to "light", ThemeMode.Dark to "dark").forEach { (mode, suffix) ->
             capture("ux-dock-home-$suffix.png", Scene.DockHome, mode)
             capture("ux-account-sheet-$suffix.png", Scene.AccountSheetCloud, mode)
+            capture("ux-account-sheet-unknown-$suffix.png", Scene.AccountSheetCloudUnknown, mode)
             capture("ux-account-sheet-selfhosted-$suffix.png", Scene.AccountSheetSelfHosted, mode)
             capture("ux-ask-empty-$suffix.png", Scene.AskEmpty, mode)
             capture("ux-ask-chat-$suffix.png", Scene.AskConversation, mode)
@@ -402,9 +411,13 @@ class UxParityScreenshotsTest {
                 }
             }
 
-            Scene.AccountSheetCloud, Scene.AccountSheetSelfHosted -> {
+            Scene.AccountSheetCloud, Scene.AccountSheetCloudUnknown, Scene.AccountSheetSelfHosted -> {
                 val profile =
-                    if (current == Scene.AccountSheetCloud) cloudAccountProfile else selfHostedAccountProfile
+                    when (current) {
+                        Scene.AccountSheetCloud -> cloudAccountProfile
+                        Scene.AccountSheetCloudUnknown -> unknownCloudAccountProfile
+                        else -> selfHostedAccountProfile
+                    }
                 val colors = NostosTheme.colors
                 Box(
                     modifier =
@@ -453,6 +466,7 @@ class UxParityScreenshotsTest {
                                 onOpenSettings = {},
                                 onOpenDownloads = {},
                                 onOpenBilling = {},
+                                onOpenFeedback = {},
                                 onConnectAgain = {},
                                 onSignOut = {},
                             )

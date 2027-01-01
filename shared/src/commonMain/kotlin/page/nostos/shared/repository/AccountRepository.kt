@@ -14,6 +14,11 @@ data class AccountInfo(
     val state: AccountState,
     val pairedAtMillis: Long,
     val lastSyncAtMillis: Long?,
+    /** The person's name and address; null on a server without accounts. */
+    val name: String? = null,
+    val email: String? = null,
+    /** The plan name as the person reads it, for example "Pro". */
+    val planName: String? = null,
 )
 
 /**
@@ -40,6 +45,9 @@ class AccountRepository(
                         },
                     pairedAtMillis = account.pairedAtMillis,
                     lastSyncAtMillis = account.lastSyncAtMillis,
+                    name = account.profileName,
+                    email = account.profileEmail,
+                    planName = account.planName,
                 )
             }
         }

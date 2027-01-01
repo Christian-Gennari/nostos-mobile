@@ -32,6 +32,13 @@ internal interface ServerAccountDao {
     @Query("UPDATE server_account SET lastSyncAtMillis = :atMillis WHERE id = 1")
     suspend fun setLastSyncAt(atMillis: Long)
 
+    @Query("UPDATE server_account SET profileName = :name, profileEmail = :email, planName = :plan WHERE id = 1")
+    suspend fun setProfile(
+        name: String?,
+        email: String?,
+        plan: String?,
+    )
+
     @Query("SELECT COUNT(*) FROM server_account")
     suspend fun count(): Int
 }

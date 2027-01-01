@@ -1234,6 +1234,8 @@
     <string name="nav_account_open">Öppna kontomeny</string>
     <string name="account_menu_your_account">Ditt konto</string>
     <string name="account_menu_cloud_name">Nostos Cloud</string>
+    <string name="account_menu_badge_cloud">Cloud</string>
+    <string name="account_menu_badge_self_hosted">Egen server</string>
     <string name="account_menu_search">Sök i allt</string>
     <string name="account_menu_settings">Inställningar</string>
     <string name="account_menu_downloads">Nedladdningar</string>

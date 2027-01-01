@@ -494,6 +494,11 @@ class FakeNostosServer(
     /** The opaque account id `/mobile/v1/account` answers for this server. */
     var accountId: String = "account-1"
 
+    /** The profile parts a server with accounts sends beside the id. */
+    var accountName: String? = null
+    var accountEmail: String? = null
+    var accountPlan: String? = null
+
     /** The next connection cut to inject, if any. */
     var cut: Cut? = null
 
@@ -881,7 +886,7 @@ class FakeNostosServer(
         }
         return when {
             method == "GET" && path == "/mobile/v1/account" -> {
-                json(200, AccountResponse(accountId), AccountResponse.serializer())
+                json(200, AccountResponse(accountId, accountName, accountEmail, accountPlan), AccountResponse.serializer())
             }
 
             method == "GET" && path == "/mobile/v1/library/revision" -> {
