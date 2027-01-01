@@ -141,42 +141,18 @@ object CaptureSources {
 /** The title of the local notebook book used when a quick note has no book. */
 const val QUICK_NOTES_BOOK_TITLE: String = "Quick notes"
 
-/** One OCR line, split into words the person can select. */
-data class OcrLine(
-    val text: String,
-    val words: List<String>,
-)
-
-/** The text lines and optional confidence of one OCR run. */
+/** What one OCR run read: the lines, and the words with their place on the photo when the engine gives it. */
 data class OcrResult(
     val lines: List<String>,
     val meanConfidence: Int = 0,
+    val words: List<PageWord> = pageWordsFromLines(lines),
 )
 
-/** Splits OCR text into lines and words, dropping empty lines. */
-fun ocrLinesFromText(text: String): List<OcrLine> =
+/** Splits OCR text into lines, dropping empty ones. */
+fun ocrLinesFromText(text: String): List<String> =
     text
         .replace("\r\n", "\n")
         .replace('\r', '\n')
         .lines()
         .map { it.trim() }
         .filter { it.isNotEmpty() }
-        .map { line -> OcrLine(text = line, words = line.split(Regex("\\s+")).filter { it.isNotEmpty() }) }
-
-/** Builds the quote text from selected words, keeping each line of [lines] that has a selection. */
-fun selectedQuoteText(
-    lines: List<OcrLine>,
-    selectedWords: Set<Int>,
-): String {
-    val output = mutableListOf<String>()
-    var index = 0
-    for (line in lines) {
-        val words = mutableListOf<String>()
-        for (word in line.words) {
-            if (index in selectedWords) words += word
-            index += 1
-        }
-        if (words.isNotEmpty()) output += words.joinToString(" ")
-    }
-    return output.joinToString("\n")
-}

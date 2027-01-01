@@ -190,6 +190,18 @@ object NostosSizes {
     val scannerPreviewHeight = 260.dp
     val photoThumbnailMaxHeight = 180.dp
 
+    // Photographing a page: the page on top, one round button under the thumb.
+    val pageThumbButton = 72.dp
+    val pageThumbIcon = 28.dp
+    val pageThumbRing = 3.dp
+    val pageThumbRingGap = 5.dp
+    val pagePanelWidth = 380.dp
+    val pagePhotoMinHeight = 120.dp
+    const val PAGE_PANEL_MAX_PART = 0.68f
+    val pageQuoteMaxHeight = 150.dp
+    val pageTapReach = 40.dp
+    val pageTextMaxWidth = 560.dp
+
     // Ask Nostos floating trigger and chat sheet.
     val askFabHeight = 40.dp
     val askFabPaddingHorizontal = 14.dp
@@ -230,9 +242,6 @@ object NostosSizes {
     const val PLAYER_CHAPTER_MARKS_MAX = 40
     const val PLAYER_SCRUB_ANIMATION_MILLIS = 150
     val playerScrubBubbleMaxWidth = 240.dp
-    val photoButtonStackScale = 1.3f
-    val photoButtonMinRowWidth = 352.dp
-    val photoButtonHorizontalPadding = 12.dp
 
     // Adaptive layout thresholds for small screens and large text.
     val heroMinRowWidth = 300.dp

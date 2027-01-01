@@ -20,11 +20,13 @@ import page.nostos.app.data.StagedSharedFile
 import page.nostos.shared.repository.Book
 import page.nostos.shared.repository.BookSummary
 import page.nostos.shared.repository.CaptureSources
-import page.nostos.shared.repository.OcrLine
+import page.nostos.shared.repository.OcrResult
+import page.nostos.shared.repository.PageWord
 import page.nostos.shared.repository.PendingBook
 import page.nostos.shared.repository.Topic
-import page.nostos.shared.repository.ocrLinesFromText
-import page.nostos.shared.repository.selectedQuoteText
+import page.nostos.shared.repository.findOnPage
+import page.nostos.shared.repository.pageText
+import page.nostos.shared.repository.sentenceAt
 import page.nostos.shared.util.isbnFromBarcode
 import page.nostos.shared.util.normalizeIsbn
 
@@ -50,6 +52,12 @@ enum class CaptureSavedNotice {
     PageQuote,
     PaperBook,
 }
+
+/** A quote that is saved, with the reader's thought about it. */
+data class KeptQuote(
+    val quote: String,
+    val note: String,
+)
 
 /** A paper book entered by hand or from a scanned ISBN. */
 data class PaperBookDraft(
@@ -83,8 +91,13 @@ data class CaptureUiState(
     val photoHasImage: Boolean = false,
     val photoBusy: Boolean = false,
     val photoError: Boolean = false,
-    val ocrLines: List<OcrLine> = emptyList(),
-    val ocrSelectedWords: Set<Int> = emptySet(),
+    /** The photographed page, in view until the next one or until the screen is left. */
+    val photo: Bitmap? = null,
+    val pageWords: List<PageWord> = emptyList(),
+    /** The words that carry the highlight. */
+    val marked: IntRange? = null,
+    /** What was just kept from the page. */
+    val kept: KeptQuote? = null,
     val ocrQuoteText: String = "",
     val photoNote: String = "",
     val photoSaving: Boolean = false,
@@ -186,7 +199,7 @@ class CaptureViewModel(
         )
     val state: StateFlow<CaptureUiState> = mutableState.asStateFlow()
 
-    private var pageReading: Deferred<String>? = null
+    private var pageReading: Deferred<OcrResult>? = null
     private var photoPageTyped = false
 
     init {
@@ -299,71 +312,51 @@ class CaptureViewModel(
 
     fun onPhotoFailed() {
         mutableState.update {
-            it.copy(photoHasImage = true, photoBusy = false, photoError = true, savedNotice = null)
+            it.withoutPhoto().copy(photoError = true, photoNote = it.photoNote, savedNotice = null)
         }
     }
 
+    /** Lets the page go, for the next one. */
     fun clearPhoto() {
         pageReading = null
         pageCapture?.clearPhoto()
-        mutableState.update {
-            it.copy(
-                photoHasImage = false,
-                photoBusy = false,
-                photoError = false,
-                ocrLines = emptyList(),
-                ocrSelectedWords = emptySet(),
-                ocrQuoteText = "",
-                photoQuoteMissing = false,
-            )
-        }
+        // A thought already written goes with the next photo of the page.
+        mutableState.update { it.withoutPhoto().copy(photoNote = it.photoNote) }
     }
 
     fun onPhotoBitmap(bitmap: Bitmap) {
         mutableState.update {
-            it.copy(
-                photoHasImage = true,
-                photoBusy = true,
-                photoError = false,
-                ocrLines = emptyList(),
-                ocrSelectedWords = emptySet(),
-                ocrQuoteText = "",
-                photoQuoteMissing = false,
-                savedNotice = null,
-            )
+            it.withoutPhoto().copy(photo = bitmap, photoHasImage = true, photoBusy = true, photoNote = it.photoNote, savedNotice = null)
         }
         // In the capture's own scope, so a page that is being kept is still read when the screen is left.
-        val reading = (pageCapture?.scope ?: viewModelScope).async { readPage(bitmap) }
+        val scope = pageCapture?.scope ?: viewModelScope
+        val reading = scope.async { readPage(bitmap) }
         pageReading = reading
-        pageCapture?.onPhoto(bitmap, reading)
+        pageCapture?.onPhoto(bitmap, scope.async { reading.await().lines.joinToString("\n") })
         viewModelScope.launch {
-            val lines = ocrLinesFromText(reading.await())
+            val words = reading.await().words
             // Cleared or replaced while it was being read.
             if (pageReading !== reading) return@launch
-            if (lines.isEmpty()) {
-                mutableState.update { it.copy(photoBusy = false, photoError = true, ocrLines = emptyList()) }
-                return@launch
-            }
-            val allWords = (0 until lines.sumOf { it.words.size }).toSet()
             mutableState.update {
                 it.copy(
                     photoBusy = false,
-                    photoError = false,
-                    ocrLines = lines,
-                    ocrSelectedWords = allWords,
-                    ocrQuoteText = selectedQuoteText(lines, allWords),
+                    photoError = words.isEmpty(),
+                    pageWords = words,
+                    // Nothing to tap on the photo: the reader trims the text instead.
+                    ocrQuoteText = if (words.none(PageWord::placed)) pageText(words) else it.ocrQuoteText,
+                    marked = it.kept?.let { kept -> findOnPage(words, kept.quote) },
                 )
             }
         }
     }
 
-    private suspend fun readPage(bitmap: Bitmap): String =
+    private suspend fun readPage(bitmap: Bitmap): OcrResult =
         try {
-            ocrEngine.recognize(bitmap).lines.joinToString("\n")
+            ocrEngine.recognize(bitmap)
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (_: Throwable) {
-            ""
+            OcrResult(emptyList())
         }
 
     // Keeping a quote by saying what to keep
@@ -393,8 +386,9 @@ class CaptureViewModel(
         mutableState.update { before ->
             val settled = now.savedQuote != null && now.check == null
             val wasSettled = before.pageCapture?.let { it.savedQuote != null && it.check == null } == true
-            val kept = now.savedQuote != null && before.pageCapture?.savedQuote == null
-            (if (kept) before.withoutPhoto() else before).copy(
+            val justSaved = now.savedQuote != null && before.pageCapture?.savedQuote == null
+            val corrected = now.savedQuote != null && now.savedQuote != before.kept?.quote
+            (if (justSaved || corrected) before.keeping(KeptQuote(now.savedQuote.orEmpty(), now.savedNote)) else before).copy(
                 pageCapture = now,
                 savedNotice = if (settled && !wasSettled) CaptureSavedNotice.PageQuote else before.savedNotice,
             )
@@ -404,14 +398,26 @@ class CaptureViewModel(
 
     private fun CaptureUiState.withoutPhoto(): CaptureUiState =
         copy(
+            photo = null,
             photoHasImage = false,
             photoBusy = false,
             photoError = false,
-            photoPage = "",
-            ocrLines = emptyList(),
-            ocrSelectedWords = emptySet(),
+            photoQuoteMissing = false,
+            pageWords = emptyList(),
+            marked = null,
+            kept = null,
             ocrQuoteText = "",
             photoNote = "",
+        )
+
+    /** Saved: the page stays in view with the quote marked on it, and the next one starts clean. */
+    private fun CaptureUiState.keeping(quote: KeptQuote): CaptureUiState =
+        withoutPhoto().copy(
+            photo = photo,
+            pageWords = pageWords,
+            marked = findOnPage(pageWords, quote.quote),
+            kept = quote,
+            photoPage = "",
         )
 
     val pageCaptureActions: PageCaptureActions =
@@ -426,6 +432,7 @@ class CaptureViewModel(
                 onVoiceDenied = { pageCapture.failVoice(PageCaptureVoiceError.Permission) },
                 onSave = ::savePageCapture,
                 onSelectByHand = ::selectByHand,
+                onSayInstead = pageCapture::chooseBySaying,
                 onAllowPhotos = pageCapture::allowPhotos,
                 onQuoteChange = pageCapture::setCheckedQuote,
                 onChecked = pageCapture::checked,
@@ -436,37 +443,35 @@ class CaptureViewModel(
         pageCapture?.leave()
     }
 
-    fun toggleOcrWord(
-        lineIndex: Int,
-        wordIndex: Int,
-    ) {
+    /** A tap keeps its whole sentence; a second one keeps everything up to it. */
+    fun tapPageWord(index: Int) {
         val current = mutableState.value
-        val global = globalWordIndex(current.ocrLines, lineIndex, wordIndex) ?: return
-        val selected = current.ocrSelectedWords.toMutableSet()
-        if (!selected.add(global)) selected.remove(global)
-        mutableState.update {
-            it.copy(
-                ocrSelectedWords = selected,
-                ocrQuoteText = selectedQuoteText(it.ocrLines, selected),
-                photoQuoteMissing = false,
-            )
-        }
+        if (index !in current.pageWords.indices) return
+        val sentence = sentenceAt(current.pageWords, index)
+        val marked = current.marked
+        mark(
+            when {
+                marked == null -> sentence
+                marked == sentence -> null
+                index in marked -> sentence
+                else -> minOf(marked.first, sentence.first)..maxOf(marked.last, sentence.last)
+            },
+        )
     }
 
-    fun toggleOcrLine(lineIndex: Int) {
-        val current = mutableState.value
-        val range = globalWordRange(current.ocrLines, lineIndex) ?: return
-        val selected = current.ocrSelectedWords.toMutableSet()
-        if (range.all { it in selected }) {
-            selected.removeAll(range.toSet())
-        } else {
-            selected.addAll(range)
-        }
+    /** Exactly the words from one to the other, in either direction. */
+    fun markPageWords(
+        from: Int,
+        to: Int,
+    ) = mark(minOf(from, to)..maxOf(from, to))
+
+    private fun mark(range: IntRange?) {
         mutableState.update {
             it.copy(
-                ocrSelectedWords = selected,
-                ocrQuoteText = selectedQuoteText(it.ocrLines, selected),
+                marked = range,
+                ocrQuoteText = range?.let { marked -> pageText(it.pageWords, marked) }.orEmpty(),
                 photoQuoteMissing = false,
+                photoSaveError = false,
             )
         }
     }
@@ -513,7 +518,9 @@ class CaptureViewModel(
                 }
             if (saved) {
                 mutableState.update {
-                    it.withoutPhoto().copy(photoSaving = false, savedNotice = CaptureSavedNotice.PhotoQuote)
+                    it
+                        .keeping(KeptQuote(current.ocrQuoteText.trim(), current.photoNote.trim()))
+                        .copy(photoSaving = false, savedNotice = CaptureSavedNotice.PhotoQuote)
                 }
                 photoPageTyped = false
                 pageCapture?.savedByHand()
@@ -763,29 +770,6 @@ class CaptureViewModel(
             if (trimmed.isEmpty()) return null
             val value = trimmed.toIntOrNull() ?: return INVALID_PAGE
             return if (value > 0) value else INVALID_PAGE
-        }
-
-        internal fun globalWordIndex(
-            lines: List<OcrLine>,
-            lineIndex: Int,
-            wordIndex: Int,
-        ): Int? {
-            val line = lines.getOrNull(lineIndex) ?: return null
-            if (wordIndex !in line.words.indices) return null
-            var offset = 0
-            for (index in 0 until lineIndex) offset += lines[index].words.size
-            return offset + wordIndex
-        }
-
-        internal fun globalWordRange(
-            lines: List<OcrLine>,
-            lineIndex: Int,
-        ): IntRange? {
-            val line = lines.getOrNull(lineIndex) ?: return null
-            if (line.words.isEmpty()) return null
-            var offset = 0
-            for (index in 0 until lineIndex) offset += lines[index].words.size
-            return offset until offset + line.words.size
         }
     }
 }

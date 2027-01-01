@@ -26,6 +26,7 @@ import page.nostos.app.testing.MainDispatcherRule
 import page.nostos.app.testing.SampleData
 import page.nostos.shared.repository.CaptureSources
 import page.nostos.shared.repository.OcrResult
+import page.nostos.shared.repository.PageWord
 import page.nostos.shared.repository.ocrLinesFromText
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -190,16 +191,10 @@ class CaptureViewModelTest {
             val state = viewModel.state.value
             assertFalse(state.photoBusy)
             assertFalse(state.photoError)
-            assertEquals(2, state.ocrLines.size)
-            assertEquals("Hello world\nSecond line", state.ocrQuoteText)
-            assertEquals(4, state.ocrSelectedWords.size)
+            // The engine gave no places to tap, so the whole text is there to trim.
+            assertEquals("Hello world Second line", state.ocrQuoteText)
+            assertEquals(bitmap, state.photo)
 
-            viewModel.toggleOcrWord(lineIndex = 0, wordIndex = 1)
-            assertEquals("Hello\nSecond line", viewModel.state.value.ocrQuoteText)
-            viewModel.toggleOcrLine(1)
-            assertEquals("Hello", viewModel.state.value.ocrQuoteText)
-            viewModel.toggleOcrLine(0)
-            assertEquals("Hello world", viewModel.state.value.ocrQuoteText)
             viewModel.updateOcrQuoteText("Corrected quote")
             viewModel.updatePhotoBook("book-1")
             viewModel.updatePhotoPage("7")
@@ -212,10 +207,44 @@ class CaptureViewModelTest {
             assertEquals(7, saved.page)
             assertEquals(CaptureSources.PHOTO_QUOTE, saved.source)
             assertEquals(CaptureSavedNotice.PhotoQuote, viewModel.state.value.savedNotice)
-            assertTrue(
-                viewModel.state.value.ocrLines
-                    .isEmpty(),
-            )
+            assertEquals(KeptQuote("Corrected quote", "My thought"), viewModel.state.value.kept)
+            viewModel.clearPhoto()
+            assertNull(viewModel.state.value.photo)
+            assertNull(viewModel.state.value.kept)
+            assertEquals("", viewModel.state.value.photoNote)
+        }
+
+    @Test
+    fun theQuoteIsMarkedOnThePage(): Unit =
+        runTest(mainDispatcherRule.dispatcher) {
+            val fixture = Fixture()
+            val words =
+                "One is here. Two is next. Three ends it.".split(" ").mapIndexed { index, text ->
+                    PageWord(text, left = index / 20f, right = (index + 1) / 20f, top = 0.1f, bottom = 0.2f)
+                }
+            fixture.ocrResult.value = OcrResult(lines = listOf("page"), words = words)
+            val viewModel = fixture.create()
+            viewModel.onPhotoBitmap(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888))
+            advanceUntilIdle()
+            assertNull(viewModel.state.value.marked)
+            assertEquals("", viewModel.state.value.ocrQuoteText)
+
+            viewModel.tapPageWord(4)
+            assertEquals("Two is next.", viewModel.state.value.ocrQuoteText)
+            viewModel.tapPageWord(0)
+            assertEquals("One is here. Two is next.", viewModel.state.value.ocrQuoteText)
+            viewModel.tapPageWord(1)
+            assertEquals("One is here.", viewModel.state.value.ocrQuoteText)
+            viewModel.tapPageWord(1)
+            assertNull(viewModel.state.value.marked)
+            viewModel.markPageWords(7, 5)
+            assertEquals("next. Three ends", viewModel.state.value.ocrQuoteText)
+
+            viewModel.savePhotoQuote()
+            advanceUntilIdle()
+            assertEquals("next. Three ends", fixture.savedNotes.single().quote)
+            // It stays marked on the page that is still in view.
+            assertEquals(5..7, viewModel.state.value.marked)
         }
 
     @Test
@@ -345,15 +374,8 @@ class CaptureViewModelTest {
         }
 
     @Test
-    fun ocrHelpersSplitLinesAndBuildQuote() {
-        val lines = ocrLinesFromText("  One two \n\n Three  ")
-        assertEquals(2, lines.size)
-        assertEquals(listOf("One", "two"), lines.first().words)
-        assertEquals(
-            "One\nThree",
-            page.nostos.shared.repository
-                .selectedQuoteText(lines, setOf(0, 2)),
-        )
+    fun ocrLinesAndTopicMentions() {
+        assertEquals(listOf("One two", "Three"), ocrLinesFromText("  One two \n\n Three  "))
         assertNull(activeTopicMention("No topic here"))
         val active = activeTopicMention("A note about [[Att")
         assertEquals("Att", active?.query)

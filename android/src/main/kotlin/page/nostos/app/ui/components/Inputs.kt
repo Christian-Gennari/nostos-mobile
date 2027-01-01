@@ -175,7 +175,7 @@ fun SearchField(
 fun NostosMultilineField(
     value: String,
     onValueChange: (String) -> Unit,
-    label: String,
+    label: String?,
     modifier: Modifier = Modifier,
     isError: Boolean = false,
     supportingText: String? = null,
@@ -183,6 +183,7 @@ fun NostosMultilineField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     placeholder: String? = null,
+    minHeight: Dp = NostosSizes.noteEditorMinHeight,
 ) {
     NostosField(
         value = value,
@@ -196,7 +197,8 @@ fun NostosMultilineField(
         trailing = trailing,
         singleLine = singleLine,
         maxLines = maxLines,
-        minHeight = NostosSizes.noteEditorMinHeight,
+        minHeight = minHeight,
+        contentDescription = label ?: placeholder,
         multiline = !singleLine,
     )
 }

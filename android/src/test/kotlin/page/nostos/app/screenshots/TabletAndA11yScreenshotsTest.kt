@@ -228,59 +228,19 @@ class TabletAndA11yScreenshotsTest {
     @Test
     @Config(sdk = [35], qualifiers = "w360dp-h780dp-mdpi", application = Application::class)
     fun phoneLargeTextScreenshots() {
-        var showCapture by mutableStateOf(false)
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.Light, fontScale = 2f) {
-                if (showCapture) {
-                    CaptureScreen(
-                        state =
-                            CaptureUiState(
-                                mode = CaptureMode.Photo,
-                                books = SampleData.summaries,
-                                topics = SampleData.topics,
-                            ),
-                        onBack = {},
-                        onModeSelect = {},
-                        onNoteTextChange = {},
-                        onNoteBookChange = {},
-                        onNotePageChange = {},
-                        onSaveNote = {},
-                        onPhotoBookChange = {},
-                        onPhotoPageChange = {},
-                        onPhotoNoteChange = {},
-                        onOcrQuoteChange = {},
-                        onPhotoBitmap = {},
-                        onPhotoFailed = {},
-                        onClearPhoto = {},
-                        onToggleOcrWord = { _, _ -> },
-                        onToggleOcrLine = {},
-                        onSavePhotoQuote = {},
-                        onBookTitleChange = {},
-                        onBookAuthorChange = {},
-                        onBookIsbnChange = {},
-                        onLookupBook = {},
-                        onOpenScanner = {},
-                        onCloseScanner = {},
-                        onBarcodeScanned = {},
-                        onSaveBook = {},
-                        onRetryPending = {},
-                    )
-                } else {
-                    HomeScreen(
-                        state = homeState,
-                        onOpenSettings = {},
-                        onConnectAgain = {},
-                        onRefresh = {},
-                        onOpenLibrary = {},
-                        onOpenBook = { _, _ -> },
-                    )
-                }
+                HomeScreen(
+                    state = homeState,
+                    onOpenSettings = {},
+                    onConnectAgain = {},
+                    onRefresh = {},
+                    onOpenLibrary = {},
+                    onOpenBook = { _, _ -> },
+                )
             }
         }
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("screenshots/home-font200-light.png")
-        composeRule.runOnIdle { showCapture = true }
-        composeRule.waitForIdle()
-        composeRule.onRoot().captureRoboImage("screenshots/capture-photo-font200-light.png")
     }
 }

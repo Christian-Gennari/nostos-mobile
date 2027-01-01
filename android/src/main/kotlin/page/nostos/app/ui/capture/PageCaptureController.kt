@@ -54,6 +54,7 @@ data class PageCaptureState(
     val bookMissing: Boolean = false,
     /** The quote that was saved, for the notice. */
     val savedQuote: String? = null,
+    val savedNote: String = "",
     /** Set while a quote read from the photo waits to be compared with it. */
     val check: PageCaptureCheck? = null,
 ) {
@@ -71,7 +72,6 @@ data class PageCaptureState(
 
 data class PageCaptureCheck(
     val noteId: String,
-    val photo: Bitmap,
     val savedQuote: String,
     val quote: String = savedQuote,
     val failed: Boolean = false,
@@ -146,7 +146,9 @@ class PageCaptureController(
         photo = null
         pageText = null
         cancelVoice()
-        mutableState.update { it.copy(hasPhoto = false, byHand = false, problem = null, photoCouldHelp = false) }
+        mutableState.update {
+            it.copy(hasPhoto = false, byHand = false, problem = null, photoCouldHelp = false, savedQuote = null, check = null)
+        }
     }
 
     /** The quote was marked by hand and saved with these words as its note. */
@@ -167,6 +169,9 @@ class PageCaptureController(
         cancelVoice()
         mutableState.update { it.copy(byHand = true, problem = null) }
     }
+
+    /** Back from marking by hand to saying it. */
+    fun chooseBySaying() = mutableState.update { it.copy(byHand = false) }
 
     /** Saves; while recording, stops first and saves what was said. */
     fun save(
@@ -254,7 +259,8 @@ class PageCaptureController(
                 hasPhoto = false,
                 words = "",
                 savedQuote = quote,
-                check = if (response.readFromPhoto) PageCaptureCheck(note.id, bitmap, quote) else null,
+                savedNote = note.content,
+                check = if (response.readFromPhoto) PageCaptureCheck(note.id, quote) else null,
             )
         }
         onSaved()

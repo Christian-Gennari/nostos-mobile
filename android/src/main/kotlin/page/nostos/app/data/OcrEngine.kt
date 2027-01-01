@@ -3,6 +3,8 @@ package page.nostos.app.data
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.camera.core.ImageProxy
 import androidx.core.graphics.scale
 import androidx.exifinterface.media.ExifInterface
 import com.googlecode.tesseract.android.TessBaseAPI
@@ -11,7 +13,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import page.nostos.shared.repository.OcrResult
+import page.nostos.shared.repository.PageWord
 import page.nostos.shared.repository.ocrLinesFromText
+import page.nostos.shared.repository.pageWordsFromLines
+import page.nostos.shared.repository.withoutSpecks
 import java.io.File
 
 /** On-device offline text recognition; no network and no Google Play Services. */
@@ -42,10 +47,19 @@ class TesseractOcrEngine(
                         )
                     }
                     api.pageSegMode = TessBaseAPI.PageSegMode.PSM_AUTO
-                    api.setImage(prepareBitmap(bitmap))
-                    val lines = readLines(api)
+                    val page = prepareBitmap(bitmap)
+                    api.setImage(page)
+                    // This call does the reading; without it there is no result to walk through.
+                    val text = api.getUTF8Text().orEmpty()
+                    val words = readWords(api, page.width.toFloat(), page.height.toFloat())
+                    val lines =
+                        if (words.isEmpty()) {
+                            ocrLinesFromText(text)
+                        } else {
+                            words.groupBy { it.line }.values.map { line -> line.joinToString(" ") { it.text } }
+                        }
                     val confidence = runCatching { api.meanConfidence() }.getOrDefault(0)
-                    OcrResult(lines = lines, meanConfidence = confidence)
+                    OcrResult(lines, confidence, words.ifEmpty { pageWordsFromLines(lines) })
                 } finally {
                     runCatching { api.recycle() }
                 }
@@ -61,26 +75,38 @@ class TesseractOcrEngine(
         return bitmap.scale(width, height)
     }
 
-    private fun readLines(api: TessBaseAPI): List<String> {
-        val lines = mutableListOf<String>()
-        val iterator = api.resultIterator
-        if (iterator != null) {
-            try {
-                do {
-                    val line =
-                        iterator
-                            .getUTF8Text(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE)
-                            ?.trim()
-                            .orEmpty()
-                    if (line.isNotEmpty()) lines += line
-                } while (iterator.next(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE))
-            } finally {
-                runCatching { iterator.delete() }
-            }
+    private fun readWords(
+        api: TessBaseAPI,
+        width: Float,
+        height: Float,
+    ): List<PageWord> {
+        val iterator = api.resultIterator ?: return emptyList()
+        val words = mutableListOf<PageWord>()
+        var line = -1
+        var paragraph = -1
+        try {
+            iterator.begin()
+            do {
+                if (iterator.isAtBeginningOf(TessBaseAPI.PageIteratorLevel.RIL_PARA)) paragraph++
+                if (iterator.isAtBeginningOf(TessBaseAPI.PageIteratorLevel.RIL_TEXTLINE)) line++
+                val text = iterator.getUTF8Text(TessBaseAPI.PageIteratorLevel.RIL_WORD)?.trim().orEmpty()
+                if (text.isEmpty()) continue
+                val box = iterator.getBoundingRect(TessBaseAPI.PageIteratorLevel.RIL_WORD)
+                words +=
+                    PageWord(
+                        text = text,
+                        line = line,
+                        paragraph = paragraph,
+                        left = box.left / width,
+                        top = box.top / height,
+                        right = box.right / width,
+                        bottom = box.bottom / height,
+                    )
+            } while (iterator.next(TessBaseAPI.PageIteratorLevel.RIL_WORD))
+        } finally {
+            runCatching { iterator.delete() }
         }
-        if (lines.isNotEmpty()) return lines
-        val text = api.getUTF8Text().orEmpty()
-        return ocrLinesFromText(text).map { it.text }
+        return withoutSpecks(words, shape = height / width)
     }
 
     private fun ensureTrainedData(): File {
@@ -130,7 +156,24 @@ object ImageDecode {
                     )
                 }
             }.getOrNull() ?: ExifInterface.ORIENTATION_NORMAL
-        val rotated = rotateForExif(bitmap, orientation)
+        return fitted(rotateForExif(bitmap, orientation), maxSide)
+    }
+
+    /** One picture from the camera: upright, cut to what the screen showed, and sized for OCR. */
+    fun fromCamera(
+        image: ImageProxy,
+        maxSide: Int = 2000,
+    ): Bitmap {
+        val seen = image.cropRect
+        val turn = Matrix().apply { postRotate(image.imageInfo.rotationDegrees.toFloat()) }
+        val upright = Bitmap.createBitmap(image.toBitmap(), seen.left, seen.top, seen.width(), seen.height(), turn, true)
+        return fitted(upright, maxSide)
+    }
+
+    private fun fitted(
+        rotated: Bitmap,
+        maxSide: Int,
+    ): Bitmap {
         val max = maxOf(rotated.width, rotated.height)
         if (max <= maxSide) return rotated
         val scale = maxSide.toFloat() / max.toFloat()
@@ -143,7 +186,7 @@ object ImageDecode {
         bitmap: Bitmap,
         orientation: Int,
     ): Bitmap {
-        val matrix = android.graphics.Matrix()
+        val matrix = Matrix()
         when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
             ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)

@@ -76,9 +76,13 @@ Capture saves a thought, a quote or a photographed page. It opens from the **+**
 in Brain and from a book's own page, where the note already has its book. Home
 has no floating button: it covered the last rows of the desk.
 
-After a page is photographed the app asks one thing, "What do you want to
-keep?", while it reads the photo. Marking the words by hand stays one tap away,
-and is the only way when the server has no AI or the phone is offline.
+Photographing a page takes the whole screen, and the page stays in view from the
+photo to the saved quote. The steps are aim, say, find and kept; one round button
+in one place takes the photo, listens and saves. The app asks one thing, "What do
+you want to keep?", while it reads the photo. What it finds is highlighted on the
+photo itself. Marking by hand works there too: a tap keeps a sentence, another tap
+keeps more, and hold and drag keeps exact words. It stays one tap away, and is the
+only way when the server has no AI or the phone is offline.
 
 A mini player sits above the bottom bar while a book is loaded. Its ✕ saves the
 place, stops playback and removes the bar.

@@ -691,8 +691,6 @@ class AccessibilityAndAdaptiveTest {
                             onPhotoBitmap = {},
                             onPhotoFailed = {},
                             onClearPhoto = {},
-                            onToggleOcrWord = { _, _ -> },
-                            onToggleOcrLine = {},
                             onSavePhotoQuote = {},
                             onBookTitleChange = {},
                             onBookAuthorChange = {},
@@ -811,7 +809,7 @@ class AccessibilityAndAdaptiveTest {
     }
 
     @Test
-    fun capturePhotoButtonsMatchHeightAt200PercentTextAndStayOnScreen() {
+    fun photoCaptureFitsTheScreenAt200PercentText() {
         composeRule.setContent {
             TestScreenshotSurface(themeMode = ThemeMode.Light, fontScale = 2f) {
                 CaptureScreen(
@@ -834,8 +832,6 @@ class AccessibilityAndAdaptiveTest {
                     onPhotoBitmap = {},
                     onPhotoFailed = {},
                     onClearPhoto = {},
-                    onToggleOcrWord = { _, _ -> },
-                    onToggleOcrLine = {},
                     onSavePhotoQuote = {},
                     onBookTitleChange = {},
                     onBookAuthorChange = {},
@@ -849,19 +845,10 @@ class AccessibilityAndAdaptiveTest {
                 )
             }
         }
-        val take = composeRule.onNodeWithTag("capture-take-photo").fetchSemanticsNode()
-        val choose = composeRule.onNodeWithTag("capture-choose-image").fetchSemanticsNode()
-        val root = composeRule.onRoot().fetchSemanticsNode()
-        assertEquals("buttons must share row height", take.boundsInRoot.height, choose.boundsInRoot.height, 1f)
-        assertTrue(take.boundsInRoot.height >= 48f)
-        assertTrue(take.boundsInRoot.right <= root.boundsInRoot.right + 1f)
-        assertTrue(choose.boundsInRoot.right <= root.boundsInRoot.right + 1f)
-        assertTrue(
-            "large text buttons must stack or share the same row",
-            take.boundsInRoot.top == choose.boundsInRoot.top || choose.boundsInRoot.top >= take.boundsInRoot.bottom,
-        )
-        composeRule.onNodeWithText(strings.getString(R.string.capture_take_photo)).assertIsDisplayed()
-        composeRule.onNodeWithText(strings.getString(R.string.capture_choose_image)).assertIsDisplayed()
+        composeRule.onNodeWithTag("photo-shutter").assertIsDisplayed()
+        composeRule.onNodeWithTag("photo-gallery").assertIsDisplayed()
+        composeRule.onNodeWithTag("photo-close").assertIsDisplayed()
+        assertTouchTargets("Photo capture at 200%")
     }
 
     @Test
