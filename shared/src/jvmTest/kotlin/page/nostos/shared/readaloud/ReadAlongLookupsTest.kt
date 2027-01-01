@@ -277,4 +277,25 @@ class ReadAlongLookupsTest {
         assertEquals("bc", excerptFromVisibleProse("abc", -5).let { excerptFromVisibleProse("abc", 1) })
         assertEquals("x", excerptFromVisibleProse("x", 0, maxChars = 1))
     }
+
+    @Test
+    fun theHeardSentenceIsFoundFromItsStartOrItsEnd() {
+        val first = "He slept badly."
+        val second = "Then the storm came."
+        val prose = "$first $second\nA new block starts."
+
+        fun opensAt(offset: Int) = heardSentenceSpan(prose, offset)?.start
+
+        val secondStart = prose.indexOf(second)
+        val blockStart = prose.indexOf("A new block")
+        assertEquals(0, opensAt(0))
+        assertEquals(0, opensAt(first.length), "the end of the heard words")
+        assertEquals(secondStart, opensAt(secondStart), "the start of a synced sentence")
+        assertEquals(secondStart, opensAt(prose.indexOf("storm") + "storm".length))
+        assertEquals(secondStart, opensAt(prose.indexOf('\n')), "the end of a block")
+        assertEquals(blockStart, opensAt(blockStart))
+        assertEquals(blockStart, opensAt(prose.length))
+        assertNull(heardSentenceSpan("", 0))
+        assertNull(heardSentenceSpan(prose, -1))
+    }
 }

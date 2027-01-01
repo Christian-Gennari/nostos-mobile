@@ -234,6 +234,22 @@ class ReadAlongScreenshotTest {
     }
 
     @Test
+    fun listenSheetWhileTheFullPlayerFindsThePlace() {
+        captureLightAndDark("sheet-finding") {
+            ListenWhileReadingSheet(
+                bookTitle = "Moby-Dick",
+                readAloudOffered = true,
+                onReadAloud = {},
+                onDismiss = {},
+                audiobooks = listOf(audiobook("audio-1", narrator = "Scott Brick")),
+                readAlongEnabled = true,
+                onOpenFullPlayer = {},
+                fullPlayerStatus = "Finding your place…",
+            )
+        }
+    }
+
+    @Test
     fun readAlongBarFollowingAt200PercentText() {
         captureLightAndDark("bar-following-200", fontScale = 2f) {
             EpubReaderOverlay(

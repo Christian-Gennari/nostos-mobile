@@ -82,6 +82,23 @@ fun EpubReaderOverlay(
         remember(state.bookId, state.editions) {
             pairedAudiobooks(state.bookId, state.editions)
         }
+    val editionSwitch = rememberEditionSwitchState()
+    val closeListenSheet = {
+        editionSwitch.cancel()
+        listenSheetOpen = false
+    }
+    val openFullPlayer: (String) -> Unit = { audioBookId ->
+        if (audiobooks.size > 1) {
+            listenSheetOpen = false
+            switchEditionCandidates = audiobooks
+        } else {
+            listenSheetOpen = true
+            editionSwitch.start {
+                actions.onSwitchToAudio(audioBookId)
+                listenSheetOpen = false
+            }
+        }
+    }
     val fullPlayerAudioId = audiobooks.firstOrNull()?.id ?: state.audioEditionId
     val canListenAlong = readAlongEnabled && audiobooks.isNotEmpty()
     val listenActive = readAlongState.active || readAloudState.active
@@ -99,7 +116,7 @@ fun EpubReaderOverlay(
     BackHandler(enabled = modal) {
         when {
             switchEditionCandidates != null -> switchEditionCandidates = null
-            listenSheetOpen -> listenSheetOpen = false
+            listenSheetOpen -> closeListenSheet()
             else -> actions.onBack()
         }
     }
@@ -284,11 +301,7 @@ fun EpubReaderOverlay(
                                     }
 
                                     fullPlayerAudioId != null -> {
-                                        if (audiobooks.size > 1) {
-                                            switchEditionCandidates = audiobooks
-                                        } else {
-                                            actions.onSwitchToAudio(fullPlayerAudioId)
-                                        }
+                                        openFullPlayer(fullPlayerAudioId)
                                     }
 
                                     readAloudState.available -> {
@@ -309,21 +322,15 @@ fun EpubReaderOverlay(
                     listenSheetOpen = false
                     readAloudActions.onReadAloud()
                 },
-                onDismiss = { listenSheetOpen = false },
+                onDismiss = closeListenSheet,
                 audiobooks = audiobooks,
                 readAlongEnabled = readAlongEnabled,
                 onAudiobook = { audioBookId ->
                     listenSheetOpen = false
                     actions.onListenAlong(audioBookId)
                 },
-                onOpenFullPlayer = { audioBookId ->
-                    listenSheetOpen = false
-                    if (audiobooks.size > 1) {
-                        switchEditionCandidates = audiobooks
-                    } else {
-                        actions.onSwitchToAudio(audioBookId)
-                    }
-                },
+                onOpenFullPlayer = openFullPlayer,
+                fullPlayerStatus = editionSwitch.statusText(),
             )
         }
         switchEditionCandidates?.let { candidates ->

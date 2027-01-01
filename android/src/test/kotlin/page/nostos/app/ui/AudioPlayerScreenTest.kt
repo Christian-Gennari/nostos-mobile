@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -240,6 +241,40 @@ class AudioPlayerScreenTest {
         composeRule.onNodeWithTag("player-read-book").performClick()
         composeRule.onNodeWithTag("player-switch-ebook").performClick()
         assertEquals(SampleData.MIDDLEMARCH_ID, switchedTo)
+    }
+
+    @Test
+    fun switchingToTheEbookSaysItIsFindingThePlaceUntilTheBookOpens() {
+        val opened = CompletableDeferred<Unit>()
+        composeRule.setContent {
+            TestScreenshotSurface(ThemeMode.Light) {
+                AudioPlayerScreen(
+                    state = state().copy(editions = listOf(ebookEdition), ebookEdition = ebookEdition),
+                    onBack = {},
+                    onRetry = {},
+                    onTogglePlay = {},
+                    onSeek = {},
+                    onSkipBackward = {},
+                    onSkipForward = {},
+                    onPreviousChapter = {},
+                    onNextChapter = {},
+                    onChapterSelect = {},
+                    onSpeedSelect = {},
+                    onSleepTimerSelect = {},
+                    onSleepAtChapterEnd = {},
+                    onPlayClip = {},
+                    onEditClip = { _, _, _, _, _ -> },
+                    onContinueReading = { opened.await() },
+                )
+            }
+        }
+        composeRule.onNodeWithTag("player-read-book").performClick()
+        composeRule.onNodeWithTag("player-switch-ebook").performClick()
+        composeRule.onNodeWithText(strings.getString(R.string.switch_edition_finding_place)).assertIsDisplayed()
+
+        opened.complete(Unit)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("player-read-sheet").assertDoesNotExist()
     }
 
     @Test

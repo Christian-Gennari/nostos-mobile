@@ -318,7 +318,7 @@
   }
 
   function readingOffset() {
-    var height = scroller ? scroller.clientHeight : window.innerHeight;
+    var height = (scroller ? scroller.clientHeight : 0) || window.innerHeight;
     return Math.min(height * 0.2, 120);
   }
 

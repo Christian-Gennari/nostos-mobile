@@ -81,6 +81,7 @@ sealed interface EpubStartPosition {
         val quote: String? = null,
         val contextBefore: String? = null,
         val contextAfter: String? = null,
+        val heard: HeardSentence? = null,
     ) : EpubStartPosition
 }
 
@@ -246,6 +247,8 @@ class EpubReaderViewModel(
         saveProgress(id, locator, percent)
     },
     private val resumeOfferStore: LookupResumeOfferStore = LookupResumeOfferStore.None,
+    /** The sentence the audiobook had reached, when the given place came from it. */
+    private val heardSentence: (locator: String) -> HeardSentence? = { null },
     private val passageMarkStore: PassageMarkStore = PassageMarkStore.None,
     @Suppress("LongParameterList")
     private val repinAnnotation: suspend (
@@ -465,6 +468,7 @@ class EpubReaderViewModel(
                             quote = target?.selectedText,
                             contextBefore = target?.contextBefore,
                             contextAfter = target?.contextAfter,
+                            heard = locator?.takeIf { annotationCfi == null }?.let(heardSentence),
                         ),
                     percent = if (current.currentHref == null) percent else current.percent,
                     lookup = lookupSession.state,

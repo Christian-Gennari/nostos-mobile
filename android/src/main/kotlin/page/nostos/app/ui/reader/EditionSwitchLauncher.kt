@@ -40,7 +40,7 @@ object EditionSwitchLauncher {
                 lookup = lookup,
                 lookupLocator = handoff.locator,
                 lookupPercent = handoff.percent,
-                lookupPositionSeconds = handoff.positionSeconds,
+                positionSeconds = handoff.positionSeconds,
             )
         ) {
             SwitchEditionOutcome.Opened
@@ -76,7 +76,7 @@ object EditionSwitchLauncher {
         lookup: Boolean = false,
         lookupLocator: String? = null,
         lookupPercent: Double? = null,
-        lookupPositionSeconds: Double? = null,
+        positionSeconds: Double? = null,
     ): Boolean {
         val target = container.libraryRepository.book(targetId)
         val type = targetType ?: target?.type
@@ -84,7 +84,7 @@ object EditionSwitchLauncher {
             container.requestPlayer(
                 targetId,
                 openIntent,
-                startSeconds = if (lookup) lookupPositionSeconds else null,
+                startSeconds = positionSeconds,
             )
             activity.startActivity(
                 Intent(activity, MainActivity::class.java)

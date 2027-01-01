@@ -88,6 +88,7 @@ import page.nostos.app.ui.components.CoilCoverImageProvider
 import page.nostos.app.ui.components.CoverImageProvider
 import page.nostos.app.ui.components.buildCoverImageLoader
 import page.nostos.app.ui.reader.epub.EpubCfiBridge
+import page.nostos.app.ui.reader.epub.HeardSentence
 import page.nostos.app.ui.reader.pdf.PdfHighlightCodec
 import page.nostos.app.widget.ContinueWidgetState
 import page.nostos.app.widget.WidgetUpdater
@@ -118,7 +119,6 @@ import page.nostos.shared.repository.EditionHandoffTarget
 import page.nostos.shared.repository.LibraryRepository
 import page.nostos.shared.repository.OpenBooks
 import page.nostos.shared.repository.ProgressRepository
-import page.nostos.shared.repository.ProgressState
 import page.nostos.shared.repository.ReadingListRepository
 import page.nostos.shared.repository.ReadingStatus
 import page.nostos.shared.repository.SearchRepository
@@ -170,6 +170,12 @@ data class PendingPlayer(
 
 /** From this percent on an edition counts as read to the end. */
 private const val FINISHED_PERCENT = 99.5
+
+/** How long a switch between ebook and audiobook may look for the sentence; the server may have to listen to the audio first. */
+private const val LOCATE_SENTENCE_TIMEOUT_MILLIS = 30_000L
+
+/** The same search while the audio keeps playing; the sync map corrects the page afterwards. */
+private const val LOCATE_WHILE_PLAYING_TIMEOUT_MILLIS = 2_000L
 
 /**
  * The single hand-wired object graph for the app: one application-wide
@@ -413,6 +419,10 @@ class AppContainer(
 
     private val mutablePendingReadAlongAudio = MutableStateFlow<String?>(null)
 
+    /** The sentence of the last switch from an audiobook, for the reader that opens there. */
+    @Volatile
+    private var heardSentence: HeardSentence? = null
+
     init {
         bindRepositories()
         runCatching { voiceRecorder.clearCache() }
@@ -429,14 +439,20 @@ class AppContainer(
         mutableLaunchTarget.value = AppLaunchTarget.None
     }
 
-    /** Asks the app shell to open the audiobook player for [bookId]. */
+    /**
+     * Asks the app shell to open the audiobook player for [bookId]. The player
+     * may hold this book at an older place, so a [startSeconds] to continue
+     * from goes to the player itself: a route that comes back does not repeat it.
+     */
     fun requestPlayer(
         bookId: String,
         openIntent: page.nostos.app.ui.reader.ReaderOpenIntent =
             page.nostos.app.ui.reader.ReaderOpenIntent.CONTINUE,
         startSeconds: Double? = null,
     ) {
-        mutablePendingPlayer.value = PendingPlayer(bookId, openIntent, startSeconds)
+        val lookup = openIntent == page.nostos.app.ui.reader.ReaderOpenIntent.LOOKUP
+        if (!lookup && startSeconds != null) playerController.openBook(bookId, startSeconds)
+        mutablePendingPlayer.value = PendingPlayer(bookId, openIntent, startSeconds.takeIf { lookup })
     }
 
     /** Marks the pending player screen as handled after navigation. */
@@ -1242,24 +1258,34 @@ class AppContainer(
      * In [lookupMode] the handoff is computed as a transient target place but
      * the database, outbox and sync are left untouched.
      *
-     * The edition used last knows the place best: when that is the target, or
-     * when the source is finished and has no place to hand over, the target
-     * opens where it was and nothing is overwritten.
+     * As on the web, the target opens at the page or moment the person is at
+     * now, also when the target was used later. Only a finished source has no
+     * place to hand over: then the target opens where it was and nothing is
+     * overwritten.
      */
     suspend fun continueInEdition(
         sourceBookId: String,
         targetBookId: String,
         lookupMode: Boolean = false,
+        locateTimeoutMillis: Long = LOCATE_SENTENCE_TIMEOUT_MILLIS,
     ): EditionHandoffTarget? {
         val source = libraryRepository.book(sourceBookId) ?: return null
         val target = libraryRepository.book(targetBookId) ?: return null
+        val heardSeconds = playheadOf(sourceBookId)
         val sourceProgress = progressRepository.get(sourceBookId)
         if (!lookupMode) {
-            ownPlaceOf(target, sourceProgress, source.progressPercent)?.let { return it }
+            val sourcePercent =
+                heardSeconds?.let { EditionHandoff.audioSecondsToEbookPercent(it, audioDurationOf(source)) }
+                    ?: sourceProgress?.percent
+                    ?: source.progressPercent
+            if (sourcePercent >= FINISHED_PERCENT) ownPlaceOf(target).let { return it }
         }
         return when (target.type) {
             BookType.Audiobook -> {
-                val percent = sourceProgress?.percent ?: source.progressPercent
+                val percent =
+                    readAlongSession.progressPercentFor(sourceBookId)
+                        ?: sourceProgress?.percent
+                        ?: source.progressPercent
                 val duration = audioDurationOf(target)
                 val excerpt =
                     if (serverFeatures.supports(ServerFeatures.READ_ALONG)) {
@@ -1267,7 +1293,7 @@ class AppContainer(
                     } else {
                         null
                     }
-                val located = locateAudioQuietly(sourceBookId, target.id, excerpt)
+                val located = locateAudioQuietly(sourceBookId, target.id, excerpt, locateTimeoutMillis)
                 val locatedSeconds =
                     if (located != null) {
                         if (located.located && located.positionSeconds.isFinite()) {
@@ -1312,7 +1338,8 @@ class AppContainer(
 
             BookType.Ebook -> {
                 val position =
-                    sourceProgress?.positionSeconds
+                    heardSeconds
+                        ?: sourceProgress?.positionSeconds
                         ?: parseAudioSeconds(sourceProgress?.locator)
                         ?: parseAudioSeconds(source.location)
                 val duration = audioDurationOf(source)
@@ -1324,7 +1351,9 @@ class AppContainer(
                         positionSeconds = position,
                         audioDurationSeconds = duration,
                         fallbackPercent = fallbackPercent,
+                        timeoutMillis = locateTimeoutMillis,
                     )
+                heardSentence = placement?.heard
                 val handoff =
                     if (placement != null) {
                         EditionHandoffTarget(
@@ -1360,17 +1389,22 @@ class AppContainer(
         }
     }
 
-    /** The target's own saved place, or null when the source's place should be carried over. */
-    private suspend fun ownPlaceOf(
-        target: Book,
-        sourceProgress: ProgressState?,
-        sourcePercent: Double,
-    ): EditionHandoffTarget? {
-        val own = progressRepository.get(target.id)
-        val sourceFinished = (sourceProgress?.percent ?: sourcePercent) >= FINISHED_PERCENT
-        val ownIsNewer = own != null && own.updatedAtMillis > (sourceProgress?.updatedAtMillis ?: 0L)
-        if (!sourceFinished && !ownIsNewer) return null
-        val usable = own?.takeIf { it.percent < FINISHED_PERCENT }
+    /** Where the player is in [bookId] now; the saved place can be seconds behind it. */
+    private fun playheadOf(bookId: String): Double? =
+        playerController.state.value
+            .takeIf { it.bookId == bookId && it.loaded && !it.error }
+            ?.positionSeconds
+            ?.takeIf { it.isFinite() && it >= 0.0 }
+
+    /** The heard sentence for the place [locator] in [bookId], when that place came from the audiobook. */
+    fun heardSentenceFor(
+        bookId: String,
+        locator: String,
+    ): HeardSentence? = heardSentence?.takeIf { it.bookId == bookId && it.locator == locator }
+
+    /** The target's own saved place, or its beginning when it has none. */
+    private suspend fun ownPlaceOf(target: Book): EditionHandoffTarget {
+        val usable = progressRepository.get(target.id)?.takeIf { it.percent < FINISHED_PERCENT }
         return EditionHandoffTarget(
             targetBookId = target.id,
             targetType = target.type,
@@ -1387,29 +1421,37 @@ class AppContainer(
 
     /**
      * Opens the paired ebook at the moment the audiobook is playing without
-     * pausing playback. Uses the cached sync map, then the server's
+     * pausing playback, so it waits only briefly for the exact sentence. Uses the cached sync map, then the server's
      * locate-text lookup, then the proportional fallback in [continueInEdition].
      */
     suspend fun openPairedEbookFromPlayer(
         audioBookId: String,
         targetBookId: String,
         lookupMode: Boolean = false,
-    ): EditionHandoffTarget? = continueInEdition(audioBookId, targetBookId, lookupMode)
+    ): EditionHandoffTarget? =
+        continueInEdition(
+            audioBookId,
+            targetBookId,
+            lookupMode,
+            locateTimeoutMillis = LOCATE_WHILE_PLAYING_TIMEOUT_MILLIS,
+        )
 
     private data class LocatedEbookPlacement(
         val locator: String,
         val percent: Double,
+        val heard: HeardSentence? = null,
     )
 
     private suspend fun locateAudioQuietly(
         textBookId: String,
         audioBookId: String,
         excerpt: String?,
+        timeoutMillis: Long,
     ): LocateAudioResponse? {
         if (excerpt.isNullOrBlank() || !serverFeatures.supports(ServerFeatures.READ_ALONG)) return null
         val client = api ?: return null
         return try {
-            kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+            kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) {
                 client.locateAudio(textBookId, audioBookId, excerpt)
             }
         } catch (cancellation: CancellationException) {
@@ -1425,6 +1467,7 @@ class AppContainer(
         positionSeconds: Double?,
         audioDurationSeconds: Double?,
         fallbackPercent: Double,
+        timeoutMillis: Long,
     ): LocatedEbookPlacement? {
         if (positionSeconds == null || !positionSeconds.isFinite() || positionSeconds < 0.0) return null
         val mappedPercent =
@@ -1440,13 +1483,18 @@ class AppContainer(
                 } else {
                     ""
                 }
-            if (locator.isNotEmpty()) return LocatedEbookPlacement(locator, mappedPercent)
+            if (locator.isNotEmpty()) {
+                val heard =
+                    HeardSentence(textBookId, locator, cue.startOffset, cue.anchorText)
+                        .takeIf { cue.pageIndex == null }
+                return LocatedEbookPlacement(locator, mappedPercent, heard)
+            }
         }
         if (!serverFeatures.supports(ServerFeatures.READ_ALONG)) return null
         val client = api ?: return null
         val response =
             try {
-                kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) {
                     client.locateText(audioBookId, textBookId, positionSeconds)
                 }
             } catch (cancellation: CancellationException) {
@@ -1477,7 +1525,12 @@ class AppContainer(
                 }
             }
         if (locator.isEmpty()) return null
-        return LocatedEbookPlacement(locator, mappedPercent)
+        // The server names the chapter and an offset into its prose; the reader finds the words there.
+        val heard =
+            epubLocator
+                ?.takeIf { pdf == null && epubCfi.isBlank() }
+                ?.let { HeardSentence(textBookId, locator, it.textOffset, response.sourceText ?: response.excerpt) }
+        return LocatedEbookPlacement(locator, mappedPercent, heard)
     }
 
     private fun audioDurationOf(book: page.nostos.shared.repository.Book): Double? =

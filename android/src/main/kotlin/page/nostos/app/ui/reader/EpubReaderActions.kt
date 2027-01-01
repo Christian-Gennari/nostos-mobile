@@ -43,7 +43,7 @@ class EpubReaderActions(
     val onLineHeightStep: (Int) -> Unit = {},
     val onMarginsStep: (Int) -> Unit = {},
     val onVolumeKeysChange: (Boolean) -> Unit = {},
-    val onSwitchToAudio: (String) -> Unit = {},
+    val onSwitchToAudio: suspend (String) -> Unit = {},
     val onMarkPassage: () -> Unit = {},
     val onPassageGoToMark: () -> Unit = {},
     val onPassageCancel: () -> Unit = {},

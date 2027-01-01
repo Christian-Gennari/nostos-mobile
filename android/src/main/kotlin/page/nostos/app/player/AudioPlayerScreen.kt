@@ -95,6 +95,8 @@ import page.nostos.app.ui.reader.ReaderReadAgainDialog
 import page.nostos.app.ui.reader.ReaderSheetHeader
 import page.nostos.app.ui.reader.SwitchEditionDialog
 import page.nostos.app.ui.reader.SwitchEditionOutcome
+import page.nostos.app.ui.reader.rememberEditionSwitchState
+import page.nostos.app.ui.reader.statusText
 import page.nostos.app.ui.reader.switchEditionTargets
 import page.nostos.app.ui.theme.NostosSizes
 import page.nostos.app.ui.theme.NostosSpacing
@@ -130,7 +132,7 @@ fun AudioPlayerScreen(
     onSleepAtChapterEnd: () -> Unit,
     onPlayClip: (Annotation) -> Unit,
     onEditClip: (Annotation, Double, Double, String, List<String>) -> Unit,
-    onContinueReading: (String) -> Unit,
+    onContinueReading: suspend (String) -> Unit,
     modifier: Modifier = Modifier,
     onClearClipError: () -> Unit = {},
     onDeleteClip: (Annotation) -> Unit = {},
@@ -155,6 +157,7 @@ fun AudioPlayerScreen(
     var showSleepSheet by rememberSaveable { mutableStateOf(false) }
     var showClipsSheet by rememberSaveable { mutableStateOf(false) }
     var showReadBookSheet by rememberSaveable { mutableStateOf(false) }
+    val editionSwitch = rememberEditionSwitchState()
     var showSwitchOtherEdition by rememberSaveable { mutableStateOf(false) }
     var showSwitchEbookEdition by rememberSaveable { mutableStateOf(false) }
     var playerMenuOpen by remember { mutableStateOf(false) }
@@ -477,17 +480,24 @@ fun AudioPlayerScreen(
     if (showReadBookSheet && pairedEbook != null) {
         AudioReadBookSheet(
             bookTitle = player.title.takeIf { it.isNotBlank() },
-            onDismiss = { showReadBookSheet = false },
+            switchStatus = editionSwitch.statusText(),
+            onDismiss = {
+                editionSwitch.cancel()
+                showReadBookSheet = false
+            },
             onReadAlong = {
                 showReadBookSheet = false
                 onOpenPairedEbook()
             },
             onSwitchToEbook = {
-                showReadBookSheet = false
                 if (pairedEbooks.size > 1) {
+                    showReadBookSheet = false
                     showSwitchEbookEdition = true
                 } else {
-                    onContinueReading(pairedEbook.id)
+                    editionSwitch.start {
+                        onContinueReading(pairedEbook.id)
+                        showReadBookSheet = false
+                    }
                 }
             },
         )
@@ -1025,6 +1035,7 @@ private fun ChapterRow(
 @Composable
 private fun AudioReadBookSheet(
     bookTitle: String?,
+    switchStatus: String?,
     onDismiss: () -> Unit,
     onReadAlong: () -> Unit,
     onSwitchToEbook: () -> Unit,
@@ -1074,10 +1085,11 @@ private fun AudioReadBookSheet(
                         onReadAlong()
                     },
                     modifier = Modifier.testTag("player-read-along"),
+                    enabled = switchStatus == null,
                 )
                 NostosChoiceRow(
                     title = stringResource(R.string.player_switch_ebook_title),
-                    subtitle = stringResource(R.string.player_switch_ebook_sub),
+                    subtitle = switchStatus ?: stringResource(R.string.player_switch_ebook_sub),
                     leadingIcon = painterResource(R.drawable.ic_book),
                     trailing = trail,
                     onClick = {
@@ -1085,6 +1097,8 @@ private fun AudioReadBookSheet(
                         onSwitchToEbook()
                     },
                     modifier = Modifier.testTag("player-switch-ebook"),
+                    enabled = switchStatus == null,
+                    busy = switchStatus != null,
                 )
             }
         }

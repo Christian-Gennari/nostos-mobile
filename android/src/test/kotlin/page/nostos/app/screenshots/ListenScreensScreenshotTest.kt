@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -261,7 +262,7 @@ class ListenScreensScreenshotTest {
                     onSleepAtChapterEnd = {},
                     onPlayClip = {},
                     onEditClip = { _, _, _, _, _ -> },
-                    onContinueReading = {},
+                    onContinueReading = { awaitCancellation() },
                 )
             }
         }
@@ -271,6 +272,13 @@ class ListenScreensScreenshotTest {
         composeRule.runOnIdle { theme = ThemeMode.Dark }
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-dark.png")
+
+        composeRule.onNodeWithTag("player-switch-ebook").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-finding-dark.png")
+        composeRule.runOnIdle { theme = ThemeMode.Light }
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage("screenshots/player-read-sheet-finding-light.png")
     }
 
     @Test

@@ -353,6 +353,22 @@ fun sentenceSpanInResource(
     return null
 }
 
+/**
+ * The sentence being heard at [offset] in a chapter's reading [prose], one
+ * line per block. The server answers with the start of a synced sentence or
+ * the end of the words it heard, so an offset between two sentences belongs to
+ * the one that starts there, and white space belongs to the one before it.
+ */
+fun heardSentenceSpan(
+    prose: String,
+    offset: Int,
+): TextSpan? {
+    if (prose.isEmpty() || offset < 0) return null
+    val at = offset.coerceAtMost(prose.length)
+    val startsWord = at < prose.length && !isSpace(prose[at])
+    return sentenceSpanInResource(prose.split('\n'), if (startsWord) at + 1 else at)
+}
+
 /** Zero-based physical page index of a PDF sync cue. */
 fun pdfCuePageIndex(cue: SyncMapCueDto): Int {
     val index = cue.pageIndex ?: cue.spineIndex
