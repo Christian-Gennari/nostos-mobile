@@ -164,8 +164,14 @@ the Play Console privacy policy URL. Effective 23 December 2026.
 > **No ads, analytics or trackers.** The app has no advertising, no analytics,
 > no telemetry, no crash-reporting SDK, no Google Play Services, no Firebase
 > and no advertising identifier. We do not sell or share your data with third
-> parties. The only network destinations are your chosen Nostos server and the
-> optional Open Library ISBN lookup.
+> parties. The only network destinations are your chosen Nostos server, the
+> optional Open Library ISBN lookup, and GitHub for app updates.
+>
+> **App updates.** If you installed the app from GitHub, it asks GitHub
+> (`api.github.com`) for a newer version when it starts, at most once every 12
+> hours, and when you check for updates in its settings. GitHub receives your IP
+> address and the app's version number, but no account, library or notes. If you
+> choose to update, the app downloads the new version from GitHub.
 >
 > **Your choices and deletion.** **Settings → Unpair this phone** removes
 > books, notes, changes, token and keys from the phone; the app warns you first
